@@ -483,7 +483,7 @@ function LearningNavigator({
     <nav className="focus-navigator surface" aria-label="學習導覽">
       <header>
         <h2>學習導覽</h2>
-        <span>{groups ? `${regionCountText(regions!)} · ` : ""}{view.concepts.length} 個概念</span>
+        <span>{groups ? `${regionCountText(regions!)} · ` : ""}{view.concepts.length} 個概念 · {view.relations.length} 條關係</span>
       </header>
       {(progress || firstStep) && (
         <p className="navigator-summary">
