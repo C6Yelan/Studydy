@@ -1,7 +1,6 @@
 """測試站文字切換、保存的模型身分及工作終態，以合成資料走後端與 provider。"""
 from copy import deepcopy
 import json
-from pathlib import Path
 
 import httpx
 import pytest
@@ -13,16 +12,14 @@ from runtime.material_runtime import (
 )
 from test_codex_call_log import events, fake_codex
 from test_podcast_process import provider_server
+from test_semantic_service_v1 import llama_lock
 
 
 @pytest.fixture
-def test_site(monkeypatch):
-    # 測試站 Compose 把這份檔案掛載到容器內 runtime-lock.json 的位置。
-    path = Path(__file__).resolve().parents[2] / "local_ai/runtime-lock.llama-cpp.json"
-    lock = json.loads(path.read_text())
-    monkeypatch.setattr(local_ai_config, "_runtime_lock", lambda: lock)
+def test_site(monkeypatch, llama_lock):
+    monkeypatch.setattr(local_ai_config, "_runtime_lock", lambda: llama_lock)
     monkeypatch.setenv("STUDYDY_TEXT_TEST_PROVIDER", "codex-exec-astra")
-    return lock
+    return llama_lock
 
 
 def test_new_runs_record_astra_identity_without_mutating_llama_lock(test_site):
