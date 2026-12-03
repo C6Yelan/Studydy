@@ -2,6 +2,20 @@
 
 [文件入口](../README.md) · [安裝與啟動](getting-started.md) · [限制](limitations.md)
 
+## 測試站 Astra 文字切換
+
+`test_astra_test_provider.py` 使用測試站的 llama.cpp lock、假 Codex 子程序及合成教材。案例從後端入口驗證開關、模型身分、教材分批、各任務的輸入輸出預算，以及同一工作各次呼叫的標籤與最終結果。關閉開關時，文字只送到受控 llama.cpp 計數及生成端點。實際模型內容與來源連結另以新主題驗收。
+
+依下方 Python 測試環境準備依賴及獨立測試資料庫後，從 checkout 根目錄執行。資料庫案例使用 runtime 測試 fixture；已有專用 PostgreSQL 18.6 時，可設 `STUDYDY_TEST_POSTGRES_DSN` 指向其測試 control database。
+
+```bash
+PYTHONPATH=backend/src:backend/tests:backend/tests/runtime/materials:backend/tests/runtime/sources:local_ai/src \
+  backend/.venv/bin/python -m pytest -q \
+  backend/tests/test_semantic_service_v1.py backend/tests/test_astra_test_provider.py \
+  backend/tests/test_model_calls.py backend/tests/test_codex_call_log.py \
+  backend/tests/runtime/sources/test_material_runtime.py backend/tests/runtime/materials/test_topics.py
+```
+
 ## 動態語音停頓
 
 `test_podcast_audio_repair.py` 驗證短回應、長句、問句、換人與換段的優先順序、原文字數門檻，以及保留的片段靜音不被重複加算；也檢查孤立脈衝、子音接母音、短有聲字詞、淡化邊緣時保留內部樣本、複數與字母音節、不依句子身分的調速、整句英文冠詞、中英縮寫、數字／單位、短回覆與變速失敗。`test_podcast_spoken_input.py` 核對朗讀展開仍保留原句、句尾引號與小數不破壞句界。正式處理使用模型原始片段與講稿／speaker 邊界，再統一正規化音量。合成訊號只驗證保護條件；不同講稿、弱音、換人、英文與單位的效果仍需真人聽評，新生成節目另核對字幕對齊與講稿內容。

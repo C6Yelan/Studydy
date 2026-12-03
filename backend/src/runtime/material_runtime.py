@@ -9,6 +9,7 @@ import stat
 from typing import Any
 
 from content_identity import canonical_sha256
+from . import astra_test
 from .semantic_service import SemanticServiceError, preflight_semantic_service
 
 
@@ -86,6 +87,41 @@ def _validate_ocr_contract(ocr):
         raise ValueError
 
 
+_CONTEXT_LENGTHS = {
+    astra_test.PROTOCOL: (65536,),
+    "codex-exec-luna/v1": (32768, 65536, 272000),
+    "openai-chat-completions/v1": (32768, 65536),
+}
+
+
+def _server_matches(server, model_id, revision, protocol):
+    if protocol == astra_test.PROTOCOL or model_id == astra_test.MODEL:
+        return (protocol, model_id, revision, server) == (
+            astra_test.PROTOCOL, astra_test.MODEL, astra_test.REVISION, astra_test.SERVER
+        )
+    if protocol == "codex-exec-luna/v1":
+        return server == {"package": "codex-exec", "version": "luna-test/v1", "python": "3.12"}
+    if isinstance(server, dict) and server.get("package") == "llama.cpp":
+        return (
+            model_id == "ggml-org/gemma-4-31B-it-GGUF"
+            and revision == "f39d380138390ea246513ff0f087352f3cfc3a1b"
+            and server == {
+                "package": "llama.cpp",
+                "version": "b12359",
+                "gguf_filename": "gemma-4-31B-it-Q4_0.gguf",
+                "gguf_sha256": "031dc1c5fa9c5a0abbf3c39c5173fb2af65f5ac2dc2a090268561d3c72dcd834",
+            }
+        )
+    return server == {
+        "package": "vllm",
+        "version": "0.28.0",
+        "python": "3.12",
+        "torch": "2.13.0+cu130",
+        "cuda": "13.0",
+        "transformers": "5.15.1",
+    }
+
+
 def _validate_semantic_contract(semantic):
     if (
         set(semantic)
@@ -103,34 +139,12 @@ def _validate_semantic_contract(semantic):
         or (not semantic["model_id"].strip())
         or (not isinstance(semantic["revision"], str))
         or (not semantic["revision"].strip())
-        or (
-            semantic["api_protocol"]
-            not in {"openai-chat-completions/v1", "codex-exec-luna/v1"}
-        )
         or (semantic["base_url"] != "http://127.0.0.1:18000")
-        or (
-            semantic["max_model_len"]
-            not in (
-                (32768, 65536, 272000)
-                if semantic["api_protocol"] == "codex-exec-luna/v1"
-                else (32768, 65536)
-            )
-        )
+        or semantic["max_model_len"] not in _CONTEXT_LENGTHS.get(semantic["api_protocol"], ())
         or (semantic["max_num_seqs"] != 1)
-        or (
-            semantic["server"]
-            != (
-                {"package": "codex-exec", "version": "luna-test/v1", "python": "3.12"}
-                if semantic["api_protocol"] == "codex-exec-luna/v1"
-                else {
-                    "package": "vllm",
-                    "version": "0.28.0",
-                    "python": "3.12",
-                    "torch": "2.13.0+cu130",
-                    "cuda": "13.0",
-                    "transformers": "5.15.1",
-                }
-            )
+        or not _server_matches(
+            semantic["server"], semantic["model_id"], semantic["revision"],
+            semantic["api_protocol"],
         )
         or (semantic["authentication"] != "environment-bearer:VLLM_API_KEY")
     ):
@@ -549,34 +563,23 @@ def runtime_binding_is_valid(value: Any) -> bool:
         service = value["semantic_service"]
         if not isinstance(service, dict):
             return False
-        luna = (
-            value["model_id"] == "gpt-5.6-luna"
-            and value["model_revision"] == "codex-exec:luna-test/v1"
-        )
-        if service.get("max_model_len") not in (
-            (32768, 65536, 272000) if luna else (32768, 65536)
-        ):
+        identity = (value["model_id"], value["model_revision"])
+        if identity == (astra_test.MODEL, astra_test.REVISION):
+            protocol = astra_test.PROTOCOL
+        elif identity == ("gpt-5.6-luna", "codex-exec:luna-test/v1"):
+            protocol = "codex-exec-luna/v1"
+        else:
+            protocol = "openai-chat-completions/v1"
+        if service.get("max_model_len") not in _CONTEXT_LENGTHS[protocol]:
             return False
         return all(
             isinstance(value[k], str) and value[k].strip()
             for k in ("model_id", "model_revision")
-        ) and service == {
-            "base_url": "http://127.0.0.1:18000",
-            "max_model_len": service["max_model_len"],
-            "server": (
-                {"package": "codex-exec", "version": "luna-test/v1", "python": "3.12"}
-                if value["model_revision"] == "codex-exec:luna-test/v1"
-                and value["model_id"] == "gpt-5.6-luna"
-                else {
-                    "package": "vllm",
-                    "version": "0.28.0",
-                    "python": "3.12",
-                    "torch": "2.13.0+cu130",
-                    "cuda": "13.0",
-                    "transformers": "5.15.1",
-                }
-            ),
-        }
+        ) and (
+            set(service) == {"base_url", "max_model_len", "server"}
+            and service["base_url"] == "http://127.0.0.1:18000"
+            and _server_matches(service["server"], value["model_id"], value["model_revision"], protocol)
+        )
     except (KeyError, TypeError, ValueError):
         return False
 
@@ -641,7 +644,7 @@ def same_material_runtime(first_lock, first_binding, second_lock, second_binding
         if not (
             first_service.get("api_protocol") == second_service.get("api_protocol")
             and first_service.get("api_protocol")
-            in {"codex-exec-luna/v1", "openai-chat-completions/v1"}
+            in _CONTEXT_LENGTHS
             and (
                 first_service["max_model_len"] <= second_service["max_model_len"]
                 or (

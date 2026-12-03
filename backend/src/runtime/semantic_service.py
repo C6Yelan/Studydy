@@ -16,6 +16,8 @@ from urllib.parse import urlsplit
 import httpx
 
 from content_identity import canonical_bytes
+from . import astra_test
+from .text_budget import estimate_o200k_tokens, estimate_prompt_tokens
 
 
 _request_slots = ContextVar("podcast_request_slots", default=None)
@@ -215,6 +217,17 @@ def _service(lock: Any) -> dict[str, Any]:
     try:
         service = lock["semantic_service"]
         origin = _origin(service["base_url"])
+        if service["api_protocol"] == astra_test.PROTOCOL or service["model_id"] == astra_test.MODEL:
+            from .material_runtime import _validate_semantic_contract
+
+            # 工作保存自己的 lock；關閉開關後，舊工作的 lock 不能重新啟用外送。
+            if lock["python"] != "3.12" or os.environ.get("STUDYDY_TEXT_TEST_PROVIDER") != astra_test.SWITCH:
+                raise SemanticServiceError("SEMANTIC_SERVICE_CONFIG_INVALID")
+            try:
+                _validate_semantic_contract(service)
+            except ValueError:
+                raise SemanticServiceError("SEMANTIC_SERVICE_CONFIG_INVALID") from None
+            return service
         if (
             lock["python"] != "3.12"
             or service["api_protocol"] != "openai-chat-completions/v1"
@@ -226,7 +239,7 @@ def _service(lock: Any) -> dict[str, Any]:
             or service["max_model_len"] not in (32768, 65536)
             or service["max_num_seqs"] != 1
             or service["authentication"] != "environment-bearer:VLLM_API_KEY"
-            or service["server"]["python"] != "3.12"
+            or (service["server"]["package"] != "llama.cpp" and service["server"]["python"] != "3.12")
         ):
             raise SemanticServiceError("SEMANTIC_SERVICE_CONFIG_INVALID")
         # 位址是部署設定；不改寫已保存的 lock／binding 或其內容 hash。
@@ -236,12 +249,46 @@ def _service(lock: Any) -> dict[str, Any]:
         raise SemanticServiceError("SEMANTIC_SERVICE_CONFIG_INVALID") from None
 
 
+def _count_request(service, messages, chat_template_kwargs):
+    payload = {"model": service["model_id"], "messages": messages}
+    if chat_template_kwargs is not None:
+        payload["chat_template_kwargs"] = chat_template_kwargs
+    if service["server"]["package"] == "llama.cpp":
+        return CHAT_PATH + "/input_tokens", payload
+    payload.setdefault("chat_template_kwargs", {"enable_thinking": True})
+    payload.update(add_generation_prompt=True, add_special_tokens=False)
+    return TOKENIZE_PATH, payload
+
+
+def _read_count(service, body, error_code):
+    llama = service["server"]["package"] == "llama.cpp"
+    key = "input_tokens" if llama else "count"
+    if (
+        not isinstance(body, dict)
+        or type(body.get(key)) is not int
+        or body[key] < 1
+        or (not llama and body.get("max_model_len") != service["max_model_len"])
+    ):
+        raise SemanticServiceError(error_code)
+    return body[key]
+
+
 def preflight_semantic_service(
     runtime_lock: dict[str, Any], *, client: httpx.Client | None = None
 ) -> None:
-    """核對 vLLM 版本、模型及 runtime lock 的 tokenizer 容量。"""
+    """核對模型服務身分、實際上下文容量與計數端點。"""
 
     service = _service(runtime_lock)
+    if service["api_protocol"] == astra_test.PROTOCOL:
+        from .provider_http import provider
+
+        try:
+            result = provider("/health", {})
+        except Exception:
+            raise SemanticServiceError("SEMANTIC_SERVICE_UNAVAILABLE") from None
+        if not isinstance(result, dict) or result.get("model") != service["model_id"]:
+            raise SemanticServiceError("SEMANTIC_SERVICE_IDENTITY_MISMATCH")
+        return
     owned = client is None
     http = semantic_client() if client is None else client
     try:
@@ -249,21 +296,19 @@ def preflight_semantic_service(
         health = _wait_for_service(lambda: http.get(
             f"{service['base_url']}/health", timeout=PREFLIGHT_TIMEOUT_SECONDS
         ))
+        llama = service["server"]["package"] == "llama.cpp"
+        version_path = "/props" if llama else "/version"
         version = http.get(
-            f"{service['base_url']}/version", timeout=PREFLIGHT_TIMEOUT_SECONDS
+            f"{service['base_url']}{version_path}", timeout=PREFLIGHT_TIMEOUT_SECONDS
         )
         models = http.get(
             f"{service['base_url']}/v1/models", timeout=PREFLIGHT_TIMEOUT_SECONDS
         )
+        path, payload = _count_request(
+            service, [{"role": "user", "content": "ready"}], {"enable_thinking": True}
+        )
         tokenized = http.post(
-            f"{service['base_url']}{TOKENIZE_PATH}",
-            json={
-                "model": service["model_id"],
-                "messages": [{"role": "user", "content": "ready"}],
-                "add_generation_prompt": True,
-                "add_special_tokens": False,
-                "chat_template_kwargs": {"enable_thinking": True},
-            },
+            f"{service['base_url']}{path}", json=payload,
             timeout=PREFLIGHT_TIMEOUT_SECONDS,
         )
         for response in (health, version, models, tokenized):
@@ -279,27 +324,32 @@ def preflight_semantic_service(
         if owned:
             http.close()
     served = model_body.get("data") if isinstance(model_body, dict) else None
-    model = next(
-        (
-            item
-            for item in served or []
-            if isinstance(item, dict) and item.get("id") == service["model_id"]
-        ),
-        None,
-    )
+    mismatch = "SEMANTIC_SERVICE_IDENTITY_MISMATCH"
     if (
-        not isinstance(version_body, dict)
-        or version_body.get("version") != service["server"]["version"]
-        or not isinstance(served, list)
-        or len(served) != 1
-        or model is None
-        or model.get("max_model_len") != service["max_model_len"]
-        or not isinstance(token_body, dict)
-        or type(token_body.get("count")) is not int
-        or token_body["count"] < 1
-        or token_body.get("max_model_len") != service["max_model_len"]
+        not isinstance(served, list) or len(served) != 1
+        or not isinstance(served[0], dict) or served[0].get("id") != service["model_id"]
+        or not isinstance(version_body, dict)
     ):
-        raise SemanticServiceError("SEMANTIC_SERVICE_IDENTITY_MISMATCH")
+        raise SemanticServiceError(mismatch)
+    if llama:
+        settings = version_body.get("default_generation_settings")
+        build = version_body.get("build_info")
+        model_path = version_body.get("model_path")
+        if (
+            not isinstance(build, str) or build.partition("-")[0] != service["server"]["version"]
+            or not isinstance(settings, dict) or settings.get("n_ctx") != service["max_model_len"]
+            or type(version_body.get("total_slots")) is not int
+            or version_body["total_slots"] != service["max_num_seqs"]
+            or not isinstance(model_path, str)
+            or model_path.rsplit("/", 1)[-1] != service["server"]["gguf_filename"]
+        ):
+            raise SemanticServiceError(mismatch)
+    elif (
+        version_body.get("version") != service["server"]["version"]
+        or served[0].get("max_model_len") != service["max_model_len"]
+    ):
+        raise SemanticServiceError(mismatch)
+    _read_count(service, token_body, mismatch)
 
 
 def _unique_object(pairs: list[tuple[str, Any]]) -> dict[str, Any]:
@@ -331,33 +381,12 @@ def _token_count(
     chat_template_kwargs: dict[str, Any] | None = None,
     cancellation_check: Callable[[], None] | None = None,
 ) -> int:
+    path, payload = _count_request(service, messages, chat_template_kwargs)
     response = _post(
-        client,
-        f"{service['base_url']}{TOKENIZE_PATH}",
-        json={
-            "model": service["model_id"],
-            "messages": messages,
-            "add_generation_prompt": True,
-            "add_special_tokens": False,
-            "chat_template_kwargs": {"enable_thinking": True},
-            **(
-                {"chat_template_kwargs": chat_template_kwargs}
-                if chat_template_kwargs is not None
-                else {}
-            ),
-        },
-        cancellation_check=cancellation_check,
+        client, f"{service['base_url']}{path}", json=payload, cancellation_check=cancellation_check
     )
     response.raise_for_status()
-    body = response.json()
-    if (
-        not isinstance(body, dict)
-        or type(body.get("count")) is not int
-        or body["count"] < 1
-        or body.get("max_model_len") != service["max_model_len"]
-    ):
-        raise SemanticServiceError("SEMANTIC_RESPONSE_INVALID")
-    return body["count"]
+    return _read_count(service, response.json(), "SEMANTIC_RESPONSE_INVALID")
 
 
 # 失控輸出的特徵：同一個詞相鄰重複三次以上（「分布分布分布」「matching matching matching」）。
@@ -458,23 +487,73 @@ def _request_semantics_once(
             or not isinstance(response_schema, dict)
         ):
             raise SemanticServiceError("SEMANTIC_SERVICE_CONFIG_INVALID")
-        messages = _messages(prompt, request)
-        generation = deepcopy(task_lock[prefix + "generation"])
-        input_tokens = _token_count(
-            client,
-            service,
-            messages,
-            generation.get("chat_template_kwargs"),
-            cancellation_check,
-        )
+        astra = service["api_protocol"] == astra_test.PROTOCOL
+        if astra:
+            if cancellation_check:
+                cancellation_check()
+            input_tokens = estimate_prompt_tokens(prompt, request)
+        else:
+            messages = _messages(prompt, request)
+            generation = deepcopy(task_lock[prefix + "generation"])
+            input_tokens = _token_count(
+                client, service, messages, generation.get("chat_template_kwargs"), cancellation_check
+            )
         max_tokens = _output_budget(
             task, min(max_tokens, read_cap or max_tokens), input_tokens, service["max_model_len"]
         )
         if max_tokens_cap is not None:
             max_tokens = min(max_tokens, max_tokens_cap)
-        diagnostic.update(input_tokens=input_tokens, max_tokens=max_tokens)
+        diagnostic["input_tokens"] = input_tokens
+        if not astra:
+            diagnostic["max_tokens"] = max_tokens
         if before_request is not None:
             before_request()
+        if astra:
+            from . import model_calls
+
+            try:
+                from .generation_jobs import provider_job
+                from .provider_http import _host as provider
+
+                with provider_job(cancellation_check or (lambda: None)) as job:
+                    result = provider(
+                        "/semantics",
+                        {
+                            **job,
+                            **({"tags": tags} if tags is not None else {}),
+                            "task": task,
+                            "prompt": prompt,
+                            "request": request,
+                            "schema": response_schema,
+                        },
+                    )
+            except Exception as error:
+                if cancellation_check:
+                    cancellation_check()
+                code = (
+                    "SEMANTIC_SERVICE_TIMEOUT" if str(error) == "CODEX_GENERATION_TIMEOUT"
+                    else "SEMANTIC_RESPONSE_INVALID" if str(error) == "CODEX_RESPONSE_INVALID"
+                    else "SEMANTIC_SERVICE_UNAVAILABLE" if str(error) in {
+                        "VOICE_PROVIDER_UNAVAILABLE", "GENERATION_PROVIDER_UNAVAILABLE"
+                    } or isinstance(error, (ConnectionError, TimeoutError, OSError))
+                    else "SEMANTIC_GENERATION_FAILED"
+                )
+                raise SemanticServiceError(code) from None
+            if cancellation_check:
+                cancellation_check()
+            diagnostic["candidate"] = deepcopy(result)
+            reason = None
+            if not isinstance(result, dict):
+                reason = "SEMANTIC_RESPONSE_INVALID"
+            elif estimate_o200k_tokens(json.dumps(result, ensure_ascii=False)) > max_tokens:
+                reason = "SEMANTIC_OUTPUT_TOO_LARGE"
+            if reason:
+                model_calls.capture(result, call_tags=tags, request_metadata={
+                    key: value for key, value in diagnostic.items() if key != "candidate"
+                })
+                model_calls.rejected(reason, candidate=result, call_tags=tags)
+                raise SemanticServiceError(reason)
+            return result
         response = _post(
             client,
             f"{service['base_url']}{CHAT_PATH}",
@@ -586,6 +665,7 @@ def material_request_fits(
 ) -> bool:
     """以模型服務 tokenizer 計算分批容量；不截斷單一來源區塊。"""
 
+    service = _service(runtime_lock)
     task = runtime_lock["material_semantics"]
     if task["bundle_policy"] == "independent-evidence-blocks/v1":
         from knowledge_map.independent_blocks import request_view
@@ -594,26 +674,29 @@ def material_request_fits(
         fixed = {**request, "sections": [], "source_pages": []}
         if cancellation_check:
             cancellation_check()
-        service = _service(runtime_lock)
-        try:
-            count = _token_count(
-                client,
-                service,
-                _messages(task["prompt"], request),
-                task["generation"]["chat_template_kwargs"],
-                cancellation_check,
-            )
-            base_count = _token_count(
-                client,
-                service,
-                _messages(task["prompt"], fixed),
-                task["generation"]["chat_template_kwargs"],
-                cancellation_check,
-            )
-        except httpx.TimeoutException:
-            raise SemanticServiceError("SEMANTIC_SERVICE_TIMEOUT") from None
-        except (httpx.HTTPError, UnicodeError, ValueError):
-            raise SemanticServiceError("SEMANTIC_SERVICE_UNAVAILABLE") from None
+        if service["api_protocol"] == astra_test.PROTOCOL:
+            count = estimate_prompt_tokens(task["prompt"], request)
+            base_count = estimate_prompt_tokens(task["prompt"], fixed)
+        else:
+            try:
+                count = _token_count(
+                    client,
+                    service,
+                    _messages(task["prompt"], request),
+                    task["generation"]["chat_template_kwargs"],
+                    cancellation_check,
+                )
+                base_count = _token_count(
+                    client,
+                    service,
+                    _messages(task["prompt"], fixed),
+                    task["generation"]["chat_template_kwargs"],
+                    cancellation_check,
+                )
+            except httpx.TimeoutException:
+                raise SemanticServiceError("SEMANTIC_SERVICE_TIMEOUT") from None
+            except (httpx.HTTPError, UnicodeError, ValueError):
+                raise SemanticServiceError("SEMANTIC_SERVICE_UNAVAILABLE") from None
         context_limit = service["max_model_len"]
         single = sum(len(section["evidence"]) for section in request["sections"]) == 1
         # 不截斷單一 Evidence；保留完整輸出預算及包裝餘裕。
@@ -623,8 +706,32 @@ def material_request_fits(
         return (
             single or count - base_count <= task["max_new_input_tokens"]
         ) and count + reserve + 4096 <= context_limit
-    service = _service(runtime_lock)
-    task = runtime_lock["material_semantics"]
+    if service["api_protocol"] == astra_test.PROTOCOL:
+        if cancellation_check:
+            cancellation_check()
+        fresh = {**request, "existing_concepts": []}
+        count = estimate_prompt_tokens(task["prompt"], request)
+        fresh_count = (
+            estimate_prompt_tokens(task["prompt"], fresh)
+            if request.get("existing_concepts")
+            else count
+        )
+        if count - fresh_count > MAX_MATERIAL_CATALOG_TOKENS:
+            return False
+        try:
+            _output_budget(
+                "material_semantics",
+                task["max_tokens"],
+                count,
+                service["max_model_len"],
+            )
+        except SemanticServiceError:
+            return False
+        return (
+            sum(len(s["evidence"]) for s in request["sections"]) == 1
+            or len(json.dumps(fresh, ensure_ascii=False)) <= 6000
+        )
+
     try:
         count = _token_count(
             client,
@@ -664,7 +771,7 @@ def material_request_fits(
     return new_count <= task["max_new_input_tokens"]
 
 
-def generate(prompt, schema, *, request=None, cancellation_check=None, cancelled=None):
+def generate(prompt, schema, *, request=None, cancellation_check=None, cancelled=None, tags=None):
     """共用具來源核對的文字任務，沿用模型設定、輸出預算與取消邊界。"""
     from .local_ai_config import configured_lock
     from . import podcast_process
@@ -687,7 +794,7 @@ def generate(prompt, schema, *, request=None, cancellation_check=None, cancelled
         result = request_semantics(
             client, runtime_lock=lock, task="material_review",
             request=request or {}, response_schema=schema, cancellation_check=check,
-            diagnostics=diagnostics,
+            diagnostics=diagnostics, tags=tags,
         )
     return result
 
@@ -695,4 +802,8 @@ def generate(prompt, schema, *, request=None, cancellation_check=None, cancelled
 def text_model_label():
     from .local_ai_config import configured_lock
 
-    return f"vllm:{configured_lock()['semantic_service']['model_id']}"
+    service = configured_lock()["semantic_service"]
+    if service["api_protocol"] == astra_test.PROTOCOL:
+        return f"codex-cli/{astra_test.MODEL}"
+    engine = "llama.cpp" if service["server"]["package"] == "llama.cpp" else "vllm"
+    return f"{engine}:{service['model_id']}"
