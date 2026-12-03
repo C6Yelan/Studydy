@@ -32,6 +32,7 @@ chmod 600 .env
 | STUDYDY_UID／STUDYDY_GID | 主機資料管理者與 bridge／tunnel／下載工具身分，預設 1000；GID 維持 1000 |
 | STUDYDY_BACKEND_UID | 後端與 OCR 子程序的專用 UID，預設 20001 |
 | POSTGRES_DB／POSTGRES_USER／POSTGRES_PASSWORD | 本部署資料庫與認證 |
+| STUDYDY_TEXT_TEST_PROVIDER | 測試站設為 `codex-exec-astra` 時，由主機 Codex 產生文字。未設定或其他值沿用 runtime lock |
 | STUDYDY_SEMANTIC_BASE_URL | 模型 origin，不含 /v1、帳密、query 或 fragment |
 | VLLM_API_KEY | 選用模型 Bearer token；空值不送 Authorization |
 | STUDYDY_MATERIAL_WORKERS | 教材處理執行緒數，正整數，預設 1 |
@@ -141,11 +142,11 @@ docker compose exec backend /app/backend/.venv/bin/python -m runtime.local_runti
 
 ## 本機 Podcast provider
 
-模型診斷由 backend 的 `model_calls` 統一管理，依功能、教材、使用者、工作與嘗試歸屬。只有工作最終失敗才將候選與原因寫入 artifact root 的私人 `failures/`，保留 30 天；教材保存既有 archive 參照。成功與取消清除暫存候選，不提供逐次成功呼叫報表。
+模型診斷由 backend 的 `model_calls` 統一管理，依功能、教材、使用者、工作與嘗試歸屬。只有工作最終失敗才將候選與原因寫入 artifact root 的私人 `failures/`，保留 30 天；教材保存既有 archive 參照。成功與取消清除暫存候選。測試站 Astra 另有逐次呼叫紀錄，見下方模型切換說明。
 
 Podcast 使用獨立 worker，避免語音生成佔用教材分析／題組排程。帳號內保存固定版本的選材、逐字稿與分集音訊；provider 交回的 24 kHz PCM WAV 由 backend 無損壓成 FLAC（WAV 標頭以 `riff` foreign metadata 保存，可逐位元還原）後存入私人 artifact store，分集 `audio.sha256` 仍是該 WAV 的雜湊。建立後自動生成，選擇單人解說或雙人對談，以及是否同時生成影片（預設不勾），分集保留全部所選重點，每集講稿須由正文段落引用並講解該集全部重點（逐段核對判定），內容較多自動拆集。失敗可接續已保存進度；取消會刪除整份 Podcast。分集沿用所選概念順序，在每集最多 32 個 claim／2,400 來源字元的硬容量內，優先保留完整概念及既有 Relation／Evidence 的連續性，再考慮集數和容量平衡；不重排或刪減來源。單一 claim 超過容量時明確拒絕，不截斷它。
 
-講稿、核對與分鏡由 backend 經 `semantic_service` 依 runtime lock 呼叫文字模型：透過 model-bridge 呼叫 lock 的 Gemma（vLLM），與教材分析共用語意入口。新稿為 `podcast-script/v2`：`segments` 是 teaching beats，一個 beat 可整合多個相關 claim，同 claim 也可跨 beat 延續。模型每句只輸出 `speaker`、`text` 與 `source_indices`；程式核對編號範圍，依重點帶入該 claim 全部的 `evidence_ids`，保存的 turn 文字 parts 引用 episode 的 `source_index` 與所屬 `evidence_ids`，朗讀 `text` 由 parts 串接並核對一致；不能以 claim ID 合併不同來源位置。全部來源須由正文段落引用並經逐段核對判定已講解，KS／claims／Evidence 仍是 canonical authority。頁面 context 只補原引用的表格標題或主語，不能加入 claim 外的知識。
+講稿、核對與分鏡由 backend 經 `semantic_service` 依 runtime lock 呼叫文字模型，與教材分析共用同一個切換設定。新稿為 `podcast-script/v2`：`segments` 是 teaching beats，一個 beat 可整合多個相關 claim，同 claim 也可跨 beat 延續。模型每句只輸出 `speaker`、`text` 與 `source_indices`；程式核對編號範圍，依重點帶入該 claim 全部的 `evidence_ids`，保存的 turn 文字 parts 引用 episode 的 `source_index` 與所屬 `evidence_ids`，朗讀 `text` 由 parts 串接並核對一致；不能以 claim ID 合併不同來源位置。全部來源須由正文段落引用並經逐段核對判定已講解，KS／claims／Evidence 仍是 canonical authority。頁面 context 只補原引用的表格標題或主語，不能加入 claim 外的知識。
 
 新稿依來源內容量使用同一套整集字數與 beat 上限；雙人只增加交接所需的 turn 空間，不額外放大字數。英文依詞而非逐字母估量，同一長段被多個 claim 引用時不重複增加預算；這只影響容量，全部來源仍須由正文段落講解。篇幅容量包含具體推演、例子與自然問答，不再以接近來源摘要的長度壓縮講解。生成提示提供完整教學的參考字數／時長，驗收不以湊滿字數為準，上限也不是最低篇幅。新稿保存前由 backend 再檢查統一預算，已保存的 v2／legacy 講稿不重新套用。建立 API 不再接收 `mode`，列表與詳情也不回傳 Quick／Full；DB 的舊欄位只保留歷史資料，新建固定儲存值，不參與生成或審查決策，沒有資料搬移或重製既有產物。
 
@@ -190,7 +191,15 @@ systemctl --user restart studydy-podcast.service
 
 ## 模型可用性與語音問答
 
-文字生成僅使用 runtime lock 指定的 Gemma；GPU 主機離線時 AI 生成不可用，登入、閱讀已存內容及作答仍可使用。已保存內容的模型身分、來源、快照與 hash 保持不變；舊模型工作不得冒用新模型身分續送。
+正式站和未開啟 Astra 的測試站使用 runtime lock 指定的 Gemma。Gemma 主機離線時，仍可登入、閱讀已存內容與作答。舊 Luna 快照可供讀取。
+
+測試站（4183）可將新工作的文字請求送往 OpenAI 的 `gpt-6.2-astra`，推理強度固定為 medium。使用前先確認可外送本次教材。切換步驟如下。
+
+1. 先等測試站 pending／running 的教材與題組工作清空。進行中切換 lock 可能使工作以 `MATERIAL_CONFIGURATION_INVALID` 失敗。
+2. 啟用時，測試站 `.env` 設定 `STUDYDY_TEXT_TEST_PROVIDER=codex-exec-astra`，provider URL 指向 `http://host.docker.internal:18011`，token 使用測試站專屬服務的值。啟動測試 provider 後，用 `docker compose -p studydy-pc-test -f compose.yaml -f compose.pc-test.yaml up -d --build backend` 重建測試站後端。後端以經認證的 POST `/health` 核對模型身分。
+3. 回到 Gemma 時，等工作清空，移除開關或清空它的值，再用同一個 Compose 指令套用。測試站依掛載的 lock 向第二台電腦的 llama.cpp 送出文字請求。若停用測試 provider 服務，指向它的語音工作也會停用。
+
+測試站的私人呼叫紀錄預設在 `main-test/data/podcast/codex-calls.jsonl`。每個 `started` 算一次呼叫，`finished` 記該次 CLI 結果。`work_finished` 以同一組 tags 記後端工作終態，可對回該工作的每次嘗試。新建主題尚未產生教材時，`material_id` 為 null。失敗的 CLI 嘗試另有同目錄的 `codex-failure-<call_id>.json`，內含原始請求和回應。
 
 
 語音問答共用 Podcast 的 CosyVoice TTS；本機 STT 使用 faster-whisper large-v3-turbo（CPU int8）。provider.env 以 `STUDYDY_STT_PYTHON`、`STUDYDY_STT_MODEL_DIR` 指定獨立環境與模型；錄音在 worker 處理後清除；回答音訊保存在資料庫，經需登入的問答音訊端點讀取。問答與研究各有獨立 worker；TTS、STT／對齊依 provider 的鎖排程，取消須傳至在途子程序，失敗如實回報。

@@ -11,7 +11,7 @@ from socket import SHUT_RDWR
 from threading import Lock
 from urllib.error import HTTPError
 from urllib.parse import urlsplit
-from urllib.request import Request
+from urllib.request import Request, urlopen
 
 from .errors import SourceError
 
@@ -110,6 +110,13 @@ def provider_request(path, body, *, unavailable):
     token = os.environ.get("STUDYDY_PODCAST_PROVIDER_TOKEN", "")
     if not base or not token:
         raise unavailable
+    if path == "/semantics":
+        from . import model_calls
+
+        call_tags = body.get("tags") or model_calls.tags()
+        if call_tags is not None:
+            body = {**body, "tags": call_tags}
+            model_calls.sent(call_tags)
     return Request(
         base + path,
         data=json.dumps(body, ensure_ascii=False).encode(),
@@ -129,7 +136,7 @@ def provider_error_code(error):
 
 
 def provider(path, body, *, timings=None):
-    """文字任務使用 Gemma；語音與媒體交本機 provider。"""
+    """文字任務使用目前 lock 的模型；語音與媒體交本機 provider。"""
     if path == "/scene-check":
         from .podcast_script_generation import object_schema
         from .semantic_service import generate, text_model_label
@@ -146,17 +153,21 @@ def provider(path, body, *, timings=None):
     if path == "/semantics":
         from .semantic_service import generate
 
-        return generate(body["prompt"], body["schema"], request=body["request"])
+        return generate(body["prompt"], body["schema"], request=body["request"], tags=body.get("tags"))
     return _host(path, body, timings=timings)
 
 
 def _host(path, body, *, timings=None):
-    """本機語音與媒體 provider 的 HTTP 呼叫。"""
+    """本機 provider 的 HTTP 呼叫。"""
     request = provider_request(
         path, body, unavailable=SourceError("VOICE_PROVIDER_UNAVAILABLE")
     )
     try:
-        with generation_response(request) as response:
+        with (
+            urlopen(request, timeout=5)
+            if path in {"/health", "/jobs/codex-result"}
+            else generation_response(request)
+        ) as response:
             data = response.read(20 * 1024 * 1024 + 1)
             if timings is not None:
                 try:
@@ -173,6 +184,9 @@ def _host(path, body, *, timings=None):
             "VOICE_TRANSCRIPT_INVALID",
             "PODCAST_AUDIO_INVALID",
             "SCENE_ALIGNMENT_FAILED",
+            "CODEX_GENERATION_FAILED",
+            "CODEX_GENERATION_TIMEOUT",
+            "CODEX_RESPONSE_INVALID",
         }:
             raise SourceError(code) from None
         raise SourceError(

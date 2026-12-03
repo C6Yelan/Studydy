@@ -35,6 +35,7 @@ class Work:
     children: list = field(default_factory=list)
     candidates: list = field(default_factory=list)
     reasons: list = field(default_factory=list)
+    notified_tags: dict = field(default_factory=dict)
     lock: Lock = field(default_factory=Lock)
     outcome: str | None = None
     reason: str | None = None
@@ -62,6 +63,7 @@ def start(feature, work_id, attempt_id, material_id, learner_id, *,
             if previous is not None:
                 work.candidates = previous.candidates
                 work.reasons = previous.reasons
+                work.notified_tags = previous.notified_tags
                 work.lock = previous.lock
             _pending[_key(work.tags)] = work
     if defer_to_parent:
@@ -87,6 +89,13 @@ def tags(*, feature=None, stage=None):
     if stage is not None:
         value["stage"] = stage
     return value
+
+
+def sent(value):
+    work = _current.get()
+    if work is not None and value is not None:
+        with work.lock:
+            work.notified_tags[tuple(sorted(value.items()))] = value
 
 
 def capture(candidate, *, call_tags=None, request_metadata=None):
@@ -197,6 +206,19 @@ def _finalize(work):
             except (OSError, TypeError, ValueError):
                 _logger.warning("MODEL_FAILURE_RECORD_FAILED")
         archive_candidates = list(work.candidates) if work.archive is not None and work.outcome == "failed" else []
+        if work.notified_tags:
+            from .provider_http import provider
+
+            for value in work.notified_tags.values():
+                try:
+                    provider("/jobs/codex-result", {
+                        "tags": value,
+                        "outcome": work.outcome,
+                        "reason": work.reason,
+                    })
+                except Exception:
+                    # 終態已提交，不回滾產品結果；診斷失敗必須如實回報，不能宣稱保存成功。
+                    _logger.warning("MODEL_RESULT_NOTIFICATION_FAILED")
         if archive_candidates:
             try:
                 if work.archive_writer is None:

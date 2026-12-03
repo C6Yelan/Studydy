@@ -1,0 +1,23 @@
+[Unit]
+Description=Studydy test site text and Podcast provider
+After=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=/home/jerry/project/Studydy/main-test
+EnvironmentFile=/home/jerry/project/Studydy/main-test/data/podcast/provider.env
+Environment=TMPDIR=/home/jerry/project/Studydy/main-test/data/podcast/tmp
+Environment=PYTHONDONTWRITEBYTECODE=1
+ReadOnlyPaths=/home/jerry/project/Studydy/main
+ExecStartPre=/usr/bin/mkdir -p /home/jerry/project/Studydy/main-test/data/podcast/tmp
+ExecStart=/home/jerry/project/Studydy/main/data/podcast/runtime/bin/python /home/jerry/project/Studydy/main-test/ops/podcast/provider.py
+Restart=on-failure
+RestartSec=5
+KillMode=control-group
+TimeoutStopSec=10
+UMask=0077
+StandardOutput=null
+StandardError=null
+
+[Install]
+WantedBy=default.target
