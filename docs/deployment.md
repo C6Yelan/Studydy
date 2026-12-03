@@ -38,6 +38,12 @@ bundle 只包含需要的 `backend/src`、`ops` 與 `local_ai/runtime-lock.json`
 可從使用者當次核准的 branch／完整 SHA 直接部署到同一個 studydy.net；不另建 dev domain。
 部署 SHA 以本次實際建置的 commit 為準，不假設一定等於最新 main，也不以 branch 名取代 SHA。
 
+只有測試站使用 Astra。為了和正式版同時運行，測試站使用獨立網域 `test.studydy.net` 和專用 tunnel。公開網址關閉註冊。後端只接受 `https://test.studydy.net` 這一個來源，本機瀏覽器（`http://127.0.0.1:4183`）無法登入或寫入，請一律經由 test.studydy.net 使用。建立新帳號時，使用 curl 對 `http://127.0.0.1:4183/v1/accounts` 發送 POST 請求，並帶上 `Origin: https://test.studydy.net` 標頭。在測試站 checkout 執行：
+
+```bash
+docker compose -p studydy-pc-test -f compose.yaml -f compose.pc-test.yaml -f compose.tunnel.yaml -f compose.pc-test-tunnel.yaml --profile tunnel up -d --build
+```
+
 進入已核准的正式 checkout 根目錄，取得 rebuild 授權後執行：
 
 ```bash

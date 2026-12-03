@@ -1,0 +1,4 @@
+services:
+  backend:
+    environment:
+      STUDYDY_PUBLIC_ORIGIN: https://test.studydy.net
