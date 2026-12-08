@@ -661,8 +661,6 @@ def test_outline_numbers_chapters_and_sections_from_headings():
     paragraphs=[section(0,2),section(1,2),section(2,1),*[section(i,1) for i in range(3,12)],section(12,2)]
     numbers=[o['number'] for o in nc.outline(paragraphs)]
     assert numbers[:4]==['一、','1.1','二、','三、'] and numbers[-2:]==['十一、','11.1']
-    assert nc.numbered_heading(nc.outline(paragraphs)[1])=='1.1 標題1'
-    assert nc.outline([{'id':'0','heading':'舊','text':'舊版段落','table':None,'formula':None}])==[]
 
 
 

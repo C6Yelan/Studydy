@@ -83,10 +83,10 @@ def install(app, settings):
         view['knowledge_structure_revision'] = view['content_revision']
         from .. import note_anchors
         highlights = note_highlights.listing(learner, material_id, revision, kind, dsn=settings.dsn, view=view)
-        marked = note_marks.apply(note_anchors.targets(view['paragraphs'], view.get('sections', [])), highlights)
+        marked = note_marks.apply(note_anchors.targets(view['paragraphs'], view['sections']), highlights)
         view['paragraphs'] = [p for p in marked if p.get('target_type') != 'section']
         headings = {p['id']: p['heading'] for p in marked if p.get('target_type') == 'section'}
-        view['sections'] = [{**s, 'heading': headings['section:' + s['section_id']]} for s in view.get('sections', [])]
+        view['sections'] = [{**s, 'heading': headings['section:' + s['section_id']]} for s in view['sections']]
         from ..storage.database import database_session
         with database_session(settings.dsn) as db:
             view['material_name'] = material_name(db, learner, material_id)

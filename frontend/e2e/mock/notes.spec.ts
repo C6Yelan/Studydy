@@ -10,7 +10,11 @@ function notes(kind: NoteKind = "summary"): MaterialNotesView {
   const source = { claim_ids: [c.claims[0].claim_id], evidence_ids: [c.claims[0].evidence[0].evidence_id], concepts: [{ concept_id: c.concept_id, label: c.label }], evidence: c.claims[0].evidence };
   return { schema: "material-notes/v3", material_id: materialId, run_id: runId, knowledge_structure_revision: structureRevision,
     kind, status: "ready", generation: 1, source_status: { processing: "succeeded", quality: "accepted", decision: "retain", reason_codes: [] }, source_resolver: `/v1/materials/${materialId}/knowledge-structures/${structureRevision}/evidence`, error_code: null,
-    progress: null, sections: [], unorganized_concepts: [], annotations: [], content_revision: structureRevision, content_generation: 1,
+    progress: null, sections: [
+      { section_id: "chapter", heading: "一、堆疊的順序", level: 1, parent_id: null, paragraph_ids: ["0"],
+        outline: [{ section_id: "size", heading: "1.1 堆疊大小", level: 2 }] },
+      { section_id: "size", heading: "1.1 堆疊大小", level: 2, parent_id: "chapter", paragraph_ids: ["1"], outline: [] },
+    ], unorganized_concepts: [], annotations: [], content_revision: structureRevision, content_generation: 1,
     update_available: false, updating: false, started_at: null, updated_at: null,
     outline: [{ paragraph_id: "0", level: 1, number: "一、", heading: "堆疊的順序" }, { paragraph_id: "1", level: 2, number: "1.1", heading: "堆疊大小" }],
     paragraphs: [
@@ -24,10 +28,12 @@ function notes(kind: NoteKind = "summary"): MaterialNotesView {
         { type: "callout", style: "reminder", title: null, items: [{ text: "空堆疊不能再取出", children: [] }] }] }] };
 }
 
-function legacyParagraph(view: MaterialNotesView) {
-  const { blocks: _blocks, level: _level, ...rest } = view.paragraphs[0] as Extract<MaterialNotesView["paragraphs"][number], { blocks: unknown }>;
-  return { ...rest, heading: "先前的段落", text: "舊版段落正文。", formula: "大小 = 推入次數 − 取出次數",
-    table: { headers: ["操作", "順序"], rows: [["推入", "加入頂端"]] } };
+function previousParagraph(view: MaterialNotesView): MaterialNotesView["paragraphs"][number] {
+  return { ...view.paragraphs[0], heading: "先前的段落", blocks: [
+    { type: "text", text: "先前的段落正文。" },
+    { type: "formula", latex: formula },
+    { type: "table", caption: null, headers: ["操作", "順序"], rows: [["推入", "加入頂端"]] },
+  ] };
 }
 
 test("paragraphs without a short heading retain content and sources under their source chapter", async ({ page }) => {
@@ -89,7 +95,7 @@ test("source chapters preserve three levels, chapter outlines and missing concep
 async function setup(page: Parameters<typeof mockKnowledgeMapApi>[0], initial = notes()) {
   await mockKnowledgeMapApi(page);
   let summary = initial;
-  let full: MaterialNotesView = { ...notes("full"), status: "not_generated", generation: 0, paragraphs: [], outline: [], content_revision: null, content_generation: null };
+  let full: MaterialNotesView = { ...notes("full"), status: "not_generated", generation: 0, paragraphs: [], sections: [], outline: [], content_revision: null, content_generation: null };
   const writes: string[] = [];
   let highlights: NoteHighlight[] = [];
   await page.route("**/notes/**", route => {
@@ -166,7 +172,7 @@ test("full notes require a click and failed regeneration keeps content and previ
   initial.status = "failed"; initial.error_code = "NOTE_REFERENCE_INVALID";
   initial.source_status.quality = "needs_review";
   initial.annotations = [{ annotation_id: "55555555-5555-4555-8555-555555555555", anchor: "previous-anchor", body: "保留當時想法",
-    original_revision: structureRevision, original_paragraph: legacyParagraph(initial), paragraph_id: null, updated_at: "2026-10-25T01:00:00Z" }];
+    original_revision: structureRevision, original_paragraph: previousParagraph(initial), paragraph_id: null, updated_at: "2026-10-25T01:00:00Z" }];
   const state = await setup(page, initial);
   await page.goto(`/materials/${materialId}/notes`);
   await expect(page.getByText(/來源引用未通過驗證/)).toBeVisible();
@@ -175,8 +181,8 @@ test("full notes require a click and failed regeneration keeps content and previ
   await expect(page.getByRole("heading", { name: "先前的註記" })).toBeVisible();
   await page.getByText("當時段落：先前的段落").click();
   await expect(page.getByRole("heading", { name: "先前的段落", exact: true })).toBeVisible();
-  await expect(page.getByText("舊版段落正文。", { exact: true })).toBeVisible();
-  await expect(page.getByText("大小 = 推入次數 − 取出次數", { exact: true })).toBeVisible();
+  await expect(page.getByText("先前的段落正文。", { exact: true })).toBeVisible();
+  await expect(page.locator(".note-previous .note-formula annotation")).toHaveText(formula);
   await expect(page.getByText("保留當時想法", { exact: true })).toBeVisible();
   await page.getByRole("button", { name: "完整筆記", exact: true }).click();
   await expect(page.getByRole("button", { name: "生成完整筆記", exact: true })).toBeVisible();
@@ -207,7 +213,7 @@ test("notes and annotation editor remain usable on narrow screens and keyboard",
 
 test("full notes show restored section progress and retain completed work on retry", async ({ page }) => {
   const state = await setup(page);
-  state.setFull({ ...notes("full"), status: "failed", generation: 0, paragraphs: [], outline: [], content_revision: null, content_generation: null, error_code: "NOTE_GENERATION_FAILED",
+  state.setFull({ ...notes("full"), status: "failed", generation: 0, paragraphs: [], sections: [], outline: [], content_revision: null, content_generation: null, error_code: "NOTE_GENERATION_FAILED",
     progress: { stage: "generating", completed_sections: 1, total_sections: 3, completed_parts: 2, total_parts: 6, current_section: "排序方法" } });
   await page.goto(`/materials/${materialId}/notes`);
   await page.getByRole("button", { name: "完整筆記", exact: true }).click();
@@ -266,7 +272,7 @@ test("structured notes show outline, numbered levels, nested bullets, tables, fo
   // KaTeX 的排版警告會出現在 console warning；其他 mock 未攔截的 API 404 與本案無關。
   page.on("console", m => { if (m.type() === "warning") errors.push(m.text()); });
   await page.goto(`/materials/${materialId}/notes`);
-  const outline = page.getByRole("navigation", { name: "章節大綱" });
+  const outline = page.getByRole("navigation", { name: "章節大綱", exact: true });
   await expect(outline.getByRole("button")).toHaveText(["一、堆疊的順序", "1.1 堆疊大小"]);
   await expect(page.getByRole("heading", { level: 2, name: "一、堆疊的順序" })).toBeVisible();
   await expect(page.getByRole("heading", { level: 3, name: "1.1 堆疊大小" })).toBeVisible();
@@ -280,7 +286,7 @@ test("structured notes show outline, numbered levels, nested bullets, tables, fo
   await expect(page.getByRole("complementary", { name: "案例研究" })).toContainText("案例研究：疊盤子");
   await expect(page.getByRole("complementary", { name: "重要提醒" })).toContainText("空堆疊不能再取出");
   await outline.getByRole("button", { name: "1.1 堆疊大小" }).click();
-  await expect(page.locator("#note-section-1")).toBeFocused();
+  await expect(page.locator("#note-section-size")).toBeFocused();
   expect(errors).toEqual([]);
 });
 
@@ -288,7 +294,6 @@ test("readable math remains visible in nested bullets and table cells alongside 
   const view = notes();
   const first = view.paragraphs[0];
   const second = view.paragraphs[1];
-  if (!("blocks" in first) || !("blocks" in second)) throw new Error("structured fixture required");
   first.blocks.push({ type: "bullets", items: [{ text: "平方根", children: [{ text: "√4 = 2" }] }] });
   second.blocks.push({ type: "table", caption: "近似值", headers: ["項目", "機率"], rows: [["甲", "≈ 0.5"]] });
   second.blocks.push({ type: "formula", latex: Array.from({ length: 24 }, (_, index) => `a_{${index}}`).join(" + ") });
@@ -373,7 +378,7 @@ test("updating notes retain readable content, real elapsed time and section prog
   await expect(page.getByRole("progressbar", { name: "已完成批次" })).toHaveAttribute("aria-valuenow", "2");
   await expect(page.getByText("已完成 2 / 10 批", { exact: true })).toBeVisible();
   const completed = notes();
-  completed.paragraphs[0].heading = "更新後的堆疊"; completed.outline[0].heading = "更新後的堆疊";
+  completed.paragraphs[0].heading = "更新後的堆疊"; completed.outline[0].heading = "更新後的堆疊"; completed.sections[0].heading = "一、更新後的堆疊";
   state.setSummary(completed);
   await expect(page.getByRole("heading", { name: "一、更新後的堆疊" })).toBeVisible();
 });
@@ -381,7 +386,6 @@ test("updating notes retain readable content, real elapsed time and section prog
 test("notes toolbar and current chapter remain reachable while reading, mobile drawer restores chapter focus", async ({ page }, testInfo) => {
   const initial = notes();
   const first = initial.paragraphs[0];
-  if (!("blocks" in first)) throw new Error("structured fixture required");
   first.blocks.push({ type: "text", text: Array(35).fill("由頂端放入與取出，依序追蹤堆疊中的資料。").join("\n") });
   await setup(page, initial);
   for (const [width, height] of [[1440,900],[1300,900],[1200,900],[1024,768],[390,844]]) {
@@ -395,14 +399,14 @@ test("notes toolbar and current chapter remain reachable while reading, mobile d
       await page.screenshot({ path: testInfo.outputPath(`notes-drawer-${width}.png`) });
       await drawer.getByRole("button", { name: "1.1 堆疊大小", exact: true }).click();
       await expect(drawer).toBeHidden();
-      await expect(page.locator("#note-section-1")).toBeFocused();
+      await expect(page.locator("#note-section-size")).toBeFocused();
       await page.getByRole("button", { name: "章節目錄", exact: true }).click();
       await page.keyboard.press("Escape");
       await expect(page.getByRole("button", { name: "章節目錄", exact: true })).toBeFocused();
     } else {
-      const outline = page.getByRole("navigation", { name: "章節大綱" });
+      const outline = page.getByRole("navigation", { name: "章節大綱", exact: true });
       await outline.getByRole("button", { name: "1.1 堆疊大小", exact: true }).click();
-      await expect(page.locator("#note-section-1")).toBeFocused();
+      await expect(page.locator("#note-section-size")).toBeFocused();
       await expect(outline.getByRole("button", { name: "1.1 堆疊大小", exact: true })).toHaveAttribute("aria-current", "location");
       await page.getByRole("button", { name: "章節目錄", exact: true }).click();
       await expect(page.getByRole("button", { name: "章節目錄", exact: true })).toHaveAttribute("aria-expanded", "false");
@@ -435,11 +439,14 @@ test("long notes keep the current outline entry visible and restore the local re
   const initial = notes();
   initial.paragraphs = Array.from({ length: 36 }, (_,index) => ({ ...initial.paragraphs[0], id: String(index), anchor: `anchor-${index}`, heading: `閱讀段落 ${index + 1}` }));
   initial.outline = initial.paragraphs.map(p => ({ paragraph_id: p.id, level: 1, number: "", heading: p.heading }));
+  initial.sections = initial.paragraphs.map(p => ({
+    section_id: `chapter-${p.id}`, heading: p.heading, level: 1, parent_id: null, paragraph_ids: [p.id], outline: [],
+  }));
   await setup(page, initial);
   await page.goto(`/materials/${materialId}/notes`);
   const body = page.locator(".note-reading-body");
   await body.evaluate(element => { element.scrollTop = element.scrollHeight; });
-  const last = page.getByRole("navigation", { name: "章節大綱" }).getByRole("button", { name: "閱讀段落 36", exact: true });
+  const last = page.getByRole("navigation", { name: "章節大綱", exact: true }).getByRole("button", { name: "閱讀段落 36", exact: true });
   await expect(last).toHaveAttribute("aria-current", "location");
   await expect(last).toBeInViewport();
   const storedPosition = await body.evaluate(element => element.scrollTop);
@@ -471,7 +478,7 @@ test("existing full content remains readable while an update is available", asyn
 test("switching back to a kind already read shows it without reading notes again", async ({ page }) => {
   const state = await setup(page);
   const full = notes("full");
-  full.paragraphs[0].heading = "完整的堆疊順序"; full.outline[0].heading = "完整的堆疊順序";
+  full.paragraphs[0].heading = "完整的堆疊順序"; full.outline[0].heading = "完整的堆疊順序"; full.sections[0].heading = "一、完整的堆疊順序";
   state.setFull(full);
   const reads: string[] = [];
   page.on("request", request => { if (request.url().includes("/v1/") && request.url().includes("/notes/")) reads.push(request.url()); });
@@ -533,7 +540,7 @@ test("progress page follows the upload layout, keeps the old draft readable and 
   await expect(page.getByRole("heading", { name: "一、堆疊的順序" })).toBeVisible();
   await page.getByRole("button", { name: "查看進度", exact: true }).click();
   const completed = notes();
-  completed.paragraphs[0].heading = "更新後的堆疊"; completed.outline[0].heading = "更新後的堆疊";
+  completed.paragraphs[0].heading = "更新後的堆疊"; completed.outline[0].heading = "更新後的堆疊"; completed.sections[0].heading = "一、更新後的堆疊";
   state.setSummary(completed);
   await expect(page.getByRole("region", { name: "筆記生成進度" })).toHaveCount(0);
   await expect(page.getByRole("heading", { name: "一、更新後的堆疊" })).toBeVisible();
@@ -552,7 +559,7 @@ test("knowledge map concept opens the first note section that cites it", async (
 });
 
 test("knowledge map hides the note link when notes do not cite the concept", async ({ page }) => {
-  await setup(page, { ...notes(), paragraphs: [], outline: [] });
+  await setup(page, { ...notes(), paragraphs: [], sections: [], outline: [] });
   await page.goto(`/materials/${materialId}/runs/${runId}/knowledge-structures/${encodeURIComponent(structureRevision)}`);
   await page.getByRole("link", { name: "知識地圖" }).click();
   await openMapConcept(page);
@@ -689,6 +696,7 @@ test("overlapping comments align to the same quote and cycle their active cards"
   const initial = notes();
   initial.paragraphs = [{ ...initial.paragraphs[0], blocks: [{ type: "bullets", items: [{ text: "最上面的盤子最先拿走" }] }] }];
   initial.outline = initial.outline.slice(0, 1);
+  initial.sections = [{ ...initial.sections[0], outline: [] }];
   initial.annotations = ["第一則想法", "第二則想法"].map((body, i) => ({
     annotation_id: `55555555-5555-4555-8555-${String(i + 1).padStart(12, "0")}`, anchor: "stable-anchor", body,
     paragraph_id: "0", block_path: ["blocks", 0, "items", 0, "text"], start: 0, end: 11, quote: "最上面的盤子最先拿走",

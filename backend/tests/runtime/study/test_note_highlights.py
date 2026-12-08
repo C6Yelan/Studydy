@@ -122,13 +122,13 @@ def test_regeneration_remaps_unique_quote_and_keeps_duplicate_or_missing_unmappe
     assert client.delete(path + "/summary/highlights/" + ids[1], headers=HEADERS).status_code == 204
 
 
-def test_annotation_anchor_roundtrip_legacy_and_remap(closed_loop, tmp_path, monkeypatch):
+def test_annotation_anchor_roundtrip_whole_paragraph_and_remap(closed_loop, tmp_path, monkeypatch):
     f, client, path, view = ready(closed_loop, tmp_path, monkeypatch)
     text = view["paragraphs"][0]["blocks"][0]["text"]
-    legacy = client.put(path + f"/summary/annotations/{uuid4()}", headers=HEADERS, json={
-        "expected_generation": 1, "paragraph_id": "1", "body": "舊註記"}).json()["annotations"][0]
-    assert (legacy["block_path"], legacy["start"], legacy["end"], legacy["quote"]) == (None,) * 4
-    assert legacy["paragraph_id"] == "1"
+    whole_paragraph = client.put(path + f"/summary/annotations/{uuid4()}", headers=HEADERS, json={
+        "expected_generation": 1, "paragraph_id": "1", "body": "整段註記"}).json()["annotations"][0]
+    assert (whole_paragraph["block_path"], whole_paragraph["start"], whole_paragraph["end"], whole_paragraph["quote"]) == (None,) * 4
+    assert whole_paragraph["paragraph_id"] == "1"
     anchored = str(uuid4())
     selection = {"block_path": TEXT, "start": 0, "end": len(text), "quote": text}
     saved = client.put(path + f"/summary/annotations/{anchored}", headers=HEADERS, json={
@@ -145,7 +145,7 @@ def test_annotation_anchor_roundtrip_legacy_and_remap(closed_loop, tmp_path, mon
     for bad in ({"block_path": TEXT, "start": 2}, {**selection, "quote": "錯"}):
         assert client.put(path + f"/summary/annotations/{uuid4()}", headers=HEADERS, json={
             "expected_generation": 1, "paragraph_id": "0", "body": "x", **bad}).status_code in (400, 422)
-    # 重生後文字改變：quote 不再存在 → 先前註記；舊註記仍依 anchor 對回
+    # 重生後文字改變：quote 不再存在 → 先前註記；整段註記仍依 anchor 對回
     client.post(path + "/summary", headers=HEADERS, json={"expected_generation": 1})
     def changed(request):
         value = answer(request)
@@ -156,7 +156,7 @@ def test_annotation_anchor_roundtrip_legacy_and_remap(closed_loop, tmp_path, mon
     after = {a["annotation_id"]: a for a in client.get(path + "/summary").json()["annotations"]}
     assert after[anchored]["paragraph_id"] is None and after[anchored]["quote"] == text
     assert after[anchored]["original_paragraph"]["blocks"][0]["text"] == text
-    assert after[legacy["annotation_id"]]["paragraph_id"] == "1"
+    assert after[whole_paragraph["annotation_id"]]["paragraph_id"] == "1"
 
 
 def test_all_visible_blocks_are_markable_and_formulas_require_whole_range():
@@ -174,8 +174,6 @@ def test_all_visible_blocks_are_markable_and_formulas_require_whole_range():
         ("blocks", 1, "items", 0, "children", 0, "children", 0, "text"): "深層",
         ("blocks", 2, "rows", 0, 0): "甲", ("blocks", 2, "rows", 0, 1): "乙",
         ("blocks", 4, "items", 0, "text"): "提醒"}
-    legacy = {"id": "0", "anchor": "a", "heading": "h", "text": "舊", "table": {"headers": ["頭"], "rows": [["格"]]}}
-    assert note_anchors.markable(legacy) == {("heading",): "h", ("text",): "舊", ("table", "headers", 0): "頭", ("table", "rows", 0, 0): "格"}
     assert note_anchors.valid_range(paragraph, ["blocks", 2, "headers", 0], 0, 2, "表頭")
     paragraph['blocks'][3]['latex'] = 'x+1'
     assert note_anchors.valid_range(paragraph, ['blocks', 3, 'latex'], 0, 3, 'x+1')
@@ -296,11 +294,8 @@ def test_all_targets_roundtrip_export_and_section_remap(closed_loop, tmp_path, m
         assert response.status_code == 200, response.text[:200]
 
 
-def test_legacy_numbered_heading_is_derived_without_changing_snapshot():
+def test_section_heading_remaps_only_when_selected_text_is_unique():
     p = {'id': 'p', 'anchor': 'a', 'level': 1, 'heading': '標題', 'blocks': []}
-    target = note_anchors.targets([p])[0]
-    assert note_anchors.valid_range(target, ['display_heading'], 0, 3, '一、標')
-    assert 'display_heading' not in p
     section = {'section_id': 's', 'heading': '唯一章節', 'level': 1}
     targets = note_anchors.targets([p], [section])
     item = {'original_revision': 'old', 'original_generation': 1, 'paragraph_id': 'section:old',

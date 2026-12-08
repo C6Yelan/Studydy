@@ -1833,11 +1833,6 @@ class LearningGoalListView(_Closed):
     goals: list[LearningGoalSummary]
 
 
-class NoteTableView(_Closed):
-    headers: list[str]
-    rows: list[list[str]]
-
-
 class NoteConceptView(_Closed):
     concept_id: str
     label: str
@@ -1887,27 +1882,13 @@ class NoteCalloutBlockView(_Closed):
 
 
 class NoteSectionView(_Closed):
-    """material-notes/v12 起的小節：有層級的標題與條列、表格、公式、醒目區塊。"""
+    """有區塊的筆記小節：有層級的標題與條列、表格、公式、醒目區塊。"""
     id: str
     anchor: str
     heading: str
     level: Literal[1, 2, 3]
     blocks: list[Annotated[NoteTextBlockView | NoteBulletsBlockView | NoteTableBlockView
         | NoteFormulaBlockView | NoteCalloutBlockView, Field(discriminator="type")]]
-    claim_ids: list[str]
-    evidence_ids: list[str]
-    concepts: list[NoteConceptView]
-    evidence: list[EvidenceView]
-
-
-class NoteParagraphView(_Closed):
-    """v11 以前的段落格式；重新生成前仍可閱讀。"""
-    id: str
-    anchor: str
-    heading: str
-    text: str
-    table: NoteTableView | None
-    formula: str | None
     claim_ids: list[str]
     evidence_ids: list[str]
     concepts: list[NoteConceptView]
@@ -1949,7 +1930,7 @@ class NoteAnnotationView(_Closed):
     anchor: str
     body: str
     original_revision: str
-    original_paragraph: NoteSectionView | NoteParagraphView | NoteSectionSnapshotView
+    original_paragraph: NoteSectionView | NoteSectionSnapshotView
     paragraph_id: str | None
     updated_at: datetime
     block_path: list[str | int] | None
@@ -1969,7 +1950,7 @@ class NoteHighlightView(_Closed):
     created_at: datetime
     original_revision: str
     original_generation: int
-    original_paragraph: NoteSectionView | NoteParagraphView | NoteSectionSnapshotView
+    original_paragraph: NoteSectionView | NoteSectionSnapshotView
 
 
 class NoteHighlightListView(_Closed):
@@ -2001,7 +1982,7 @@ class MaterialNotesView(_Closed):
     generation: int
     source_status: StatusView
     progress: NoteProgressView | None
-    paragraphs: list[NoteSectionView | NoteParagraphView]
+    paragraphs: list[NoteSectionView]
     outline: list[NoteOutlineView]
     sections: list[NoteSourceSectionView]
     unorganized_concepts: list[NoteConceptView]

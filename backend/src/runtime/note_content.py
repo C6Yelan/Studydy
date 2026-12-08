@@ -1,5 +1,4 @@
 """筆記引用／涵蓋驗證與匯出共用的正文 HTML。"""
-from html import escape
 from collections import Counter
 import json
 import re
@@ -636,7 +635,7 @@ def validate(response, concepts, kind):
 
 
 def annotation_matches(paragraphs, annotations, content_revision, content_generation):
-    """有選取範圍 quote 的註記依 quote 對回（失配不猜段落）；舊註記沿用段落 anchor 唯一比對。"""
+    """選句註記依 quote 對回。整段或整節的註記只在 anchor 唯一時對回。"""
     counts = Counter(p["anchor"] for p in paragraphs)
     ids = {p["anchor"]: p["id"] for p in paragraphs}
     result = []
@@ -665,12 +664,10 @@ def _chinese(number):
 
 
 def outline(paragraphs):
-    """章節大綱與編號由程式依小節標題與層級產生；舊版段落沒有層級，不列入。
+    """章節大綱與編號由程式依小節標題與層級產生。
     開頭沒有章節的小節視同章節，避免出現沒有上層的編號。"""
     result, chapter, section, subsection = [], 0, 0, 0
     for p in paragraphs:
-        if "blocks" not in p:
-            continue
         if p["level"] == 1 or chapter == 0:
             chapter, section, subsection = chapter + 1, 0, 0
             result.append({"paragraph_id": p["id"], "level": 1, "number": f"{_chinese(chapter)}、", "heading": p["heading"]})
@@ -682,11 +679,6 @@ def outline(paragraphs):
             subsection += 1
             result.append({"paragraph_id": p["id"], "level": 3, "number": f"{chapter}.{section}.{subsection}", "heading": p["heading"]})
     return result
-
-
-def numbered_heading(entry):
-    """「一、標題」與「1.1 標題」：章節編號後不空格，小節編號後空一格。"""
-    return entry["number"] + ("" if entry["level"] == 1 else " ") + entry["heading"]
 
 
 def _items_html(items):
@@ -724,28 +716,12 @@ def blocks_html(blocks, images):
     return "".join(parts)
 
 
-def body_html(paragraphs, images, *, numbered=True):
-    """PDF 正文；公式排成圖片加入 images。numbered=False 用於單段快照，不加大綱與編號。"""
+def body_html(paragraphs, images):
+    """將註記快照排成 PDF 正文，公式排成圖片加入 images。"""
     parts = []
-    numbers = {o["paragraph_id"]: o for o in outline(paragraphs)} if numbered else {}
-    if numbers:
-        parts.append('<h2>章節大綱</h2><div class="outline">' + "".join(
-            f'<p class="outline-{o["level"]}">{escape(numbered_heading(o))}</p>' for o in numbers.values()) + "</div>")
     for p in paragraphs:
-        if p.get("target_type") == "section":
-            parts.append(f'<h{p["level"] + 1}>{note_marks.html(p["heading"])}</h{p["level"] + 1}>')
-            continue
-        if "blocks" not in p:
-            # 舊版段落格式：保留可讀，直到重新生成。
-            parts.extend([f'<h2>{note_marks.html(p["heading"])}</h2>', f'<p>{note_marks.html(p["text"])}</p>'])
-            if p.get("formula"):
-                parts.append(f'<p>{note_marks.html(p["formula"])}</p>')
-            if p.get("table"):
-                parts.append(blocks_html([{"type": "table", "caption": None, **p["table"]}], images))
-            continue
-        number = numbers.get(p["id"])
-        level = number["level"] if number else p["level"]
-        heading = numbered_heading(number) if number else p["heading"]
-        parts.append(f'<h{level + 1}>{note_marks.html(heading)}</h{level + 1}>')
-        parts.append(blocks_html(p["blocks"], images))
+        level = p["level"] + 1
+        parts.append(f'<h{level}>{note_marks.html(p["heading"])}</h{level}>')
+        if p.get("target_type") != "section":
+            parts.append(blocks_html(p["blocks"], images))
     return "".join(parts)

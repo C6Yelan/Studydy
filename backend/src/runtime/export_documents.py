@@ -11,7 +11,7 @@ import zipfile
 import pymupdf
 
 from . import note_latex, note_marks
-from .note_content import CALLOUT_LABELS, body_html, numbered_heading, outline
+from .note_content import CALLOUT_LABELS, blocks_html, body_html
 
 FONT_DIR = Path('/usr/share/fonts/opentype/noto')
 CSS = '''
@@ -203,7 +203,7 @@ def _md_blocks(blocks):
 
 
 def _md_quote(a):
-    # 舊註記沒有選取範圍，維持原呈現。
+    # 針對整段或整節的註記沒有選取原句。
     return [f'被註記原句：{md_text(a["quote"])}', ''] if a.get('quote') else []
 
 
@@ -217,9 +217,7 @@ def _docx_quote(doc, a):
 
 
 def _note_groups(view):
-    """原章節與正文分開保存；舊稿仍沿原段落大綱匯出。"""
-    if not view.get('sections'):
-        return [(None, view['paragraphs'])]
+    """按保存的原教材章節讀取正文。"""
     paragraphs = {p['id']: p for p in view['paragraphs']}
     return [(section, [paragraphs[pid] for pid in section['paragraph_ids']]) for section in view['sections']]
 
@@ -228,67 +226,38 @@ def note_markdown(view):
     lines = [f'# {_note_title(view)}', '', *(md_text(line) for line in document_metadata(view)), '']
     if _source_notice(view):
         lines += ['> 教材仍有待核對或尚未完整處理的內容，請配合段落來源閱讀。', '']
-    numbers = {o['paragraph_id']: o for o in outline(view['paragraphs'])}
-    anchors, used = {}, set()
-    if view['paragraphs'] and not view.get('sections'):
-        lines.extend(['## 章節大綱', ''])
-        for p in view['paragraphs']:
-            number = numbers.get(p['id'])
-            heading = numbered_heading(number) if number else p['heading']
-            base = re.sub(r'[^\w-]+', '-', heading.casefold()).strip('-') or 'section'
-            anchor, suffix = base, 2
-            while anchor in used:
-                anchor = f'{base}-{suffix}'
-                suffix += 1
-            used.add(anchor)
-            anchors[p['id']] = anchor
-            indent = '  ' if number and number['level'] == 2 else ''
-            lines.append(f'{indent}- [{md_text(heading)}](#{anchor})')
-        lines.append('')
 
-    def paragraph(p, number=None, source_section=None):
+    def paragraph(p, source_section=None):
         if p.get('target_type') == 'section':
             depth = p['level'] + 1
             lines.extend([f'{"#" * depth} {md_text(p["heading"])}', ''])
             return depth
-        if 'blocks' not in p:
-            # 舊版段落格式：保留可讀，直到重新生成。
-            lines.extend([f'## {note_marks.markdown(p["heading"], md_text)}', '', note_marks.markdown(p['text'], md_text), ''])
-            if p.get('formula'):
-                lines.extend([md_text(p['formula']), ''])
-            if p.get('table'):
-                lines.extend(_md_table(p['table']['headers'], p['table']['rows']))
-            depth = 2
+        depth = 1 + p['level']
+        heading = note_marks.markdown(p['heading'], md_text)
+        if source_section is not None:
+            depth = source_section['level'] + 1
+            if p['heading']:
+                lines.extend([f'**{heading}**', ''])
+            lines.extend(_md_blocks(p['blocks']))
         else:
-            depth = 1 + (number['level'] if number else p['level'])
-            heading = p.get('display_heading', numbered_heading(number)) if number else p['heading']
-            if source_section is not None:
-                depth = source_section['level'] + 1
-                if heading:
-                    lines.extend([f'**{note_marks.markdown(heading, md_text)}**', ''])
-                lines.extend(_md_blocks(p['blocks']))
-            else:
-                lines.extend([f'{"#" * depth} {note_marks.markdown(heading, md_text)}', '', *_md_blocks(p['blocks'])])
+            lines.extend([f'{"#" * depth} {heading}', '', *_md_blocks(p['blocks'])])
         lines.extend(f'來源：{md_text(label)}  ' for label in _note_sources(p['evidence']))
         lines.append('')
         return depth
 
     for section, paragraphs in _note_groups(view):
-        if section:
-            lines.extend([f'<a id="{escape(section["section_id"], quote=True)}"></a>', '',
-                f'{"#" * (section["level"] + 1)} {note_marks.markdown(section["heading"], md_text)}', ''])
-            for a in view['annotations']:
-                if a['paragraph_id'] == 'section:' + section['section_id']:
-                    lines.extend(['個人註記：' + md_text(a['body']), '', *_md_quote(a)])
-            if section['outline']:
-                lines.extend(['**章節大綱**', ''])
-                lines.extend(f'{"  " * (item["level"] - 2)}- [{md_text(item["heading"])}](#{item["section_id"]})'
-                    for item in section['outline'])
-                lines.append('')
+        lines.extend([f'<a id="{escape(section["section_id"], quote=True)}"></a>', '',
+            f'{"#" * (section["level"] + 1)} {note_marks.markdown(section["heading"], md_text)}', ''])
+        for a in view['annotations']:
+            if a['paragraph_id'] == 'section:' + section['section_id']:
+                lines.extend(['個人註記：' + md_text(a['body']), '', *_md_quote(a)])
+        if section['outline']:
+            lines.extend(['**章節大綱**', ''])
+            lines.extend(f'{"  " * (item["level"] - 2)}- [{md_text(item["heading"])}](#{item["section_id"]})'
+                for item in section['outline'])
+            lines.append('')
         for p in paragraphs:
-            if not section:
-                lines.extend([f'<a id="{anchors[p["id"]]}"></a>', ''])
-            depth = paragraph(p, None if section else numbers.get(p['id']), section)
+            depth = paragraph(p, section)
             for a in view['annotations']:
                 if a['paragraph_id'] == p['id']:
                     lines.extend([f'{"#" * (depth + 1)} 個人註記', '', md_text(a['body']), '', *_md_quote(a)])
@@ -309,29 +278,18 @@ def note_markdown(view):
 def note_pdf(view):
     images, footnotes = [], {}
     parts = [f'<h1>{_note_title(view)}</h1>', '<p>' + escape('\n'.join(document_metadata(view))) + '</p>']
-    numbers = {o['paragraph_id']: o for o in outline(view['paragraphs'])}
-    if view['paragraphs'] and not view.get('sections'):
-        parts.append('<h2>章節大綱</h2><div>' + ''.join(
-            f'<p>{escape(numbered_heading(numbers[p["id"]]) if p["id"] in numbers else p["heading"])}</p>'
-            for p in view['paragraphs']) + '</div>')
     for section, paragraphs in _note_groups(view):
-        if section:
-            level = section['level'] + 1
-            parts.append(f'<h{level}>{note_marks.html(section["heading"])}</h{level}>')
-            parts.extend(f'<p>個人註記：{escape(a["body"])}</p>{_pdf_quote(a)}' for a in view['annotations']
-                if a['paragraph_id'] == 'section:' + section['section_id'])
-            if section['outline']:
-                parts.append('<p><b>章節大綱</b></p><ul>' + ''.join(
-                    f'<li>{escape(item["heading"])}</li>' for item in section['outline']) + '</ul>')
+        level = section['level'] + 1
+        parts.append(f'<h{level}>{note_marks.html(section["heading"])}</h{level}>')
+        parts.extend(f'<p>個人註記：{escape(a["body"])}</p>{_pdf_quote(a)}' for a in view['annotations']
+            if a['paragraph_id'] == 'section:' + section['section_id'])
+        if section['outline']:
+            parts.append('<p><b>章節大綱</b></p><ul>' + ''.join(
+                f'<li>{escape(item["heading"])}</li>' for item in section['outline']) + '</ul>')
         for p in paragraphs:
-            if section:
-                from .note_content import blocks_html
-                if p['heading']:
-                    parts.append(f'<p><b>{note_marks.html(p["heading"])}</b></p>')
-                parts.append(blocks_html(p['blocks'], images))
-            else:
-                heading = p.get('display_heading', numbered_heading(numbers[p['id']])) if p['id'] in numbers else p['heading']
-                parts.append(body_html([{**p, 'heading':heading}], images, numbered=False))
+            if p['heading']:
+                parts.append(f'<p><b>{note_marks.html(p["heading"])}</b></p>')
+            parts.append(blocks_html(p['blocks'], images))
             if p['evidence']:
                 number = len(footnotes) + 1
                 marker = f'source-{number}'
@@ -346,7 +304,7 @@ def note_pdf(view):
         parts.append('<h1>先前段落的註記</h1><p>以下註記未能精確對應目前段落，保留當時內容。</p>')
         for a in orphaned:
             p = a['original_paragraph']
-            parts.append(f'<p>原版本：{escape(a["original_revision"].rsplit(":", 1)[-1][:8])}</p>' + body_html([p], images, numbered=False))
+            parts.append(f'<p>原版本：{escape(a["original_revision"].rsplit(":", 1)[-1][:8])}</p>' + body_html([p], images))
             if p.get('evidence'):
                 number = len(footnotes) + 1
                 marker = f'source-{number}'
@@ -511,60 +469,38 @@ def note_docx(view):
     doc.add_paragraph(xml_text('\n'.join(document_metadata(view))))
     if _source_notice(view):
         doc.add_paragraph('教材仍有待核對或尚未完整處理的內容，請配合段落來源閱讀。')
-    numbers = {o['paragraph_id']: o for o in outline(view['paragraphs'])}
-    if view['paragraphs'] and not view.get('sections'):
-        doc.add_heading('章節大綱', 1)
-        for p in view['paragraphs']:
-            number = numbers.get(p['id'])
-            item = doc.add_paragraph(xml_text(numbered_heading(number) if number else p['heading']))
-            if number and number['level'] == 2:
-                item.paragraph_format.left_indent = Pt(18)
-
-
-    def paragraph(p, number=None, source_section=None):
+    def paragraph(p, source_section=None):
         if p.get('target_type') == 'section':
             doc.add_heading(xml_text(p['heading']), p['level'])
             return p['level']
-        if 'blocks' not in p:
-            # 舊版段落格式：保留可讀，直到重新生成。
-            note_marks.docx_runs(doc.add_heading('', 1), p['heading'], xml_text)
-            note_marks.docx_runs(doc.add_paragraph(), p['text'], xml_text)
-            if p.get('formula'):
-                note_marks.docx_runs(doc.add_paragraph(), p['formula'], xml_text)
-            if p.get('table'):
-                _docx_table(doc, p['table']['headers'], p['table']['rows'])
-            level = 1
+        level = p['level']
+        if source_section is not None:
+            level = source_section['level']
+            if p['heading']:
+                heading = doc.add_paragraph()
+                note_marks.docx_runs(heading, p['heading'], xml_text)
+                for run in heading.runs:
+                    run.bold = True
         else:
-            level = number['level'] if number else p['level']
-            if source_section is not None:
-                level = source_section['level']
-                if p['heading']:
-                    heading = doc.add_paragraph()
-                    note_marks.docx_runs(heading, p['heading'], xml_text)
-                    for run in heading.runs:
-                        run.bold = True
-            else:
-                heading = p.get('display_heading', numbered_heading(number)) if number else p['heading']
-                note_marks.docx_runs(doc.add_heading('', level), heading, xml_text)
-            _docx_blocks(doc, p['blocks'])
+            note_marks.docx_runs(doc.add_heading('', level), p['heading'], xml_text)
+        _docx_blocks(doc, p['blocks'])
         if p['evidence']:
             source_footnote(p['evidence'])
         return level
 
     for section, paragraphs in _note_groups(view):
-        if section:
-            note_marks.docx_runs(doc.add_heading('', section['level']), section['heading'], xml_text)
-            for a in view['annotations']:
-                if a['paragraph_id'] == 'section:' + section['section_id']:
-                    doc.add_paragraph(xml_text('個人註記：' + a['body']))
-                    _docx_quote(doc, a)
-            if section['outline']:
-                doc.add_paragraph().add_run('章節大綱').bold = True
-                for item in section['outline']:
-                    line = doc.add_paragraph(xml_text(item['heading']))
-                    line.paragraph_format.left_indent = Pt(18 * (item['level'] - 2))
+        note_marks.docx_runs(doc.add_heading('', section['level']), section['heading'], xml_text)
+        for a in view['annotations']:
+            if a['paragraph_id'] == 'section:' + section['section_id']:
+                doc.add_paragraph(xml_text('個人註記：' + a['body']))
+                _docx_quote(doc, a)
+        if section['outline']:
+            doc.add_paragraph().add_run('章節大綱').bold = True
+            for item in section['outline']:
+                line = doc.add_paragraph(xml_text(item['heading']))
+                line.paragraph_format.left_indent = Pt(18 * (item['level'] - 2))
         for p in paragraphs:
-            level = paragraph(p, None if section else numbers.get(p['id']), section)
+            level = paragraph(p, section)
             for a in view['annotations']:
                 if a['paragraph_id'] == p['id']:
                     doc.add_heading('個人註記', level + 1)

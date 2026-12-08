@@ -49,7 +49,6 @@
 .note-paragraph { position: relative; padding: 20px 0 12px; scroll-margin-top: 16px; }
 .note-paragraph h2 { font-size: 1.65rem; line-height: 1.4; margin: 0 0 16px; }
 .note-paragraph h3 { font-size: 1.2rem; line-height: 1.5; margin: 0 0 12px; }
-.note-paragraph.note-subsection { padding-top: 16px; }
 .note-sources { display: inline; margin-left: .3em; white-space: normal; }
 .note-status:empty { display: none; }
 .note-status { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; color: var(--text-secondary); font-size: .875rem; }
@@ -63,9 +62,8 @@
 .note-outline-drawer > button { align-self: flex-start; flex: none; }
 .note-outline-drawer .note-outline { min-height: 0; margin-top: 12px; padding-inline: 0; }
 .note-outline-drawer::backdrop { background: rgb(29 39 66 / 45%); }
-.note-prose, .note-formula-text { white-space: pre-wrap; line-height: 1.8; }
+.note-prose { white-space: pre-wrap; line-height: 1.8; }
 .note-prose { margin: 0 0 16px; }
-.note-formula-text { padding: 12px; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-input); }
 /* 公式沿用共用換行，保留文件框的閱讀寬度。 */
 .note-formula { display: flex; align-items: center; justify-content: center; gap: 4px; max-width: 100%; margin: 12px 0; padding: 2px 0; }
 .note-formula > .math-text, .note-formula > .note-mark-formula { min-width: 0; flex: 1; }

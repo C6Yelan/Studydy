@@ -1760,10 +1760,7 @@ function noteParagraph(value: unknown): boolean {
     || !strings(p.claim_ids) || !strings(p.evidence_ids)
     || !Array.isArray(p.concepts) || !p.concepts.every(c => { const x = object(c); return x && typeof x.concept_id === "string" && typeof x.label === "string"; })
     || !Array.isArray(p.evidence) || !p.evidence.length || !p.evidence.every(cardEvidence)) return false;
-  if ("blocks" in p) return (p.level === 1 || p.level === 2 || p.level === 3) && Array.isArray(p.blocks) && p.blocks.length > 0 && p.blocks.every(noteBlock);
-  // v11 以前的段落格式。
-  return typeof p.text === "string" && (p.formula === null || typeof p.formula === "string")
-    && (p.table === null || noteTable(object(p.table)));
+  return (p.level === 1 || p.level === 2 || p.level === 3) && Array.isArray(p.blocks) && p.blocks.length > 0 && p.blocks.every(noteBlock);
 }
 
 function noteSnapshot(value: unknown): boolean {

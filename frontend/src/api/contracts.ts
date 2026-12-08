@@ -1028,13 +1028,9 @@ export type NoteBlock =
   | { type: "callout"; style: NoteCalloutStyle; title: string | null; items: NoteItem[] };
 type NoteSource = { id: string; anchor: string; heading: string; claim_ids: string[]; evidence_ids: string[];
   concepts: { concept_id: string; label: string }[]; evidence: EvidenceView[] };
-/** material-notes/v12 起的小節：有層級的標題與條列、表格、公式、醒目區塊。 */
+/** 筆記小節：有層級的標題與條列、表格、公式、醒目區塊。 */
 export type NoteSection = NoteSource & { level: 1 | 2 | 3; blocks: NoteBlock[] };
-/** v11 以前的段落格式；重新生成前仍可閱讀。 */
-export type NoteLegacyParagraph = NoteSource & {
-  text: string; table: { headers: string[]; rows: string[][] } | null; formula: string | null;
-};
-export type NoteParagraph = NoteSection | NoteLegacyParagraph;
+export type NoteParagraph = NoteSection;
 export type NoteSectionSnapshot = { target_type: "section"; id: string; anchor: string; heading: string; level: 1 | 2 | 3 };
 export type NoteMarkupTarget = NoteParagraph | NoteSectionSnapshot;
 export type NoteOutlineEntry = { paragraph_id: string; level: 1 | 2 | 3; number: string; heading: string };

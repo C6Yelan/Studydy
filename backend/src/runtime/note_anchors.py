@@ -23,28 +23,16 @@ def _items(items, path):
 
 
 def targets(paragraphs, sections=()):
-    """章節獨立錨定，舊稿編號只在選取及匯出投影衍生。"""
-    from .note_content import outline, numbered_heading
-    numbers = {o["paragraph_id"]: o for o in outline(paragraphs)} if not sections else {}
-    return [{**p, **({"display_heading": numbered_heading(numbers[p["id"]])} if p["id"] in numbers else {})}
-            for p in paragraphs] + [{"target_type": "section", "id": "section:" + s["section_id"],
+    """正文與原教材章節各有自己的註記與標記位置。"""
+    return list(paragraphs) + [{"target_type": "section", "id": "section:" + s["section_id"],
                 "anchor": "section:" + s["section_id"], "heading": s["heading"], "level": s["level"]} for s in sections]
 
 
 def markable(paragraph):
     """{路徑: 文字}：正文可見文字，包含標題、表頭、標籤與公式。"""
     from .note_content import CALLOUT_LABELS
-    heading = "display_heading" if "display_heading" in paragraph else "heading"
-    result = {(heading,): paragraph[heading]} if paragraph.get(heading) else {}
+    result = {("heading",): paragraph["heading"]} if paragraph.get("heading") else {}
     if paragraph.get("target_type") == "section":
-        return result
-    if "blocks" not in paragraph:
-        result[("text",)] = paragraph["text"]
-        if paragraph.get("formula"):
-            result[("formula",)] = paragraph["formula"]
-        result.update({("table", "headers", c): cell for c, cell in enumerate((paragraph.get("table") or {}).get("headers", []))})
-        for r, row in enumerate((paragraph.get("table") or {}).get("rows", [])):
-            result.update({("table", "rows", r, c): cell for c, cell in enumerate(row)})
         return result
     for index, block in enumerate(paragraph["blocks"]):
         base, kind = ("blocks", index), block["type"]
@@ -72,7 +60,7 @@ def valid_range(paragraph, path, start, end, quote):
     """範圍須等於原文 quote；公式區塊只能整條，行內公式不可部分涵蓋。"""
     text = markable(paragraph).get(tuple(path))
     return (text is not None and 0 <= start < end <= len(text) and text[start:end] == quote
-            and (path[-1] not in ("latex", "formula") or (start == 0 and end == len(text)))
+            and (path[-1] != "latex" or (start == 0 and end == len(text)))
             and not any(start < b and end > a and not (start <= a and end >= b) for a, b in formula_spans(text)))
 
 

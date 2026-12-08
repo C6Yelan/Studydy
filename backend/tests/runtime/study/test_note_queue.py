@@ -130,34 +130,6 @@ def test_annotations_keep_snapshot_and_failed_regeneration_preserves_readable_no
     assert client.put(endpoint, headers=HEADERS, json={**value, "body": ""}).status_code == 200
 
 
-def test_v11_paragraphs_stay_readable_with_annotations_until_regenerated(closed_loop, tmp_path, monkeypatch):
-    f, client, path = setup(closed_loop, tmp_path, monkeypatch)
-    drain(f)
-    key = (f['learner'].learner_id, f['source'].material_id, f['document']['revision'], 'summary')
-    with database_session(f['dsn']) as db:
-        row = db.get(MaterialNotes, key)
-        legacy = [{k: v for k, v in p.items() if k not in ('level', 'blocks')} | {
-            'text': p['blocks'][0]['text'], 'formula': 'a = b', 'table': {'headers': ['甲'], 'rows': [['乙']]}}
-            for p in row.paragraphs]
-        row.paragraphs = legacy
-        row.published_metadata = None
-    saved = client.put(path + '/summary/annotations/' + str(uuid4()), headers=HEADERS,
-        json={'expected_generation': 1, 'paragraph_id': '0', 'body': '舊版註記'})
-    assert saved.status_code == 200, saved.json()
-    view = client.get(path + '/summary').json()
-    assert view['schema'] == 'material-notes/v3' and view['outline'] == []
-    assert view['paragraphs'] == legacy and view['annotations'][0]['original_paragraph'] == legacy[0]
-    for format in ('md', 'pdf', 'docx'):
-        assert client.get(path + f'/summary/export/{format}').status_code == 200
-    client.post(path + '/summary', headers=HEADERS, json={'expected_generation': 1})
-    drain(f)
-    regenerated = client.get(path + '/summary').json()
-    assert regenerated['generation'] == 2 and all('blocks' in p for p in regenerated['paragraphs'])
-    assert [o['number'] for o in regenerated['outline']] == ['一、', '二、', '三、']
-    assert regenerated['annotations'][0]['paragraph_id'] == '0'
-    assert regenerated['annotations'][0]['original_paragraph'] == legacy[0]
-
-
 def test_stale_worker_cannot_publish_and_expired_lease_recovers(closed_loop, tmp_path, monkeypatch):
     f, client, path = setup(closed_loop, tmp_path, monkeypatch)
     claim = mn._claim(f["dsn"])

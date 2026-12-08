@@ -79,9 +79,6 @@ def test_summary_hides_missing_until_full_notes_are_published(closed_loop):
     full_view = notes.read(*full_key, dsn=fixture['dsn'])
     notes.generate(*full_key, full_view['generation'], dsn=fixture['dsn'])
     assert notes.read(*key, dsn=fixture['dsn'])['unorganized_concepts'] == missing[:1]
-    with database_session(fixture['dsn']) as db:
-        db.get(MaterialNotes, full_key).published_metadata = None
-    assert notes.read(*key, dsn=fixture['dsn'])['unorganized_concepts'] == []
 
 
 def test_summary_coverage_uses_displayed_revision_not_requested_revision(closed_loop):

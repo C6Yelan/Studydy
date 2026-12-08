@@ -19,13 +19,23 @@ from runtime.api.export_routes import CardImage
 
 def note():
     evidence = {'page': 13, 'normalized_page': 3, 'source_name': '錄音.MP3', 'block_order': 2}
-    p = {'id': 'p', 'heading': '繁體中文粗體標題', 'text': '完整條件：x < 3，且不可省略。',
-         'formula': 'a = b + 1', 'table': {'headers': ['條件', '結果'], 'rows': [['甲', '乙']]}, 'evidence': [evidence]}
+    p = {'id': 'p', 'heading': '繁體中文粗體標題', 'level': 1, 'evidence': [evidence], 'blocks': [
+        {'type': 'text', 'text': '完整條件：x < 3，且不可省略。'},
+        {'type': 'formula', 'latex': 'a = b + 1'},
+        {'type': 'table', 'caption': None, 'headers': ['條件', '結果'], 'rows': [['甲', '乙']]},
+    ]}
     return {'material_id': 'm', 'material_name': '測試教材', 'knowledge_structure_revision': 'revision', 'kind': 'summary',
             'source_status': {'quality': 'accepted', 'processing': 'succeeded', 'decision': 'retain'},
-            'paragraphs': [p], 'annotations': [
+            'paragraphs': [p], 'sections': [source_section('chapter', '原教材章節', ['p'])],
+            'annotations': [
                 {'paragraph_id': 'p', 'body': '我的想法'},
-                {'paragraph_id': None, 'body': '舊註記', 'original_revision': 'old', 'original_paragraph': {**p, 'heading': '原段落'}}]}
+                {'paragraph_id': None, 'body': '舊註記', 'original_revision': 'old',
+                 'original_paragraph': {**p, 'heading': '原段落', 'blocks': p['blocks'][:1]}}]}
+
+
+def source_section(section_id, heading, paragraph_ids, *, level=1, parent_id=None, outline=()):
+    return {'section_id': section_id, 'heading': heading, 'level': level, 'parent_id': parent_id,
+            'paragraph_ids': paragraph_ids, 'outline': list(outline)}
 
 
 def test_notes_preserve_body_table_formula_sources_and_orphaned_annotations():
@@ -34,44 +44,36 @@ def test_notes_preserve_body_table_formula_sources_and_orphaned_annotations():
     assert all(text in markdown for text in ('我的想法', '舊註記', '原段落', '第 3 段', '區塊 2', '| 甲 | 乙 |', 'old'))
     word = Document(BytesIO(documents.note_docx(view)))
     assert word.tables[0].cell(1, 0).text == '甲'
-    assert '章節大綱' in [p.text for p in word.paragraphs]
+    assert '原教材章節' in [p.text for p in word.paragraphs]
     assert '舊註記' in '\n'.join(p.text for p in word.paragraphs)
     with pymupdf.open(stream=documents.note_pdf(view), filetype='pdf') as pdf:
         assert len(pdf) >= 1
         text = unicodedata.normalize('NFKC', ''.join(page.get_text() for page in pdf))
-        assert all(t in text for t in ('我的想法', '舊註記', '原段落', '第 3 段', 'a = b + 1'))
+        assert all(t in text for t in ('我的想法', '舊註記', '原段落', '第 3 段'))
+        assert sum(len(page.get_images()) for page in pdf) >= 1
         spans = [s for b in pdf[0].get_text('dict')['blocks'] for l in b.get('lines', []) for s in l['spans']]
         assert any('Bold' in s['font'] and '繁體中文' in s['text'] for s in spans)
         assert not any('Droid' in s['font'] and s['size'] == 14 for s in spans)
 
 
 @pytest.mark.parametrize('kind', ['summary', 'full'])
-@pytest.mark.parametrize('structure', ['legacy', 'bullets'])
-def test_note_pdf_keeps_heading_with_body_start_and_preserves_long_body(kind, structure):
+def test_note_pdf_keeps_heading_with_body_start_and_preserves_long_body(kind):
     view = note()
     view['kind'] = kind
     first = view['paragraphs'][0]
     lines = [f'長正文第{i:03d}行' for i in range(100)]
     view['paragraphs'] = [
-        {**first, 'id': 'lead', 'heading': '前文', 'text': '填充行\n' * 40, 'formula': None, 'table': None},
-        {**first, 'id': 'target', 'heading': '目標標題 TARGET',
-         'text': '首段正文 BODY\n' + '\n'.join(lines), 'formula': None, 'table': None},
+        {**first, 'id': 'lead', 'heading': '', 'blocks': [{'type': 'text', 'text': '填充行\n' * 40}]},
+        {**first, 'id': 'target', 'heading': '', 'blocks': [
+            {'type': 'bullets', 'items': [{'text': line, 'children': []}
+                for line in ['首段正文 BODY', *lines]]}]},
     ]
-    if structure == 'bullets':
-        view['paragraphs'] = [
-            {k: v for k, v in paragraph.items() if k not in {'text', 'formula', 'table'}} | {
-                'level': 1 if index == 0 else 2,
-                'blocks': ([{'type': 'text', 'text': paragraph['text']}] if index == 0 else
-                    [{'type': 'bullets', 'items': [{'text': line, 'children': []}
-                        for line in paragraph['text'].splitlines()]}])}
-            for index, paragraph in enumerate(view['paragraphs'])]
+    view['sections'] = [source_section('lead-chapter', '前文', ['lead']),
+                        source_section('target-chapter', '目標標題 TARGET', ['target'])]
     view['annotations'] = []
     with pymupdf.open(stream=documents.note_pdf(view), filetype='pdf') as pdf:
         pages = [unicodedata.normalize('NFKC', page.get_text()) for page in pdf]
-        heading_size = 13 if structure == 'bullets' else 14
-        heading_page = next(i for i, page in enumerate(pdf)
-            if any('TARGET' in span['text'] and round(span['size']) == heading_size
-                for block in page.get_text('dict')['blocks'] for line in block.get('lines', []) for span in line['spans']))
+        heading_page = next(i for i, text in enumerate(pages) if '目標標題 TARGET' in text)
         body_page = next(i for i, text in enumerate(pages) if '首段正文 BODY' in text)
         assert heading_page == body_page
         assert body_page > 0
@@ -92,8 +94,15 @@ def structured_note():
         {'type': 'callout', 'style': 'lesson', 'title': None, 'items': [{'text': '教訓內容', 'children': []}]}]}
     view = note()
     view['paragraphs'] = [chapter, section]
+    view['sections'] = [
+        source_section('chapter', '國際經濟學概論', ['0'],
+                       outline=[{'section_id': 'openness', 'heading': '開放度', 'level': 2}]),
+        source_section('openness', '開放度', ['1'], level=2, parent_id='chapter'),
+    ]
     view['annotations'] = [{'paragraph_id': '1', 'body': '我的想法'},
-        {'paragraph_id': None, 'body': '舊註記', 'original_revision': 'old', 'original_paragraph': note()['paragraphs'][0]}]
+        {'paragraph_id': None, 'body': '舊註記', 'original_revision': 'old',
+         'original_paragraph': {**view['annotations'][1]['original_paragraph'],
+                                'heading': '繁體中文粗體標題'}}]
     return view
 
 
@@ -129,17 +138,17 @@ def test_source_chapters_and_unorganized_concepts_export_in_all_formats():
 def test_structured_notes_keep_outline_levels_bullets_tables_formula_and_callouts_in_every_format():
     view = structured_note()
     markdown = documents.note_markdown(view)
-    assert '## 章節大綱' in markdown
+    assert '**章節大綱**' in markdown
     links = re.findall(r'- \[.*?\]\(#([^)]*)\)', markdown)
-    assert len(links) == 2 and all(f'<a id="{anchor}"></a>' in markdown for anchor in links)
-    assert '## 一、國際經濟學概論' in markdown and '### 1.1 開放度' in markdown
+    assert len(links) == 1 and all(f'<a id="{anchor}"></a>' in markdown for anchor in links)
+    assert '## 國際經濟學概論' in markdown and '### 開放度' in markdown
     assert '- 出口占比\n  - 子項\n    - 孫項' in markdown
     assert '$$\n' + view['paragraphs'][1]['blocks'][0]['latex'] + '\n$$' in markdown
     assert '> **案例研究：甲國**' in markdown and '> **重要教訓**' in markdown and '| 2020 | 1 |' in markdown
     assert '原段落' not in markdown and '繁體中文粗體標題' in markdown and '舊註記' in markdown
     word = Document(BytesIO(documents.note_docx(view)))
     texts = [p.text for p in word.paragraphs]
-    assert '一、國際經濟學概論' in texts and '1.1 開放度' in texts
+    assert '國際經濟學概論' in texts and '開放度' in texts
     assert [p.style.name for p in word.paragraphs if p.text in ('出口占比', '子項', '孫項')] == ['List Bullet', 'List Bullet 2', 'List Bullet 3']
     assert len(word.inline_shapes) == 1
     assert word.inline_shapes[0]._inline.docPr.get('descr') == view['paragraphs'][1]['blocks'][0]['latex']
@@ -147,7 +156,7 @@ def test_structured_notes_keep_outline_levels_bullets_tables_formula_and_callout
     assert word.tables[2].cell(0, 0).paragraphs[0].text == '案例研究：甲國'
     with pymupdf.open(stream=documents.note_pdf(view), filetype='pdf') as pdf:
         text = unicodedata.normalize('NFKC', ''.join(page.get_text() for page in pdf))
-        assert all(t in text for t in ('章節大綱', '一、國際經濟學概論', '1.1 開放度', '孫項', '各國比較', '案例研究:甲國', '重要教訓', '我的想法', '舊註記'))
+        assert all(t in text for t in ('章節大綱', '國際經濟學概論', '開放度', '孫項', '各國比較', '案例研究:甲國', '重要教訓', '我的想法', '舊註記'))
         assert len(pdf[0].get_images()) == 1
 
 
@@ -249,7 +258,8 @@ def test_long_summary_pdf_flows_onto_more_pages_without_shrinking_or_dropping_te
     view = note()
     first = view['paragraphs'][0]
     view['paragraphs'] = [{**first, 'id': str(i), 'heading': f'繁體中文標題 {i}',
-                           'text': f'第 {i} 段完整正文，不裁切也不縮字。' * 40} for i in range(12)]
+                           'blocks': [{'type': 'text', 'text': f'第 {i} 段完整正文，不裁切也不縮字。' * 40}]} for i in range(12)]
+    view['sections'][0]['paragraph_ids'] = [p['id'] for p in view['paragraphs']]
     view['annotations'] = []
     with pymupdf.open(stream=documents.note_pdf(view), filetype='pdf') as pdf:
         body = [page for page in pdf if '來源與個人註記' not in page.get_text()]
@@ -270,16 +280,15 @@ def test_media_sources_use_transcript_segments(name):
 def test_docx_cleans_xml_controls_without_changing_the_note_and_sets_author():
     view = note()
     p = view['paragraphs'][0]
-    p['heading'] = '標題\x0c'; p['text'] = '正文\x00\x0b\x0c\x1f\ud800\uffff\t保留\n換行'
-    p['formula'] = 'x = 1\x0c'
-    p['table']['headers'][0] += '\x01'
-    p['table']['rows'][0][0] += '\x0c'
+    p['heading'] = '標題\x0c'; p['blocks'][0]['text'] = '正文\x00\x0b\x0c\x1f\ud800\uffff\t保留\n換行'
+    p['blocks'][2]['headers'][0] += '\x01'
+    p['blocks'][2]['rows'][0][0] += '\x0c'
     p['evidence'][0]['source_name'] = '錄音\x0c.mp3'
     view['annotations'][0]['body'] = '註記\x0c'
     doc = Document(BytesIO(documents.note_docx(view)))
     assert '正文\t保留\n換行' in [p.text for p in doc.paragraphs]
     assert doc.tables[0].cell(1, 0).text == '甲'
-    assert '\x0c' in view['paragraphs'][0]['text']
+    assert '\x0c' in view['paragraphs'][0]['blocks'][0]['text']
     assert doc.core_properties.author == doc.core_properties.last_modified_by == 'Studydy'
 
 
@@ -311,6 +320,7 @@ def test_pdf_formulas_keep_docx_size_across_page_boundaries():
     view = structured_note()
     formula = {'type': 'formula', 'latex': r'\frac{x_{1}+1}{y_{2}} = 2'}
     view['paragraphs'] = [{**view['paragraphs'][0], 'blocks': [formula] * 50}]
+    view['sections'] = [source_section('chapter', '原教材章節', ['0'])]
     view['annotations'] = []
     word = Document(BytesIO(documents.note_docx(view)))
     with pymupdf.open(stream=documents.note_pdf(view), filetype='pdf') as pdf:
@@ -372,18 +382,14 @@ def test_export_times_use_taipei_for_zip_pdf_and_word(monkeypatch):
         assert root.find('{http://purl.org/dc/terms/}created').text == '2026-10-27T08:15:30+08:00'
 
 
-@pytest.mark.parametrize("structured", [False, True])
-def test_note_markdown_keeps_filenames_and_hyphenated_terms_readable(structured):
-    view = structured_note() if structured else note()
+def test_note_markdown_keeps_filenames_and_hyphenated_terms_readable():
+    view = structured_note()
     name = "01_生成式AI基礎與機率建模.pptx"
     view["material_name"] = name
     paragraph = view["paragraphs"][0]
     paragraph["evidence"][0]["source_name"] = name
     text = "Self-attention 使用 QK^T；保留 *字面星號* 與 [引用]。"
-    if structured:
-        paragraph["blocks"] = [{"type": "text", "text": text}]
-    else:
-        paragraph["text"] = text
+    paragraph["blocks"] = [{"type": "text", "text": text}]
     markdown = documents.note_markdown(view)
     assert name in markdown and "Self-attention 使用 QK^T" in markdown
     assert r"\*字面星號\*" in markdown and r"\[引用\]" in markdown
