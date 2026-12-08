@@ -22,7 +22,6 @@ import zipfile
 from xml.dom import minidom
 import xml.etree.ElementTree as ET
 
-import markdown_it
 from markdown_it import MarkdownIt
 import olefile
 import pymupdf
@@ -77,7 +76,6 @@ _SAFE_ERRORS = {
     "UTF8_REQUIRED",
     "SLIDE_PAGE_COUNT_MISMATCH",
     "UNSAFE_RENDER_HTML",
-    "NORMALIZER_VERSION_MISMATCH",
 }
 
 
@@ -471,20 +469,15 @@ def docx_mapping(source, document):
             if text
             else []
         )
-        status = (
-            "exact"
-            if counts[text] == 1 and len(hits) == 1
-            else "ambiguous"
-            if hits
-            else "unavailable"
-        )
-        reason = (
-            "unique_text_match"
-            if status == "exact"
-            else "repeated_or_split_text"
-            if hits
-            else "no_exact_text_match"
-        )
+        if counts[text] == 1 and len(hits) == 1:
+            status = "exact"
+            reason = "unique_text_match"
+        elif hits:
+            status = "ambiguous"
+            reason = "repeated_or_split_text"
+        else:
+            status = "unavailable"
+            reason = "no_exact_text_match"
         records.append(
             {
                 "origin_locator": {
@@ -536,12 +529,6 @@ def main():
     media_type = sys.argv[3]
     if source.suffix not in MIME or MIME[source.suffix] != media_type:
         raise ValueError("UNSUPPORTED_MEDIA_TYPE")
-    if (
-        pymupdf.VersionBind != "1.28.0"
-        or markdown_it.__version__ != "3.0.0"
-        or olefile.__version__ != "0.47"
-    ):
-        raise ValueError("NORMALIZER_VERSION_MISMATCH")
 
     validate(source)
     if len(sys.argv) == 5 and sys.argv[4] == "--prepare-office":
@@ -557,12 +544,6 @@ def main():
             if extension in (".docx", ".pptx")
             else source
         )
-        version = subprocess.check_output(
-            ["/usr/lib/libreoffice/program/soffice", "--version"],
-            text=True,
-        )
-        if "26.2.5.2" not in version:
-            raise ValueError("NORMALIZER_VERSION_MISMATCH")
         options = {
             key: {"type": "boolean", "value": "false"} for key in _OFFICE_EXPORT_OPTIONS
         }
@@ -624,8 +605,6 @@ def main():
         mapping = {
             "schema": "source-mapping/v1",
             "format": extension[1:],
-            "original_sha256": hashlib.sha256(source.read_bytes()).hexdigest(),
-            "normalized_sha256": hashlib.sha256(target.read_bytes()).hexdigest(),
             "page_count": len(document),
             "records": records,
             "quality_notice": "PDF 優先；自動轉換品質不保證。",

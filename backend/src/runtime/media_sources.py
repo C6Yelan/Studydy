@@ -700,10 +700,10 @@ def normalize_media(identity, token, owner, original_id, name, media, policy, *,
             return render_transcript(
                 {
                     "schema": "media-transcript/v1",
-                    "original_sha256": original_sha256,
                     **transcript,
                 },
                 policy,
+                original_sha256=original_sha256,
                 work_dir=work,
                 cancellation_check=check,
             )

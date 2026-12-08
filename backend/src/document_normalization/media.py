@@ -8,7 +8,6 @@
 - transcript：把逐字稿依時間段排成一段一頁的 PDF
 """
 
-import hashlib
 import html
 import io
 import json
@@ -48,7 +47,6 @@ _SAFE_ERRORS = {
     "IMAGE_TOO_LARGE",
     "TRANSCRIPT_EMPTY",
     "TRANSCRIPT_INVALID",
-    "NORMALIZER_VERSION_MISMATCH",
 }
 
 
@@ -287,7 +285,7 @@ def image_set(source, output):
                     }
                 )
             document.save(target, garbage=3, deflate=True)
-    _write_mapping(source, target, output, "images", records, None)
+    _write_mapping(target, output, "images", records, None)
 
 
 def transcript_pages(segments, duration):
@@ -342,14 +340,8 @@ def transcript(source, output):
         duration = float(payload["duration_seconds"])
         kind = payload["format"]
         media = payload["media"]
-        original_sha256 = payload["original_sha256"]
         if (
-            payload.get("schema") != "media-transcript/v1"
-            or kind not in ("audio", "video", "youtube")
-            or not isinstance(media, dict)
-            or not isinstance(original_sha256, str)
-            or len(original_sha256) != 64
-            or not 0 < duration <= MAX_MEDIA_SECONDS + DURATION_TOLERANCE_SECONDS
+            not 0 < duration <= MAX_MEDIA_SECONDS + DURATION_TOLERANCE_SECONDS
             or not isinstance(segments, list)
         ):
             raise ValueError
@@ -396,26 +388,21 @@ def transcript(source, output):
         for number, page in enumerate(pages, 1)
     ]
     _write_mapping(
-        None,
         target,
         output,
         kind,
         records,
         {**media, "duration_seconds": round(duration, 3)},
-        original_sha256=original_sha256,
     )
 
 
-def _write_mapping(source, target, output, kind, records, media, *, original_sha256=None):
+def _write_mapping(target, output, kind, records, media):
     with pymupdf.open(target) as document:
         if len(document) != len(records):
             raise ValueError("TRANSCRIPT_INVALID")
         mapping = {
             "schema": "source-mapping/v1",
             "format": kind,
-            "original_sha256": original_sha256
-            or hashlib.sha256(source.read_bytes()).hexdigest(),
-            "normalized_sha256": hashlib.sha256(target.read_bytes()).hexdigest(),
             "page_count": len(document),
             "records": records,
             "quality_notice": "圖片與語音內容由系統辨識，辨識品質不保證。",
@@ -438,8 +425,6 @@ COMMANDS = {
 
 if __name__ == "__main__":
     try:
-        if pymupdf.VersionBind != "1.28.0" or av.__version__ != "19.0.1":
-            raise ValueError("NORMALIZER_VERSION_MISMATCH")
         COMMANDS[sys.argv[1]](Path(sys.argv[2]), Path(sys.argv[3]))
     except Exception as error:
         print(str(error) if str(error) in _SAFE_ERRORS else "MEDIA_PROCESSING_FAILED")

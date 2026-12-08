@@ -47,8 +47,6 @@ MEDIA_POLICY = {
     "schema": "normalization-policy/v1",
     "kind": "media",
     "version": 1,
-    "av": "19.0.1",
-    "pymupdf": "1.28.0",
     "max_images": MAX_IMAGES,
     "image_page_points": 842,
     "max_media_seconds": MAX_MEDIA_SECONDS,
@@ -59,11 +57,7 @@ MEDIA_POLICY = {
 POLICY = {
     "schema": "normalization-policy/v1",
     "version": 4,
-    "olefile": "0.47",
     "max_file_bytes": MAX_FILE_BYTES,
-    "libreoffice": "26.2.5.2",
-    "pymupdf": "1.28.0",
-    "markdown_it": "3.0.0",
     "visible_slides_only": True,
     "notes": False,
     "remote_resources": "public-images-best-effort",
@@ -81,7 +75,6 @@ _SAFE_ERRORS = {
     "UTF8_REQUIRED",
     "SLIDE_PAGE_COUNT_MISMATCH",
     "UNSAFE_RENDER_HTML",
-    "NORMALIZER_VERSION_MISMATCH",
 }
 
 
@@ -119,19 +112,40 @@ def media_policy():
     """圖片組、音訊、影片與 YouTube 的轉換政策；文件仍用 conversion_policy。"""
     if not media_available():
         raise NormalizationError("NORMALIZER_UNAVAILABLE")
+    import av
+    import pymupdf
     import yt_dlp
 
-    return {**MEDIA_POLICY, "yt_dlp": yt_dlp.version.__version__}
+    return {
+        **MEDIA_POLICY,
+        "av": av.__version__,
+        "pymupdf": pymupdf.VersionBind,
+        "yt_dlp": yt_dlp.version.__version__,
+    }
 
 
 def conversion_policy():
     if not normalizer_available():
         raise NormalizationError("NORMALIZER_UNAVAILABLE")
+    import markdown_it
+    import olefile
+    import pymupdf
+
+    office_version = subprocess.check_output(
+        ["/usr/lib/libreoffice/program/soffice", "--version"], text=True
+    ).split()[1]
     fonts = subprocess.check_output(
         ["fc-list", ":lang=zh", "file", "family"], text=True
     )
     font_lines = "\n".join(sorted(fonts.splitlines()))
-    return {**POLICY, "fonts_sha256": hashlib.sha256(font_lines.encode()).hexdigest()}
+    return {
+        **POLICY,
+        "olefile": olefile.__version__,
+        "libreoffice": office_version,
+        "pymupdf": pymupdf.VersionBind,
+        "markdown_it": markdown_it.__version__,
+        "fonts_sha256": hashlib.sha256(font_lines.encode()).hexdigest(),
+    }
 
 
 def convert(
@@ -142,7 +156,7 @@ def convert(
     *,
     cancellation_check=None,
 ) -> tuple[bytes, dict]:
-    """只接受當前政策；子程序產物須對回原檔與輸出 PDF 的雜湊。"""
+    """依目前的轉換政策產生 PDF，並在對照表記錄原檔與 PDF 的檢查碼。"""
     if policy != conversion_policy():
         raise NormalizationError("NORMALIZER_VERSION_MISMATCH")
     if extension not in MIME or MIME[extension] != media_type:
@@ -185,19 +199,9 @@ def convert(
                 "NORMALIZATION_FAILED",
             )
 
-        try:
-            pdf = (output / "normalized.pdf").read_bytes()
-            mapping = json.loads((output / "mapping.json").read_text())
-            if (
-                not pdf
-                or len(pdf) > MAX_FILE_BYTES
-                or mapping["original_sha256"] != hashlib.sha256(data).hexdigest()
-                or mapping["normalized_sha256"] != hashlib.sha256(pdf).hexdigest()
-            ):
-                raise ValueError
-        except (OSError, KeyError, ValueError):
-            raise NormalizationError("NORMALIZATION_FAILED") from None
-        return pdf, mapping
+        return _normalized_output(
+            output, hashlib.sha256(data).hexdigest(), check_page_records=False
+        )
 
 
 def _sandbox_command(binds, output, fsize, script="renderer.py"):
@@ -219,68 +223,30 @@ def _sandbox_command(binds, output, fsize, script="renderer.py"):
         "--unshare-all",
         "--die-with-parent",
         "--new-session",
-        "--cap-drop",
-        "ALL",
-        "--ro-bind",
-        "/usr",
-        "/usr",
-        "--symlink",
-        "usr/bin",
-        "/bin",
-        "--symlink",
-        "usr/lib",
-        "/lib",
-        "--symlink",
-        "usr/lib64",
-        "/lib64",
-        "--ro-bind",
-        "/etc/fonts",
-        "/etc/fonts",
-        "--ro-bind-try",
-        "/etc/libreoffice",
-        "/etc/libreoffice",
-        "--ro-bind",
-        "/etc/ld.so.cache",
-        "/etc/ld.so.cache",
-        "--proc",
-        "/proc",
-        "--dev",
-        "/dev",
-        "--tmpfs",
-        "/tmp",
-        "--ro-bind",
-        str(base),
-        "/runtime",
-        "--ro-bind",
-        str(site),
-        "/runtime/lib/python3.12/site-packages",
-        "--ro-bind",
-        str(Path(__file__).with_name(script)),
-        "/" + script,
+        "--cap-drop", "ALL",
+        "--ro-bind", "/usr", "/usr",
+        "--symlink", "usr/bin", "/bin",
+        "--symlink", "usr/lib", "/lib",
+        "--symlink", "usr/lib64", "/lib64",
+        "--ro-bind", "/etc/fonts", "/etc/fonts",
+        "--ro-bind-try", "/etc/libreoffice", "/etc/libreoffice",
+        "--ro-bind", "/etc/ld.so.cache", "/etc/ld.so.cache",
+        "--proc", "/proc",
+        "--dev", "/dev",
+        "--tmpfs", "/tmp",
+        "--ro-bind", str(base), "/runtime",
+        "--ro-bind", str(site), "/runtime/lib/python3.12/site-packages",
+        "--ro-bind", str(Path(__file__).with_name(script)), "/" + script,
         *[item for bind in binds for item in bind],
-        "--bind",
-        str(output),
-        "/output",
+        "--bind", str(output), "/output",
         "--clearenv",
-        "--setenv",
-        "HOME",
-        "/tmp",
-        "--setenv",
-        "PATH",
-        "/usr/bin",
-        "--setenv",
-        "LANG",
-        "C.UTF-8",
-        "--setenv",
-        "SAL_USE_VCLPLUGIN",
-        "svp",
+        "--setenv", "HOME", "/tmp",
+        "--setenv", "PATH", "/usr/bin",
+        "--setenv", "LANG", "C.UTF-8",
+        "--setenv", "SAL_USE_VCLPLUGIN", "svp",
         # 避免 LibreOffice 依主機 CPU 數開大量工作執行緒，耗盡 2 GiB 位址空間。
-        "--setenv",
-        "MAX_CONCURRENCY",
-        "2",
-        "--setenv",
-        "XDG_CACHE_HOME",
-        "/tmp/cache",
+        "--setenv", "MAX_CONCURRENCY", "2",
+        "--setenv", "XDG_CACHE_HOME", "/tmp/cache",
     ]
 
 
@@ -319,7 +285,6 @@ _MEDIA_ERRORS = {
     "IMAGE_TOO_LARGE",
     "TRANSCRIPT_EMPTY",
     "TRANSCRIPT_INVALID",
-    "NORMALIZER_VERSION_MISMATCH",
 }
 
 
@@ -350,18 +315,18 @@ def media_step(command, source_path, *, work_dir=None, cancellation_check=None):
         yield output
 
 
-def _normalized_output(output, original_sha256):
+def _normalized_output(output, original_sha256, *, check_page_records=True):
     try:
         pdf = (output / "normalized.pdf").read_bytes()
         mapping = json.loads((output / "mapping.json").read_text())
         if (
             not pdf
             or len(pdf) > MAX_FILE_BYTES
-            or mapping["original_sha256"] != original_sha256
-            or mapping["normalized_sha256"] != hashlib.sha256(pdf).hexdigest()
-            or mapping["page_count"] != len(mapping["records"])
+            or (check_page_records and mapping["page_count"] != len(mapping["records"]))
         ):
             raise ValueError
+        mapping["original_sha256"] = original_sha256
+        mapping["normalized_sha256"] = hashlib.sha256(pdf).hexdigest()
     except (OSError, KeyError, ValueError, TypeError):
         raise NormalizationError("NORMALIZATION_FAILED") from None
     return pdf, mapping
@@ -374,7 +339,7 @@ def _without_ytdlp(policy):
 def convert_images(data, policy, *, cancellation_check=None):
     """圖片組轉成一張一頁的 PDF；文字由既有 OCR 流程辨識。"""
     # yt-dlp 版本只記錄 YouTube 讀取來源，不影響圖片轉換；升級後排隊中的圖片組仍可轉換。
-    if _without_ytdlp(policy) != MEDIA_POLICY:
+    if _without_ytdlp(policy) != _without_ytdlp(media_policy()):
         raise NormalizationError("NORMALIZER_VERSION_MISMATCH")
     with tempfile.TemporaryDirectory(prefix="studydy-images-") as temporary:
         source = Path(temporary) / "images.zip"
@@ -385,9 +350,11 @@ def convert_images(data, policy, *, cancellation_check=None):
             return _normalized_output(output, hashlib.sha256(data).hexdigest())
 
 
-def render_transcript(transcript, policy, *, work_dir=None, cancellation_check=None):
+def render_transcript(
+    transcript, policy, *, original_sha256, work_dir=None, cancellation_check=None
+):
     """逐字稿約每 2 分鐘排成一頁；mapping 記錄每頁的時間範圍。"""
-    if _without_ytdlp(policy) != MEDIA_POLICY:
+    if _without_ytdlp(policy) != _without_ytdlp(media_policy()):
         raise NormalizationError("NORMALIZER_VERSION_MISMATCH")
     with tempfile.TemporaryDirectory(
         prefix="studydy-transcript-", dir=work_dir
@@ -397,4 +364,4 @@ def render_transcript(transcript, policy, *, work_dir=None, cancellation_check=N
         with media_step(
             "transcript", source, work_dir=work_dir, cancellation_check=cancellation_check
         ) as output:
-            return _normalized_output(output, transcript["original_sha256"])
+            return _normalized_output(output, original_sha256)

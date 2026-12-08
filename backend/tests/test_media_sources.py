@@ -235,7 +235,6 @@ def test_transcript_pdf_keeps_one_page_per_window_and_time_mapping(tmp_path):
                 "schema": "media-transcript/v1",
                 "format": "youtube",
                 "duration_seconds": 300,
-                "original_sha256": "a" * 64,
                 "media": {"video_id": "iG9CE55wbtY", "transcript_source": "uploader_subtitles"},
                 "segments": [
                     {"start": 1, "end": 4, "text": "堆疊遵守後進先出。" * 40},
@@ -250,7 +249,7 @@ def test_transcript_pdf_keeps_one_page_per_window_and_time_mapping(tmp_path):
     output.mkdir()
     _media_module().transcript(source, output)
     mapping = json.loads((output / "mapping.json").read_text())
-    assert mapping["original_sha256"] == "a" * 64 and mapping["format"] == "youtube"
+    assert mapping["format"] == "youtube"
     assert mapping["media"]["video_id"] == "iG9CE55wbtY"
     assert [record["origin_locator"] for record in mapping["records"]] == [
         {"start_seconds": 0, "end_seconds": 120},
@@ -334,7 +333,7 @@ def test_transcript_paragraphs_remain_separate_native_evidence(tmp_path):
     module = _media_module()
     source = tmp_path / 'transcript.json'
     source.write_text(json.dumps({'schema':'media-transcript/v1', 'format':'youtube',
-        'original_sha256':'a'*64, 'duration_seconds':120,
+        'duration_seconds':120,
         'media':{'video_id':'iG9CE55wbtY'}, 'segments':segments}, ensure_ascii=False))
     module.transcript(source, tmp_path)
     with pymupdf.open(tmp_path/'normalized.pdf') as document:
