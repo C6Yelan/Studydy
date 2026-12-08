@@ -1,10 +1,9 @@
-"""音訊時間是唯一時鐘；2D 內容只投影既有 claim／明確步驟與 contrast 關係。"""
+"""以音訊對齊結果建立現行 Podcast 講稿的時間軸。"""
 
 from copy import deepcopy
 from datetime import UTC, datetime
 import base64
 import math
-import re
 from uuid import uuid4
 from sqlalchemy import or_, select
 from content_identity import canonical_sha256
@@ -17,9 +16,8 @@ from .storage.knowledge_structures import _read_verified_document
 from .provider_http import provider
 from .generation_jobs import WORKER_LEASE_TTL, cancellable_job, lease_is_current
 from .audio import episode_wav
-from .podcast_sources import source_context
 from .scene_alignment import normalized
-from .podcast_script import SCHEMA, references, sources
+from .podcast_script import references, sources
 
 POLICY = "source-scenes/v2"
 
@@ -34,31 +32,6 @@ def identity(podcast, episode):
             "claims": episode["claims"],
         }
     )
-
-
-def flow_steps(claim):
-    text = claim["text"]
-    if not re.search(r"步驟|流程|過程|傳送順序|\bsteps?\b|\bsequence\b", text, re.I):
-        return []
-    if re.search(r"如果|否則|若|\bif\b|\belse\b", text, re.I):
-        return []
-    matches = list(re.finditer(r"(?<![\d.])([1-9]\d*)[.、．](?!\d)\s*", text))
-    if 2 <= len(matches) <= 8 and [int(m[1]) for m in matches] == list(
-        range(1, len(matches) + 1)
-    ):
-        steps = [
-            text[
-                m.end() : matches[i + 1].start() if i + 1 < len(matches) else len(text)
-            ].strip(" ；;。\n")
-            for i, m in enumerate(matches)
-        ]
-        if all(steps):
-            return steps
-    if "→" in text and not re.search(r"如果|否則|若|\bif\b|\belse\b", text, re.I):
-        parts = text.split("→")
-        if 2 <= len(parts) <= 8 and all(p.strip() for p in parts):
-            return [p.strip() for p in parts]
-    return []
 
 
 def validate_alignment(episode, alignment):
@@ -144,160 +117,43 @@ def validate_alignment(episode, alignment):
             raise SourceError("SCENE_ALIGNMENT_INVALID") from None
 
 
-def scene_content(episode, document):
+def scene_content(episode):
     segments = episode["script"]["segments"]
-    claims = episode["claims"]
-    concepts = {c["concept_id"] for c in claims}
-    if episode["script"].get("schema") == SCHEMA:
-        result = []
-        for i, segment in enumerate(segments):
-            refs = references(episode, i)
-            bound, evidence = sources(episode, refs)
-            result.append(
-                {
-                    "index": i,
-                    "beat_id": segment["beat_id"],
-                    "claim_ids": list(dict.fromkeys(c["claim_id"] for c in bound)),
-                    "source_bindings": bound,
-                    "source_refs": [
-                        {
-                            "segment_index": i,
-                            "turn_index": j,
-                            "start": 0,
-                            "end": len(t["text"]),
-                        }
-                        for j, t in enumerate(segment["turns"])
-                    ],
-                    "title": segment["title"],
-                    "text": "\n".join(claims[r["source_index"]]["text"] for r in refs),
-                    "evidence": evidence,
-                    "kind": "concept",
-                    "steps": [],
-                    "columns": [],
-                    "relation_id": None,
-                }
-            )
-        return result
-    if len(segments) != len(claims) or any(
-        s["claim_id"] != c["claim_id"] for s, c in zip(segments, claims)
-    ):
-        raise SourceError("SCENE_SOURCE_CHANGED")
-    scenes = []
+    result = []
     for i, segment in enumerate(segments):
-        claim = claims[i]
-        scene = {
-            "index": i,
-            "claim_id": claim["claim_id"],
-            "title": claim["label"],
-            "text": claim["text"],
-            "evidence": claim["evidence"],
-            "kind": "concept",
-            "steps": [],
-            "columns": [],
-            "relation_id": None,
-        }
-        steps = flow_steps(claim)
-        if steps:
-            scene.update(kind="flow", steps=steps)
-        else:
-            relation = next(
-                (
-                    r
-                    for r in document["relations"]
-                    if r["type"] == "contrast"
-                    and claim["concept_id"]
-                    in (r["source_concept_id"], r["target_concept_id"])
-                    and {r["source_concept_id"], r["target_concept_id"]} <= concepts
-                ),
-                None,
-            )
-            if relation:
-                columns = []
-                for c_id in (
-                    relation["source_concept_id"],
-                    relation["target_concept_id"],
-                ):
-                    selected = [c for c in claims if c["concept_id"] == c_id]
-                    columns.append({"label": selected[0]["label"], "claims": selected})
-                scene.update(
-                    kind="comparison",
-                    columns=columns,
-                    relation_id=relation["relation_id"],
-                )
-        scenes.append(scene)
-    return scenes
+        refs = references(episode, i)
+        bound, evidence = sources(episode, refs)
+        result.append(
+            {
+                "index": i,
+                "beat_id": segment["beat_id"],
+                "claim_ids": list(dict.fromkeys(c["claim_id"] for c in bound)),
+                "source_bindings": bound,
+                "source_refs": [
+                    {
+                        "segment_index": i,
+                        "turn_index": j,
+                        "start": 0,
+                        "end": len(t["text"]),
+                    }
+                    for j, t in enumerate(segment["turns"])
+                ],
+                "title": segment["title"],
+                "evidence": evidence,
+            }
+        )
+    return result
 
 
-def review_items(content):
-    items = {}
-    for scene in content:
-        if scene["kind"] == "concept":
-            continue
-        key = scene["relation_id"] or scene["claim_id"]
-        items[key] = {
-            "key": key,
-            "kind": scene["kind"],
-            "title": scene["title"],
-            "text": scene["text"],
-            "steps": scene["steps"],
-            "columns": [
-                {"label": c["label"], "points": [q["text"] for q in c["claims"]]}
-                for c in scene["columns"]
-            ],
-        }
-    return list(items.values())
-
-
-def checked_verdicts(content, result):
-    items = review_items(content)
-    if not items:
-        return {"provider": "not-needed;verbatim-source", "verdicts": {}}
-    if (
-        not isinstance(result, dict)
-        or not isinstance(result.get("provider"), str)
-        or not isinstance(result.get("items"), list)
-        or len(result["items"]) != len(items)
-    ):
-        raise SourceError("SCENE_SOURCE_CHECK_INVALID")
-    verdicts = {}
-    for i, (item, check) in enumerate(zip(items, result["items"])):
-        if (
-            not isinstance(check, dict)
-            or type(check.get("index")) is not int
-            or check["index"] != i
-            or type(check.get("supported")) is not bool
-            or not isinstance(check.get("reason"), str)
-        ):
-            raise SourceError("SCENE_SOURCE_CHECK_INVALID")
-        verdicts[item["key"]] = {
-            "supported": check["supported"],
-            "reason": check["reason"],
-        }
-    return {"provider": result["provider"], "verdicts": verdicts}
-
-
-def build_manifest(podcast, episode, document, alignment, checks=None):
+def build_manifest(podcast, episode, alignment):
     validate_alignment(episode, alignment)
     duration = episode["audio"]["duration_seconds"]
     starts = alignment["starts"]
-    scenes = scene_content(episode, document)
-    required = {i["key"] for i in review_items(scenes)}
-    if required and (not checks or set(checks.get("verdicts", {})) != required):
-        raise SourceError("SCENE_SOURCE_CHECK_INVALID")
+    scenes = scene_content(episode)
     for i, scene in enumerate(scenes):
         scene.update(
             start=starts[i], end=starts[i + 1] if i + 1 < len(starts) else duration
         )
-        if scene["kind"] != "concept":
-            check = checks["verdicts"][scene["relation_id"] or scene["claim_id"]]
-            if check["supported"] is not True:
-                scene.update(
-                    kind="concept",
-                    steps=[],
-                    columns=[],
-                    relation_id=None,
-                    review_note=check["reason"],
-                )
     return {
         "policy": POLICY,
         "input_sha256": identity(podcast, episode),
@@ -306,8 +162,6 @@ def build_manifest(podcast, episode, document, alignment, checks=None):
         "scenes": scenes,
         "alignment_method": alignment["method"],
         "alignment_producer": alignment["producer"],
-        "source_checks": checks
-        or {"provider": "not-needed;verbatim-source", "verdicts": {}},
         "anchors": alignment["anchors"],
         "source_resolver": f"/v1/materials/{podcast.material_id}/knowledge-structures/{podcast.knowledge_structure_revision}/evidence",
         **(
@@ -350,8 +204,6 @@ def read(owner, podcast_id, *, dsn=None):
 
 def enqueue(db, podcast, index):
     episode = podcast.episodes[index]
-    if episode["script"].get("schema") != SCHEMA:
-        return
     row = db.scalar(
         select(Scenes)
         .where(Scenes.podcast_id == podcast.podcast_id, Scenes.episode_index == index)
@@ -360,7 +212,7 @@ def enqueue(db, podcast, index):
     if row:
         if row.status == "cancelled" and row.input_sha256 != identity(podcast, episode):
             row.input_sha256 = identity(podcast, episode)
-            row.alignment = row.checks = row.manifest = row.error_code = None
+            row.alignment = row.manifest = row.error_code = None
             row.lease_token = row.lease_expires_at = None
             row.status = "pending"
             row.version += 1
@@ -394,7 +246,7 @@ def prepare(owner, podcast_id, *, dsn=None):
                 continue
             if row:
                 row.input_sha256 = digest
-                row.alignment = row.checks = row.manifest = None
+                row.alignment = row.manifest = None
                 row.status = "pending"
                 row.error_code = None
                 row.lease_token = row.lease_expires_at = None
@@ -483,20 +335,6 @@ def claim(*, dsn=None):
             "episode": episode,
             "input_sha256": row.input_sha256,
             "alignment": deepcopy(row.alignment),
-            "checks": deepcopy(row.checks),
-            "source_context": source_context(
-                db,
-                podcast.learner_id,
-                podcast.material_id,
-                podcast.knowledge_structure_revision,
-                episode,
-            ),
-            "document": _read_verified_document(
-                db,
-                podcast.learner_id,
-                podcast.material_id,
-                revision=podcast.knowledge_structure_revision,
-            ),
         }
 
 
@@ -520,7 +358,7 @@ def save_alignment(state, alignment, *, dsn=None):
         return True
 
 
-def finish(state, alignment=None, error=None, checks=None, *, dsn=None):
+def finish(state, alignment=None, error=None, *, dsn=None):
     with database_session(dsn) as db:
         podcast, _ = _locked(db, state["owner"], state["podcast_id"])
         row = db.get(Scenes, state["scene_id"])
@@ -539,32 +377,14 @@ def finish(state, alignment=None, error=None, checks=None, *, dsn=None):
             row.status = "failed"
             row.error_code = error
         else:
-            document = _read_verified_document(
+            _read_verified_document(
                 db, state["owner"], podcast.material_id,
                 revision=podcast.knowledge_structure_revision,
             )
-            row.manifest = build_manifest(podcast, episode, document, alignment, checks)
+            row.manifest = build_manifest(podcast, episode, alignment)
             row.status = "ready"
             row.error_code = None
     model_calls.completed("failed" if error else "succeeded", error)
-
-
-def save_checks(state, checks, *, dsn=None):
-    with database_session(dsn) as db:
-        podcast, _ = _locked(db, state["owner"], state["podcast_id"])
-        row = db.get(Scenes, state["scene_id"])
-        if (
-            not row
-            or row.status != "running"
-            or not lease_is_current(row, state["lease_token"])
-        ):
-            return False
-        if podcast.status != "ready" or row.input_sha256 != identity(
-            podcast, podcast.episodes[state["index"]]
-        ):
-            return False
-        row.checks = checks
-        return True
 
 
 def step(*, dsn=None):
@@ -599,26 +419,7 @@ def step(*, dsn=None):
                 )
             if not save_alignment(state, alignment, dsn=dsn):
                 return True
-            checks = state["checks"]
-            if not checks:
-                content = scene_content(state["episode"], state["document"])
-                items = review_items(content)
-                result = (
-                    provider(
-                        "/scene-check",
-                        {
-                            **job,
-                            "items": items,
-                            "source_context": state["source_context"],
-                        },
-                    )
-                    if items
-                    else None
-                )
-                checks = checked_verdicts(content, result)
-                if not save_checks(state, checks, dsn=dsn):
-                    return True
-            finish(state, alignment, checks=checks, dsn=dsn)
+            finish(state, alignment, dsn=dsn)
     except Exception as error:
         model_calls.rejected(str(error))
         code = (

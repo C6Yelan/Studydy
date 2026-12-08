@@ -70,18 +70,6 @@ def test_partial_part_and_cross_part_range():
     assert [r['source_index'] for r in references(episode,0,0,split-1,split+1)]==[0,1]
 
 
-def test_legacy_projection_never_mutates_saved_script():
-    episode,_,_=sample();episode['script']={'provider':'old','segments':[{'claim_id':c['claim_id'],'turns':[{'speaker':'host','text':c['text']}]} for c in episode['claims']]}
-    before=deepcopy(episode)
-    assert references(episode,1)==[{'source_index':1,'evidence_ids':['e1']}]
-    assert episode==before
-
-
-def test_legacy_source_mismatch_remains_blocking():
-    episode,_,_=sample();episode['script']={'provider':'old','segments':[{'claim_id':'wrong','turns':[{'speaker':'host','text':'錯誤對應'}]}]}
-    with pytest.raises(ValueError,match='VIDEO_SOURCE_CHANGED'):references(episode,0)
-
-
 def test_free_beats_keep_the_existing_episode_text_budget():
     episode,_,_=sample();base=episode['script']['segments'][0]
     for part in base['turns'][0]['parts']:part['text']='字'*800

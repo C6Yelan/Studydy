@@ -129,7 +129,7 @@ def _element(text, x, y, w, h, cue, color="ink", kind="text", maximum=42):
             s
             for s in (64, 52, 42, 34, 28)
             if s <= maximum
-            and len(lines(text, s, w - padding)) * line_step(s, True) <= h - padding
+            and len(lines(text, s, w - padding)) * line_step(s) <= h - padding
             and all(
                 font(s).getlength(line) <= w - padding
                 for line in lines(text, s, w - padding)
@@ -161,7 +161,7 @@ def _fitted(text, x, y, w, h, cue, color, maximum):
 
     element = _element(text, x, y, w, h, cue, color, "text", maximum)
     element["h"] = len(lines(text, element["size"], w)) * line_step(
-        element["size"], True
+        element["size"]
     )
     return element
 

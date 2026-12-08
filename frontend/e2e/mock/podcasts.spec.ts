@@ -1,17 +1,34 @@
 import { expect, test, type Page } from "@playwright/test";
 import { readFileSync } from 'node:fs';
-import type { PodcastView } from "../../src/api/contracts";
+import type { PodcastClaim, PodcastScript, PodcastView } from "../../src/api/contracts";
 import { artifactId, materialId, runId, sessionId, structureRevision, structureView, workspaceView, mockKnowledgeMapApi, json } from "../fixtures/knowledge-map";
 
 const podcastId = "77777777-7777-4777-8777-777777777777";
 const createPath = `/materials/${materialId}/runs/${runId}/knowledge-structures/${encodeURIComponent(structureRevision)}/create-podcast`;
+function beat(index: number, claim: PodcastClaim, speaker: 'host' | 'guest', text: string): PodcastScript['segments'][number] {
+  return { beat_id: `beat-${index}`, title: claim.label, turns: [{ speaker, text,
+    parts: [{ text, source_refs: [{ source_index: index, evidence_ids: claim.evidence.map(item => item.evidence_id) }] }],
+  }] };
+}
+
+function timelineCue(segment: PodcastScript['segments'][number], index: number, id = String(index)) {
+  return {
+    id, start: index * 6, end: (index + 1) * 6, title: segment.title,
+    text: segment.turns.map(turn => turn.text).join('\n'), evidence: [],
+    turns: segment.turns.map(({ speaker, text }) => ({ speaker, text })),
+    source_refs: segment.turns.map((turn, turn_index) => ({
+      segment_index: index, turn_index, start: 0, end: Array.from(turn.text).length,
+    })),
+  };
+}
+
 async function mockPodcasts(page: Page) {
   const structure = structureView();
   await mockKnowledgeMapApi(page, structure);
   const claims = structure.concepts.map(c => ({ ...c.claims[0], concept_id: c.concept_id, label: c.label }));
   const labels = ["TCP 連線（Connection）", "TCP 三向握手 / 確認號"];
   claims.forEach((claim, i) => { claim.label = labels[i]; claim.text = "合成測試重點，保留必要的條件與數值。".repeat(20); });
-  const episode = () => ({ delivery: "solo" as const, claims, script: null, audio: null });
+  const episode = () => ({ delivery: "solo" as const, hosts: { host: "小晴" }, claims, script: null, audio: null });
   const view: PodcastView = {
     schema: "podcast/v1", run_id:runId, podcast_id: podcastId, material_id: materialId,
     material_name: "資料結構講義.pdf", knowledge_structure_revision: structureRevision,
@@ -21,7 +38,7 @@ async function mockPodcasts(page: Page) {
     source_resolver: `/v1/materials/${materialId}/knowledge-structures/${structureRevision}/evidence`,
     source_status: structure.status, excluded_pages: [], episodes: [episode(), episode(), episode()],
   };
-  const script = { provider: "synthetic", segments: claims.map(c => ({ claim_id: c.claim_id, turns: [{ speaker: "host" as const, text: "這是合成的教材講解。" }] })) };
+  const script: PodcastScript = { schema: "podcast-script/v2", provider: "synthetic", segments: claims.map((c, i) => beat(i, c, "host", "這是合成的教材講解。")) };
   view.episodes[0].script = script;
   view.episodes[0].audio = { artifact_id: artifactId, sha256: "a".repeat(64), duration_seconds: 195, provider: "synthetic" };
   let exists = true;
@@ -351,24 +368,23 @@ test("saved dialogue transcripts keep roles and switch with the selected episode
   const {fixture} = await mockEpisodeVideo(page);
   await page.route(`**/v1/podcasts/${podcastId}/episodes/*/timeline`,r=>json(r,{schema:'api-error/v1',request_id:sessionId,reason_code:'PODCAST_TIMELINE_NOT_READY',retryable:true,message:'Request could not be completed.'},409));
   fixture.view.delivery = 'dialogue';
-  for (const episode of fixture.view.episodes) episode.delivery = 'dialogue';
+  for (const episode of fixture.view.episodes) { episode.delivery = 'dialogue'; episode.hosts = { host: '小晴', guest: '阿哲' }; }
   const claims = fixture.view.episodes[0].claims;
   fixture.view.status='ready'; fixture.view.completed_episodes=3;
   for (const e of fixture.view.episodes) { e.audio={...fixture.view.episodes[0].audio!};e.script={...fixture.script,segments:fixture.script.segments.map((s,i)=>({...s,turns:s.turns.map(t=>({...t,speaker:i?'guest':'host'}))}))}; }
-  const firstTurn = '第一集：8 MB 與 8 Mb 不同。' + '這是用於驗證長逐字稿捲動的合成內容。'.repeat(100);
-  const secondTurn = '第二集的說明。' + '這是另一集用於驗證閱讀位置的合成內容。'.repeat(100);
-  fixture.view.episodes[0].script = { provider: 'synthetic', segments: [
-    { claim_id: claims[0].claim_id, turns: [{ speaker: 'guest', text: firstTurn }] },
-    { claim_id: claims[1].claim_id, turns: [{ speaker: 'host', text: '這個條件要保留。\n不能略過。' }] },
+  const firstTurn = '第一集：8 MB 與 8 Mb 不同。' + '這是用於驗證長逐字稿捲動的合成內容。'.repeat(60);
+  const secondTurn = '第二集的說明。' + '這是另一集用於驗證閱讀位置的合成內容。'.repeat(60);
+  fixture.view.episodes[0].script = { schema: 'podcast-script/v2', provider: 'synthetic', segments: [
+    beat(0, claims[0], 'guest', firstTurn),
+    beat(1, claims[1], 'host', '這個條件要保留。\n不能略過。'),
   ] };
-  fixture.view.episodes[1].script = { provider: 'synthetic', segments: [
-    { claim_id: claims[0].claim_id, turns: [{ speaker: 'host', text: '第二集的疑問。' }] },
-    { claim_id: claims[1].claim_id, turns: [{ speaker: 'guest', text: secondTurn }] },
+  fixture.view.episodes[1].script = { schema: 'podcast-script/v2', provider: 'synthetic', segments: [
+    beat(0, claims[0], 'host', '第二集的疑問。'),
+    beat(1, claims[1], 'guest', secondTurn),
   ] };
   await page.goto(`/podcasts/${podcastId}`);
   const first = page.locator('.podcast-transcript');
-  // 節目化前的舊集沒有主持人名字，以中性的主持人／來賓標示。
-  await expect(first.locator('.podcast-transcript-speaker')).toHaveText(['來賓', '主持人']);
+  await expect(first.locator('.podcast-transcript-speaker')).toHaveText(['阿哲', '小晴']);
   await expect(first.locator('li p')).toHaveText([firstTurn, '這個條件要保留。\n不能略過。']);
   await page.getByRole('tab', { name: '本集重點', exact:true }).click();
   await expect(page.getByRole('tabpanel', { name: '本集重點', exact:true })).toContainText('合成測試重點');
@@ -405,7 +421,11 @@ test('an intentional media pause does not display a playback failure',async({pag
 // 合成純色MP4僅驗證播放與來源切換，不代表模型內容品質。
 async function mockEpisodeVideo(page:Page, initial:'ready'|'pending'|'failed'='ready') {
   const fixture=await mockPodcasts(page);fixture.view.status='ready';fixture.view.completed_episodes=3;
-  for(const e of fixture.view.episodes){e.script=fixture.script;e.audio={...fixture.view.episodes[0].audio!,duration_seconds:12};}
+  const videoScript: PodcastScript = { ...fixture.script, segments: [
+    beat(0, fixture.view.episodes[0].claims[0], 'host', '這是前半段的講解。'),
+    beat(1, fixture.view.episodes[0].claims[1], 'host', '這是後半段的講解。'),
+  ] };
+  for(const e of fixture.view.episodes){e.script=videoScript;e.audio={...fixture.view.episodes[0].audio!,duration_seconds:12};}
   const wav=Buffer.alloc(44+24000*12*2);wav.write('RIFF');wav.writeUInt32LE(wav.length-8,4);wav.write('WAVEfmt ',8);wav.writeUInt32LE(16,16);wav.writeUInt16LE(1,20);wav.writeUInt16LE(1,22);wav.writeUInt32LE(24000,24);wav.writeUInt32LE(48000,28);wav.writeUInt16LE(2,32);wav.writeUInt16LE(16,34);wav.write('data',36);wav.writeUInt32LE(wav.length-44,40);
   await page.route(`**/v1/podcasts/${podcastId}/episodes/*/audio`,r=>r.fulfill({status:200,contentType:'audio/wav',body:wav}));
   const setGeneration = (ready:boolean) => { fixture.view.generation={active:!ready,preview_ready:ready,retryable_videos:initial==='failed'&&!ready,completed_videos:ready?3:1,failed_videos:initial==='failed'&&!ready?1:0}; };
@@ -423,7 +443,8 @@ async function mockEpisodeVideo(page:Page, initial:'ready'|'pending'|'failed'='r
   });
   await page.route(`**/v1/podcasts/${podcastId}/episodes/*/timeline`,r=>{
     const index=Number(new URL(r.request().url()).pathname.split('/').at(-2));
-    return json(r,{schema:'podcast-transcript-timeline/v1',podcast_id:podcastId,episode_index:index,audio_sha256:'a'.repeat(64),script_sha256:'c'.repeat(64),source_resolver:fixture.view.source_resolver,segments:[{id:'a',start:0,end:6,title:'第一點',text:'這是前半段的講解。',turns:[{speaker:'host',text:'這是前半段的講解。'}]},{id:'b',start:6,end:12,title:'第二點',text:'這是後半段的講解。',turns:[{speaker:'guest',text:'這是後半段的講解。'}]}]});
+    return json(r,{schema:'podcast-transcript-timeline/v1',podcast_id:podcastId,episode_index:index,audio_sha256:'a'.repeat(64),script_sha256:'c'.repeat(64),source_resolver:fixture.view.source_resolver,
+      segments:fixture.view.episodes[index].script!.segments.map((segment,i)=>timelineCue(segment,i, i ? 'b' : 'a'))});
   });
   await page.route(`**/v1/podcasts/${podcastId}/episodes/*/subtitles`,r=>r.fulfill({contentType:'text/vtt',body:'WEBVTT\n\n00:00:00.000 --> 00:00:06.000\n前半段\n\n00:00:06.000 --> 00:00:12.000\n後半段\n'}));
   return {fixture,actions,ready:()=>{status='ready';version++;setGeneration(true)}};
@@ -599,15 +620,15 @@ test('a ready episode video can be deleted while other episodes are still prepar
 
 test('video progress counts only episodes that will have a video',async({page})=>{
   const {fixture}=await mockEpisodeVideo(page,'pending');
-  // 勾選影片的舊節目：只有 1 集缺影片工作待補，其餘已完成或已刪除。
+  // 影片取消後仍可接續，已刪除的分集不計入進度。
   fixture.view.generation={active:false,preview_ready:false,retryable_videos:true,completed_videos:1,failed_videos:0,expected_videos:2};
   await page.goto(`/podcasts/${podcastId}`);
   await expect(page.getByRole('heading',{name:'整體進度'})).toBeVisible();
   await expect(page.getByRole('button',{name:'接續生成'})).toBeVisible();
   await page.goto('/podcasts');
   await expect(page.getByText(/影片 1 \/ 2 集/)).toBeVisible();
-  // 等待手動接續影片的舊節目不顯示「可以播放」，要明示按「接續生成」。
-  await expect(page.getByText('影片待補，請按「接續生成」',{exact:false})).toBeVisible();
+  // 影片取消後顯示接續操作，完成前不開放播放。
+  await expect(page.getByText('影片尚未完成，請按「接續生成」',{exact:false})).toBeVisible();
   await expect(page.getByText('可以播放',{exact:false})).toHaveCount(0);
   await expect(page.getByRole('button',{name:'查看進度'})).toBeVisible();
 });
@@ -632,12 +653,12 @@ test('full dialogue video keeps both speakers inside a shared cue and seeks acro
   mock.fixture.view.delivery='dialogue';
   for(const episode of mock.fixture.view.episodes){
     episode.delivery='dialogue';episode.hosts={host:'小晴',guest:'阿哲'};
-    if(episode.script)episode.script={...episode.script,segments:episode.script.segments.map(s=>({...s,turns:[{speaker:'host',text:'為什麼需要這個條件？'},{speaker:'guest',text:'條件決定這個觀念的適用範圍。'}]}))};
+    const first = beat(0, episode.claims[0], 'host', '為什麼需要這個條件？');
+    first.turns.push(beat(0, episode.claims[0], 'guest', '條件決定這個觀念的適用範圍。').turns[0]);
+    episode.script={schema:'podcast-script/v2',provider:'synthetic',
+      segments:[{...first,title:'提問與說明'},
+        {...beat(1, episode.claims[1], 'guest', '接著確認來源中的另一個限制。'),title:'下一個重點'}]};
   }
-  await page.route(`**/v1/podcasts/${podcastId}/episodes/0/timeline`,r=>json(r,{
-    schema:'podcast-transcript-timeline/v1',podcast_id:podcastId,episode_index:0,audio_sha256:'a'.repeat(64),script_sha256:'c'.repeat(64),source_resolver:mock.fixture.view.source_resolver,
-    segments:[{id:'a',start:0,end:6,title:'提問與說明',text:'為什麼需要這個條件？\n條件決定這個觀念的適用範圍。',turns:[{speaker:'host',text:'為什麼需要這個條件？'},{speaker:'guest',text:'條件決定這個觀念的適用範圍。'}]},
-      {id:'b',start:6,end:12,title:'下一個重點',text:'接著確認來源中的另一個限制。',turns:[{speaker:'guest',text:'接著確認來源中的另一個限制。'}]}]}));
   await page.goto(`/podcasts/${podcastId}`);
   const transcript=page.getByRole('tabpanel',{name:'逐字稿',exact:true}),first=transcript.getByRole('button',{name:/為什麼需要/}),second=transcript.getByRole('button',{name:/接著確認/});
   await expect(first.locator('small')).toHaveText(['小晴','阿哲']);
@@ -868,13 +889,11 @@ test('inline controls stay visible while playing, with the menu open or while dr
 test('companion tabs preserve episode playback, chapter seeking and one scrolling reading panel', async ({ page }) => {
   await page.setViewportSize({ width: 1366, height: 768 });
   const mock = await mockEpisodeVideo(page);
-  await page.route(`**/v1/podcasts/${podcastId}/episodes/*/timeline`, route => {
-    const episodeIndex = Number(new URL(route.request().url()).pathname.split('/').at(-2));
-    const texts = ['前半段：保留來源與必要條件。'.repeat(50), '後半段：比較另一個觀念。'.repeat(30)];
-    return json(route, { schema: 'podcast-transcript-timeline/v1', podcast_id: podcastId, episode_index: episodeIndex,
-      audio_sha256: 'a'.repeat(64), script_sha256: 'c'.repeat(64), source_resolver: mock.fixture.view.source_resolver,
-      segments: texts.map((text, i) => ({ id: String(i), start: i * 6, end: (i + 1) * 6, title: `章節 ${i + 1}`, text, turns: [{ speaker: 'host', text }] })) });
-  });
+  const texts = ['前半段：保留來源與必要條件。'.repeat(50), '後半段：比較另一個觀念。'.repeat(30)];
+  for (const episode of mock.fixture.view.episodes) {
+    episode.script = {schema:'podcast-script/v2',provider:'synthetic',
+      segments:texts.map((text, i) => ({...beat(i,episode.claims[i],'host',text), title:`章節 ${i + 1}`}))};
+  }
   await page.goto(`/podcasts/${podcastId}`);
   const companion = page.locator('.podcast-companion');
   const episodes = page.getByRole('complementary', { name: '分集清單' });
@@ -1246,7 +1265,7 @@ test('podcast generation follows the upload processing layout with overall progr
   {episode_index:0,step:'audio',status:'queued',started_at:'2026-10-27T00:00:53Z',elapsed_seconds:65,queue_ahead:null},
   {episode_index:0,step:'alignment',status:'waiting',started_at:null,elapsed_seconds:null,queue_ahead:null},
  ];
- view.episodes[0].script={provider:'synthetic',segments:view.episodes[0].claims.map(c=>({claim_id:c.claim_id,turns:[{speaker:'host',text:'已核對的合成內容。'}]}))};
+ view.episodes[0].script={schema:'podcast-script/v2',provider:'synthetic',segments:view.episodes[0].claims.map((c,i)=>beat(i,c,'host','已核對的合成內容。'))};
  view.generation={active:true,completed_videos:0,failed_videos:0,expected_videos:0,steps};
  await page.goto(`/podcasts/${podcastId}`);
  await expect(page.getByRole('heading',{name:'第 1 / 1 集',exact:true})).toBeVisible();

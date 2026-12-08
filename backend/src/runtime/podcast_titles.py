@@ -34,7 +34,7 @@ _VAGUE = re.compile(r"^(第.{1,3}集|本集|介紹|概念整理)")
 
 def build_request(episode):
     segments = [
-        s["title"] for s in (episode.get("script") or {}).get("segments", []) if s.get("title")
+        s["title"] for s in (episode.get("script") or {}).get("segments", [])
     ]
     concepts = list(dict.fromkeys(c["label"] for c in episode["claims"]))
     return {"segments": segments[:20], "concepts": concepts[:40]}

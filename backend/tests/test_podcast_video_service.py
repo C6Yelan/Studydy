@@ -138,7 +138,8 @@ def test_measured_grouping_reaches_storyboard_and_render_without_dropping_turns(
     def process(args,env,timeout,cancelled):
         request=json.loads(Path(args[3]).read_text());assert len(request['cues'])==1 and len(request['cues'][0]['parts'])==3
         result=Path(args[5])
-        value=plan();value['schema']='podcast-storyboard/v2';value['pages'][0]['end_cue']=0;value['pages'][0]['elements'][1]['cue_index']=0
+        value=plan();value['pages'][0]['end_cue']=0;value['pages'][0]['elements'][1]['cue_index']=0
+        value['pages'][0]['motion']['groups'][1]['start_cue']=0
         result.write_text(json.dumps({'valid':True,'plan':value}) if args[-1]=='--validate' else '{}')
         if args[-1]!='--validate':result.with_suffix('.mp4').write_bytes(b'synthetic')
         return 0

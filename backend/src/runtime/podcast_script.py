@@ -176,16 +176,6 @@ def validate(script, episode):
 def references(episode, segment_index, turn_index=None, start=0, end=None):
     """字元範圍只取真正交集的引用；同 claim ID 不合併不同來源位置。"""
     segment = episode["script"]["segments"][segment_index]
-    if episode["script"].get("schema") != SCHEMA:
-        claim = episode["claims"][segment_index]
-        if segment.get("claim_id") != claim["claim_id"]:
-            raise ValueError("VIDEO_SOURCE_CHANGED")
-        return [
-            {
-                "source_index": segment_index,
-                "evidence_ids": [e["evidence_id"] for e in claim["evidence"]],
-            }
-        ]
     turns = segment["turns"] if turn_index is None else [segment["turns"][turn_index]]
     refs = {}
     for turn in turns:
@@ -219,45 +209,7 @@ def sources(episode, refs):
 
 
 def validate_script(script, episode):
-    if isinstance(script, dict) and script.get("schema") == SCHEMA:
-        try:
-            return validate(script, episode)
-        except ValueError:
-            raise PodcastError("PODCAST_SCRIPT_INVALID") from None
-    claims = episode["claims"]
-    if not isinstance(script, dict) or set(script) != {"segments", "provider"}:
-        raise PodcastError("PODCAST_SCRIPT_INVALID")
-    segments = script["segments"]
-    if not isinstance(segments, list) or len(segments) != len(claims):
-        raise PodcastError("PODCAST_SCRIPT_INVALID")
-    for segment, claim in zip(segments, claims):
-        if (
-            not isinstance(segment, dict)
-            or segment.get("claim_id") != claim["claim_id"]
-        ):
-            raise PodcastError("PODCAST_SCRIPT_INVALID")
-        dialogue = episode["delivery"] == "dialogue"
-        turns = segment.get("turns")
-        speakers = {"host", "guest"} if dialogue else {"host"}
-        if (
-            set(segment) != {"claim_id", "turns"}
-            or not isinstance(turns, list)
-            or not 1 <= len(turns) <= (8 if dialogue else 3)
-            or any(
-                not isinstance(t, dict)
-                or set(t) != {"speaker", "text"}
-                or t["speaker"] not in speakers
-                or not isinstance(t["text"], str)
-                or not 5 <= len(t["text"].strip()) <= (400 if dialogue else 1600)
-                for t in turns
-            )
-            or sum(len(t["text"]) for t in turns) > 1600
-        ):
-            raise PodcastError("PODCAST_SCRIPT_INVALID")
-    if episode["delivery"] == "dialogue" and {
-        t["speaker"] for s in segments for t in s["turns"]
-    } != {"host", "guest"}:
-        raise PodcastError("PODCAST_SCRIPT_INVALID")
-    if not isinstance(script["provider"], str) or not script["provider"]:
-        raise PodcastError("PODCAST_SCRIPT_INVALID")
-    return deepcopy(script)
+    try:
+        return validate(script, episode)
+    except ValueError:
+        raise PodcastError("PODCAST_SCRIPT_INVALID") from None

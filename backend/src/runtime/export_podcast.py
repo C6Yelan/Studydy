@@ -29,7 +29,7 @@ def timestamp(seconds):
 
 def transcript(view, index, timeline):
     episode = view['episodes'][index]
-    hosts = episode.get('hosts') or {}
+    hosts = episode['hosts']
     lines = [f'# {md_text(view["name"])}：第 {index + 1} 集', '',
              md_text(episode.get('title') or ''), '', '## 本集重點', '']
     for claim in episode['claims']:
@@ -40,6 +40,6 @@ def transcript(view, index, timeline):
     for segment in timeline['segments']:
         lines.extend([f'### {timestamp(segment["start"])}–{timestamp(segment["end"])}', ''])
         for turn in segment['turns']:
-            name = hosts.get(turn['speaker']) or ('主持人' if turn['speaker'] == 'host' else '來賓')
+            name = hosts[turn['speaker']]
             lines.extend([f'**{md_text(name)}**：{md_text(turn["text"])}', ''])
     return '\n'.join(lines)

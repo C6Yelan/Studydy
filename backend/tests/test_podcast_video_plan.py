@@ -3,13 +3,23 @@ import pytest
 from runtime.podcast_video_plan import validate_cues, validate_plan, timeline_for_video
 
 
+def beat(index, claim, turns):
+    refs = [{'source_index': index, 'evidence_ids': [item['evidence_id'] for item in claim['evidence']]}]
+    return {
+        'beat_id': f'beat-{index}', 'title': f'重點 {index + 1}',
+        'turns': [{**turn, 'parts': [{'text': turn['text'], 'source_refs': refs}]} for turn in turns],
+    }
+
+
 def sample():
     episode={'delivery':'dialogue','audio':{'sha256':'audio','duration_seconds':4},'claims':[
         {'claim_id':'a','evidence':[{'evidence_id':'ea','page_ref':1}]},
         {'claim_id':'b','evidence':[{'evidence_id':'eb','page_ref':2}]}],
-        'script':{'provider':'synthetic','segments':[
-            {'claim_id':'a','turns':[{'speaker':'host','text':'這是第一個有來源的觀念。'},{'speaker':'guest','text':'對。'}]},
-            {'claim_id':'b','turns':[{'speaker':'guest','text':'第二個觀念需要明確來源。'}]}]}}
+    }
+    episode['script']={'schema':'podcast-script/v2','provider':'synthetic','segments':[
+        beat(0, episode['claims'][0], [{'speaker':'host','text':'這是第一個有來源的觀念。'},{'speaker':'guest','text':'對。'}]),
+        beat(1, episode['claims'][1], [{'speaker':'guest','text':'第二個觀念需要明確來源。'}]),
+    ]}
     cues=[{'title':'第一點','parts':[{'turn_index':0,'text':'這是第一個有來源的觀念。'}]},
           {'title':'第二點','parts':[{'turn_index':1,'text':'對。'},{'turn_index':2,'text':'第二個觀念需要明確來源。'}]}]
     texts=validate_cues(episode,cues)
@@ -23,7 +33,8 @@ def sample():
 
 
 def plan():
-    return {'pages':[{'title':'兩個觀念','start_cue':0,'end_cue':1,'elements':[
+    return {'schema':'podcast-storyboard/v4','pages':[{'title':'兩個觀念','start_cue':0,'end_cue':1,
+        'motion':{'layout':'comparison','groups':[{'elements':[0],'start_cue':0},{'elements':[1],'start_cue':1}]}, 'elements':[
         {'kind':'box','cue_index':0,'text':'第一點','x':100,'y':250,'w':600,'h':200,'size':42,'color':'teal','filled':False},
         {'kind':'box','cue_index':1,'text':'第二點','x':1000,'y':250,'w':600,'h':200,'size':42,'color':'blue','filled':False}]}]}
 
@@ -65,7 +76,7 @@ def test_rejects_estimated_time_that_disagrees_with_word_anchor():
 
 
 def test_long_dialogue_preserves_all_turns_sources_and_final_boundary():
-    episode={'audio':{'sha256':'synthetic','duration_seconds':96},'claims':[],'script':{'provider':'synthetic','segments':[]}}
+    episode={'audio':{'sha256':'synthetic','duration_seconds':96},'claims':[],'script':{'schema':'podcast-script/v2','provider':'synthetic','segments':[]}}
     cues=[];anchors=[]
     for segment in range(6):
         claim_id=f'claim-{segment}'
@@ -78,11 +89,11 @@ def test_long_dialogue_preserves_all_turns_sources_and_final_boundary():
             from runtime.scene_alignment import normalized
             quote=normalized(text)
             anchors.append({'script_offset':0,'text':quote,'audio_start':index*2,'boundary_script_offset':0,'boundary_text':quote,'boundary_audio_start':index*2})
-        episode['script']['segments'].append({'claim_id':claim_id,'turns':turns})
+        episode['script']['segments'].append(beat(segment, episode['claims'][-1], turns))
     alignment={'starts':list(range(0,96,2)),'duration':96,'method':'synthetic','producer':'synthetic','anchors':anchors}
     result=timeline_for_video('synthetic',0,episode,cues,alignment,'/source')
     assert len(result['segments'])==48 and result['segments'][-1]['end']==96
-    assert [turn for cue in result['segments'] for turn in cue['turns']]==[turn for s in episode['script']['segments'] for turn in s['turns']]
+    assert [turn for cue in result['segments'] for turn in cue['turns']]==[{key: turn[key] for key in ('speaker', 'text')} for s in episode['script']['segments'] for turn in s['turns']]
     for index,cue in enumerate(result['segments']):
         assert cue['claim_ids']==[f'claim-{index//8}']
         assert cue['evidence'][0]['page_ref']==index//8+1
@@ -98,33 +109,33 @@ def test_short_question_and_answer_keep_distinct_speakers_in_one_cue():
 def test_invalid_geometry_reports_the_element_and_allowed_bounds():
     _,cues,_=sample();value=plan()
     value['pages'][0]['elements'][1]['y']=950
-    with pytest.raises(ValueError,match=r'page=0,element=1.*bounds.*y=180\.\.1020'):
+    with pytest.raises(ValueError,match=r'page=0,element=1.*bounds.*y=180\.\.850'):
         validate_plan(value,cues)
 
 
 def marked_plan():
     value=plan()
-    value['pages'][0]['emphasis']=[{'element_index':0,'start_cue':0,'end_cue':0,'kind':'underline','quote':'第一點'}]
+    page = value['pages'][0]
+    page['elements'][0].update(kind='text', text='這是第一點。')
+    page['elements'][1].update(kind='text', text='這是第二點。')
+    page['emphasis']=[{'element_index':0,'start_cue':0,'end_cue':0,'kind':'highlight','quote':'第一點','color':'teal'}]
     return value
 
 
-@pytest.mark.parametrize('failure',['future','outside_page','missing_target','missing_quote','ambiguous_quote','trace_text','duplicate'])
+@pytest.mark.parametrize('failure',['future','outside_page','missing_target','missing_quote','duplicate'])
 def test_temporary_marks_cannot_invent_text_or_outlive_their_source(failure):
     _,cues,_=sample();value=marked_plan();page=value['pages'][0];mark=page['emphasis'][0]
     if failure=='future':mark['element_index']=1;mark['quote']='第二點'
     if failure=='outside_page':mark['end_cue']=2
     if failure=='missing_target':mark['element_index']=9
     if failure=='missing_quote':mark['quote']='來源沒有的文字'
-    if failure=='ambiguous_quote':page['elements'][0]['text']='第一點與第一點'
-    if failure=='trace_text':mark['kind']='trace';mark['quote']=''
     if failure=='duplicate':page['emphasis'].append(deepcopy(mark))
     with pytest.raises(ValueError,match='VIDEO_STORYBOARD_INVALID'):validate_plan(value,cues)
 
 
-def test_marks_can_end_before_the_page_and_old_static_plans_still_load():
+def test_marks_can_end_before_the_page():
     _,cues,_=sample();value=marked_plan()
     assert validate_plan(value,cues)['pages'][0]['emphasis'][0]['end_cue']==0
-    assert validate_plan(plan(),cues)==plan()
 
 
 def test_three_distinct_phrases_can_be_compared_simultaneously():
@@ -171,15 +182,11 @@ def test_reveal_cannot_show_connection_before_target_node():
         {'kind':'box','cue_index':1,'text':'終點','x':900,'y':300,'w':300,'h':200,'size':42,'color':'blue','filled':True},
         {'kind':'arrow','cue_index':1,'text':'','x':400,'y':400,'w':500,'h':0,'size':28,'color':'ink','filled':False}]
     page['emphasis']=[];page['reveal']=[{'start_cue':1,'elements':[1]}]
+    page['motion']['layout']='exchange'
+    page['motion']['groups'].append({'elements':[2],'start_cue':1,'source':0,'target':1})
     with pytest.raises(ValueError,match='connection must not precede'):validate_plan(value,cues)
     page['reveal'][0]['elements'].append(2)
     assert validate_plan(value,cues)
-
-
-def test_multiline_quote_feedback_is_not_misreported_as_duplicate_text():
-    _,cues,_=sample();value=plan();page=value['pages'][0];page['elements'][0]['text']='第一行\n第二行'
-    page['emphasis']=[{'element_index':0,'start_cue':0,'end_cue':0,'kind':'outline','quote':'第一行\n第二行'}]
-    with pytest.raises(ValueError,match='quote must be single-line'):validate_plan(value,cues)
 
 
 @pytest.mark.parametrize('change',['missing','whole','wide','newline','old_kind','no_color','legacy_schema','split_name'])

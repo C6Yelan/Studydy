@@ -55,6 +55,6 @@ def lines(text, size, width):
     return result
 
 
-def line_step(size, spacious):
-    """v4 大字卡片用 1.5 倍行距；舊分鏡維持原本固定 10px，已存影片的重繪結果不變。"""
-    return size + size // 2 if spacious else size + 10
+def line_step(size):
+    """大字卡片用 1.5 倍行距。"""
+    return size + size // 2

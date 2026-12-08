@@ -1664,12 +1664,10 @@ export function podcast(value: unknown): value is PodcastView {
       return !!omission && Number.isInteger(omission.segment_index) && Number(omission.segment_index) >= 0
         && strings(omission.claim_ids) && omission.reason === 'source_check_failed';
     }))) return false;
-    if (episode.hosts !== undefined && episode.hosts !== null) {
-      const hosts = object(episode.hosts);
-      const roles = episode.delivery === "dialogue" ? ["host", "guest"] : ["host"];
-      if (!hosts || Object.keys(hosts).length !== roles.length
-        || !roles.every(role => typeof hosts[role] === "string" && !!(hosts[role] as string).trim())) return false;
-    }
+    const hosts = object(episode.hosts);
+    const roles = episode.delivery === "dialogue" ? ["host", "guest"] : ["host"];
+    if (!hosts || Object.keys(hosts).length !== roles.length
+      || !roles.every(role => typeof hosts[role] === "string" && !!(hosts[role] as string).trim())) return false;
     if (!episode.claims.every((v) => {
       const c = object(v);
       if (!c || !conceptCard({ concept_id: c.concept_id, label: c.label, claims: [c] })
@@ -1679,46 +1677,35 @@ export function podcast(value: unknown): value is PodcastView {
     if (episode.script !== null) {
       const script = object(episode.script);
       if (!script || typeof script.provider !== "string" || !script.provider || !Array.isArray(script.segments)) return false;
-      if (script.schema === 'podcast-script/v2') {
-        let totalText=0;
-        if (script.segments.length<1 || script.segments.length>12) return false;
-        if (!script.segments.every((value,i)=>{
-          const beat=object(value);
-          if (!beat || beat.beat_id!==`beat-${i}` || typeof beat.title!=='string' || !beat.title || !Array.isArray(beat.turns) || !beat.turns.length) return false;
-          return beat.turns.every(value=>{
-            const turn=object(value);
-            if (!turn || !['host',...(episode.delivery==='dialogue'?['guest']:[])].includes(String(turn.speaker))
-              || typeof turn.text!=='string' || !turn.text.trim() || !Array.isArray(turn.parts) || !turn.parts.length) return false;
-            let text='';
-            for (const value of turn.parts) {
-              const part=object(value);
-              if (!part || typeof part.text!=='string' || !part.text || !Array.isArray(part.source_refs)) return false;
-              text+=part.text;
-              const seen=new Set<number>();
-              for (const value of part.source_refs) {
-                const ref=object(value), index=ref?.source_index;
-                if (!Number.isInteger(index) || typeof index!=='number' || index<0 || index>=(episode.claims as unknown[]).length || seen.has(index)) return false;
-                const claim=object((episode.claims as unknown[])[index]);
-                if (!ref || !strings(ref.evidence_ids) || !ref.evidence_ids.length || new Set(ref.evidence_ids).size!==ref.evidence_ids.length
-                  || !ref.evidence_ids.every(id=>(claim?.evidence as unknown[]).some(e=>object(e)?.evidence_id===id))) return false;
-                seen.add(index);
-              }
+      if (script.schema !== 'podcast-script/v2') return false;
+      let totalText=0;
+      if (script.segments.length<1 || script.segments.length>12) return false;
+      if (!script.segments.every((value,i)=>{
+        const beat=object(value);
+        if (!beat || beat.beat_id!==`beat-${i}` || typeof beat.title!=='string' || !beat.title || !Array.isArray(beat.turns) || !beat.turns.length) return false;
+        return beat.turns.every(value=>{
+          const turn=object(value);
+          if (!turn || !['host',...(episode.delivery==='dialogue'?['guest']:[])].includes(String(turn.speaker))
+            || typeof turn.text!=='string' || !turn.text.trim() || !Array.isArray(turn.parts) || !turn.parts.length) return false;
+          let text='';
+          for (const value of turn.parts) {
+            const part=object(value);
+            if (!part || typeof part.text!=='string' || !part.text || !Array.isArray(part.source_refs)) return false;
+            text+=part.text;
+            const seen=new Set<number>();
+            for (const value of part.source_refs) {
+              const ref=object(value), index=ref?.source_index;
+              if (!Number.isInteger(index) || typeof index!=='number' || index<0 || index>=(episode.claims as unknown[]).length || seen.has(index)) return false;
+              const claim=object((episode.claims as unknown[])[index]);
+              if (!ref || !strings(ref.evidence_ids) || !ref.evidence_ids.length || new Set(ref.evidence_ids).size!==ref.evidence_ids.length
+                || !ref.evidence_ids.every(id=>(claim?.evidence as unknown[]).some(e=>object(e)?.evidence_id===id))) return false;
+              seen.add(index);
             }
-            totalText+=Array.from(text).length;
-            return text===turn.text&&Array.from(text).length<=1600;
-          });
-        }) || totalText>9600) return false;
-      } else if (script.schema !== undefined || script.segments.length !== episode.claims.length
-        || !script.segments.every((v,i)=>{
-          const s=object(v), c=object((episode.claims as unknown[])[i]);
-          return !!s && s.claim_id===c?.claim_id && Array.isArray(s.turns) && s.turns.length>=1 && s.turns.length<=(episode.delivery==='dialogue'?8:3)
-            && s.turns.every(v=>{const t=object(v);return !!t && (episode.delivery==='dialogue'?['host','guest']:['host']).includes(String(t.speaker)) && typeof t.text==='string' && !!t.text.trim();});
-        })) return false;
-      const speakers = new Set(script.segments.flatMap(v => {
-        const turns = object(v)?.turns;
-        return Array.isArray(turns) ? turns.map(t => object(t)?.speaker) : [];
-      }));
-      if (script.schema !== "podcast-script/v2" && episode.delivery === "dialogue" && speakers.size !== 2) return false;
+          }
+          totalText+=Array.from(text).length;
+          return text===turn.text&&Array.from(text).length<=1600;
+        });
+      }) || totalText>9600) return false;
     }
     if (episode.audio !== null) {
       const a = object(episode.audio);

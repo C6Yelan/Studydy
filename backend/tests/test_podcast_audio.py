@@ -68,7 +68,7 @@ def test_mastered_video_encodes_and_measures_final_audio(tmp_path):
         w.setparams((1,2,24000,0,'NONE','not compressed'));w.writeframes(array('h',(round(x*32767) for x in signal(4))).tobytes())
     metadata=audio.master(raw,mastered)
     episode,cues,alignment=sample();episode['audio'].update(sha256=sha256(mastered.read_bytes()).hexdigest(),mastering=metadata)
-    storyboard={**plan(),'schema':'podcast-storyboard/v2'}
+    storyboard=plan()
     request={'episode':episode,'podcast_id':'synthetic','episode_index':0,'source_resolver':'/exact/revision/evidence',
         'cues':cues,'alignment':alignment,'plan':storyboard}
     destination=tmp_path/'video.mp4';output=render(request,mastered,destination)

@@ -687,7 +687,7 @@ def _feature_records(session, owner, zone, today, *, answer_events, concept_time
         for index, at in times.items():
             day = at.date()
             listened[material] = min(listened.get(material, day), day)
-            host = (episodes[index].get("hosts") or {}).get("host")
+            host = episodes[index]["hosts"]["host"]
             # 只計目前名字庫的主持人；名字庫日後更換時，舊名字不計入，進度只反映目前的每一組。
             if host in CURRENT_HOSTS:
                 hosts[host] = min(hosts.get(host, day), day)

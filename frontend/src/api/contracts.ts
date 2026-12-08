@@ -914,19 +914,18 @@ export type PodcastContext = {
 };
 export type PodcastSourceReference = {source_index:number;evidence_ids:string[]};
 export type PodcastScript = {
-  schema?: "podcast-script/v2";
-  segments: { claim_id?: string; beat_id?: string; title?: string;
-    turns: { speaker: "host" | "guest"; text: string; parts?: {text:string;source_refs:PodcastSourceReference[]}[] }[] }[];
+  schema: "podcast-script/v2";
+  segments: { beat_id: string; title: string;
+    turns: { speaker: "host" | "guest"; text: string; parts: {text:string;source_refs:PodcastSourceReference[]}[] }[] }[];
   provider: string;
   review?: {correctness:{passed:boolean;reason:string};teaching_quality:{passed:boolean;reason:string}} | null;
 };
 export type PodcastEpisode = {
   omitted_content?: {segment_index:number; claim_ids:string[]; reason:"source_check_failed"}[];
-  // 短集名；舊資料或取名失敗時沒有，改以概念名稱組成。
+  // 短集名尚未產生或取名失敗時，以概念名稱顯示。
   title?: string | null;
   delivery: "solo" | "dialogue";
-  // 主持人名字；節目化前建立的集數沒有，逐字稿改顯示「主持人／來賓」。
-  hosts?: { host: string; guest?: string } | null;
+  hosts: { host: string; guest?: string };
   claims: PodcastClaim[];
   script: PodcastScript | null;
   script_sha256?: string | null;

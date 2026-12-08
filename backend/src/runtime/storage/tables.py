@@ -832,7 +832,6 @@ class PodcastScenes(Base):
     input_sha256: Mapped[str] = mapped_column(Text)
     status: Mapped[str] = mapped_column(Text)
     alignment: Mapped[dict | None] = mapped_column(EvidenceJSONB)
-    checks: Mapped[dict | None] = mapped_column(EvidenceJSONB)
     manifest: Mapped[dict | None] = mapped_column(EvidenceJSONB)
     error_code: Mapped[str | None] = mapped_column(Text)
     version: Mapped[int] = mapped_column(BigInteger)

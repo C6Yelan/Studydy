@@ -75,7 +75,7 @@ def test_topic_generation_fences_success_and_failure(closed_loop, monkeypatch, c
 
 
 @pytest.mark.parametrize("condition", ["current", "expired", "replaced"])
-@pytest.mark.parametrize("operation", ["alignment", "checks", "success", "failure"])
+@pytest.mark.parametrize("operation", ["alignment", "success", "failure"])
 def test_scene_saves_fence_every_checkpoint_and_completion(closed_loop, condition, operation):
     learner, _, _, _, dsn, _ = closed_loop
     identity = ready(closed_loop)
@@ -86,8 +86,6 @@ def test_scene_saves_fence_every_checkpoint_and_completion(closed_loop, conditio
         change_lease(db, PodcastScenes, state["scene_id"], condition)
     if operation == "alignment":
         assert scenes.save_alignment(state, value, dsn=dsn) is (condition == "current")
-    elif operation == "checks":
-        assert scenes.save_checks(state, {"synthetic": True}, dsn=dsn) is (condition == "current")
     elif operation == "success":
         scenes.finish(state, value, dsn=dsn)
     else:
@@ -96,12 +94,10 @@ def test_scene_saves_fence_every_checkpoint_and_completion(closed_loop, conditio
         row = db.get(PodcastScenes, state["scene_id"])
         if condition != "current":
             assert row.status == "running"
-            assert row.alignment is None and row.checks is None
+            assert row.alignment is None
             assert row.manifest is None and row.error_code is None
         elif operation == "alignment":
             assert row.alignment == value
-        elif operation == "checks":
-            assert row.checks == {"synthetic": True}
         else:
             assert row.status == ("ready" if operation == "success" else "failed")
 

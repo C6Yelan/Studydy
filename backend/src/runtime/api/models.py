@@ -1577,16 +1577,6 @@ class PodcastTurn(_Closed):
     text: str
 
 
-class PodcastSegment(_Closed):
-    claim_id: str
-    turns: list[PodcastTurn]
-
-
-class PodcastScript(_Closed):
-    segments: list[PodcastSegment]
-    provider: str
-
-
 class PodcastSourceReference(_Closed):
     source_index: int
     evidence_ids: list[str]
@@ -1648,13 +1638,12 @@ class PodcastOmittedContent(_Closed):
 class PodcastEpisode(_Closed):
     omitted_content: list[PodcastOmittedContent] = Field(default_factory=list)
     script_sha256: str | None = None
-    # 短集名（衍生顯示資料）；舊資料或取名失敗時為 None。
+    # 短集名尚未產生或取名失敗時為 None。
     title: str | None = None
     delivery: Literal["solo", "dialogue"]
-    # 主持人名字（建立時抽定，同系列相同）；節目化前的舊集為 None。
-    hosts: dict[Literal["host", "guest"], str] | None = None
+    hosts: dict[Literal["host", "guest"], str]
     claims: list[PodcastClaim]
-    script: PodcastBeatScript | PodcastScript | None
+    script: PodcastBeatScript | None
     audio: PodcastAudio | None
 
 

@@ -15,7 +15,7 @@ from content_identity import canonical_sha256
 from .podcast_access import _locked
 from .podcast_video_plan import (
     POLICY,
-    SCHEMAS,
+    STORYBOARD_SCHEMA,
     page_windows,
     timeline_for_video,
     validate_plan,
@@ -226,7 +226,7 @@ def ready_manifest(owner, podcast_id, index, *, dsn=None):
 def remove(owner, podcast_id, index, *, dsn=None):
     """只刪除本集已完成的影片 artifact 與檔案；音訊、分鏡對齊與收聽進度不受影響。
 
-    manifest 保留為 removed：舊版講稿的逐字稿時間軸只存在影片 manifest，刪影片不能讓它失效。
+    manifest 保留為 removed，讓既有逐字稿時間軸仍可讀取。
     removed 不會被接續生成或自動排隊重建。
     """
     artifact_id = None
@@ -384,7 +384,7 @@ def validate_bundle(state, bundle):
             raise SourceError("VIDEO_RESULT_INVALID")
         if (
             not isinstance(bundle["plan"], dict)
-            or bundle["plan"].get("schema") not in SCHEMAS
+            or bundle["plan"].get("schema") != STORYBOARD_SCHEMA
         ):
             raise SourceError("VIDEO_RESULT_INVALID")
         plan = validate_plan(bundle["plan"], bundle["cues"])

@@ -1,4 +1,4 @@
-"""v3 的有限動態語法：只使用編譯後群組、既有箭頭與實測時間，不累積影格狀態。"""
+"""分鏡的有限動態語法：只使用編譯後群組、既有箭頭與實測時間，不累積影格狀態。"""
 
 import math
 from .podcast_video_plan import visual_window
@@ -25,7 +25,7 @@ def validate_motion(page, where):
     if (
         not isinstance(motion, dict)
         or set(motion) != {"layout", "groups"}
-        or motion["layout"] not in ("concept", "comparison", "flow", "exchange")
+        or motion["layout"] not in ("comparison", "exchange")
         or not isinstance(motion["groups"], list)
         or not 1 <= len(motion["groups"]) <= 12
         or any(not isinstance(group, dict) for group in motion["groups"])
@@ -77,13 +77,12 @@ def validate_motion(page, where):
                 )
             continue
         if (
-            motion["layout"] not in ("flow", "exchange")
+            motion["layout"] != "exchange"
             or any(
                 type(group[k]) is not int or group[k] not in nodes
                 for k in ("source", "target")
             )
             or group["source"] == group["target"]
-            or (motion["layout"] == "flow" and group["target"] != group["source"] + 1)
             or sum(e["kind"] == "arrow" for e in elements) != 1
             or any(e["kind"] not in ("text", "arrow") for e in elements)
         ):
@@ -93,7 +92,7 @@ def validate_motion(page, where):
             ("source", (arrow["x"], arrow["y"])),
             ("target", (arrow["x"] + arrow["w"], arrow["y"] + arrow["h"])),
         ):
-            # 僅核對 v3 動態綁定；舊平面分鏡的合法留白不受此限制。
+            # 核對動態群組與版面上的箭頭方向。
             target = [page["elements"][j] for j in groups[group[key]]["elements"]]
 
             def distance(e):

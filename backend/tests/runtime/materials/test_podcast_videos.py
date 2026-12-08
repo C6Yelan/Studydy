@@ -8,7 +8,7 @@ import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import select
 from product_fixtures import closed_loop
-from materials.test_podcasts import create,complete
+from materials.test_podcasts import create,complete,script
 from runtime import podcasts,podcast_videos as videos
 from runtime.api.app import ApiSettings,create_app
 from runtime.learner_session import register_account
@@ -20,27 +20,23 @@ from runtime.storage.tables import Artifact, Podcast, PodcastVideo
 from runtime.storage.database import database_session
 
 
-def bundle(state, schema='v2'):
+def bundle(state):
     episode=state['episode'];turns=[t for s in episode['script']['segments'] for t in s['turns']]
     cues=[{'title':f'重點{i+1}','parts':[{'turn_index':i,'text':turn['text']}]} for i,turn in enumerate(turns)]
     duration=episode['audio']['duration_seconds'];starts=[i*duration/len(cues) for i in range(len(cues))]
     anchors=[{'script_offset':0,'text':normalized(t['text'])[:24],'audio_start':starts[i],
               'boundary_script_offset':0,'boundary_text':normalized(t['text'])[:24],'boundary_audio_start':starts[i]} for i,t in enumerate(turns)]
     raw=b'\x00\x00\x00\x18ftyp'+b'synthetic-test-video'*10
-    plan={'schema':'podcast-storyboard/v2','pages':[{'title':'合成影片','start_cue':0,'end_cue':len(cues)-1,'elements':[
-        {'kind':'box','cue_index':0,'text':'合成測試','x':100,'y':250,'w':600,'h':200,'size':42,'color':'teal','filled':False}]}]}
-    if schema=='v3':
-        plan['schema']='podcast-storyboard/v3'
-        plan['pages'][0]['motion']={'layout':'concept','groups':[{'elements':[0],'start_cue':0}]}
-    if schema=='v4':
-        # 聚焦頁：右側卡片＋左側章節列，內容停在字幕帶之上，重點詞逐字標在卡片文字中。
-        plan['schema']='podcast-storyboard/v4'
-        plan['pages'][0].update(elements=[
+    plan={'schema':'podcast-storyboard/v4','pages':[{
+        'title':'合成影片','start_cue':0,'end_cue':len(cues)-1,
+        'elements':[
             {'kind':'box','cue_index':0,'text':'','x':700,'y':200,'w':1110,'h':650,'size':28,'color':'teal','filled':False},
             {'kind':'text','cue_index':0,'text':'合成測試標頭','x':760,'y':248,'w':990,'h':96,'size':64,'color':'teal','filled':False},
-            {'kind':'text','cue_index':0,'text':'合成測試標頭','x':174,'y':230,'w':456,'h':51,'size':34,'color':'teal','filled':False}],
-            spotlight={'layout':'concept','steps':[{'start_cue':0,'rails':[2],'card':[0,1]}]},
-            emphasis=[{'element_index':1,'start_cue':0,'end_cue':len(cues)-1,'kind':'highlight','quote':'標頭','color':'teal'}])
+            {'kind':'text','cue_index':0,'text':'合成測試標頭','x':174,'y':230,'w':456,'h':51,'size':34,'color':'teal','filled':False},
+        ],
+        'spotlight':{'layout':'concept','steps':[{'start_cue':0,'rails':[2],'card':[0,1]}]},
+        'emphasis':[{'element_index':1,'start_cue':0,'end_cue':len(cues)-1,'kind':'highlight','quote':'標頭','color':'teal'}],
+    }]}
     return {'policy':POLICY,'model':'synthetic-test','cues':cues,'plan':plan,
             'alignment':{'starts':starts,'anchors':anchors,'duration':duration,'method':'synthetic','producer':'synthetic'},
             'render':{'width':1920,'height':1080,'fps':60,'duration':duration,'sha256':sha256(raw).hexdigest()},
@@ -68,15 +64,14 @@ def test_corrected_audio_requeues_cancelled_video_and_rejects_old_result(closed_
     assert videos.finish(new,bundle=bundle(new),dsn=dsn)
 
 
-@pytest.mark.parametrize('schema',['v2','v3','v4'])
-def test_audio_automatically_queues_one_video_and_published_video_survives_reopen(closed_loop,schema):
+def test_audio_automatically_queues_one_video_and_published_video_survives_reopen(closed_loop):
     owner,_,_,_,dsn,_=closed_loop;identity=ready(closed_loop)
     original=podcasts.read_podcast(owner.learner_id,identity,dsn=dsn)['episodes']
     state=videos.read(owner.learner_id,identity,0,dsn=dsn)
     assert state['status']=='pending'
     assert videos.prepare(owner.learner_id,identity,0,dsn=dsn)['version']==state['version']
     claim=videos.claim(dsn=dsn);assert videos.claim(dsn=dsn) is None
-    assert videos.finish(claim,bundle=bundle(claim,schema),dsn=dsn)
+    assert videos.finish(claim,bundle=bundle(claim),dsn=dsn)
     published=videos.read(owner.learner_id,identity,0,dsn=dsn)
     assert published['status']=='ready' and published['video']['fps']==60
     assert videos.ready_manifest(owner.learner_id,identity,0,dsn=dsn)['timeline']['granularity']=='script_cue'
@@ -84,19 +79,18 @@ def test_audio_automatically_queues_one_video_and_published_video_survives_reope
 
     assert videos.prepare(owner.learner_id,identity,0,dsn=dsn)['version']==published['version']
     assert videos.claim(dsn=dsn) is None
-    assert videos.ready_manifest(owner.learner_id,identity,0,dsn=dsn)['storyboard']['schema']=='podcast-storyboard/'+schema
+    assert videos.ready_manifest(owner.learner_id,identity,0,dsn=dsn)['storyboard']['schema']=='podcast-storyboard/v4'
 
 
-@pytest.mark.parametrize('schema',['v2','v3','v4'])
-def test_cancel_and_delete_fence_late_video_without_changing_audio(closed_loop,schema):
+def test_cancel_and_delete_fence_late_video_without_changing_audio(closed_loop):
     owner,_,_,_,dsn,_=closed_loop;identity=ready(closed_loop);claim=videos.claim(dsn=dsn)
     before=podcasts.read_podcast(owner.learner_id,identity,dsn=dsn)['episodes']
     view=videos.read(owner.learner_id,identity,0,dsn=dsn)
     videos.action(owner.learner_id,identity,0,'cancel',view['version'],dsn=dsn)
-    assert not videos.finish(claim,bundle=bundle(claim,schema),dsn=dsn)
+    assert not videos.finish(claim,bundle=bundle(claim),dsn=dsn)
     view=videos.read(owner.learner_id,identity,0,dsn=dsn)
     videos.action(owner.learner_id,identity,0,'retry',view['version'],dsn=dsn)
-    claim=videos.claim(dsn=dsn);videos.finish(claim,bundle=bundle(claim,schema),dsn=dsn)
+    claim=videos.claim(dsn=dsn);videos.finish(claim,bundle=bundle(claim),dsn=dsn)
     assert podcasts.read_podcast(owner.learner_id,identity,dsn=dsn)['episodes']==before
     manifest=videos.ready_manifest(owner.learner_id,identity,0,dsn=dsn)
     podcasts.delete_podcast(owner.learner_id,identity,dsn=dsn)
@@ -162,12 +156,11 @@ def test_video_worker_reports_provider_failure_but_audio_remains_ready(closed_lo
     assert podcasts.read_podcast(owner.learner_id,identity,dsn=dsn)['status']=='ready'
 
 
-@pytest.mark.parametrize('schema',['v2','v3','v4'])
-def test_video_api_owner_ranges_and_timeline(closed_loop,monkeypatch,schema):
+def test_video_api_owner_ranges_and_timeline(closed_loop,monkeypatch):
     import runtime.api.app as api
     monkeypatch.setattr(api,'runtime_binding',lambda _: {})
     owner,_,settings,_,dsn,token=closed_loop;identity=ready(closed_loop)
-    claim=videos.claim(dsn=dsn);videos.finish(claim,bundle=bundle(claim,schema),dsn=dsn)
+    claim=videos.claim(dsn=dsn);videos.finish(claim,bundle=bundle(claim),dsn=dsn)
     origin='http://127.0.0.1:4173';client=TestClient(create_app(ApiSettings(profile='local',public_origin=origin,secure_cookie=False,local_config=settings,dsn=dsn)),base_url=origin)
     root=f'/v1/podcasts/{identity}/episodes/0'
     assert client.get(root+'/video/media').status_code==401
@@ -188,7 +181,7 @@ def test_visual_caption_anchor_is_checked_before_writing_the_video_artifact(clos
     value=bundle(state)
     value['alignment']['caption_alignment']={'cues':[{'parts':c['parts']} for c in value['cues']],
                                               'alignment':deepcopy(value['alignment'])}
-    mark={'element_index':0,'start_cue':0,'end_cue':0,'kind':'outline','quote':'','caption_index':99}
+    mark={**value['plan']['pages'][0]['emphasis'][0],'end_cue':0,'caption_index':99}
     value['plan']['pages'][0]['emphasis']=[mark]
     with pytest.raises(SourceError,match='VIDEO_STORYBOARD_INVALID'):
         videos.finish(state,bundle=value,dsn=dsn)
@@ -215,26 +208,15 @@ def test_delivery_automatically_queues_video_and_keeps_original_roles(closed_loo
     saved=podcasts.create_podcast(owner.learner_id,source.material_id,document['revision'],'合成模式驗證',
         [c['concept_id'] for c in document['concepts']],'video-delivery-'+delivery,delivery=delivery,video=True,dsn=dsn)
     state=podcasts.claim_step(dsn=dsn)
-    script={'provider':'synthetic','segments':[{'claim_id':c['claim_id'],'turns':
-        [{'speaker':'host','text':'這個觀念要如何解釋？'},{'speaker':'guest','text':c['text']}]
-        if delivery=='dialogue' else [{'speaker':'host','text':c['text']}]}
-        for c in state['episode']['claims']]}
-    assert podcasts.finish_step(state,script=script,dsn=dsn)
+    value = script(state, lambda item: [
+        {'speaker':'host','text':'這個觀念要如何解釋？'},{'speaker':'guest','text':item['text']}
+    ] if delivery=='dialogue' else [{'speaker':'host','text':item['text']}])
+    assert podcasts.finish_step(state,script=value,dsn=dsn)
     from materials.test_podcasts import wav
     state=podcasts.claim_step(dsn=dsn)
     assert podcasts.finish_step(state,audio=wav(),audio_provider='synthetic',dsn=dsn)
     assert videos.read(owner.learner_id,saved['podcast_id'],0,dsn=dsn)['status']=='pending'
     state=videos.claim(dsn=dsn);assert videos.finish(state,bundle=bundle(state),dsn=dsn)
     manifest=videos.ready_manifest(owner.learner_id,saved['podcast_id'],0,dsn=dsn)
-    assert [t for cue in manifest['timeline']['segments'] for t in cue['turns']]==[t for s in script['segments'] for t in s['turns']]
+    assert [t for cue in manifest['timeline']['segments'] for t in cue['turns']]==[{key: t[key] for key in ('speaker', 'text')} for s in value['segments'] for t in s['turns']]
     assert podcasts.read_podcast(owner.learner_id,saved['podcast_id'],dsn=dsn)['delivery']==delivery
-
-
-def test_v3_motion_anchor_is_checked_before_writing_artifact(closed_loop):
-    owner,_,_,_,dsn,_=closed_loop;identity=ready(closed_loop);state=videos.claim(dsn=dsn)
-    value=bundle(state,'v3')
-    value['plan']['pages'][0]['motion']['groups'][0]['caption_index']=99
-    with pytest.raises(SourceError,match='VIDEO_STORYBOARD_INVALID'):
-        videos.finish(state,bundle=value,dsn=dsn)
-    with database_session(dsn) as db:
-        assert db.scalar(select(Artifact).where(Artifact.kind=='podcast_video')) is None

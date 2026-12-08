@@ -35,10 +35,18 @@ def test_prepare_publish_reopen_and_preserve_audio(closed_loop):
     manifest=result['episodes'][0]['manifest']
     assert result['episodes'][0]['status']=='ready'
     assert manifest['alignment_producer']=='synthetic-test'
-    assert [s['claim_id'] for s in manifest['scenes']]==[c['claim_id'] for c in before['episodes'][0]['claims']]
+    episode = before['episodes'][0]
+    assert [scene['beat_id'] for scene in manifest['scenes']] == [
+        beat['beat_id'] for beat in episode['script']['segments']
+    ]
+    assert [scene['claim_ids'] for scene in manifest['scenes']] == [
+        [claim['claim_id']] for claim in episode['claims']
+    ]
     after=podcasts.read_podcast(owner.learner_id,identity,dsn=dsn)
     assert next(s for s in after['generation'].pop('steps') if s['step']=='alignment')['status']=='completed'
     before['generation'].pop('steps')
+    assert before['generation'].pop('active') is True
+    assert after['generation'].pop('active') is False
     assert after==before
     with pytest.raises(PodcastError,match='RESOURCE_NOT_FOUND'):scenes.read(uuid4(),identity,dsn=dsn)
 

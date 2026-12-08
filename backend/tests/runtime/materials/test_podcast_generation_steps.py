@@ -48,16 +48,6 @@ def test_generation_steps_follow_queue_lock_and_published_results(closed_loop, m
     assert all(s['queue_ahead'] is None for s in view())
 
 
-def test_legacy_script_does_not_automatically_enqueue_alignment(closed_loop):
-    owner, _, _, _, dsn, _=closed_loop
-    identity=create(closed_loop)['podcast_id']
-    state=podcasts.claim_step(dsn=dsn)
-    podcasts.finish_step(state,script=script(state),dsn=dsn)
-    podcasts.finish_step(podcasts.claim_step(dsn=dsn),audio=wav(),audio_provider='synthetic-test',dsn=dsn)
-    steps=podcasts.read_podcast(owner.learner_id,identity,dsn=dsn)['generation']['steps']
-    assert next(s for s in steps if s['step']=='alignment')['status']=='waiting'
-
-
 def test_omitted_content_survives_script_audio_and_api(closed_loop):
     owner, _, _, _, dsn, _=closed_loop
     identity=create(closed_loop)['podcast_id']
@@ -144,22 +134,3 @@ def test_worker_produces_episodes_concurrently(closed_loop, monkeypatch):
     with database_session(dsn) as db:
         row = db.get(Podcast, identity)
         assert row.status == "pending" and all(e["script"] for e in row.episodes)
-
-
-def test_parallel_resume_fills_legacy_hosts_after_saved_script(closed_loop):
-    from copy import deepcopy
-    from runtime.storage.tables import Podcast
-    owner, _, _, _, dsn, _ = closed_loop
-    identity = create(closed_loop)["podcast_id"]
-    with database_session(dsn) as db:
-        row = db.get(Podcast, identity)
-        pending = deepcopy(row.episodes[0])
-        pending.pop("hosts")
-        saved = {**deepcopy(pending), "script": script({"episode": pending})}
-        row.episodes = [saved, pending]
-    claims = podcasts.claim_step(dsn=dsn, parallel=True)
-    assert claims[0]["episode"]["script"] == saved["script"]
-    assert "hosts" not in claims[0]["episode"]
-    assert claims[1]["episode"]["script"] is None
-    assert set(claims[1]["episode"]["hosts"]) == {"host"}
-    assert claims[1]["episode"]["hosts"]["host"]

@@ -8,7 +8,7 @@ from .scene_alignment import normalized
 
 
 POLICY = "flat-report/v4"
-SCHEMAS = ("podcast-storyboard/v2", "podcast-storyboard/v3", "podcast-storyboard/v4")
+STORYBOARD_SCHEMA = "podcast-storyboard/v4"
 # v4 內容保留在底部字幕帶之上；播放器字幕疊在影片底部。
 SAFE_BOTTOM = 850
 # 重點詞以中文字寬計：英數字算半個，完整標頭名稱（如 CDN-Cache-Control）仍可標出。
@@ -126,32 +126,16 @@ def merge_cue_groups(episode, cues, groups):
 def validate_plan(plan, cues):
     if (
         not isinstance(plan, dict)
-        or (
-            set(plan) not in ({"pages"}, {"schema", "pages"})
-            or ("schema" in plan and plan["schema"] not in SCHEMAS)
-        )
+        or set(plan) != {"schema", "pages"}
+        or plan["schema"] != STORYBOARD_SCHEMA
         or not isinstance(plan["pages"], list)
-        or not 1
-        <= len(plan["pages"])
-        <= (V4_PAGE_LIMIT if plan.get("schema") == "podcast-storyboard/v4" else 12)
+        or not 1 <= len(plan["pages"]) <= V4_PAGE_LIMIT
     ):
-        raise ValueError(
-            "VIDEO_STORYBOARD_INVALID:pages must contain 1..12 pages (v4: 1..24)"
-        )
+        raise ValueError("VIDEO_STORYBOARD_INVALID:pages must contain 1..24 pages")
     next_cue = 0
-    v4 = plan.get("schema") == "podcast-storyboard/v4"
-    motion = v4 or plan.get("schema") == "podcast-storyboard/v3"
-    bottom = SAFE_BOTTOM if v4 else 1020
     for page_index, page in enumerate(plan["pages"]):
         where = f"VIDEO_STORYBOARD_INVALID:page={page_index}"
-        # v4 子頁可從段內某句字幕開始（caption_index），與前一頁共用該 teaching cue。
-        dynamic = (
-            {"motion", "spotlight", "caption_index"}
-            if v4
-            else {"motion"}
-            if motion
-            else set()
-        )
+        dynamic = {"motion", "spotlight", "caption_index"}
         if (
             not isinstance(page, dict)
             or (set(page) - dynamic)
@@ -235,12 +219,12 @@ def validate_plan(plan, cues):
             if not (
                 100 <= e["x"] <= 1820
                 and 100 <= e["x"] + e["w"] <= 1820
-                and 180 <= e["y"] <= bottom
-                and 180 <= e["y"] + e["h"] <= bottom
+                and 180 <= e["y"] <= SAFE_BOTTOM
+                and 180 <= e["y"] + e["h"] <= SAFE_BOTTOM
             ):
                 raise ValueError(
                     where
-                    + f", bounds ({e['x']},{e['y']})..({e['x'] + e['w']},{e['y'] + e['h']}); both endpoints must fit x=100..1820,y=180..{bottom}"
+                    + f", bounds ({e['x']},{e['y']})..({e['x'] + e['w']},{e['y'] + e['h']}); both endpoints must fit x=100..1820,y=180..{SAFE_BOTTOM}"
                 )
             if e["kind"] in ("text", "box", "circle") and (e["w"] <= 0 or e["h"] <= 0):
                 raise ValueError(
@@ -305,7 +289,7 @@ def validate_plan(plan, cues):
             for target in group["elements"]:
                 visible_at[target] = group["start_cue"]
         validate_connections(page, visible_at, where)
-        validate_emphasis(page, page_index, v4)
+        validate_emphasis(page, page_index)
         if "spotlight" in page:
             from .podcast_video_motion import validate_spotlight
 
@@ -315,12 +299,12 @@ def validate_plan(plan, cues):
                     + ", spotlight pages use their steps instead of motion or reveal"
                 )
             validate_spotlight(page, where)
-        elif motion:
+        else:
             from .podcast_video_motion import validate_motion
 
             if "motion" not in page:
                 raise ValueError(
-                    where + ", v3/v4 requires motion groups or spotlight steps"
+                    where + ", page requires motion groups or spotlight steps"
                 )
             validate_motion(page, where)
         next_cue = page["end_cue"] + 1
@@ -331,8 +315,7 @@ def validate_plan(plan, cues):
     return deepcopy(plan)
 
 
-def validate_emphasis(page, page_index, v4=False):
-    # 舊影片保留原分鏡；標記是覆蓋在既有元素上的強調，不增加教材內容。
+def validate_emphasis(page, page_index):
     # v4 只用 highlight：逐字重點詞以卡片主色呈現，標該詞第一次出現的位置。
     marks = page.get("emphasis", [])
     where = f"VIDEO_STORYBOARD_INVALID:page={page_index},emphasis"
@@ -341,9 +324,7 @@ def validate_emphasis(page, page_index, v4=False):
     occupied = {}
     for index, m in enumerate(marks):
         detail = where + f"={index}"
-        fields = {"element_index", "start_cue", "end_cue", "kind", "quote"} | (
-            {"color"} if v4 else set()
-        )
+        fields = {"element_index", "start_cue", "end_cue", "kind", "quote", "color"}
         if (
             not isinstance(m, dict)
             or set(m) not in (fields, fields | {"caption_index"})
@@ -354,9 +335,8 @@ def validate_emphasis(page, page_index, v4=False):
                 "caption_index" in m
                 and (type(m["caption_index"]) is not int or m["caption_index"] < 0)
             )
-            or m["kind"]
-            not in (("highlight",) if v4 else ("underline", "outline", "trace"))
-            or (v4 and m["color"] not in COLORS)
+            or m["kind"] != "highlight"
+            or m["color"] not in COLORS
             or not isinstance(m["quote"], str)
             or len(m["quote"]) > 80
         ):
@@ -373,49 +353,20 @@ def validate_emphasis(page, page_index, v4=False):
                 detail
                 + f", requested cues={m['start_cue']}..{m['end_cue']}; target element={m['element_index']} may be emphasized only in cues={first}..{page['end_cue']}; the full page is visible earlier, but emphasis must wait for its explanation"
             )
-        if m["kind"] == "trace":
-            if e["kind"] not in ("line", "arrow") or m["quote"]:
-                targets = [
-                    i
-                    for i, target in enumerate(page["elements"])
-                    if target["kind"] in ("line", "arrow")
-                ]
-                raise ValueError(
-                    detail
-                    + f", trace requires a line/arrow and empty quote; current target kind={e['kind']}, eligible indices={targets}; use outline for labelled shapes or omit the mark"
-                )
-        elif e["kind"] not in ("text", "box", "circle") or not e["text"]:
+        quote = m["quote"]
+        if (
+            e["kind"] != "text"
+            or not quote
+            or quote != quote.strip()
+            or term_width(quote) > KEY_TERM_LIMIT
+            or any(c in quote + e["text"] for c in "\r\n")
+            or term_at(e["text"], quote) < 0
+            or quote == e["text"]
+        ):
             raise ValueError(
-                detail + ", text emphasis requires a labelled text/box/circle"
+                detail
+                + f", highlight needs an exact term of at most {KEY_TERM_LIMIT} full-width characters inside a single-paragraph text element, not the whole text"
             )
-        elif m["kind"] == "highlight":
-            quote = m["quote"]
-            if (
-                e["kind"] != "text"
-                or not quote
-                or quote != quote.strip()
-                or term_width(quote) > KEY_TERM_LIMIT
-                or any(c in quote + e["text"] for c in "\r\n")
-                or term_at(e["text"], quote) < 0
-                or quote == e["text"]
-            ):
-                raise ValueError(
-                    detail
-                    + f", highlight needs an exact term of at most {KEY_TERM_LIMIT} full-width characters inside a single-paragraph text element, not the whole text"
-                )
-        elif m["quote"]:
-            if "\n" in m["quote"] or "\r" in m["quote"]:
-                raise ValueError(
-                    detail
-                    + ", quote must be single-line; choose a short exact phrase, or use outline with empty quote for the whole labelled shape"
-                )
-            if not m["quote"].strip() or e["text"].count(m["quote"]) != 1:
-                raise ValueError(
-                    detail
-                    + f", quote occurs {e['text'].count(m['quote'])} times in target text; use a unique exact phrase including spaces and letter case, or use outline with empty quote for the whole element"
-                )
-        elif m["kind"] == "underline":
-            raise ValueError(detail + ", underline needs a short exact quote")
         for cue in range(m["start_cue"], m["end_cue"] + 1):
             active = occupied.setdefault(cue, [])
             for other in active:
@@ -428,13 +379,8 @@ def validate_emphasis(page, page_index, v4=False):
                 ):
                     continue
                 left, right = m["quote"], other["quote"]
-                if not left or not right:
-                    raise ValueError(
-                        detail + ", overlapping emphasis on the same target"
-                    )
-                find = term_at if m["kind"] == "highlight" else str.index
-                left_start = find(e["text"], left)
-                right_start = find(e["text"], right)
+                left_start = term_at(e["text"], left)
+                right_start = term_at(e["text"], right)
                 if max(left_start, right_start) < min(
                     left_start + len(left), right_start + len(right)
                 ):
@@ -648,7 +594,7 @@ def timeline_for_video(
             )
             bound_claims, bound_evidence = sources(episode, bindings)
             beat = episode["script"]["segments"][source_index]
-            beat_id = beat.get("beat_id", f"legacy-{source_index}")
+            beat_id = beat["beat_id"]
             if beat_id not in beat_ids:
                 beat_ids.append(beat_id)
             refs.append(

@@ -13,7 +13,7 @@ def sample():
             '最後另一台主機也送出結束訊息，原本的發起端再回傳確認。')
     episode = {'delivery': 'solo', 'claims': [{'claim_id': 'c', 'concept_id': 'concept', 'label': '雙向關閉',
                'text': text, 'evidence': [{'evidence_id': 'e', 'page_ref': 'p'}]}],
-               'script': {'provider': 'synthetic', 'segments': [{'claim_id': 'c', 'turns': [{'speaker': 'host', 'text': text}]}]},
+               'script': {'schema': 'podcast-script/v2', 'provider': 'synthetic', 'segments': [{'beat_id': 'beat-0', 'title': '雙向關閉', 'turns': [{'speaker': 'host', 'text': text, 'parts': [{'text': text, 'source_refs': [{'source_index': 0, 'evidence_ids': ['e']}]}]}]}]},
                'audio': {'sha256': 'a'*64, 'duration_seconds': 30}}
     units = caption_units([text])
     # 故意不等距；所有換字時間只能取這些 ASR 詞時間，不按字數插值。

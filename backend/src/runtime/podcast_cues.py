@@ -42,12 +42,12 @@ def teaching_cues(episode):
 
     result = []
     turn_index = 0
-    for i, beat in enumerate(episode["script"]["segments"]):
-        title = beat.get("title") or episode["claims"][i].get("label", f"重點 {i + 1}")
+    for beat in episode["script"]["segments"]:
+        title = beat["title"]
         parts = []
         size = 0
         for turn in beat["turns"]:
-            originals = [p["text"] for p in turn.get("parts", [])] or [turn["text"]]
+            originals = [p["text"] for p in turn["parts"]]
             for original in originals:
                 for text in split_text(original, 180, 100):
                     if parts and (size + len(text) > 180 or len(parts) >= 12):

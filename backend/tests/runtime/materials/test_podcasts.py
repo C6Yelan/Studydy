@@ -42,9 +42,15 @@ def wav():
     return output.getvalue()
 
 
-def script(claim):
-    return {"segments": [{"claim_id": c["claim_id"], "turns": [{"speaker": "host", "text": c["text"]}]}
-        for c in claim["episode"]["claims"]], "provider": "synthetic-test"}
+def script(claim, turns_for_claim=None, *, provider="synthetic-test"):
+    from test_podcast_video_plan import beat
+
+    if turns_for_claim is None:
+        turns_for_claim = lambda item: [{"speaker": "host", "text": item["text"]}]
+    return {"schema": "podcast-script/v2", "provider": provider, "segments": [
+        beat(index, item, turns_for_claim(item))
+        for index, item in enumerate(claim["episode"]["claims"])
+    ]}
 
 
 def complete(dsn):
@@ -137,7 +143,7 @@ def test_reject_wrong_script_and_truncated_audio_without_publishing(closed_loop)
     identity = create(closed_loop)["podcast_id"]
     claim = podcasts.claim_step(dsn=dsn)
     wrong = script(claim)
-    wrong["segments"][0]["claim_id"] = "different-source"
+    wrong["segments"][0]["turns"][0]["parts"][0]["source_refs"][0]["evidence_ids"] = ["different-source"]
     with pytest.raises(PodcastError, match="SCRIPT_INVALID"):
         podcasts.finish_step(claim, script=wrong, dsn=dsn)
     assert podcasts.finish_step(claim, script=script(claim), dsn=dsn)
@@ -173,6 +179,9 @@ def test_saved_podcast_pins_source_revision_and_deletion_releases_it(closed_loop
 
 
 def test_api_owner_audio_ranges_and_origin_boundary(closed_loop, monkeypatch):
+    from materials.test_podcast_scenes import alignment
+    from runtime import podcast_scenes
+
     owner, source, settings, document, dsn, token = closed_loop
     monkeypatch.setattr(api, "runtime_binding", lambda _: {})
     origin = "http://127.0.0.1:4183"
@@ -196,6 +205,8 @@ def test_api_owner_audio_ranges_and_origin_boundary(closed_loop, monkeypatch):
     audio_url = detail + "/episodes/0/audio"
     assert client.get(audio_url).status_code == 404
     complete(dsn)
+    scene = podcast_scenes.claim(dsn=dsn)
+    podcast_scenes.finish(scene, alignment(scene), dsn=dsn)
     view = client.get(detail)
     assert view.status_code == 200, view.text
     assert view.headers["cache-control"] == "private, no-store"
@@ -306,10 +317,10 @@ def test_dialogue_persists_turns_and_rejects_wrong_speaker_or_source(closed_loop
         [c["concept_id"] for c in document["concepts"]], "dialogue", delivery="dialogue", dsn=dsn)
     claim = podcasts.claim_step(dsn=dsn)
     assert claim["episode"]["delivery"] == "dialogue"
-    dialogue = {"provider": "synthetic-dialogue", "segments": [{"claim_id": c["claim_id"], "turns": [
+    dialogue = script(claim, lambda item: [
         {"speaker": "host", "text": "可以用一個情境解釋這個重點嗎？"},
-        {"speaker": "guest", "text": c["text"]},
-    ]} for c in claim["episode"]["claims"]]}
+        {"speaker": "guest", "text": item["text"]},
+    ], provider="synthetic-dialogue")
     bad = deepcopy(dialogue); bad["segments"][0]["turns"][1]["speaker"] = "unknown"
     with pytest.raises(PodcastError, match="SCRIPT_INVALID"):
         podcasts.finish_step(claim, script=bad, dsn=dsn)
@@ -326,9 +337,10 @@ def test_extended_dialogue_and_actual_audio_provider_are_preserved(closed_loop):
     result = podcasts.create_podcast(owner.learner_id, source.material_id, document["revision"],
         "長對談", [document["concepts"][0]["concept_id"]], "extended-dialogue", delivery="dialogue", dsn=dsn)
     claim = podcasts.claim_step(dsn=dsn)
-    value = {"provider": "synthetic-text", "segments": [{"claim_id": c["claim_id"], "turns": [
-        {"speaker": "host" if i % 2 == 0 else "guest", "text": "這裡可以再說明一下嗎？" if i % 2 == 0 else c["text"]}
-        for i in range(8)]} for c in claim["episode"]["claims"]]}
+    value = script(claim, lambda item: [
+        {"speaker": "host" if i % 2 == 0 else "guest", "text": "這裡可以再說明一下嗎？" if i % 2 == 0 else item["text"]}
+        for i in range(8)
+    ], provider="synthetic-text")
     assert podcasts.finish_step(claim, script=value, dsn=dsn)
     claim = podcasts.claim_step(dsn=dsn)
     with pytest.raises(PodcastError, match="PODCAST_AUDIO_INVALID"):
@@ -358,37 +370,6 @@ def test_hosts_are_fixed_per_podcast_and_series_position_goes_to_the_script_step
     solo = create(closed_loop, key="solo-hosts")["podcast_id"]
     with database_session(dsn) as db:
         assert set(db.get(Podcast, solo).episodes[0]["hosts"]) == {"host"}
-
-
-def test_unscripted_episodes_created_before_hosts_get_one_pair_without_touching_saved_scripts(closed_loop):
-    _, _, _, _, dsn, _ = closed_loop
-    identity = create(closed_loop, delivery="dialogue")["podcast_id"]
-    with database_session(dsn) as db:
-        row = db.get(Podcast, identity)
-        done = {k: v for k, v in row.episodes[0].items() if k != "hosts"}
-        done["script"] = {"provider": "old", "segments": []}
-        done["audio"] = {"artifact_id": str(uuid4()), "sha256": "a" * 64, "duration_seconds": 1, "provider": "old"}
-        pending = {**done, "script": None, "audio": None}
-        row.episodes = [done, pending, deepcopy(pending)]
-    claim = podcasts.claim_step(dsn=dsn)
-    assert claim["index"] == 1 and claim["series"]["episode_number"] == 2
-    with database_session(dsn) as db:
-        episodes = db.get(Podcast, identity).episodes
-    assert "hosts" not in episodes[0] and episodes[0]["script"] == done["script"]
-    assert episodes[1]["hosts"] == episodes[2]["hosts"] == claim["episode"]["hosts"]
-    assert set(claim["episode"]["hosts"]) == {"host", "guest"}
-
-
-def test_dialogue_roles_are_required_per_episode_not_per_claim():
-    episode = {"delivery": "dialogue", "claims": [{"claim_id": "one"}, {"claim_id": "two"}]}
-    value = {"provider": "synthetic", "segments": [
-        {"claim_id": "one", "turns": [{"speaker": "guest", "text": "先把一個觀念說清楚，再讓對方自然接話。"}]},
-        {"claim_id": "two", "turns": [{"speaker": "host", "text": "原來我剛才把兩種順序混在一起了。"}]},
-    ]}
-    assert podcast_script.validate_script(value, episode) == value
-    value["segments"][1]["turns"][0]["speaker"] = "guest"
-    with pytest.raises(PodcastError, match="PODCAST_SCRIPT_INVALID"):
-        podcast_script.validate_script(value, episode)
 
 
 def test_v2_podcast_finishes_without_quality_verdicts_or_loudness_report(closed_loop):

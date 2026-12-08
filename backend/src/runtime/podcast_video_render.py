@@ -48,7 +48,6 @@ def ensure_space(directory):
 
 def layouts(plan):
     """超出文字區或互相覆蓋就拒絕，不以縮小字體掩蓋分鏡問題。"""
-    spacious = plan.get("schema") == "podcast-storyboard/v4"
     result = []
     errors = []
     for page_index, page in enumerate(plan["pages"]):
@@ -79,7 +78,7 @@ def layouts(plan):
                 )
                 items.append([])
                 continue
-            step = line_step(e["size"], spacious)
+            step = line_step(e["size"])
             height = len(text_lines) * step
             if height > e["h"] - 2 * padding:
                 errors.append(
@@ -125,54 +124,17 @@ def layouts(plan):
 
 
 def emphasis_layouts(plan, text_layouts):
-    result = []
-    errors = []
-    for page_index, page in enumerate(plan["pages"]):
-        bounds = []
-        for mark_index, mark in enumerate(page.get("emphasis", [])):
-            e = page["elements"][mark["element_index"]]
-            if mark["kind"] == "highlight":
-                bounds.append(
-                    highlight_segments(
-                        text_layouts[page_index][mark["element_index"]],
-                        e["text"],
-                        mark["quote"],
-                    )
-                )
-                continue
-            if mark["kind"] == "trace":
-                bounds.append((e["x"], e["y"], e["x"] + e["w"], e["y"] + e["h"]))
-                continue
-            if not mark["quote"] and e["kind"] in ("box", "circle"):
-                bounds.append((e["x"], e["y"], e["x"] + e["w"], e["y"] + e["h"]))
-                continue
-            boxes = []
-            for x, y, text in text_layouts[page_index][mark["element_index"]]:
-                quote = mark["quote"]
-                if quote and quote not in text:
-                    continue
-                if quote:
-                    x += font(e["size"]).getlength(text[: text.index(quote)])
-                box = font(e["size"]).getbbox(quote or text)
-                boxes.append((x + box[0], y + box[1], x + box[2], y + box[3]))
-            if not boxes:
-                errors.append(
-                    f"page={page_index},emphasis={mark_index}, quote must fit within one rendered line; choose a shorter exact phrase"
-                )
-                bounds.append(None)
-                continue
-            bounds.append(
-                (
-                    min(b[0] for b in boxes),
-                    min(b[1] for b in boxes),
-                    max(b[2] for b in boxes),
-                    max(b[3] for b in boxes),
-                )
+    return [
+        [
+            highlight_segments(
+                text_layouts[page_index][mark["element_index"]],
+                page["elements"][mark["element_index"]]["text"],
+                mark["quote"],
             )
-        result.append(bounds)
-    if errors:
-        raise ValueError("VIDEO_LAYOUT_INVALID:" + "; ".join(errors))
-    return result
+            for mark in page.get("emphasis", [])
+        ]
+        for page_index, page in enumerate(plan["pages"])
+    ]
 
 
 def highlight_segments(rows, text, quote):
@@ -235,8 +197,6 @@ def page_highlights(t, timeline, page, marks, page_end):
 
     result = {}
     for mark, segments in zip(page.get("emphasis", []), marks):
-        if mark["kind"] != "highlight":
-            continue
         start = visual_window(
             timeline, mark["start_cue"], mark["end_cue"], mark.get("caption_index")
         )[0]
@@ -252,90 +212,6 @@ def palette_rgb(color):
     from PIL import ImageColor
 
     return ImageColor.getrgb(PALETTE[color])
-
-
-def emphasis_opacity(t, start, end):
-    """只以實測 cue 時間控制出現／退場；seek 後也不留下前一個標記。"""
-    if not start <= t < end:
-        return 0
-    fade = min(0.25, (end - start) / 3)
-    value = min(1, (t - start) / fade, (end - t) / fade)
-    return value * value * (3 - 2 * value)
-
-
-def trace_path(draw, points, progress, color, width):
-    lengths = [math.dist(a, b) for a, b in zip(points, points[1:])]
-    remaining = sum(lengths) * progress
-    visible = [points[0]]
-    for a, b, length in zip(points, points[1:], lengths):
-        if remaining >= length:
-            visible.append(b)
-            remaining -= length
-        else:
-            fraction = remaining / length if length else 0
-            visible.append(
-                (a[0] + (b[0] - a[0]) * fraction, a[1] + (b[1] - a[1]) * fraction)
-            )
-            break
-    if len(visible) > 1:
-        draw.line(visible, fill=color, width=width, joint="curve")
-
-
-def draw_emphasis(draw, t, timeline, page, bounds, element_states=None):
-    for mark, box in zip(page.get("emphasis", []), bounds):
-        if mark["kind"] == "highlight":
-            continue
-        start, end = visual_window(
-            timeline, mark["start_cue"], mark["end_cue"], mark.get("caption_index")
-        )
-        opacity = emphasis_opacity(t, start, end)
-        if element_states is not None:
-            state = element_states[mark["element_index"]]
-            # v3 的 relation 已由同一時鐘 draw-on／推進，不能再疊第二顆 trace 指示。
-            if mark["kind"] == "trace":
-                continue
-            opacity *= state["entrance"] * state["focus"]
-        if not opacity:
-            continue
-        elapsed = t - start
-        progress = min(1, elapsed / min(0.45, (end - start) / 2))
-        color = (218, 115, 31, round(255 * opacity))
-        x0, y0, x1, y1 = box
-        if mark["kind"] == "underline":
-            draw.line(
-                (x0, y1 + 6, x0 + (x1 - x0) * progress, y1 + 6), fill=color, width=5
-            )
-        elif mark["kind"] == "outline":
-            x0 -= 7
-            y0 -= 7
-            x1 += 7
-            y1 += 7
-            target = page["elements"][mark["element_index"]]
-            if target["kind"] == "circle" and not mark["quote"]:
-                cx = (x0 + x1) / 2
-                cy = (y0 + y1) / 2
-                points = [
-                    (
-                        cx + (x1 - x0) / 2 * math.cos(i * math.tau / 48),
-                        cy + (y1 - y0) / 2 * math.sin(i * math.tau / 48),
-                    )
-                    for i in range(49)
-                ]
-            else:
-                points = [(x0, y0), (x1, y0), (x1, y1), (x0, y1), (x0, y0)]
-            trace_path(draw, points, progress, color, 5)
-        else:
-            progress = min(1, elapsed / min(0.9, (end - start) / 2))
-            x = x0 + (x1 - x0) * progress
-            y = y0 + (y1 - y0) * progress
-            draw.line((x0, y0, x, y), fill=color, width=5)
-            if progress < 1:
-                draw.ellipse(
-                    (x - 7, y - 7, x + 7, y + 7),
-                    fill=color,
-                    outline=(255, 255, 255, round(255 * opacity)),
-                    width=2,
-                )
 
 
 def draw_rail(draw, page, spot):
@@ -403,7 +279,6 @@ def draw_scene(
     page = plan["pages"][page_index]
     if bounds is None:
         bounds = page_windows(timeline, plan)[page_index]
-    spacious = plan.get("schema") == "podcast-storyboard/v4"
     states = None
     if "motion" in page:
         from .podcast_video_motion import scene_state
@@ -441,11 +316,8 @@ def draw_scene(
         else {}
     )
     # 只重用視覺狀態完全相同的頁面；逐幀進度條在副本上畫，不能污染快取。
-    # 舊版 emphasis 仍走原繪製路徑，避免漏掉以時間推進的描線或淡出。
     cache_key = None
-    if scene_cache is not None and all(
-        m["kind"] == "highlight" for m in page.get("emphasis", [])
-    ):
+    if scene_cache is not None:
         cache_key = (
             visible,
             tuple(
@@ -494,7 +366,7 @@ def draw_scene(
                     e["x"],
                     rows[0][1],
                     max(x + font(e["size"]).getlength(text) for x, y, text in rows),
-                    rows[-1][1] + line_step(e["size"], spacious),
+                    rows[-1][1] + line_step(e["size"]),
                 )
                 d.rectangle(
                     area_text,
@@ -574,8 +446,6 @@ def draw_scene(
             image.paste(Image.blend(base, paint, opacity), (e["x"], e["y"]))
         else:
             draw_rows(d, rows, e["size"], rgba, marks)
-    if any(m["kind"] != "highlight" for m in page.get("emphasis", [])):
-        draw_emphasis(d, t, timeline, page, mark_layouts[page_index], states)
     if cache_key is not None:
         if page_index not in scene_cache and len(scene_cache) >= 2:
             scene_cache.pop(next(iter(scene_cache)))
@@ -600,10 +470,7 @@ def draw_frame(t, timeline, plan, text_layouts, mark_layouts=None, *, scene_cach
         scene_cache,
         windows[page_index],
     )
-    if (
-        plan.get("schema") in ("podcast-storyboard/v3", "podcast-storyboard/v4")
-        and page_index
-    ):
+    if page_index:
         from .podcast_video_motion import transition
 
         blend = transition(t, timeline, page, windows[page_index])

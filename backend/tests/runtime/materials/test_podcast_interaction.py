@@ -1,24 +1,21 @@
 """Podcast → exact-revision Voice／Assessment；只用隔離 DB 與合成內容。"""
-from migration_fixtures import legacy_sql
 from copy import deepcopy
 from qa_fixtures import grounded_answer
 from pathlib import Path
 from uuid import uuid4
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import select, func, text
+from sqlalchemy import select, func
 from product_fixtures import closed_loop, seed_run, _structure, publish_fixture_structure
-from materials.test_podcasts import create, complete, wav
-from materials.test_podcast_videos import bundle
+from materials.test_podcasts import create, wav
 from runtime import podcasts, podcast_scenes as scenes, podcast_videos as videos, voice
 from runtime.api.app import create_app, ApiSettings
 from runtime.podcast_script import SCHEMA, digest
 from runtime.podcast_timeline import build_timeline, webvtt
 from runtime.scene_alignment import normalized
 from runtime.errors import SourceError
-from runtime.storage.tables import Podcast, PodcastScenes, PodcastVideo, VoiceTurn, AnswerEvent
+from runtime.storage.tables import Podcast, PodcastScenes, VoiceTurn, AnswerEvent
 from runtime.storage.database import database_session
-from runtime.storage.migrations import run_migrations
 from runtime.material_processing import claim_next_material_processing_run, _record_progress
 from learning_adaptation.study_sessions import create_study_session, set_current_study_concept
 
@@ -211,27 +208,6 @@ def test_recording_context_and_late_answer_after_cancel_or_delete(closed_loop):
         voice.finish(state,{'text':'刪除後不可發布','supported':True,'citations':[0]},dsn=dsn)
     voice.finish(state,error='VOICE_PODCAST_CONTEXT_INVALID',dsn=dsn)
     assert voice.read(owner,cid,dsn=dsn)['turns'][1]['answer'] is None
-
-
-def test_additive_migration_preserves_legacy_artifacts(closed_loop):
-    owner,source,_,_,dsn,_=closed_loop;saved=create(closed_loop,video=True);complete(dsn)
-    state=videos.claim(dsn=dsn);videos.finish(state,bundle=bundle(state),dsn=dsn)
-    cid=voice.create(owner.learner_id,source.material_id,'legacy-conversation',dsn=dsn)['conversation_id']
-    voice.add_turn(owner.learner_id,cid,'old-question','舊問題',dsn=dsn)
-    with database_session(dsn) as db:
-        row=db.get(PodcastVideo,state['video_id']);manifest=deepcopy(row.manifest)
-        manifest['policy']='flat-report/v3';manifest['source_check']={'supported':True,'reason':'legacy'};row.manifest=manifest
-    before=podcasts.read_podcast(owner.learner_id,saved['podcast_id'],dsn=dsn)
-    video_before=videos.ready_manifest(owner.learner_id,saved['podcast_id'],0,dsn=dsn)
-    with database_session(dsn) as db:
-        db.execute(text('ALTER TABLE voice_turns DROP COLUMN context'))
-        # 隔離重播這項 additive DDL；帳本保持連續，不假造已套用後續 migration 的舊版本。
-        db.execute(text(legacy_sql('0016_voice_podcast_context.sql')))
-    assert run_migrations(dsn)==()
-    assert podcasts.read_podcast(owner.learner_id,saved['podcast_id'],dsn=dsn)==before
-    assert videos.ready_manifest(owner.learner_id,saved['podcast_id'],0,dsn=dsn)==video_before
-    assert voice.read(owner.learner_id,cid,dsn=dsn)['turns'][0]['context'] is None
-    with database_session(dsn) as db:assert not db.scalars(select(PodcastScenes)).all()
 
 
 def test_voice_context_recording_api_validates_owner_revision_and_ranges(closed_loop,monkeypatch):

@@ -286,14 +286,6 @@ def test_full_account_blocks_new_files_but_replays_reading_and_deletion_continue
         db.query(PodcastVideo).filter(PodcastVideo.podcast_id == identity).delete()
     prepared = client.post(f"/v1/podcasts/{identity}/episodes/0/video", headers={"Origin": ORIGIN})
     assert prepared.json()["reason_code"] == "STORAGE_QUOTA_EXCEEDED"
-    # 空間足夠一集影片預估時，勾選影片節目的「接續生成」補建缺少的影片工作。
-    monkeypatch.setattr(storage_usage, "ACCOUNT_STORAGE_LIMIT_BYTES", files + estimate)
-    view = client.get(f"/v1/podcasts/{identity}").json()
-    assert view["generation"]["retryable_videos"] and not view["generation"]["preview_ready"]
-    assert view["generation"]["expected_videos"] == 1
-    assert client.post(f"/v1/podcasts/{identity}/actions", headers={"Origin": ORIGIN},
-                       json={"schema": "podcast-action/v1", "action": "retry", "expected_version": view["version"]}).status_code == 200
-    assert client.get(f"/v1/podcasts/{identity}/episodes/0/video").json()["status"] == "pending"
     assert audio > 0
     assert client.get(f"/v1/podcasts/{identity}/episodes/0/audio").status_code == 200
     assert client.get("/v1/podcasts").status_code == 200
@@ -612,7 +604,7 @@ def test_reservations_are_fixed_at_acceptance_and_settled_with_the_artifact(clos
         assert not db.scalar(text("SELECT count(*) FROM storage_reservations WHERE podcast_id = :p"), {"p": identity})
 
 
-def test_resuming_failed_or_cancelled_podcast_backfills_and_reserves_videos(closed_loop, monkeypatch):
+def test_resuming_failed_or_cancelled_podcast_retries_and_reserves_videos(closed_loop, monkeypatch):
     from sqlalchemy import text
 
     owner, _, _, _, dsn, _ = closed_loop
@@ -620,10 +612,10 @@ def test_resuming_failed_or_cancelled_podcast_backfills_and_reserves_videos(clos
     with database_session(dsn) as db:
         row = db.get(Podcast, identity)
         row.episodes = [deepcopy(row.episodes[0]) for _ in range(2)]
-    # 第一集完成後失敗；模擬 0020 前缺少影片工作與保留的舊分集。
+    # 第一集完成後影片失敗，接續生成應重排同一筆工作。
     complete(dsn)
     with database_session(dsn) as db:
-        db.execute(text("DELETE FROM podcast_videos WHERE podcast_id = :p"), {"p": identity})
+        db.execute(text("UPDATE podcast_videos SET status = 'failed' WHERE podcast_id = :p"), {"p": identity})
         db.execute(text("DELETE FROM storage_reservations WHERE podcast_id = :p AND kind = 'podcast_video'"), {"p": identity})
         row = db.get(Podcast, identity)
         row.status, row.error_code = "failed", "PODCAST_PROVIDER_FAILED"

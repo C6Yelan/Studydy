@@ -3,7 +3,6 @@
 from copy import deepcopy
 from .podcast_script import digest
 import math
-from .scene_alignment import normalized
 
 
 def build_timeline(podcast_id, episode_index, episode, manifest):
@@ -19,8 +18,7 @@ def build_timeline(podcast_id, episode_index, episode, manifest):
     for index, (segment, scene) in enumerate(zip(segments, scenes)):
         start, end = scene["start"], scene["end"]
         if (
-            scene.get("beat_id", scene.get("claim_id"))
-            != segment.get("beat_id", segment.get("claim_id"))
+            scene["beat_id"] != segment["beat_id"]
             or scene["index"] != index
             or not all(
                 type(t) in (int, float) and math.isfinite(t) for t in (start, end)
@@ -37,12 +35,8 @@ def build_timeline(podcast_id, episode_index, episode, manifest):
                 "end": end,
                 "text": "\n".join(t["text"] for t in segment["turns"]),
                 "turns": deepcopy(segment["turns"]),
-                **(
-                    {"claim_id": scene["claim_id"]}
-                    if "claim_id" in scene
-                    else {"claim_ids": deepcopy(scene["claim_ids"])}
-                ),
-                "beat_ids": [segment.get("beat_id", f"legacy-{index}")],
+                "claim_ids": deepcopy(scene["claim_ids"]),
+                "beat_ids": [segment["beat_id"]],
                 "source_refs": [
                     {
                         "segment_index": index,
@@ -82,135 +76,7 @@ def build_timeline(podcast_id, episode_index, episode, manifest):
         timeline["captions"] = captions_for_episode(
             episode, manifest["caption_alignment"]
         )
-    refined = manifest.get("script_alignment")
-    if refined:
-        if any(
-            refined[key] != timeline[key] for key in ("audio_sha256", "script_sha256")
-        ):
-            raise ValueError("PODCAST_TIMELINE_SOURCE_MISMATCH")
-        return align_script_timeline(
-            timeline, episode, refined["cues"], refined["alignment"]
-        )
     return timeline
-
-
-def align_script_timeline(base, episode, cues, alignment):
-    """解說片段必須逐字覆蓋原發言；時間只接受可回查原文的 ASR 錨點。"""
-    from .podcast_script import references, sources
-
-    turns = [
-        (i, j, turn)
-        for i, segment in enumerate(episode["script"]["segments"])
-        for j, turn in enumerate(segment["turns"])
-    ]
-    used = [""] * len(turns)
-    starts, anchors = alignment["starts"], alignment["anchors"]
-    duration = base["duration"]
-    if (
-        not cues
-        or len(starts) != len(cues)
-        or len(anchors) != len(cues)
-        or alignment["duration"] != duration
-        or starts[0] != 0
-        or any(
-            type(t) not in (int, float) or not math.isfinite(t) or not 0 <= t < duration
-            for t in starts
-        )
-        or any(a >= b for a, b in zip(starts, starts[1:]))
-    ):
-        raise ValueError("PODCAST_CUE_ALIGNMENT_INVALID")
-    previous = -1
-    result = []
-    for i, cue in enumerate(cues):
-        turn_index = cue["turn_index"]
-        if (
-            type(turn_index) is not int
-            or not previous <= turn_index < len(turns)
-            or turn_index < 0
-        ):
-            raise ValueError("PODCAST_CUE_SOURCE_MISMATCH")
-        previous = turn_index
-        offset_in_turn = len(used[turn_index])
-        used[turn_index] += cue["text"]
-        source_index, source_turn, original = turns[turn_index]
-        anchor = anchors[i]
-        text = normalized(cue["text"])
-        offset, quote = anchor["script_offset"], anchor["text"]
-        boundary, boundary_text = (
-            anchor["boundary_script_offset"],
-            anchor["boundary_text"],
-        )
-        if (
-            type(offset) is not int
-            or type(boundary) is not int
-            or not 0 <= boundary <= offset
-            or not quote
-            or text[offset : offset + len(quote)] != quote
-            or not boundary_text
-            or text[boundary : boundary + len(boundary_text)] != boundary_text
-            or not all(
-                type(t) in (int, float) and math.isfinite(t)
-                for t in (anchor["boundary_audio_start"], anchor["audio_start"])
-            )
-            or not 0
-            <= anchor["boundary_audio_start"]
-            <= anchor["audio_start"]
-            < duration
-            or (i > 0 and anchor["boundary_audio_start"] != starts[i])
-        ):
-            raise ValueError("PODCAST_CUE_ALIGNMENT_INVALID")
-        parent = base["segments"][source_index]
-        bound, evidence = sources(
-            episode,
-            references(
-                episode,
-                source_index,
-                source_turn,
-                offset_in_turn,
-                len(used[turn_index]),
-            ),
-        )
-        result.append(
-            {
-                "id": f"episode-{base['episode_index']}-cue-{i}",
-                "index": i,
-                "source_segment_index": source_index,
-                "source_turn_index": source_turn,
-                "start": starts[i],
-                "end": starts[i + 1] if i + 1 < len(starts) else duration,
-                "title": cue["title"],
-                "text": cue["text"],
-                **(
-                    {"claim_id": parent["claim_id"]}
-                    if "claim_id" in parent
-                    else {
-                        "claim_ids": list(dict.fromkeys(c["claim_id"] for c in bound))
-                    }
-                ),
-                "source_refs": [
-                    {
-                        "segment_index": source_index,
-                        "turn_index": source_turn,
-                        "start": offset_in_turn,
-                        "end": len(used[turn_index]),
-                    }
-                ],
-                "source_bindings": bound,
-                "beat_ids": parent["beat_ids"],
-                "evidence": evidence,
-                "turns": [{"speaker": original["speaker"], "text": cue["text"]}],
-            }
-        )
-    if used != [turn["text"] for _, _, turn in turns]:
-        raise ValueError("PODCAST_CUE_SOURCE_MISMATCH")
-    return {
-        **base,
-        "granularity": "script_cue",
-        "segments": result,
-        "anchors": deepcopy(anchors),
-        "alignment_method": alignment["method"],
-        "alignment_producer": alignment["producer"],
-    }
 
 
 def webvtt(timeline):
@@ -238,7 +104,7 @@ def webvtt(timeline):
 
 
 def with_source_ranges(timeline, episode):
-    """舊影片只保存 turn 索引；唯讀補出逐字範圍，不重寫 manifest／hash。"""
+    """核對現行時間軸的逐字範圍並回傳副本。"""
     if timeline.get("script_sha256") != digest(episode["script"]):
         raise ValueError("PODCAST_TIMELINE_SOURCE_MISMATCH")
     result = deepcopy(timeline)
@@ -247,13 +113,6 @@ def with_source_ranges(timeline, episode):
     try:
         for cue in result["segments"]:
             refs = cue.get("source_refs")
-            if refs is None and "source_segment_index" in cue:
-                refs = [
-                    {
-                        "segment_index": cue["source_segment_index"],
-                        "turn_index": cue["source_turn_index"],
-                    }
-                ]
             if not isinstance(refs, list) or len(refs) != len(cue["turns"]):
                 raise ValueError()
             projected = []
@@ -273,8 +132,8 @@ def with_source_ranges(timeline, episode):
                 if (
                     original["speaker"] != spoken["speaker"]
                     or original["text"][start:end] != spoken["text"]
-                    or ("start" in ref and ref["start"] != start)
-                    or ("end" in ref and ref["end"] != end)
+                    or ref["start"] != start
+                    or ref["end"] != end
                 ):
                     raise ValueError()
                 projected.append(

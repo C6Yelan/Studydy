@@ -96,17 +96,11 @@ def _summary(row, material, child_statuses):
             len(row.episodes) if row.video_enabled else len(videos)
         )
         - videos.count("removed"),
-        # 沒勾影片或影片已刪除的分集只播音訊；勾選影片的節目缺少影片工作（0020 前的舊分集）
-        # 時不開放預覽，由使用者按「接續生成」補建。
         "preview_ready": row.status == "ready"
         and all(e.get("audio") for e in row.episodes)
-        and all(status in ("ready", "removed") for status in videos)
-        and (not row.video_enabled or len(videos) >= len(row.episodes)),
+        and all(status in ("ready", "removed") for status in videos),
         "retryable_videos": row.status == "ready"
-        and (
-            any(s in ("failed", "cancelled") for s in videos)
-            or (row.video_enabled and len(videos) < len(row.episodes))
-        ),
+        and any(s in ("failed", "cancelled") for s in videos),
     }
     return {
         "podcast_id": row.podcast_id,
@@ -295,9 +289,7 @@ def read_podcast(owner, identity, *, dsn=None):
 
 
 def _requeue_videos(db, row):
-    """接續生成（不論節目是 ready、failed 或 cancelled，規則相同）：失敗或取消的影片恢復成 pending，
-    勾選影片的節目另補建已有音訊卻缺少的影片工作（0020 前的舊分集；已刪除的 removed 與沒勾選的
-    節目不補）。只為這些真正排隊的工作核對並保留影片額度；呼叫端已持有帳號鎖。"""
+    """重排失敗或取消的影片，並只為這些工作保留額度。"""
     statuses = ("failed", "cancelled")
     from .podcast_videos import enqueue
 
@@ -307,19 +299,7 @@ def _requeue_videos(db, row):
         .with_for_update()
     ).all()
     retry = [video for video in rows if video.status in statuses]
-    existing = {video.episode_index for video in rows}
-    missing = (
-        [
-            index
-            for index, episode in enumerate(row.episodes)
-            if index not in existing and episode.get("audio") and episode.get("script")
-        ]
-        if row.video_enabled
-        else []
-    )
-    reserve_videos(db, row, [video.episode_index for video in retry] + missing)
-    for index in missing:
-        enqueue(db, row, index)
+    reserve_videos(db, row, [video.episode_index for video in retry])
     for video in retry:
         video = enqueue(db, row, video.episode_index)
         if video.status in statuses:
@@ -445,15 +425,6 @@ def claim_step(*, dsn=None, parallel=False):
             row.lease_expires_at = now + WORKER_LEASE_TTL
             row.version += 1
             index = next(i for i, e in enumerate(row.episodes) if not e.get("audio"))
-            if any(e["script"] is None and "hosts" not in e for e in row.episodes):
-                # 節目化前建立、尚未寫完的 Podcast：補一組主持人給還沒有名字的集數，已完成集數不改。
-                hosts = _pick_hosts(row.episodes[index]["delivery"])
-                row.episodes = [
-                    e
-                    if "hosts" in e or e["script"] is not None
-                    else {**e, "hosts": dict(hosts)}
-                    for e in row.episodes
-                ]
             claims = []
             indices = [i for i, e in enumerate(row.episodes) if not e.get("audio")] if parallel else [index]
             for index in indices:
