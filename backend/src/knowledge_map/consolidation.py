@@ -11,7 +11,10 @@ from .claim_literals import (
 )
 from .material_review import ReviewError
 from .semantic_projection import _project_claim
-from .structure_rules import _coalesce_relations, _id, _path, _revision
+from .structure_rules import (
+    _coalesce_relations, _id, _path, _revision,
+    concept_identity_id, concept_order_key, primary_section_concept_ids,
+)
 from .structure_validation import validate_knowledge_structure
 
 
@@ -252,14 +255,10 @@ def project(document, handles, response, *, preserved_claim_ids=frozenset()):
             - {label}
         )
         refs = list(dict.fromkeys(r for q in claims for r in q["evidence_refs"]))
-        identity = {
-            "label": label,
-            "aliases": aliases,
-            "claim_ids": [q["claim_id"] for q in claims],
-            "evidence_refs": refs,
-        }
         row = {
-            "concept_id": _id("concept", identity),
+            "concept_id": concept_identity_id(
+                label, aliases, [claim["claim_id"] for claim in claims], refs
+            ),
             "label": label,
             "aliases": aliases,
             "claims": claims,
@@ -299,9 +298,7 @@ def apply(document, changes):
                 "concept_id"
             ]
     order = {e["evidence_id"]: i for i, e in enumerate(document["evidence"])}
-    concepts.sort(
-        key=lambda c: (min(order[r] for r in c["evidence_refs"]), c["concept_id"])
-    )
+    concepts.sort(key=lambda concept: concept_order_key(concept, order))
     relations, internalized = [], []
     for original in document["relations"]:
         row = deepcopy(original)
@@ -321,11 +318,7 @@ def apply(document, changes):
         raise ReviewError("CONSOLIDATION_PREREQUISITE_CYCLE") from None
     result.update(concepts=concepts, relations=relations, initial_learning_path=path)
     for section in result["document_tree"]["sections"]:
-        section["concept_ids"] = [
-            c["concept_id"]
-            for c in concepts
-            if c["section_ids"][0] == section["section_id"]
-        ]
+        section["concept_ids"] = primary_section_concept_ids(concepts, section["section_id"])
     result["revision"] = _revision(result)
     if not validate_knowledge_structure(result):
         raise ReviewError("CONSOLIDATION_STRUCTURE_INVALID")

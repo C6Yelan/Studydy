@@ -10,7 +10,7 @@ from content_identity import canonical_sha256
 
 
 STRUCTURE_SCHEMA = "knowledge-structure/v1"
-RELATION_TYPES = {"prerequisite", "part_of", "application", "example", "contrast"}
+# 此處的順序也是關係的排序優先序。
 RELATION_BASIS = {
     "prerequisite": "dependency",
     "part_of": "composition",
@@ -18,13 +18,11 @@ RELATION_BASIS = {
     "example": "instantiation",
     "contrast": "comparison",
 }
-RELATION_PRIORITY = {
-    "prerequisite": 0,
-    "part_of": 1,
-    "application": 2,
-    "example": 3,
-    "contrast": 4,
-}
+RELATION_TYPES = set(RELATION_BASIS)
+RELATION_PRIORITY = {name: index for index, name in enumerate(RELATION_BASIS)}
+MAX_CONCEPT_NAME_LENGTH = 256
+MAX_RELATION_REASON_LENGTH = 1024
+MAX_CLAIM_TEXT_LENGTH = 4096
 _KEY = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,63}")
 _TECHNICAL = re.compile(
     r"\\(?:[0abfnrtv\\'\"?]|x[0-9A-Fa-f]+|u[0-9A-Fa-f]{4}|U[0-9A-Fa-f]{8})"
@@ -47,7 +45,91 @@ def _id(kind: str, value: Any) -> str:
     return f"{kind}:sha256:{canonical_sha256(value)}"
 
 
-def _text(value: Any, *, maximum: int = 4096) -> str:
+def structure_status(
+    *,
+    concepts,
+    excluded_pages,
+    rejected_claims,
+    literal_repairs,
+    rejected_relations,
+    source_review_required,
+):
+    reasons = []
+    if excluded_pages:
+        reasons.append("PAGES_EXCLUDED")
+    if rejected_claims:
+        reasons.append("CLAIMS_REJECTED")
+    if literal_repairs:
+        reasons.append("LITERALS_RESTORED_FROM_SOURCE")
+    if rejected_relations:
+        reasons.append("RELATIONS_REJECTED")
+    if source_review_required:
+        reasons.append("SOURCE_REVIEW_SUGGESTED")
+    if not concepts:
+        reasons.append("NO_CANONICAL_CONCEPT")
+    return {
+        "processing": (
+            "partial"
+            if reasons and concepts
+            else ("failed" if not concepts else "succeeded")
+        ),
+        "quality": "needs_review" if reasons else "accepted",
+        "decision": "reject" if not concepts else ("review" if reasons else "retain"),
+        "reason_codes": reasons,
+    }
+
+
+def mark_source_review_required(document):
+    document["source_review_required"] = True
+    reasons = document["status"]["reason_codes"]
+    if "SOURCE_REVIEW_SUGGESTED" not in reasons:
+        reasons.append("SOURCE_REVIEW_SUGGESTED")
+    document["status"].update(
+        processing="partial", quality="needs_review", decision="review"
+    )
+
+
+def concept_order_key(concept, evidence_order):
+    return (
+        min(evidence_order[reference] for reference in concept["evidence_refs"]),
+        concept["concept_id"],
+    )
+
+
+def concept_identity_id(label, aliases, claim_ids, evidence_refs):
+    return _id(
+        "concept",
+        {
+            "label": label,
+            "aliases": aliases,
+            "claim_ids": claim_ids,
+            "evidence_refs": evidence_refs,
+        },
+    )
+
+
+def relation_order_key(relation):
+    return (
+        RELATION_PRIORITY[relation["type"]],
+        relation["source_concept_id"],
+        relation["target_concept_id"],
+        relation["relation_id"],
+    )
+
+
+def primary_section_concept_ids(concepts, section_id):
+    return [
+        concept["concept_id"]
+        for concept in concepts
+        if concept["section_ids"][0] == section_id
+    ]
+
+
+def claim_evidence_refs(source_spans):
+    return list(dict.fromkeys(span["evidence_id"] for span in source_spans))
+
+
+def _text(value: Any, *, maximum: int = MAX_CLAIM_TEXT_LENGTH) -> str:
     if not isinstance(value, str):
         raise ValueError("SEMANTIC_OUTPUT_INVALID")
     cleaned = " ".join(value.split())
@@ -100,14 +182,7 @@ def _coalesce_relations(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
         row["relation_id"] = _id(
             "relation", {k: v for k, v in row.items() if k != "relation_id"}
         )
-    result.sort(
-        key=lambda r: (
-            RELATION_PRIORITY[r["type"]],
-            r["source_concept_id"],
-            r["target_concept_id"],
-            r["relation_id"],
-        )
-    )
+    result.sort(key=relation_order_key)
     return result
 
 

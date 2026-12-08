@@ -17,6 +17,8 @@ from .claim_literals import (
 )
 
 from .structure_rules import (
+    MAX_CONCEPT_NAME_LENGTH,
+    MAX_RELATION_REASON_LENGTH,
     RELATION_BASIS,
     RELATION_TYPES,
     _GENERIC_REASONS,
@@ -398,6 +400,11 @@ def spoken_handles(context):
     }
 
 
+def spoken_handles_and_evidence_ids(context):
+    handles = spoken_handles(context)
+    return handles, {context["evidence"][handle]["evidence_id"] for handle in handles}
+
+
 def _expand_claim(
     claim: Any, sources: list[dict[str, Any]], *, excerpt_handles=frozenset()
 ) -> dict[str, Any] | None:
@@ -503,8 +510,7 @@ def apply_semantic_response(
     ):
         raise ValueError("SEMANTIC_OUTPUT_INVALID")
     non_content_ids = set(context.get("non_content_evidence_ids", []))
-    excerpt_handles = spoken_handles(context)
-    excerpt_evidence_ids = {context["evidence"][h]["evidence_id"] for h in excerpt_handles}
+    excerpt_handles, excerpt_evidence_ids = spoken_handles_and_evidence_ids(context)
     evidence = {
         item["evidence_id"]: item
         for item in bundle["evidence"]
@@ -570,11 +576,11 @@ def apply_semantic_response(
                 replacement = base + "." + str(suffix)
             renamed_keys[key] = replacement
             key = replacement
-        label = _text(proposal["l"], maximum=256)
+        label = _text(proposal["l"], maximum=MAX_CONCEPT_NAME_LENGTH)
         aliases = proposal["a"]
         if not isinstance(aliases, list):
             raise ValueError("SEMANTIC_OUTPUT_INVALID")
-        aliases = sorted({_text(alias, maximum=256) for alias in aliases} - {label})
+        aliases = sorted({_text(alias, maximum=MAX_CONCEPT_NAME_LENGTH) for alias in aliases} - {label})
         current = state.concepts.get(key)
         if current is None:
             current = {"label": label, "aliases": aliases, "claims": []}
@@ -639,7 +645,7 @@ def apply_semantic_response(
             "inference_basis": RELATION_BASIS.get(relation["k"]),
             "confidence": relation["c"],
         }
-        reason = _text(relation["learner_reason"], maximum=1024)
+        reason = _text(relation["learner_reason"], maximum=MAX_RELATION_REASON_LENGTH)
         relation_type = relation["type"]
         evidence_refs = relation["evidence_refs"]
         context_refs = relation["context_refs"]

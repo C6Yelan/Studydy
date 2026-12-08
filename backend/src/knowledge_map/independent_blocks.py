@@ -1,6 +1,11 @@
 """獨立來源子圖：模型只使用本地索引，全域身分及來源關係由程式維護。"""
 
 from copy import deepcopy
+from .structure_rules import (
+    MAX_CLAIM_TEXT_LENGTH,
+    MAX_CONCEPT_NAME_LENGTH,
+    MAX_RELATION_REASON_LENGTH,
+)
 from .claim_literals import quote_error
 from .semantic_projection import (
     SemanticState,
@@ -9,7 +14,7 @@ from .semantic_projection import (
     apply_semantic_response,
     _expand_claim,
     _project_claim,
-    spoken_handles,
+    spoken_handles_and_evidence_ids,
 )
 from content_identity import canonical_sha256
 
@@ -34,11 +39,11 @@ def block_schema(handles, *, excerpt_handles=frozenset()):
     concept = schema["properties"]["concepts"]["items"]
     concept["required"].remove("k")
     concept["properties"].pop("k")
-    concept["properties"]["l"]["maxLength"] = 256
-    concept["properties"]["a"]["items"]["maxLength"] = 256
+    concept["properties"]["l"]["maxLength"] = MAX_CONCEPT_NAME_LENGTH
+    concept["properties"]["a"]["items"]["maxLength"] = MAX_CONCEPT_NAME_LENGTH
     concept["properties"]["c"]["minItems"] = 1
     concept["properties"]["c"]["items"]["properties"]["m"]["type"] = "string"
-    concept["properties"]["c"]["items"]["properties"]["m"]["maxLength"] = 4096
+    concept["properties"]["c"]["items"]["properties"]["m"]["maxLength"] = MAX_CLAIM_TEXT_LENGTH
     if excerpt_handles:
         excerpt = {
             "type": "object", "additionalProperties": False,
@@ -56,7 +61,7 @@ def block_schema(handles, *, excerpt_handles=frozenset()):
     for key in ("s", "t"):
         relation["properties"][key] = {"type": "integer", "minimum": 0}
     relation["properties"]["e"]["items"] = {"type": "integer", "enum": handles}
-    relation["properties"]["r"]["maxLength"] = 1024
+    relation["properties"]["r"]["maxLength"] = MAX_RELATION_REASON_LENGTH
     return schema
 
 
@@ -99,8 +104,7 @@ def project_block(context, bundle, identity, response):
 
 def repair_excerpt_quotes(response, context, bundle, call):
     """只請模型重選未通過逐字／邊界驗證的口語引用一次，不猜字、不改寫已生成的主張。"""
-    handles = spoken_handles(context)
-    excerpt_evidence_ids = {context["evidence"][h]["evidence_id"] for h in handles}
+    handles, excerpt_evidence_ids = spoken_handles_and_evidence_ids(context)
     evidence = {e["evidence_id"]: e for e in bundle["evidence"]}
     pending, targets = {}, {}
     for ci, concept in enumerate(response["concepts"]):

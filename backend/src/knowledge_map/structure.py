@@ -18,8 +18,13 @@ from .semantic_projection import (
     semantic_response_schema as semantic_response_schema,
 )
 from .structure_rules import (
+    claim_evidence_refs,
+    concept_identity_id,
+    concept_order_key,
+    primary_section_concept_ids,
+    relation_order_key,
+    structure_status,
     STRUCTURE_SCHEMA,
-    RELATION_PRIORITY,
     _cycle,
     _id,
     _path,
@@ -68,9 +73,7 @@ def build_structure_draft(
         claims = []
         for claim in item["claims"]:
             claim = deepcopy(claim)
-            claim["evidence_refs"] = list(
-                dict.fromkeys(span["evidence_id"] for span in claim["source_spans"])
-            )
+            claim["evidence_refs"] = claim_evidence_refs(claim["source_spans"])
             claim["claim_id"] = _id("claim", claim)
             claims.append(claim)
         if not claims:
@@ -80,13 +83,9 @@ def build_structure_draft(
                 reference for claim in claims for reference in claim["evidence_refs"]
             )
         )
-        identity = {
-            "label": item["label"],
-            "aliases": aliases,
-            "claim_ids": [claim["claim_id"] for claim in claims],
-            "evidence_refs": references,
-        }
-        concept_id = _id("concept", identity)
+        concept_id = concept_identity_id(
+            item["label"], aliases, [claim["claim_id"] for claim in claims], references
+        )
         key_to_id[key] = concept_id
         # 不同模型 key 若產生完全相同的 canonical 內容，只發布一個節點。
         if concept_id in canonical_concept_ids:
@@ -110,12 +109,7 @@ def build_structure_draft(
                 ),
             }
         )
-    concepts.sort(
-        key=lambda concept: (
-            min(evidence_order[reference] for reference in concept["evidence_refs"]),
-            concept["concept_id"],
-        )
-    )
+    concepts.sort(key=lambda concept: concept_order_key(concept, evidence_order))
     relations: list[dict[str, Any]] = []
     directed_relations: set[tuple[str, str, str]] = set()
     prerequisite_graph: dict[str, set[str]] = {}
@@ -153,21 +147,10 @@ def build_structure_draft(
         directed_relations.add(identity)
         if relation_type == "prerequisite":
             prerequisite_graph.setdefault(source, set()).add(target)
-    relations.sort(
-        key=lambda relation: (
-            RELATION_PRIORITY[relation["type"]],
-            relation["source_concept_id"],
-            relation["target_concept_id"],
-            relation["relation_id"],
-        )
-    )
+    relations.sort(key=relation_order_key)
     section_nodes = []
     for section in context["sections"]:
-        concept_ids = [
-            concept["concept_id"]
-            for concept in concepts
-            if concept["section_ids"][0] == section["section_id"]
-        ]
+        concept_ids = primary_section_concept_ids(concepts, section["section_id"])
         section_nodes.append(
             {
                 "section_id": section["section_id"],
@@ -177,30 +160,15 @@ def build_structure_draft(
                 "concept_ids": concept_ids,
             }
         )
-    reasons = []
-    if context["excluded_pages"]:
-        reasons.append("PAGES_EXCLUDED")
-    if state.rejected_claims:
-        reasons.append("CLAIMS_REJECTED")
-    if state.literal_repairs:
-        reasons.append("LITERALS_RESTORED_FROM_SOURCE")
     rejected_relations += state.rejected_relations
-    if rejected_relations:
-        reasons.append("RELATIONS_REJECTED")
-    if state.source_review_required:
-        reasons.append("SOURCE_REVIEW_SUGGESTED")
-    if not concepts:
-        reasons.append("NO_CANONICAL_CONCEPT")
-    status = {
-        "processing": (
-            "partial"
-            if reasons and concepts
-            else ("failed" if not concepts else "succeeded")
-        ),
-        "quality": "needs_review" if reasons else "accepted",
-        "decision": "reject" if not concepts else ("review" if reasons else "retain"),
-        "reason_codes": reasons,
-    }
+    status = structure_status(
+        concepts=concepts,
+        excluded_pages=context["excluded_pages"],
+        rejected_claims=state.rejected_claims,
+        literal_repairs=state.literal_repairs,
+        rejected_relations=rejected_relations,
+        source_review_required=state.source_review_required,
+    )
     document = {
         "material_id": context["material_id"],
         "source_sha256": source_sha256,

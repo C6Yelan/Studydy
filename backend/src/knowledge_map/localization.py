@@ -3,8 +3,13 @@
 from copy import deepcopy
 import re
 
-from .claim_literals import mask_literals, restore_literals, EXCERPT_PROJECTIONS, LITERAL_REPAIRS, quoted_sources
-from .semantic_projection import _expand_claim, _project_claim, spoken_handles
+from .structure_rules import (
+    MAX_CLAIM_TEXT_LENGTH,
+    MAX_CONCEPT_NAME_LENGTH,
+    MAX_RELATION_REASON_LENGTH,
+)
+from .claim_literals import LITERAL_TOKEN_PATTERN, mask_literals, restore_literals, EXCERPT_PROJECTIONS, LITERAL_REPAIRS, quoted_sources
+from .semantic_projection import _expand_claim, _project_claim, spoken_handles_and_evidence_ids
 
 POLICY = "traditional-chinese-literals/v2"
 
@@ -41,8 +46,7 @@ def localize_block(response, context, bundle, call, dropped):
     result = deepcopy(response)
     items, targets = {}, {}
     evidence = {e["evidence_id"]: e for e in bundle["evidence"]}
-    excerpt_handles = spoken_handles(context)
-    excerpt_evidence_ids = {context["evidence"][h]["evidence_id"] for h in excerpt_handles}
+    excerpt_handles, excerpt_evidence_ids = spoken_handles_and_evidence_ids(context)
 
     def project(claim):
         expanded = _expand_claim(claim, context["evidence"], excerpt_handles=excerpt_handles)
@@ -59,7 +63,7 @@ def localize_block(response, context, bundle, call, dropped):
             excerpt_evidence_ids=excerpt_evidence_ids,
         )
 
-    def add(key, text, target, field, *, maximum=4096, sources=None):
+    def add(key, text, target, field, *, maximum=MAX_CLAIM_TEXT_LENGTH, sources=None):
         if sources:
             parts, literals = [], {}
             for source in sources:
@@ -89,7 +93,7 @@ def localize_block(response, context, bundle, call, dropped):
 
     for index, concept in enumerate(result["concepts"]):
         if _needs_translation(concept["l"]):
-            add(f"label_{index}", concept["l"], concept, "l", maximum=256)
+            add(f"label_{index}", concept["l"], concept, "l", maximum=MAX_CONCEPT_NAME_LENGTH)
         for number, claim in enumerate(concept["c"]):
             projected = project(claim)
             if projected is None:
@@ -111,7 +115,7 @@ def localize_block(response, context, bundle, call, dropped):
                 )
     for index, relation in enumerate(result["relations"]):
         if _needs_translation(relation["r"]):
-            add(f"relation_{index}", relation["r"], relation, "r", maximum=1024)
+            add(f"relation_{index}", relation["r"], relation, "r", maximum=MAX_RELATION_REASON_LENGTH)
     keys = list(items)
     for start in range(0, len(keys), 4):
         batch = keys[start : start + 4]
@@ -154,7 +158,7 @@ def localize_block(response, context, bundle, call, dropped):
                         ]
                         unknown = [
                             token
-                            for token in re.findall(r"⟪保留值*\d+⟫", translated[key])
+                            for token in LITERAL_TOKEN_PATTERN.findall(translated[key])
                             if token not in items[key]["literals"]
                         ]
                         reason += f" 本次遺漏：{missing}；重複：{repeated}；未知：{unknown}。請逐項對照原文補回，不直接刪除相關條件。"

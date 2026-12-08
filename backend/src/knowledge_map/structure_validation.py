@@ -14,9 +14,13 @@ from .claim_literals import (
     preserves_literals, quoted_sources, transcript_evidence_ids,
 )
 from .structure_rules import (
+    claim_evidence_refs,
+    concept_identity_id,
+    concept_order_key,
+    relation_order_key,
+    structure_status,
     STRUCTURE_SCHEMA,
     RELATION_BASIS,
-    RELATION_PRIORITY,
     RELATION_TYPES,
     _CODE_OR_FORMULA,
     _GENERIC_REASONS,
@@ -311,9 +315,7 @@ def _validate_concepts(document):
             )
             if sources is None:
                 return False
-            if claim["evidence_refs"] != list(
-                dict.fromkeys(span["evidence_id"] for span in claim["source_spans"])
-            ):
+            if claim["evidence_refs"] != claim_evidence_refs(claim["source_spans"]):
                 return False
             claim_ids.add(claim["claim_id"])
             source_text = " ".join(span["quote"] for span in claim["source_spans"])
@@ -357,14 +359,13 @@ def _validate_concepts(document):
         )
         if concept["evidence_refs"] != expected_evidence_refs:
             return False
-        concept_identity = {
-            "label": concept["label"],
-            "aliases": concept["aliases"],
-            "claim_ids": [claim["claim_id"] for claim in concept["claims"]],
-            "evidence_refs": concept["evidence_refs"],
-        }
         if (
-            concept["concept_id"] != _id("concept", concept_identity)
+            concept["concept_id"] != concept_identity_id(
+                concept["label"],
+                concept["aliases"],
+                [claim["claim_id"] for claim in concept["claims"]],
+                concept["evidence_refs"],
+            )
             or concept["aliases"] != sorted(set(concept["aliases"]))
             or concept["label"] in concept["aliases"]
             or concept["section_ids"] != expected_sections
@@ -372,11 +373,7 @@ def _validate_concepts(document):
         ):
             return False
     if concepts != sorted(
-        concepts,
-        key=lambda concept: (
-            min(evidence_order[reference] for reference in concept["evidence_refs"]),
-            concept["concept_id"],
-        ),
+        concepts, key=lambda concept: concept_order_key(concept, evidence_order)
     ):
         return False
     return True
@@ -530,15 +527,7 @@ def _validate_relations_and_path(document):
             return False
         relation_ids.add(relation["relation_id"])
         relation_directions.add(direction)
-    if relations != sorted(
-        relations,
-        key=lambda relation: (
-            RELATION_PRIORITY[relation["type"]],
-            relation["source_concept_id"],
-            relation["target_concept_id"],
-            relation["relation_id"],
-        ),
-    ):
+    if relations != sorted(relations, key=relation_order_key):
         return False
     path_ids = [step["concept_id"] for step in document["initial_learning_path"]]
     if len(path_ids) != len(set(path_ids)) or set(path_ids) != known_concepts:
@@ -551,33 +540,15 @@ def _validate_relations_and_path(document):
 
 def _validate_status(document):
     """由排除頁、修復紀錄與概念數重算產品狀態。"""
-    excluded_pages = document["excluded_pages"]
     metrics = document["metrics"]
-    concepts = document["concepts"]
-    reasons = []
-    if excluded_pages:
-        reasons.append("PAGES_EXCLUDED")
-    if metrics["rejected_claims"]:
-        reasons.append("CLAIMS_REJECTED")
-    if metrics["literal_repairs"]:
-        reasons.append("LITERALS_RESTORED_FROM_SOURCE")
-    if metrics["rejected_relations"]:
-        reasons.append("RELATIONS_REJECTED")
-    if document.get("source_review_required", False):
-        reasons.append("SOURCE_REVIEW_SUGGESTED")
-    if not concepts:
-        reasons.append("NO_CANONICAL_CONCEPT")
-    expected_status = {
-        "processing": (
-            "partial"
-            if reasons and concepts
-            else ("failed" if not concepts else "succeeded")
-        ),
-        "quality": "needs_review" if reasons else "accepted",
-        "decision": "reject" if not concepts else ("review" if reasons else "retain"),
-        "reason_codes": reasons,
-    }
-    return document["status"] == expected_status
+    return document["status"] == structure_status(
+        concepts=document["concepts"],
+        excluded_pages=document["excluded_pages"],
+        rejected_claims=metrics["rejected_claims"],
+        literal_repairs=metrics["literal_repairs"],
+        rejected_relations=metrics["rejected_relations"],
+        source_review_required=document.get("source_review_required", False),
+    )
 
 
 def _validate_structure_content(document, source_digest):

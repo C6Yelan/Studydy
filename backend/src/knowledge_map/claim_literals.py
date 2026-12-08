@@ -125,14 +125,22 @@ def _literal_ranges(text: str, kind: str):
     return merged
 
 
+LITERAL_TOKEN_PATTERN = re.compile(r"⟪保留值*\d+⟫")
+
+
+def _literal_token_prefix(text):
+    prefix = "⟪保留"
+    while prefix in text:
+        prefix += "值"
+    return prefix
+
+
 def mask_literals(
     text: str, kind: str = "paragraph", *, token_start=0
 ) -> tuple[str, dict[str, str]]:
     """翻譯時以位置代號保留技術片段；重疊的公式／數字只保留一次。"""
     merged = _literal_ranges(text, kind)
-    prefix = "⟪保留"
-    while prefix in text:
-        prefix += "值"
+    prefix = _literal_token_prefix(text)
     pieces, literals, cursor = [], {}, 0
     for number, (start, end) in enumerate(merged, start=token_start):
         token = f"{prefix}{number}⟫"
@@ -157,9 +165,7 @@ def language_correction_template(text: str):
     ]
     if not foreign:
         return mask_literals(text)
-    prefix = "⟪保留"
-    while prefix in text:
-        prefix += "值"
+    prefix = _literal_token_prefix(text)
     parts, literals, cursor = [], {}, 0
     for start, end in [*foreign, (len(text), len(text))]:
         if start > cursor:
@@ -174,7 +180,7 @@ def language_correction_template(text: str):
 def restore_literals(value, literals):
     if not isinstance(value, str) or any(value.count(token) != 1 for token in literals):
         raise ValueError("SEMANTIC_OUTPUT_INVALID")
-    if any(token not in literals for token in re.findall(r"⟪保留值*\d+⟫", value)):
+    if any(token not in literals for token in LITERAL_TOKEN_PATTERN.findall(value)):
         raise ValueError("SEMANTIC_OUTPUT_INVALID")
     if not literals:
         return value

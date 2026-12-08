@@ -14,6 +14,10 @@ from content_identity import canonical_sha256
 from .claim_literals import LITERAL_PROJECTION, EXCERPT_PROJECTION, EXCERPT_PROJECTIONS, transcript_evidence_ids
 from .semantic_projection import _project_claim
 from .structure_rules import (
+    concept_identity_id,
+    concept_order_key,
+    mark_source_review_required,
+    primary_section_concept_ids,
     RELATION_BASIS,
     _coalesce_relations,
     _id,
@@ -24,6 +28,14 @@ from .structure_validation import validate_knowledge_structure
 
 
 POLICY = "material-review/v1"
+METADATA_ISSUES = ("author", "layout", "scale")
+DIRECTION_RULES = {
+    "prerequisite": "必要先備→後續知識",
+    "part_of": "部分→整體",
+    "application": "概念→具體用途",
+    "example": "抽象概念→具體實例",
+    "contrast": "兩端自身是比較對象",
+}
 
 
 class ReviewError(ValueError):
@@ -69,6 +81,7 @@ class ClaimEdit(_Supported):
 class RelationEdit(_Supported):
     relation: int
     action: Literal["reverse", "remove", "retype"]
+    # 此 Literal 保留回應 schema 的列舉順序，類型須與 structure_rules.RELATION_TYPES 一致。
     relation_type: (
         Literal["prerequisite", "part_of", "application", "example", "contrast"] | None
     )
@@ -148,13 +161,6 @@ def _pack_review(
             re.sub(r"^\s*\d+(?:\.\d+)*[.．、)]\s*(?=[^\d\s])", "", section_title),
         )
     }
-    direction_rules = {
-        "prerequisite": "必要先備→後續知識",
-        "part_of": "部分→整體",
-        "application": "概念→具體用途",
-        "example": "抽象概念→具體實例",
-        "contrast": "兩端自身是比較對象",
-    }
     payload = {
         "policy": POLICY,
         "title": title,
@@ -217,7 +223,7 @@ def _pack_review(
                 "target_label": concepts[
                     concept_handles[relation["target_concept_id"]]
                 ]["label"],
-                "direction_rule": direction_rules[relation["type"]],
+                "direction_rule": DIRECTION_RULES[relation["type"]],
                 "type": relation["type"],
                 "reason": relation["learner_reason"],
                 "evidence": [
@@ -395,7 +401,7 @@ def validate_proposal(unit: ReviewUnit, value: dict) -> Proposal:
             if blocked not in unit.blocked_changes:
                 unit.blocked_changes.append(blocked)
             a.action, a.target = "keep", None
-        if a.action == "metadata" and a.issue not in {"author", "layout", "scale"}:
+        if a.action == "metadata" and a.issue not in METADATA_ISSUES:
             raise ReviewError("REVIEW_METADATA_REASON_INVALID")
     # 模型偶爾提出多層歸屬。循環無法解釋，拒絕；非循環的父節點則在投影時保留，
     # 不把整個章節沿著鏈條壓成一個過大的學習點。
@@ -912,13 +918,7 @@ def apply_review(
         aliases = sorted(
             set(concept["aliases"]) - alias_removals.get(concept["concept_id"], set())
         )
-        identity = {
-            "label": concept["label"],
-            "aliases": aliases,
-            "claim_ids": list(claims),
-            "evidence_refs": refs,
-        }
-        key = _id("concept", identity)
+        key = concept_identity_id(concept["label"], aliases, list(claims), refs)
         remap[concept["concept_id"]] = key
         concepts.append(
             {
@@ -934,9 +934,7 @@ def apply_review(
             }
         )
     order = {e: i for i, e in enumerate(evidence)}
-    concepts.sort(
-        key=lambda c: (min(order[e] for e in c["evidence_refs"]), c["concept_id"])
-    )
+    concepts.sort(key=lambda concept: concept_order_key(concept, order))
     original_relations = {r["relation_id"]: r for r in document["relations"]}
     relations = []
     for proposed in projection["relations"]:
@@ -979,19 +977,9 @@ def apply_review(
         and edit["original_claim_id"] in claim_remap
     ]
     for section in result["document_tree"]["sections"]:
-        section["concept_ids"] = [
-            concept["concept_id"]
-            for concept in concepts
-            if concept["section_ids"][0] == section["section_id"]
-        ]
+        section["concept_ids"] = primary_section_concept_ids(concepts, section["section_id"])
     if projection["findings"] or projection["blocked_changes"]:
-        result["source_review_required"] = True
-        reasons = result["status"]["reason_codes"]
-        if "SOURCE_REVIEW_SUGGESTED" not in reasons:
-            reasons.append("SOURCE_REVIEW_SUGGESTED")
-        result["status"].update(
-            processing="partial", quality="needs_review", decision="review"
-        )
+        mark_source_review_required(result)
     result["revision"] = _revision(result)
     if not validate_knowledge_structure(result):
         raise ReviewError("REVIEW_STRUCTURE_INVALID")

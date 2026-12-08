@@ -7,7 +7,7 @@ from pydantic import ValidationError
 
 from knowledge_map import consolidation as merge
 from knowledge_map.material_review import ReviewError, _name
-from knowledge_map.structure_rules import _revision
+from knowledge_map.structure_rules import _revision, mark_source_review_required
 from content_identity import canonical_sha256
 from . import model_calls
 from .semantic_service import SemanticServiceError, request_semantics, semantic_client
@@ -436,12 +436,7 @@ def consolidate_structure(
         or group["concept"] != document["concepts"][group["members"][0]]
     ]
     if audit["blocked_changes"]:
-        result["source_review_required"] = True
-        if "SOURCE_REVIEW_SUGGESTED" not in result["status"]["reason_codes"]:
-            result["status"]["reason_codes"].append("SOURCE_REVIEW_SUGGESTED")
-        result["status"].update(
-            processing="partial", quality="needs_review", decision="review"
-        )
+        mark_source_review_required(result)
     result["metrics"]["semantic_calls"] += responses
     result["metrics"]["semantic_duration_ms"] += round(
         (time.monotonic() - started) * 1000

@@ -9,6 +9,7 @@ import os
 import time
 
 from knowledge_map.material_review import (
+    METADATA_ISSUES,
     ReviewError,
     _pack_review,
     apply_review,
@@ -21,7 +22,7 @@ from knowledge_map.material_review import (
 from knowledge_map.localization import POLICY as LOCALIZATION_POLICY, _needs_translation
 from knowledge_map.claim_literals import language_correction_template, restore_literals
 from knowledge_map.structure import build_knowledge_structure_view, _revision
-from knowledge_map.structure_rules import RELATION_TYPES
+from knowledge_map.structure_rules import RELATION_TYPES, mark_source_review_required
 from content_identity import canonical_sha256
 from . import model_calls
 from .semantic_service import SemanticServiceError, request_semantics, semantic_client
@@ -160,7 +161,7 @@ def _review_response_schema(unit):
         if actions == ["metadata"]:
             properties["issue"] = {
                 "type": "string",
-                "enum": ["author", "layout", "scale"],
+                "enum": list(METADATA_ISSUES),
             }
         variants.append(variant)
     schema["$defs"]["Assignment"] = {"anyOf": [variants[0], variants[2]]}
@@ -516,7 +517,7 @@ def _checked_review(
                 {"concept": a["concept"], "issue": a["issue"]}
                 for a in parsed["assignments"]
                 if a["action"] == "metadata"
-                and a["issue"] not in {"author", "layout", "scale"}
+                and a["issue"] not in METADATA_ISSUES
             ],
             # 只指出輸入與提案的差異；不以大小寫折疊替模型選擇要刪除的別名。
             "alias_edit_issues": [
@@ -878,12 +879,7 @@ def review_structure(
     )
     # 單一概念超過複核容量時保留草稿；這些概念未經複核，整份標為待確認。
     if language_edits or language_pending or skipped:
-        result["source_review_required"] = True
-        if "SOURCE_REVIEW_SUGGESTED" not in result["status"]["reason_codes"]:
-            result["status"]["reason_codes"].append("SOURCE_REVIEW_SUGGESTED")
-        result["status"].update(
-            processing="partial", quality="needs_review", decision="review"
-        )
+        mark_source_review_required(result)
     # 語意回應用量含重用；新增呼叫由 receipt 分別計數。
     result["metrics"]["semantic_calls"] += len(reviews)
     result["metrics"]["semantic_duration_ms"] += round(
