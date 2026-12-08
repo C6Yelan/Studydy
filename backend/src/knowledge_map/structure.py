@@ -33,36 +33,7 @@ from .structure_rules import (
 from .structure_validation import validate_knowledge_structure, validate_structure_draft
 
 
-def build_structure_draft(
-    context: dict[str, Any],
-    state: SemanticState,
-    *,
-    source_sha256: str,
-    run_id: str,
-    produced_at: str,
-    runtime_lock_sha256: str,
-    model_id: str,
-    model_revision: str,
-    semantic_calls: int,
-    ocr_calls: int,
-    evidence_duration_ms: int = 0,
-    semantic_duration_ms: int = 0,
-) -> dict[str, Any]:
-    try:
-        parsed_time = datetime.fromisoformat(produced_at)
-        UUID(run_id)
-    except (TypeError, ValueError):
-        raise ValueError("MATERIAL_IDENTITY_INVALID") from None
-    if (
-        context.get("material_id") != f"material:sha256:{source_sha256}"
-        or parsed_time.tzinfo is None
-        or re.fullmatch(r"[0-9a-f]{64}", runtime_lock_sha256) is None
-        or not isinstance(model_id, str)
-        or not model_id
-        or not isinstance(model_revision, str)
-        or not model_revision
-    ):
-        raise ValueError("MATERIAL_IDENTITY_INVALID")
+def _build_draft_concepts(context, state):
     evidence_by_id = {item["evidence_id"]: item for item in context["evidence"]}
     evidence_order = {key: index for index, key in enumerate(evidence_by_id)}
     concepts: list[dict[str, Any]] = []
@@ -110,6 +81,10 @@ def build_structure_draft(
             }
         )
     concepts.sort(key=lambda concept: concept_order_key(concept, evidence_order))
+    return concepts, key_to_id
+
+
+def _build_draft_relations(state, key_to_id):
     relations: list[dict[str, Any]] = []
     directed_relations: set[tuple[str, str, str]] = set()
     prerequisite_graph: dict[str, set[str]] = {}
@@ -148,6 +123,10 @@ def build_structure_draft(
         if relation_type == "prerequisite":
             prerequisite_graph.setdefault(source, set()).add(target)
     relations.sort(key=relation_order_key)
+    return relations, rejected_relations
+
+
+def _build_draft_sections(context, concepts):
     section_nodes = []
     for section in context["sections"]:
         concept_ids = primary_section_concept_ids(concepts, section["section_id"])
@@ -160,6 +139,42 @@ def build_structure_draft(
                 "concept_ids": concept_ids,
             }
         )
+    return section_nodes
+
+
+def build_structure_draft(
+    context: dict[str, Any],
+    state: SemanticState,
+    *,
+    source_sha256: str,
+    run_id: str,
+    produced_at: str,
+    runtime_lock_sha256: str,
+    model_id: str,
+    model_revision: str,
+    semantic_calls: int,
+    ocr_calls: int,
+    evidence_duration_ms: int = 0,
+    semantic_duration_ms: int = 0,
+) -> dict[str, Any]:
+    try:
+        parsed_time = datetime.fromisoformat(produced_at)
+        UUID(run_id)
+    except (TypeError, ValueError):
+        raise ValueError("MATERIAL_IDENTITY_INVALID") from None
+    if (
+        context.get("material_id") != f"material:sha256:{source_sha256}"
+        or parsed_time.tzinfo is None
+        or re.fullmatch(r"[0-9a-f]{64}", runtime_lock_sha256) is None
+        or not isinstance(model_id, str)
+        or not model_id
+        or not isinstance(model_revision, str)
+        or not model_revision
+    ):
+        raise ValueError("MATERIAL_IDENTITY_INVALID")
+    concepts, key_to_id = _build_draft_concepts(context, state)
+    relations, rejected_relations = _build_draft_relations(state, key_to_id)
+    section_nodes = _build_draft_sections(context, concepts)
     rejected_relations += state.rejected_relations
     status = structure_status(
         concepts=concepts,

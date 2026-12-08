@@ -494,57 +494,9 @@ def _project_claim(
     }
 
 
-def apply_semantic_response(
-    response: Any,
-    *,
-    context: dict[str, Any],
-    bundle: dict[str, Any],
-    state: SemanticState,
-) -> None:
-    """只投影有效的 Claim/Relation；一筆錯誤不刪除 sibling Claims。"""
-
-    if not isinstance(response, dict) or set(response) != {"concepts", "relations"}:
-        raise ValueError("SEMANTIC_OUTPUT_INVALID")
-    if not isinstance(response["concepts"], list) or not isinstance(
-        response["relations"], list
-    ):
-        raise ValueError("SEMANTIC_OUTPUT_INVALID")
-    non_content_ids = set(context.get("non_content_evidence_ids", []))
-    excerpt_handles, excerpt_evidence_ids = spoken_handles_and_evidence_ids(context)
-    evidence = {
-        item["evidence_id"]: item
-        for item in bundle["evidence"]
-        if item["evidence_id"] not in non_content_ids
-    }
-    # 在套用新 Claims／aliases 前，重用 request builder 的 catalog 篩選與容量降級契約。
-    # 關係可引用本批專屬證據或已傳送的 catalog 證據，不必先成為端點的 Claim。
-    request = (
-        semantic_request(context, bundle, state) if response["relations"] else None
-    )
-    selected_keys = bundle.get("catalog_keys")
-    visible_keys = set(
-        selected_keys
-        if selected_keys is not None
-        else _relevant_catalog_keys(context, bundle, state)
-    )
-    allowed_handles = (
-        (
-            {row[0] for section in request["sections"] for row in section["evidence"]}
-            | {
-                ref
-                for concept in request["existing_concepts"]
-                for ref in concept.get("e", [])
-            }
-        )
-        if request is not None
-        else set()
-    )
-    allowed_evidence = {
-        item["evidence_id"]
-        for index, item in enumerate(context["evidence"])
-        if index in allowed_handles and item["evidence_id"] not in non_content_ids
-    }
-    all_sections = {section["section_id"] for section in context["sections"]}
+def _apply_semantic_concepts(
+    response, context, state, evidence, visible_keys, excerpt_handles, excerpt_evidence_ids,
+):
     response_keys: set[str] = set()
     renamed_keys: dict[str, str] = {}
     for proposal in response["concepts"]:
@@ -614,67 +566,138 @@ def apply_semantic_response(
                 current["claims"].append(claim)
                 claim_identities.add(identity)
     known_keys = visible_keys | {renamed_keys.get(key, key) for key in response_keys}
+    return known_keys, renamed_keys
+
+
+def _validated_semantic_relation(
+    relation, context, renamed_keys, known_keys, allowed_evidence, all_sections,
+):
+    if not isinstance(relation, dict) or set(relation) != {
+        "s",
+        "t",
+        "k",
+        "r",
+        "e",
+        "c",
+    }:
+        raise ValueError("SEMANTIC_OUTPUT_INVALID")
+    if (
+        any(not isinstance(relation[key], str) for key in ("s", "t", "k"))
+        or not isinstance(relation["e"], list)
+        or any(
+            type(ref) is not int or not 0 <= ref < len(context["evidence"])
+            for ref in relation["e"]
+        )
+    ):
+        return None
+    refs = [context["evidence"][ref] for ref in relation["e"]]
+    relation = {
+        "source_concept": renamed_keys.get(relation["s"], relation["s"]),
+        "target_concept": renamed_keys.get(relation["t"], relation["t"]),
+        "type": relation["k"],
+        "learner_reason": relation["r"],
+        "evidence_refs": [item["evidence_id"] for item in refs],
+        "context_refs": list(dict.fromkeys(item["section_id"] for item in refs)),
+        "inference_basis": RELATION_BASIS.get(relation["k"]),
+        "confidence": relation["c"],
+    }
+    reason = _text(relation["learner_reason"], maximum=MAX_RELATION_REASON_LENGTH)
+    relation_type = relation["type"]
+    evidence_refs = relation["evidence_refs"]
+    context_refs = relation["context_refs"]
+    confidence = relation["confidence"]
+    if (
+        relation["source_concept"] not in known_keys
+        or relation["target_concept"] not in known_keys
+        or relation["source_concept"] == relation["target_concept"]
+    ):
+        return None
+    if relation_type not in RELATION_TYPES or reason.casefold() in _GENERIC_REASONS:
+        return None
+    if (
+        not evidence_refs
+        or len(evidence_refs) != len(set(evidence_refs))
+        or not set(evidence_refs) <= allowed_evidence
+    ):
+        return None
+    if any(reference not in all_sections for reference in context_refs):
+        return None
+    if (
+        type(confidence) not in {int, float}
+        or not math.isfinite(confidence)
+        or not 0 <= confidence <= 1
+    ):
+        return None
+    return relation
+
+
+def _apply_semantic_relations(
+    response, context, state, renamed_keys, known_keys, allowed_evidence, all_sections,
+):
     for relation in response["relations"]:
-        if not isinstance(relation, dict) or set(relation) != {
-            "s",
-            "t",
-            "k",
-            "r",
-            "e",
-            "c",
-        }:
-            raise ValueError("SEMANTIC_OUTPUT_INVALID")
-        if (
-            any(not isinstance(relation[key], str) for key in ("s", "t", "k"))
-            or not isinstance(relation["e"], list)
-            or any(
-                type(ref) is not int or not 0 <= ref < len(context["evidence"])
-                for ref in relation["e"]
-            )
-        ):
-            state.rejected_relations += 1
-            continue
-        refs = [context["evidence"][ref] for ref in relation["e"]]
-        relation = {
-            "source_concept": renamed_keys.get(relation["s"], relation["s"]),
-            "target_concept": renamed_keys.get(relation["t"], relation["t"]),
-            "type": relation["k"],
-            "learner_reason": relation["r"],
-            "evidence_refs": [item["evidence_id"] for item in refs],
-            "context_refs": list(dict.fromkeys(item["section_id"] for item in refs)),
-            "inference_basis": RELATION_BASIS.get(relation["k"]),
-            "confidence": relation["c"],
-        }
-        reason = _text(relation["learner_reason"], maximum=MAX_RELATION_REASON_LENGTH)
-        relation_type = relation["type"]
-        evidence_refs = relation["evidence_refs"]
-        context_refs = relation["context_refs"]
-        confidence = relation["confidence"]
-        if (
-            relation["source_concept"] not in known_keys
-            or relation["target_concept"] not in known_keys
-            or relation["source_concept"] == relation["target_concept"]
-        ):
-            state.rejected_relations += 1
-            continue
-        if relation_type not in RELATION_TYPES or reason.casefold() in _GENERIC_REASONS:
-            state.rejected_relations += 1
-            continue
-        if (
-            not evidence_refs
-            or len(evidence_refs) != len(set(evidence_refs))
-            or not set(evidence_refs) <= allowed_evidence
-        ):
-            state.rejected_relations += 1
-            continue
-        if any(reference not in all_sections for reference in context_refs):
-            state.rejected_relations += 1
-            continue
-        if (
-            type(confidence) not in {int, float}
-            or not math.isfinite(confidence)
-            or not 0 <= confidence <= 1
-        ):
+        relation = _validated_semantic_relation(
+            relation, context, renamed_keys, known_keys, allowed_evidence, all_sections
+        )
+        if relation is None:
             state.rejected_relations += 1
             continue
         state.relations.append(deepcopy(relation))
+
+
+def apply_semantic_response(
+    response: Any,
+    *,
+    context: dict[str, Any],
+    bundle: dict[str, Any],
+    state: SemanticState,
+) -> None:
+    """只投影有效的 Claim/Relation；一筆錯誤不刪除 sibling Claims。"""
+
+    if not isinstance(response, dict) or set(response) != {"concepts", "relations"}:
+        raise ValueError("SEMANTIC_OUTPUT_INVALID")
+    if not isinstance(response["concepts"], list) or not isinstance(
+        response["relations"], list
+    ):
+        raise ValueError("SEMANTIC_OUTPUT_INVALID")
+    non_content_ids = set(context.get("non_content_evidence_ids", []))
+    excerpt_handles, excerpt_evidence_ids = spoken_handles_and_evidence_ids(context)
+    evidence = {
+        item["evidence_id"]: item
+        for item in bundle["evidence"]
+        if item["evidence_id"] not in non_content_ids
+    }
+    # 在套用新 Claims／aliases 前，重用 request builder 的 catalog 篩選與容量降級契約。
+    # 關係可引用本批專屬證據或已傳送的 catalog 證據，不必先成為端點的 Claim。
+    request = (
+        semantic_request(context, bundle, state) if response["relations"] else None
+    )
+    selected_keys = bundle.get("catalog_keys")
+    visible_keys = set(
+        selected_keys
+        if selected_keys is not None
+        else _relevant_catalog_keys(context, bundle, state)
+    )
+    allowed_handles = (
+        (
+            {row[0] for section in request["sections"] for row in section["evidence"]}
+            | {
+                ref
+                for concept in request["existing_concepts"]
+                for ref in concept.get("e", [])
+            }
+        )
+        if request is not None
+        else set()
+    )
+    allowed_evidence = {
+        item["evidence_id"]
+        for index, item in enumerate(context["evidence"])
+        if index in allowed_handles and item["evidence_id"] not in non_content_ids
+    }
+    all_sections = {section["section_id"] for section in context["sections"]}
+    known_keys, renamed_keys = _apply_semantic_concepts(
+        response, context, state, evidence, visible_keys, excerpt_handles, excerpt_evidence_ids
+    )
+    _apply_semantic_relations(
+        response, context, state, renamed_keys, known_keys, allowed_evidence, all_sections
+    )

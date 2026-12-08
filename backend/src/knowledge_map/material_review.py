@@ -523,12 +523,7 @@ def transcript_restore_text(unit: ReviewUnit, claim: int, meaning: str) -> str |
     return original
 
 
-def project_review(view: dict, unit: ReviewUnit, value: dict) -> dict:
-    """保留完整來源與原 IDs；投影是整理提案，不冒充原 revision 的新內容。"""
-    if canonical_sha256(view) != unit.source_digest:
-        raise ReviewError("REVIEW_SOURCE_CHANGED")
-    proposal = validate_proposal(unit, value)
-    concepts = {c["concept_id"]: c for c in view["concepts"]}
+def _project_learning_units(view, unit, proposal, concepts):
     teaching_root = {key: key for key in concepts}
     roles = {key: "keep" for key in concepts}
     blocked = deepcopy(unit.blocked_changes) + [
@@ -558,39 +553,25 @@ def project_review(view: dict, unit: ReviewUnit, value: dict) -> dict:
         for assignment in proposal.assignments
         if assignment.action in {"group", "example"}
     }
+
+    def _block_assignment(key, reason, action):
+        blocked.append(
+            {"concept_id": key, "reason": reason, "proposed_action": action}
+        )
+        return "needs_review"
+
     for a in proposal.assignments:
         key = unit.concepts[a.concept]["concept_id"]
         action = a.action
         if a.concept in parents and action in {"group", "example"}:
-            blocked.append(
-                {
-                    "concept_id": key,
-                    "reason": "PARENT_KEPT_AS_LEARNING_UNIT",
-                    "proposed_action": action,
-                }
-            )
-            action = "needs_review"
+            action = _block_assignment(key, "PARENT_KEPT_AS_LEARNING_UNIT", action)
         if key in prerequisites and action in {"group", "example"}:
-            blocked.append(
-                {
-                    "concept_id": key,
-                    "reason": "PREREQUISITE_ENDPOINT_KEPT",
-                    "proposed_action": action,
-                }
-            )
-            action = "needs_review"
+            action = _block_assignment(key, "PREREQUISITE_ENDPOINT_KEPT", action)
         if action == "metadata" and (
             unit.payload["concepts"][a.concept]["is_section_topic"]
             or key in prerequisites
         ):
-            blocked.append(
-                {
-                    "concept_id": key,
-                    "reason": "PROTECTED_TOPIC_OR_PREREQUISITE",
-                    "proposed_action": action,
-                }
-            )
-            action = "needs_review"
+            action = _block_assignment(key, "PROTECTED_TOPIC_OR_PREREQUISITE", action)
         roles[key] = action
         if action in {"group", "example"}:
             teaching_root[key] = unit.concepts[a.target]["concept_id"]
@@ -659,6 +640,10 @@ def project_review(view: dict, unit: ReviewUnit, value: dict) -> dict:
                 ),
             }
         )
+    return units, teaching_root, roles, assignments, blocked, findings
+
+
+def _project_alias_changes(unit, proposal, units):
     by_unit = {u["concept_id"]: u for u in units}
     alias_changes = []
     for edit in proposal.alias_edits:
@@ -677,6 +662,10 @@ def project_review(view: dict, unit: ReviewUnit, value: dict) -> dict:
             by_unit[original["concept_id"]]["aliases"] = [
                 alias for alias in original["aliases"] if alias not in edit.remove
             ]
+    return alias_changes
+
+
+def _project_claim_changes(unit, proposal, blocked):
     # 改寫須通過字面值檢查；保留原文不算修正成功。
     claim_changes = []
     for edit in proposal.claim_edits:
@@ -730,6 +719,10 @@ def project_review(view: dict, unit: ReviewUnit, value: dict) -> dict:
                     "reason": edit.reason,
                 }
             )
+    return claim_changes
+
+
+def _project_relation_changes(view, unit, proposal, roles, teaching_root, blocked, findings):
     relation_changes = {
         unit.relations[edit.relation]["relation_id"]: edit
         for edit in proposal.relation_edits
@@ -802,6 +795,13 @@ def project_review(view: dict, unit: ReviewUnit, value: dict) -> dict:
                 "evidence_ids": evidence_ids,
             }
         )
+    return relations, excluded
+
+
+def _assemble_review_projection(
+    view, unit, concepts, units, roles, assignments, relations, excluded,
+    alias_changes, claim_changes, blocked, findings,
+):
     try:
         path = _path(units, relations)
     except ValueError:
@@ -849,6 +849,26 @@ def project_review(view: dict, unit: ReviewUnit, value: dict) -> dict:
             }
         ),
     }
+
+
+def project_review(view: dict, unit: ReviewUnit, value: dict) -> dict:
+    """保留完整來源與原 IDs；投影是整理提案，不冒充原 revision 的新內容。"""
+    if canonical_sha256(view) != unit.source_digest:
+        raise ReviewError("REVIEW_SOURCE_CHANGED")
+    proposal = validate_proposal(unit, value)
+    concepts = {c["concept_id"]: c for c in view["concepts"]}
+    units, teaching_root, roles, assignments, blocked, findings = _project_learning_units(
+        view, unit, proposal, concepts
+    )
+    alias_changes = _project_alias_changes(unit, proposal, units)
+    claim_changes = _project_claim_changes(unit, proposal, blocked)
+    relations, excluded = _project_relation_changes(
+        view, unit, proposal, roles, teaching_root, blocked, findings
+    )
+    return _assemble_review_projection(
+        view, unit, concepts, units, roles, assignments, relations, excluded,
+        alias_changes, claim_changes, blocked, findings,
+    )
 
 
 def apply_review(
