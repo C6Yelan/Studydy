@@ -27,6 +27,7 @@ class AnalysisArchiveError(RuntimeError):
 
 
 _logger = logging.getLogger(__name__)
+_RESTART_SEMANTIC_ERRORS = {"NO_CANONICAL_CONCEPT", "NO_USABLE_ADDED_CONTENT"}
 
 
 def _checkpoint_input_digest(run):
@@ -132,7 +133,7 @@ class AnalysisArchive:
                 self.reused_from = str(run_id)
                 self._checkpoint = saved["data"]
                 self._loaded = True
-                if error_code in {"NO_CANONICAL_CONCEPT", "NO_USABLE_ADDED_CONTENT"}:
+                if error_code in _RESTART_SEMANTIC_ERRORS:
                     # 沒有可用語意結果時保留 Evidence，重試語意，不能永遠重組同一個空結果。
                     self._checkpoint["restart_semantics"] = True
                     self._checkpoint["complete"] = False
@@ -294,7 +295,10 @@ class AnalysisArchive:
                     .order_by(MaterialProcessingRun.created_at.desc())
                 ).all()
                 for row in prior:
-                    if _can_reuse_analysis(row, self.run):
+                    if (
+                        row.error_code not in _RESTART_SEMANTIC_ERRORS
+                        and _can_reuse_analysis(row, self.run)
+                    ):
                         self._block_candidates.append(
                             (row.run_id, _checkpoint_input_digest(row))
                         )
