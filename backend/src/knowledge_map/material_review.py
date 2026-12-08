@@ -111,7 +111,8 @@ class ReviewUnit:
 
 
 def _pack_review(
-    view: dict, concepts: list[dict], evidence: list[dict], title: str
+    view: dict, concepts: list[dict], evidence: list[dict], title: str,
+    *, source_digest: str | None = None,
 ) -> ReviewUnit:
     selected = {concept["concept_id"] for concept in concepts}
     claims = list(
@@ -235,7 +236,7 @@ def _pack_review(
     if spoken_sources:
         payload["spoken_sources"] = spoken_sources
     return ReviewUnit(
-        canonical_sha256(view),
+        canonical_sha256(view) if source_digest is None else source_digest,
         payload,
         deepcopy(concepts),
         deepcopy(claims),
@@ -250,11 +251,12 @@ def combine_reviews(
     """彙整互不重疊的小節提案；衝突範圍不得以最後一份覆蓋前一份。"""
     selected = set()
     evidence = {}
+    validated_reviews = []
     source_digest = canonical_sha256(view) if reviews else None
     for unit, response in reviews:
         if unit.source_digest != source_digest:
             raise ReviewError("REVIEW_SOURCE_CHANGED")
-        validate_proposal(unit, response)
+        validated_reviews.append((unit, response, validate_proposal(unit, response)))
         concept_ids = {concept["concept_id"] for concept in unit.concepts}
         if selected & concept_ids:
             raise ReviewError("REVIEW_SCOPES_OVERLAP")
@@ -276,6 +278,7 @@ def combine_reviews(
             ),
         ),
         "已檢核小節的整體整理候選",
+        source_digest=source_digest,
     )
     concept_handles = {
         concept["concept_id"]: index for index, concept in enumerate(merged.concepts)
@@ -294,8 +297,7 @@ def combine_reviews(
         key: []
         for key in ["assignments", "alias_edits", "claim_edits", "relation_edits"]
     }
-    for unit, response in reviews:
-        validated = validate_proposal(unit, response)
+    for unit, response, validated in validated_reviews:
         merged.blocked_changes.extend(deepcopy(unit.blocked_changes))
         for kind, rows in {**response, "assignments": [
             row.model_dump() for row in validated.assignments
@@ -844,12 +846,6 @@ def project_review(view: dict, unit: ReviewUnit, value: dict) -> dict:
                 for item in claim["evidence"]
             }
         ),
-        "checks": {
-            "all_concepts_accounted_for": True,
-            "source_unchanged": canonical_sha256(view) == unit.source_digest,
-            "path_covers_all_learning_units": len(path) == len(units),
-            "dangling_relations": 0,
-        },
     }
 
 
@@ -857,11 +853,6 @@ def apply_review(
     document: dict, view: dict, unit: ReviewUnit, response: dict
 ) -> tuple[dict, dict]:
     """建立內容 hash 已重算的候選；呼叫端保存修正前後對照。"""
-    if (
-        not validate_knowledge_structure(document)
-        or view["knowledge_structure_revision"] != document["revision"]
-    ):
-        raise ReviewError("REVIEW_SOURCE_CHANGED")
     projection = project_review(view, unit, response)
     result = deepcopy(document)
     evidence = {e["evidence_id"]: e for e in document["evidence"]}

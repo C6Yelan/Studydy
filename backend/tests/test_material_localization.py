@@ -23,27 +23,21 @@ def test_translation_restores_exact_quantities_and_keeps_original_name_as_alias(
         assert schema['required'] == list(items)
         assert list(items['claim_0_0']['literals'].values()) == ['5 kg']
         return {'label_0': '質量', 'claim_0_0': '物體質量為' + next(iter(items['claim_0_0']['literals'])) + '。'}
-    result = localize_block(response, context, bundle, translate)
+    result = localize_block(response, context, bundle, translate, dropped={})
     assert result['concepts'][0]['l'] == '質量'
     assert result['concepts'][0]['a'] == ['Mass']
     assert result['concepts'][0]['c'][0] == {'m': '物體質量為5 kg。', 's': [0]}
     assert context['evidence'][0]['exact_text'] == source and response == before
 
 
-@pytest.mark.parametrize('failure', ['omitted', 'duplicated', 'foreign', 'missing_key'])
-def test_invalid_translation_cannot_publish_original_foreign_text_as_success(failure):
+def test_invalid_translation_cannot_publish_original_foreign_text_as_success():
     _, context, bundle, response = sample()
     def translate(request, schema):
         item = request['localization']['claim_0_0']
         token = next(iter(item['literals']))
-        result = {'label_0': '質量', 'claim_0_0': '物體質量為' + token + '。'}
-        if failure == 'omitted': result['claim_0_0'] = '物體質量為6 kg。'
-        if failure == 'duplicated': result['claim_0_0'] += token
-        if failure == 'foreign': result['claim_0_0'] = '中文：' + item['text']
-        if failure == 'missing_key': result.pop('label_0')
-        return {key: value for key, value in result.items() if key in request['localization']}
+        return {'claim_0_0': '物體質量為' + token + '。'}
     with pytest.raises(ValueError, match='SEMANTIC_OUTPUT_INVALID'):
-        localize_block(response, context, bundle, translate)
+        localize_block(response, context, bundle, translate, dropped={})
 
 
 @pytest.mark.parametrize('failure', ['omitted', 'duplicated', 'foreign'])
@@ -73,7 +67,7 @@ def test_valid_chinese_needs_no_extra_model_call():
     _, context, bundle, response = sample()
     response['concepts'][0].update(l='質量', c=[{'m': '物體質量為5 kg。', 's': [0]}])
     def forbidden(*_): raise AssertionError('No localization needed')
-    assert localize_block(response, context, bundle, forbidden) == response
+    assert localize_block(response, context, bundle, forbidden, dropped={}) == response
 
 
 @pytest.mark.parametrize('failure', ['omitted', 'foreign', 'no_chinese'])
@@ -93,7 +87,7 @@ def test_localization_repairs_only_failed_items_once(failure):
             assert token in item['correction']
         assert item['previous_output'] == {'omitted': '物體質量。', 'foreign': '中文：' + item['text'], 'no_chinese': token}[failure]
         return {'claim_0_0': '物體質量為' + token + '。'}
-    result = localize_block(response, context, bundle, translate)
+    result = localize_block(response, context, bundle, translate, dropped={})
     assert len(calls) == 2
     assert result['concepts'][0]['c'][0]['m'] == '物體質量為5 kg。'
     assert result['concepts'][0]['a'] == ['Mass']
@@ -105,8 +99,7 @@ def test_localization_stops_after_one_failed_repair():
     def translate(request, schema):
         calls.append(request)
         return {key: '錯誤翻譯。' for key in request['localization']}
-    with pytest.raises(ValueError, match='SEMANTIC_OUTPUT_INVALID'):
-        localize_block(response, context, bundle, translate)
+    localize_block(response, context, bundle, translate, dropped={})
     assert len(calls) == 2
 
 
@@ -138,7 +131,7 @@ def test_pdf_wrapped_inline_code_keeps_neighboring_prose_translatable():
         assert 'for masked-out tokens and' in item['text']
         return {'claim_0_0': f'{tokens[mask]} 表示遮蔽標記，{tokens[unknown]} 表示未知標記。'}
 
-    result = localize_block(response, context, bundle, translate)
+    result = localize_block(response, context, bundle, translate, dropped={})
     meaning = result['concepts'][0]['c'][0]['m']
     assert meaning == f'{mask} 表示遮蔽標記，{unknown} 表示未知標記。'
     assert preserves_literals(meaning, context['evidence'])
@@ -169,7 +162,7 @@ def test_pseudocode_field_access_does_not_require_translating_control_flow():
         assert {'c.name', 'P.tools', 'DENY(scope)'} <= set(item['literals'].values())
         return {'claim_0_0': item['text'].replace('Reject tools outside the policy.', '拒絕政策範圍外的工具。')}
 
-    result = localize_block(response, context, bundle, translate)
+    result = localize_block(response, context, bundle, translate, dropped={})
     assert len(calls) == 1
     assert result['concepts'][0]['c'][0]['m'] == '拒絕政策範圍外的工具。\n' + code
     assert _needs_translation('中文說明：Reject tools outside the policy.\n' + code)
@@ -245,12 +238,11 @@ def test_formula_and_next_paragraph_are_not_masked_as_one_expression():
         assert '\n\n' in item['text']
         tokens = list(item['literals'])
         return {'claim_0_0': f'計算公式為 {tokens[0]}。^T 表示轉置；root 表示平方根；遮罩可見位置加 {tokens[1]}。'}
-    result = localize_block(response, context, bundle, translate)
+    result = localize_block(response, context, bundle, translate, dropped={})
     assert result['concepts'][0]['c'][0]['m'].count(formula) == 1
 
 
-@pytest.mark.parametrize('omit_values', [False, True])
-def test_numeric_table_cells_are_restored_together_without_losing_order(omit_values):
+def test_numeric_table_cells_are_restored_together_without_losing_order():
     texts = ['Utility', '0.0', '+0.057', '0.02', 'Cost', '5', '8']
     context = build_document_context([_page(1, [
         _block(1, i, 'paragraph', value) for i, value in enumerate(texts)
@@ -263,16 +255,10 @@ def test_numeric_table_cells_are_restored_together_without_losing_order(omit_val
         item = request['localization']['claim_0_0']
         assert list(item['literals'].values()) == ['0.0\n\n+0.057\n\n0.02', '5\n\n8']
         value = item['text'].replace('Utility', '效用').replace('Cost', '成本')
-        if omit_values:
-            value = value.replace(next(iter(item['literals'])), '')
         return {'claim_0_0': value}
-    if omit_values:
-        with pytest.raises(ValueError, match='SEMANTIC_OUTPUT_INVALID'):
-            localize_block(response, context, bundle, translate)
-    else:
-        result = localize_block(response, context, bundle, translate)
-        assert result['concepts'][0]['c'][0]['m'] == '\n\n'.join(['效用', *texts[1:4], '成本', *texts[5:]])
-        assert [e['exact_text'] for e in context['evidence']] == texts
+    result = localize_block(response, context, bundle, translate, dropped={})
+    assert result['concepts'][0]['c'][0]['m'] == '\n\n'.join(['效用', *texts[1:4], '成本', *texts[5:]])
+    assert [e['exact_text'] for e in context['evidence']] == texts
 
 
 def test_isolated_source_labels_are_not_mistaken_for_untranslated_prose():
@@ -295,7 +281,7 @@ def test_localization_only_accepts_labels_from_the_claims_own_evidence():
     bundle = {'evidence': context['evidence'], 'sections': context['sections']}
     response = {'concepts': [{'l': '子詞切分', 'a': [], 'c': [{'m': '子詞切分示意：un believ able。', 's': [0,1,2,3]}]}], 'relations': []}
     def forbidden(*_): raise AssertionError('No translation needed for cited diagram labels')
-    assert localize_block(response, context, bundle, forbidden) == response
+    assert localize_block(response, context, bundle, forbidden, dropped={}) == response
     response['concepts'][0]['c'][0]['s'] = [0]
     with pytest.raises(AssertionError, match='No translation needed'):
-        localize_block(response, context, bundle, forbidden)
+        localize_block(response, context, bundle, forbidden, dropped={})

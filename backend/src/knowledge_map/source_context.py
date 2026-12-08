@@ -6,7 +6,7 @@ from copy import deepcopy
 import re
 from typing import Any
 
-from .structure_rules import _CODE_OR_FORMULA, _id, _text
+from .structure_rules import _CODE_OR_FORMULA, _id
 
 
 def teaching_text(text: str) -> str:
@@ -159,9 +159,9 @@ def _non_content_evidence_ids(pages: list[dict[str, Any]]) -> set[str]:
 
 def _section_title(text: str) -> str:
     # 章節名稱只是導覽標籤；完整 heading 仍留在 exact_text 與原 Evidence 身分中。
-    if not isinstance(text, str):
-        raise ValueError("DOCUMENT_EVIDENCE_INVALID")
-    cleaned = _text(text, maximum=max(512, len(text)))
+    cleaned = " ".join(text.split())
+    if not cleaned or "\x00" in cleaned:
+        raise ValueError("SEMANTIC_OUTPUT_INVALID")
     if len(cleaned) <= 512:
         return cleaned
     first_line = next(
@@ -249,8 +249,6 @@ def build_document_context(
             evidence.append(item)
             current["evidence_ids"].append(item["evidence_id"])
         last_included_page = page["page_number"]
-    if not evidence:
-        raise ValueError("NO_USABLE_EVIDENCE")
     for index, section in enumerate(sections):
         section["previous_section_title"] = (
             sections[index - 1]["title"] if index else None

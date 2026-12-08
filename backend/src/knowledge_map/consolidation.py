@@ -193,7 +193,6 @@ def project(document, handles, response, *, preserved_claim_ids=frozenset()):
                     for span in original["source_spans"]:
                         if span not in spans:
                             spans.append(deepcopy(span))
-                sources = quoted_sources(spans, evidence, excerpts=excerpts, excerpt_evidence_ids=excerpt_evidence_ids)
                 projected = _project_claim(
                     {
                         "meaning": edit.text,
@@ -210,6 +209,10 @@ def project(document, handles, response, *, preserved_claim_ids=frozenset()):
                         edit.text, [{"exact_text": q["text"]} for q in original_claims]
                     )
                 ):
+                    sources = quoted_sources(
+                        spans, evidence, excerpts=excerpts,
+                        excerpt_evidence_ids=excerpt_evidence_ids,
+                    ) or []
                     original_texts = [q["text"] for q in original_claims] + [
                         source["exact_text"] for source in sources
                     ]

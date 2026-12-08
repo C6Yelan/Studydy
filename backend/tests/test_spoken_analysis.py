@@ -112,7 +112,7 @@ def test_localization_uses_excerpt_and_preserves_disjoint_quotes():
         token = next(iter(item['literals']))
         assert '5' not in item['text'] and 'next' not in item['text']
         return {'claim_0_0': '上限為 ' + token + ' 次嘗試。'}
-    localized = localize_block(response, context, bundle, translate)
+    localized = localize_block(response, context, bundle, translate, dropped={})
     claim = next(iter(project_block(context, bundle, 'synthetic', localized).concepts.values()))['claims'][0]
     assert claim['text'] == '上限為 8 次嘗試。' and claim['source_spans'][0]['quote'] == quote
     assert len(requests) == 1
@@ -475,7 +475,7 @@ def test_mixed_claim_keeps_short_pdf_evidence_through_projection_review_and_cons
         's':[{'e':0,'q':'等待時間為 5 秒。'},1],
     }]}],'relations':[]}
     def no_translation(*args):raise AssertionError('中文 Claim 不需翻譯')
-    response = localize_block(response,context,bundle,no_translation)
+    response = localize_block(response,context,bundle,no_translation,dropped={})
     state = project_block(context,bundle,'mixed-short-pdf',response)
     assert state.rejected_claims == 0
     doc = build_knowledge_structure(context,state,source_sha256='1'*64,
