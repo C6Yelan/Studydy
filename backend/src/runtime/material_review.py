@@ -14,7 +14,7 @@ from knowledge_map.material_review import (
     _pack_review,
     apply_review,
     combine_reviews,
-    response_schema,
+    Proposal,
     validate_proposal,
     transcript_restore_text,
     is_spoken_claim,
@@ -73,6 +73,7 @@ def review_inputs(document, *, preserved_concept_ids=frozenset()):
     if current:
         chunks.append((source_id, pages, current))
     units = []
+    source_digest = canonical_sha256(view) if chunks else None
     for source, pages, concepts in chunks:
         cited_pages = {
             e["page"] for c in concepts for q in c["claims"] for e in q["evidence"]
@@ -84,7 +85,7 @@ def review_inputs(document, *, preserved_concept_ids=frozenset()):
             or (e["source_id"] == source and min(pages) <= e["page"] <= max(pages))
         ]
         title = f"{context[0]['source_name']}：第 {min(e['normalized_page'] for e in context if e['source_id'] == source)}–{max(e['normalized_page'] for e in context if e['source_id'] == source)} 頁"
-        unit = _pack_review(view, concepts, context, title)
+        unit = _pack_review(view, concepts, context, title, source_digest=source_digest)
         scope = binding["bundle"].get("learning_scopes", {}).get(source)
         if scope:
             unit.payload["learning_scope"] = deepcopy(scope)
@@ -111,7 +112,7 @@ def _uncertain_claim_ids(unit, assignments):
 
 def _review_response_schema(unit):
     """把每批概念、關係與來源 handle 綁進既有 wire schema。"""
-    schema = response_schema()
+    schema = Proposal.model_json_schema()
     schema["$defs"]["ClaimEdit"]["properties"]["meaning"]["description"] = (
         "若此 claim 列在 language_corrections，沿用其 text 範本與保留代號，僅翻譯未保護的文字；不可展開代號。"
     )
@@ -615,7 +616,7 @@ def _review_part(view, unit, concepts, title, *, cited_pages_only=False):
             <= max(pages[e["source_id"]])
         )
     ]
-    part = _pack_review(view, concepts, evidence, title)
+    part = _pack_review(view, concepts, evidence, title, source_digest=unit.source_digest)
     # 拆批不能丟掉使用者已確認的學習範圍。
     for key in ("learning_scope", "learning_scope_policy"):
         if key in unit.payload:

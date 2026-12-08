@@ -54,14 +54,14 @@ def terms(text):
     return result
 
 
-def text_ranges(text, size=CHUNK_CHARACTERS):
+def text_ranges(text):
     """分段不改原文；每片保存字元範圍，過長段落仍可接續取回相鄰片段。"""
     start = 0
     while start < len(text):
-        end = min(len(text), start + size)
+        end = min(len(text), start + CHUNK_CHARACTERS)
         if end < len(text):
             breaks = [
-                text.rfind(mark, start + size // 2, end)
+                text.rfind(mark, start + CHUNK_CHARACTERS // 2, end)
                 for mark in ("\n", "。", ". ", "；", "; ")
             ]
             boundary = max(breaks)

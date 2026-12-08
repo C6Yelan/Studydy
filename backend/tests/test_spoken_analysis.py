@@ -430,7 +430,7 @@ def test_consolidation_keeps_only_uncertain_transcript_claim_fixed_in_mixed_conc
 def test_excerpt_uses_clause_boundaries_and_keeps_unpunctuated_transcripts_whole(text, quote, valid):
     from knowledge_map.claim_literals import quoted_sources
     evidence = {'e': {'exact_text':text, 'kind':'paragraph'}}
-    result = quoted_sources([{'evidence_id':'e', 'quote':quote}], evidence, excerpts=True)
+    result = quoted_sources([{'evidence_id':'e', 'quote':quote}], evidence, excerpts=True, excerpt_evidence_ids={'e'})
     assert (result is not None) is valid
 
 
@@ -447,7 +447,7 @@ def test_excerpt_uses_clause_boundaries_and_keeps_unpunctuated_transcripts_whole
 def test_excerpt_minimum_counts_four_nonspace_nonpunctuation_characters_even_for_whole_source(text, quote, valid):
     from knowledge_map.claim_literals import quoted_sources
     evidence = {'e': {'exact_text':text, 'kind':'paragraph'}}
-    result = quoted_sources([{'evidence_id':'e', 'quote':quote}], evidence, excerpts=True)
+    result = quoted_sources([{'evidence_id':'e', 'quote':quote}], evidence, excerpts=True, excerpt_evidence_ids={'e'})
     assert (result is not None) is valid
 
 

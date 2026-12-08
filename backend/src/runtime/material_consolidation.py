@@ -319,8 +319,17 @@ def consolidate_structure(
                 break
             seen_corrections.add(correction_key)
 
+            projected_value = None
+
             def validate_proposal(_, value):
-                merge.project(document, handles, value, preserved_claim_ids=preserved_claim_ids)
+                nonlocal projected, projected_value
+                # 從舊回應復原時，archive 可能已用同一筆回應算出投影。
+                if value is projected_value:
+                    return
+                projected = merge.project(
+                    document, handles, value, preserved_claim_ids=preserved_claim_ids
+                )
+                projected_value = value
 
             try:
                 _, proposal = request(
@@ -329,7 +338,6 @@ def consolidate_structure(
                     merge.Proposal,
                     validate_proposal,
                 )
-                projected = merge.project(document, handles, proposal, preserved_claim_ids=preserved_claim_ids)
                 # 未改寫也須檢查是否漏掉重複，避免全部保留便繞過去重驗收。
                 changed = list(range(len(projected)))
                 if changed:

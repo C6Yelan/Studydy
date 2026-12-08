@@ -212,8 +212,6 @@ def finalize_knowledge_structure(
     draft: dict[str, Any], input_binding: dict[str, Any]
 ) -> dict[str, Any]:
     """完成來源集合綁定後，才建立唯一正式契約及其內容雜湊。"""
-    if not validate_structure_draft(draft):
-        raise ValueError("KNOWLEDGE_STRUCTURE_DRAFT_INVALID")
     document = deepcopy(draft)
     document["source_set_sha256"] = document.pop("source_sha256")
     document["input_binding"] = deepcopy(input_binding)

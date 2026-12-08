@@ -94,10 +94,6 @@ class Proposal(_Closed):
     relation_edits: list[RelationEdit]
 
 
-def response_schema() -> dict:
-    return Proposal.model_json_schema()
-
-
 def _name(value: str) -> str:
     # 僅用於名稱比對；不改寫原始字面值、Claims 或 Evidence。
     return "".join(unicodedata.normalize("NFKC", value).split()).casefold()

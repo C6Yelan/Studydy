@@ -10,43 +10,33 @@ from .semantic_projection import SemanticState
 from .claim_literals import EXCERPT_PROJECTIONS
 
 
-def page_source(document, page):
-    """將集合閱讀頁碼對回原來源與該來源的 normalized 頁碼。"""
-    binding = document["input_binding"]
-    location = binding["bundle"]["pages"][page - 1]
-    source = next(
-        item
-        for item in binding["manifest"]["items"]
-        if item["source_id"] == location["source_id"]
-    )
-    source_digest = canonical_sha256(
-        {
-            "original": source["original_sha256"],
-            "normalized": source["normalized_sha256"],
-        }
-    )
-    return source_digest, location["normalized_page"]
-
-
-def evidence_identity(document, evidence):
-    source_digest, source_page = page_source(document, evidence["page"])
-    return canonical_sha256(
-        {
-            "normalized_sha256": source_digest,
-            "page": source_page,
-            "kind": evidence["kind"],
-            "text": evidence["exact_text"],
-            "order": evidence["block_order"],
-            "region": evidence["source_locator"]["region"],
-        }
-    )
+def _evidence_identities(evidence, binding):
+    """用來源檢查碼及來源內的頁碼辨識 Evidence。"""
+    source_digests = {
+        source["source_id"]: canonical_sha256(
+            {"original": source["original_sha256"], "normalized": source["normalized_sha256"]}
+        )
+        for source in binding["manifest"]["items"]
+    }
+    pages = binding["bundle"]["pages"]
+    identities = {}
+    for item in evidence:
+        location = pages[item["page"] - 1]
+        identities[item["evidence_id"]] = canonical_sha256(
+            {
+                "normalized_sha256": source_digests[location["source_id"]],
+                "page": location["normalized_page"],
+                "kind": item["kind"],
+                "text": item["exact_text"],
+                "order": item["block_order"],
+                "region": item["source_locator"]["region"],
+            }
+        )
+    return identities
 
 
 def _claims(document):
-    evidence = {
-        item["evidence_id"]: evidence_identity(document, item)
-        for item in document["evidence"]
-    }
+    evidence = _evidence_identities(document["evidence"], document["input_binding"])
     result = defaultdict(list)
     for concept in document["concepts"]:
         for claim in concept["claims"]:
@@ -97,10 +87,7 @@ def map_concepts(before, after):
     """
 
     def blocks(document):
-        identities = {
-            item["evidence_id"]: evidence_identity(document, item)
-            for item in document["evidence"]
-        }
+        identities = _evidence_identities(document["evidence"], document["input_binding"])
         return {
             concept["concept_id"]: {
                 identities[span["evidence_id"]]
@@ -152,10 +139,7 @@ def unchanged_concepts(before, after):
     """增補時只略過內容、章節脈絡及相連關係皆不變的概念；不是新的品質驗收。"""
 
     def identities(document):
-        evidence = {
-            item["evidence_id"]: evidence_identity(document, item)
-            for item in document["evidence"]
-        }
+        evidence = _evidence_identities(document["evidence"], document["input_binding"])
         titles = {
             section["section_id"]: section["title"]
             for section in document["document_tree"]["sections"]
@@ -227,19 +211,20 @@ def unchanged_concepts(before, after):
 
 def seed_incremental_state(before, context, binding):
     """依來源綁定重建語意狀態與集合頁碼。"""
-    current = {"input_binding": binding}
+    current = _evidence_identities(context["evidence"], binding)
     by_identity = {
-        evidence_identity(current, item): item for item in context["evidence"]
+        current[item["evidence_id"]]: item for item in context["evidence"]
     }
     if len(by_identity) != len(context["evidence"]):
         raise ValueError("INCREMENTAL_SOURCE_AMBIGUOUS")
 
     references = {}
-    for item in before["evidence"]:
-        matched = by_identity.get(evidence_identity(before, item))
+    previous = _evidence_identities(before["evidence"], before["input_binding"])
+    for evidence_id, identity in previous.items():
+        matched = by_identity.get(identity)
         if matched is None:
             raise ValueError("INCREMENTAL_SOURCE_CHANGED")
-        references[item["evidence_id"]] = matched
+        references[evidence_id] = matched
 
     state = SemanticState()
     state.source_review_required = before.get("source_review_required", False)

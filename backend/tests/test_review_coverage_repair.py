@@ -467,8 +467,8 @@ def test_identical_duplicate_edits_are_merged_without_correction(tmp_path, monke
 
 
 def test_review_reason_has_length_ceiling():
-    from knowledge_map.material_review import response_schema
-    assert response_schema()['$defs']['RelationEdit']['properties']['reason']['maxLength'] == 1000
+    from knowledge_map.material_review import Proposal
+    assert Proposal.model_json_schema()['$defs']['RelationEdit']['properties']['reason']['maxLength'] == 1000
     long = proposal()
     long['assignments'][0]['reason'] = 'x' * 1001
     with pytest.raises(ReviewError, match='REVIEW_RESPONSE_INVALID'):

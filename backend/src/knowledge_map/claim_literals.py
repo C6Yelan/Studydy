@@ -319,7 +319,7 @@ def quote_error(source, quote, *, spoken=False):
     return None
 
 
-def quoted_sources(spans, evidence, *, excerpts=False, excerpt_evidence_ids=None):
+def quoted_sources(spans, evidence, *, excerpts=False, excerpt_evidence_ids=frozenset()):
     """節錄須足夠長、唯一逐字定位且位於子句邊界，不能切斷技術字面值。"""
     sources = []
     for span in spans:
@@ -327,9 +327,7 @@ def quoted_sources(spans, evidence, *, excerpts=False, excerpt_evidence_ids=None
             return None
         source = evidence.get(span["evidence_id"])
         quote = span["quote"]
-        spoken = excerpts and (
-            excerpt_evidence_ids is None or span["evidence_id"] in excerpt_evidence_ids
-        )
+        spoken = excerpts and span["evidence_id"] in excerpt_evidence_ids
         if quote_error(source, quote, spoken=spoken) is not None:
             return None
         sources.append({**source, "exact_text": quote})

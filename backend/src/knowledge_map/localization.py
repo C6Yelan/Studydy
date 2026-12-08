@@ -205,16 +205,4 @@ def localize_block(response, context, bundle, call, dropped):
     for concept in result["concepts"]:
         concept["c"] = [claim for claim in concept["c"] if not claim.get("dropped")]
     result["relations"] = [r for r in result["relations"] if not r.get("dropped")]
-    # 不讓修正失敗又默默變成整段外文；只能保存完整通過的批次。
-    for concept in result["concepts"]:
-        for claim in concept["c"]:
-            projected = project(claim)
-            if projected is not None and (
-                projected["projection"] in LITERAL_REPAIRS
-                or _needs_translation(
-                    projected["text"],
-                    sources_for(projected),
-                )
-            ):
-                raise ValueError("SEMANTIC_OUTPUT_INVALID")
     return result
