@@ -706,9 +706,7 @@ def render(request, audio_path, destination):
     text_layouts = layouts(plan)
     mark_layouts = emphasis_layouts(plan, text_layouts)
     ensure_space(destination.parent)
-    fps = request.get("benchmark_fps", 60)
-    if type(fps) is not int or fps not in (30, 60):
-        raise ValueError("VIDEO_RESULT_INVALID")
+    fps = 60
     encoder = os.environ.get("STUDYDY_VIDEO_ENCODER", "libx264")
     scene_cache = {}
     started = time.monotonic()

@@ -151,22 +151,6 @@ class LocalAIProcess:
         finally:
             executor.shutdown(wait=False, cancel_futures=True)
 
-    def read_startup_response(self, timeout_seconds: float) -> dict[str, Any]:
-        """等待 child readiness；timeout 時終止尚未就緒的 process。"""
-
-        assert self._process.stdout is not None
-        executor = ThreadPoolExecutor(max_workers=1)
-        future = executor.submit(
-            _read_response, self._process.stdout, self._response_limit
-        )
-        try:
-            return future.result(timeout=timeout_seconds)
-        except FutureTimeout as error:
-            self.abort()
-            raise LocalAIError("CHILD_TIMEOUT") from error
-        finally:
-            executor.shutdown(wait=False, cancel_futures=True)
-
     def close(self) -> None:
         if self._is_closed:
             return

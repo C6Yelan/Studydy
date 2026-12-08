@@ -8,7 +8,6 @@
 - transcript：把逐字稿依時間段排成一段一頁的 PDF
 """
 
-from fractions import Fraction
 import hashlib
 import html
 import io

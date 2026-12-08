@@ -8,15 +8,6 @@ from content_identity import canonical_sha256
 
 BASELINE_ID = "studydy-schema-20261019"
 BASELINE_VERSIONS = 7
-CONTROL_SQL = """CREATE TABLE public.schema_baseline (
-    singleton boolean PRIMARY KEY DEFAULT true CHECK (singleton),
-    baseline_id text NOT NULL,
-    prefix_sha256 character(64) NOT NULL CHECK (prefix_sha256 ~ '^[0-9a-f]{64}$'),
-    method text NOT NULL CHECK (method IN ('fresh', 'adopted')),
-    recorded_at timestamptz NOT NULL,
-    legacy_ledger jsonb,
-    verification jsonb NOT NULL
-)"""
 
 
 class BaselineError(RuntimeError):

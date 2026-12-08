@@ -243,7 +243,7 @@ systemctl --user restart studydy-podcast.service
 
 播放、seek、聽完及 Voice 問答皆不產生 mastery 作答事件。教材學習與建議順序見[學習與評量](learning.md#自選概念與建議順序)。
 
-30fps 只供 benchmark 輸入使用；正式 bundle 仍要求 1080p60。benchmark 結論及重跑命令見 [測試](testing.md)。原教材圖片／page-region asset、3D、生成影片與模型 executable code 均不在此版本範圍。
+正式 bundle 要求 1080p60。原教材圖片／page-region asset、3D、生成影片與模型 executable code 均不在此版本範圍。
 
 ## 後端專用 UID
 

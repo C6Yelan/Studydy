@@ -612,28 +612,6 @@
 }
 
 /* 複習概念、教材重點與學習入口。 */
-.review-points {
-  grid-area: points;
-  min-width: 0;
-  padding-top: 20px;
-}
-.review-points h3 {
-  font-size: 18px;
-}
-.review-points ol {
-  padding-left: 24px;
-  margin: 16px 0 24px;
-}
-.review-points li {
-  padding: 4px 0 12px 8px;
-  border-bottom: 1px solid var(--border);
-  margin-bottom: 12px;
-}
-.review-points li p {
-  margin: 0;
-  line-height: 1.75;
-  overflow-wrap: anywhere;
-}
 .review-list {
   grid-area: list;
   min-width: 0;
