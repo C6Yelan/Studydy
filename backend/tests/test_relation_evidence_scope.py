@@ -25,7 +25,7 @@ def _case():
     ], page_count=4)
     state = SemanticState()
     bundle = next(build_semantic_bundles(
-        context, state=state,
+        context,
         fits=lambda request: sum(len(s['evidence']) for s in request['sections']) <= 6,
     ))
     # E1=1、E2=3、E3=5；E4=7 存在於文件，卻未在本次 bundle 中。
@@ -36,8 +36,6 @@ def _case():
         's': 'queue', 't': 'stack', 'k': 'contrast',
         'r': 'Their removal order differs: earliest versus latest.', 'e': [5], 'c': 0.9,
     }]}
-    # 個別案例會在建立 bundle 後加入既有概念；重新選取其候選。
-    bundle.pop('catalog_keys', None)
     return context, bundle, state, response
 
 
@@ -91,79 +89,11 @@ def test_invalid_relation_is_rejected_without_losing_valid_sibling(field, value)
     assert state.rejected_relations == 1
 
 
-def _saved_concept(context, label):
-    source = context['evidence'][7]
-    return {'label': label, 'aliases': [], 'claims': [{
-        'text': source['exact_text'], 'projection': 'semantic_meaning',
-        'source_spans': [{'evidence_id': source['evidence_id'], 'quote': source['exact_text']}],
-    }]}
-
-
-@pytest.mark.parametrize(('label', 'details', 'accepted'), [
-    ('Queue', True, True),
-    ('Unrelated history', True, False),
-    ('Queue', False, False),
-])
-def test_only_exposed_catalog_evidence_is_allowed_in_incremental_request(label, details, accepted):
-    context, bundle, state, response = _case()
-    context['incremental'] = True
-    state.concepts['saved'] = _saved_concept(context, label)
-    bundle['include_claim_details'] = details
-    request = semantic_request(context, bundle, state)
-    assert any('e' in c for c in request['existing_concepts']) is accepted
-    # Catalog 的舊來源可支援 relation，但不放寬「新 Claim 只能引用 current bundle」。
-    response['concepts'][0]['c'].append({'m': None, 's': [7]})
-    response['relations'][0]['e'] = [7]
-    apply_semantic_response(response, context=context, bundle=bundle, state=state)
-    assert len(state.relations) == int(accepted)
-    assert state.rejected_relations == int(not accepted)
-    assert state.rejected_claims == 1
-
-
-def test_catalog_capacity_fallback_does_not_authorize_hidden_endpoint_claim():
-    context, _, state, response = _case()
-    state.concepts['queue'] = _saved_concept(context, 'Queue')
-    bundle = next(build_semantic_bundles(
-        context, state=state,
-        fits=lambda request: (
-            sum(len(s['evidence']) for s in request['sections']) <= 6
-            and all('c' not in c for c in request['existing_concepts'])
-        ),
-    ))
-    assert bundle['include_claim_details'] is False
-    response['relations'][0]['e'] = [7]
-    apply_semantic_response(response, context=context, bundle=bundle, state=state)
-    assert state.relations == []
-    assert state.rejected_relations == 1
-
-
-def test_response_alias_cannot_make_hidden_catalog_evidence_visible_retroactively():
-    context, bundle, state, response = _case()
-    state.concepts['saved'] = _saved_concept(context, 'Unrelated history')
-    assert not semantic_request(context, bundle, state)['existing_concepts']
-    response['concepts'].append({'k': 'saved', 'l': 'Unrelated history', 'a': ['Queue'], 'c': []})
-    response['relations'][0]['e'] = [7]
-    apply_semantic_response(response, context=context, bundle=bundle, state=state)
-    assert state.relations == []
-    assert state.rejected_relations == 1
-
-
-def test_non_content_evidence_is_ineligible_even_when_exposed_in_saved_catalog():
-    context, bundle, state, response = _case()
-    context['non_content_evidence_ids'] = [context['evidence'][7]['evidence_id']]
-    state.concepts['saved'] = _saved_concept(context, 'Queue')
-    assert semantic_request(context, bundle, state)['existing_concepts'][0]['e'] == [7]
-    response['relations'][0]['e'] = [7]
-    apply_semantic_response(response, context=context, bundle=bundle, state=state)
-    assert state.relations == []
-    assert state.rejected_relations == 1
-
-
 def test_non_content_evidence_removed_by_bundler_cannot_support_relation():
     context, _, state, response = _case()
     context['non_content_evidence_ids'] = [context['evidence'][5]['evidence_id']]
-    bundle = next(build_semantic_bundles(context, state=state, fits=lambda request: True))
-    assert 5 not in {row[0] for s in semantic_request(context, bundle, state)['sections'] for row in s['evidence']}
+    bundle = next(build_semantic_bundles(context, fits=lambda request: True))
+    assert 5 not in {row[0] for s in semantic_request(context, bundle)['sections'] for row in s['evidence']}
     apply_semantic_response(response, context=context, bundle=bundle, state=state)
     assert state.relations == []
     assert state.rejected_relations == 1

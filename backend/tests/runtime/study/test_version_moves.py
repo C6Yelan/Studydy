@@ -43,7 +43,7 @@ def new_revision(fixture, mutation):
     evidence["source_locator"]["page"] = document["page_count"]
     document["evidence"].append(evidence)
     document["concepts"].append({"concept_id": "extra-concept", "label": "Extra topic", "aliases": [], "claims": [{
-        "claim_id": "extra-claim", "text": evidence["exact_text"], "projection": "semantic_meaning",
+        "claim_id": "extra-claim", "text": evidence["exact_text"], "projection": "localized_meaning_v2",
         "evidence_refs": [evidence["evidence_id"]],
         "source_spans": [{"evidence_id": evidence["evidence_id"], "quote": evidence["exact_text"]}],
     }]})

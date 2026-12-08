@@ -8,7 +8,7 @@ from .structure_rules import (
     MAX_CONCEPT_NAME_LENGTH,
     MAX_RELATION_REASON_LENGTH,
 )
-from .claim_literals import LITERAL_TOKEN_PATTERN, mask_literals, restore_literals, EXCERPT_PROJECTIONS, LITERAL_REPAIRS, quoted_sources
+from .claim_literals import LITERAL_TOKEN_PATTERN, mask_literals, restore_literals, EXCERPT_PROJECTION, LITERAL_REPAIR, quoted_sources
 from .semantic_projection import _expand_claim, _project_claim, spoken_handles_and_evidence_ids
 
 POLICY = "traditional-chinese-literals/v2"
@@ -59,7 +59,7 @@ def localize_block(response, context, bundle, call, dropped):
     def sources_for(projected):
         return quoted_sources(
             projected["source_spans"], evidence,
-            excerpts=projected["projection"] in EXCERPT_PROJECTIONS,
+            excerpts=projected["projection"] == EXCERPT_PROJECTION,
             excerpt_evidence_ids=excerpt_evidence_ids,
         )
 
@@ -99,7 +99,7 @@ def localize_block(response, context, bundle, call, dropped):
             if projected is None:
                 continue
             sources = sources_for(projected)
-            if projected["projection"] in LITERAL_REPAIRS or _needs_translation(
+            if projected["projection"] == LITERAL_REPAIR or _needs_translation(
                 projected["text"], sources
             ):
                 original = " ".join(source["exact_text"] for source in sources)
@@ -173,7 +173,7 @@ def localize_block(response, context, bundle, call, dropped):
                         projected = project({**target, "m": value})
                         if projected is not None:
                             sources = sources_for(projected)
-                            if projected["projection"] in LITERAL_REPAIRS:
+                            if projected["projection"] == LITERAL_REPAIR:
                                 reason = "還原後仍改變來源技術值；只能翻譯散文，保留來源所有數字、單位、程式與公式，不新增技術值。"
                             elif _needs_translation(projected["text"], sources):
                                 reason = "仍含未翻譯的外文敘述，須譯成繁體中文；只有保留代號內的原文不可改寫。"

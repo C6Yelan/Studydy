@@ -103,43 +103,24 @@ def _validate_semantic_contract(semantic):
         or (not semantic["model_id"].strip())
         or (not isinstance(semantic["revision"], str))
         or (not semantic["revision"].strip())
-        or (
-            semantic["api_protocol"]
-            not in {"openai-chat-completions/v1", "codex-exec-luna/v1"}
-        )
-        or (semantic["base_url"] != "http://127.0.0.1:18000")
-        or (
-            semantic["max_model_len"]
-            not in (
-                (32768, 65536, 272000)
-                if semantic["api_protocol"] == "codex-exec-luna/v1"
-                else (32768, 65536)
-            )
-        )
-        or (semantic["max_num_seqs"] != 1)
-        or (
-            semantic["server"]
-            != (
-                {"package": "codex-exec", "version": "luna-test/v1", "python": "3.12"}
-                if semantic["api_protocol"] == "codex-exec-luna/v1"
-                else {
-                    "package": "vllm",
-                    "version": "0.28.0",
-                    "python": "3.12",
-                    "torch": "2.13.0+cu130",
-                    "cuda": "13.0",
-                    "transformers": "5.15.1",
-                }
-            )
-        )
+        or semantic["api_protocol"] != "openai-chat-completions/v1"
+        or semantic["base_url"] != "http://127.0.0.1:18000"
+        or semantic["max_model_len"] not in (32768, 65536)
+        or semantic["max_num_seqs"] != 1
+        or semantic["server"] != {
+            "package": "vllm",
+            "version": "0.28.0",
+            "python": "3.12",
+            "torch": "2.13.0+cu130",
+            "cuda": "13.0",
+            "transformers": "5.15.1",
+        }
         or (semantic["authentication"] != "environment-bearer:VLLM_API_KEY")
     ):
         raise ValueError
 
 
 def _validate_material_contract(material, semantic):
-    independent = material.get("bundle_policy") == "independent-evidence-blocks/v1"
-    spoken = material.get("spoken_policy") == "source-excerpts/v1"
     if (
         set(material)
         != {
@@ -151,47 +132,18 @@ def _validate_material_contract(material, semantic):
             "retry_attempts",
             "generation",
             "max_new_input_tokens",
+            "max_concurrency",
+            "localization_policy",
+            "spoken_policy",
         }
-        | ({"max_concurrency"} if independent else set())
-        | ({"localization_policy"} if "localization_policy" in material else set())
-        | ({"spoken_policy"} if spoken and independent else set())
-        or (
-            "localization_policy" in material
-            and (
-                not independent
-                or material["localization_policy"] not in {"traditional-chinese-literals/v1", "traditional-chinese-literals/v2"}
-            )
-        )
-        or material["request_schema"]
-        != (
-            ("material-block-request/v2" if spoken else "material-block-request/v1")
-            if independent
-            else "material-semantics-request/v1"
-        )
-        or (
-            material["response_schema"]
-            != (
-                ("material-block-response/v2" if spoken else "material-block-response/v1")
-                if independent
-                else "material-semantics-response/v1"
-            )
-        )
-        or (
-            material["bundle_policy"]
-            != (
-                "independent-evidence-blocks/v1"
-                if independent
-                else "contiguous-evidence-new-input/v1"
-            )
-        )
-        or (material["max_new_input_tokens"] != (4096 if independent else 1536))
-        or (
-            independent
-            and (
-                type(material["max_concurrency"]) is not int
-                or not 1 <= material["max_concurrency"] <= 8
-            )
-        )
+        or material["localization_policy"] != "traditional-chinese-literals/v2"
+        or material["spoken_policy"] != "source-excerpts/v1"
+        or material["request_schema"] != "material-block-request/v2"
+        or material["response_schema"] != "material-block-response/v2"
+        or material["bundle_policy"] != "independent-evidence-blocks/v1"
+        or material["max_new_input_tokens"] != 4096
+        or type(material["max_concurrency"]) is not int
+        or not 1 <= material["max_concurrency"] <= 8
         or (type(material["max_tokens"]) is not int)
         or (not 1 <= material["max_tokens"] <= semantic["max_model_len"])
         # 教材分析與審查可關思考（W3、R0 對照：品質未見差異、耗時降低）；其他欄位維持固定。
@@ -292,12 +244,8 @@ def _without_thinking(generation):
 def _validate_review_contract(lock):
     review = lock["material_review"]
     if (
-        set(review) - {"consolidation_policy"}
-        != {"policy", "prompt", "max_tokens", "generation"}
-        or (
-            "consolidation_policy" in review
-            and review["consolidation_policy"] != "source-preserving-consolidation/v1"
-        )
+        set(review) != {"policy", "prompt", "max_tokens", "generation", "consolidation_policy"}
+        or review["consolidation_policy"] != "source-preserving-consolidation/v1"
         or review["policy"] != "material-review/v1"
         or (not isinstance(review["prompt"], str))
         or (not review["prompt"].strip())
@@ -314,11 +262,7 @@ def _validate_review_contract(lock):
 def validate_runtime_lock(lock: Any, *, assessment: bool = True) -> dict[str, Any]:
     """各用途獨立核對既有契約；不改寫已封存的模型、政策或 hash。"""
     try:
-        if not isinstance(lock, dict) or set(lock) - {
-            "material_review",
-            "material_notes",
-            "podcast_script_review",
-        } != {
+        if not isinstance(lock, dict) or set(lock) != {
             "schema",
             "python",
             "packages",
@@ -326,37 +270,32 @@ def validate_runtime_lock(lock: Any, *, assessment: bool = True) -> dict[str, An
             "semantic_service",
             "material_semantics",
             "assessment",
+            "material_review",
+            "material_notes",
+            "podcast_script_review",
         }:
             raise ValueError
-        if "material_review" in lock:
-            _validate_review_contract(lock)
-        if "material_notes" in lock:
-            notes = lock["material_notes"]
-            # 歷史契約只供教材分析續接；筆記生成仍由 material_notes.step 限定現行版本。
-            fields = {"version", "prompt", "selection_prompt", "review_prompt", "max_tokens"}
-            if notes["version"] == "material-notes/v10":
-                fields.add("summary_layout")
-                if notes["summary_layout"] != "a4-12pt-18mm/v1":
-                    raise ValueError
-            if (set(notes) != fields
-                or notes["version"] not in {"material-notes/v10", "material-notes/v11", "material-notes/v12", "material-notes/v13", "material-notes/v14", "material-notes/v15", "material-notes/v16", "material-notes/v17"}
-                or not isinstance(notes["prompt"], str) or not notes["prompt"].strip()
-                or not isinstance(notes["selection_prompt"], str) or not notes["selection_prompt"].strip()
-                or not isinstance(notes["review_prompt"], str) or not notes["review_prompt"].strip()
-                or type(notes["max_tokens"]) is not int
-                or not 1 <= notes["max_tokens"] <= lock["semantic_service"]["max_model_len"]):
-                raise ValueError
-        if "podcast_script_review" in lock:
-            review = lock["podcast_script_review"]
-            # 主機 Podcast provider 逐段核對講稿的提示；舊 lock 沒有此項仍有效。
-            if (
-                not isinstance(review, dict)
-                or set(review) != {"version", "prompt"}
-                or review["version"] not in {"podcast-script-review/v1", "podcast-script-review/v2"}
-                or not isinstance(review["prompt"], str)
-                or not review["prompt"].strip()
-            ):
-                raise ValueError
+        _validate_review_contract(lock)
+        notes = lock["material_notes"]
+        if (
+            set(notes) != {"version", "prompt", "selection_prompt", "review_prompt", "max_tokens"}
+            or notes["version"] != "material-notes/v17"
+            or not isinstance(notes["prompt"], str) or not notes["prompt"].strip()
+            or not isinstance(notes["selection_prompt"], str) or not notes["selection_prompt"].strip()
+            or not isinstance(notes["review_prompt"], str) or not notes["review_prompt"].strip()
+            or type(notes["max_tokens"]) is not int
+            or not 1 <= notes["max_tokens"] <= lock["semantic_service"]["max_model_len"]
+        ):
+            raise ValueError
+        review = lock["podcast_script_review"]
+        if (
+            not isinstance(review, dict)
+            or set(review) != {"version", "prompt"}
+            or review["version"] != "podcast-script-review/v2"
+            or not isinstance(review["prompt"], str)
+            or not review["prompt"].strip()
+        ):
+            raise ValueError
         semantic = lock["semantic_service"]
         material = lock["material_semantics"]
         if not isinstance(material, dict):
@@ -549,13 +488,7 @@ def runtime_binding_is_valid(value: Any) -> bool:
         service = value["semantic_service"]
         if not isinstance(service, dict):
             return False
-        luna = (
-            value["model_id"] == "gpt-5.6-luna"
-            and value["model_revision"] == "codex-exec:luna-test/v1"
-        )
-        if service.get("max_model_len") not in (
-            (32768, 65536, 272000) if luna else (32768, 65536)
-        ):
+        if service.get("max_model_len") not in (32768, 65536):
             return False
         return all(
             isinstance(value[k], str) and value[k].strip()
@@ -563,19 +496,14 @@ def runtime_binding_is_valid(value: Any) -> bool:
         ) and service == {
             "base_url": "http://127.0.0.1:18000",
             "max_model_len": service["max_model_len"],
-            "server": (
-                {"package": "codex-exec", "version": "luna-test/v1", "python": "3.12"}
-                if value["model_revision"] == "codex-exec:luna-test/v1"
-                and value["model_id"] == "gpt-5.6-luna"
-                else {
-                    "package": "vllm",
-                    "version": "0.28.0",
-                    "python": "3.12",
-                    "torch": "2.13.0+cu130",
-                    "cuda": "13.0",
-                    "transformers": "5.15.1",
-                }
-            ),
+            "server": {
+                "package": "vllm",
+                "version": "0.28.0",
+                "python": "3.12",
+                "torch": "2.13.0+cu130",
+                "cuda": "13.0",
+                "transformers": "5.15.1",
+            },
         }
     except (KeyError, TypeError, ValueError):
         return False
@@ -603,21 +531,6 @@ def lock_matches_binding(lock, binding):
         return False
 
 
-# 僅放行本次已核准的 v1 → 獨立子圖升級；保留原工作 lock/hash，不能反向降級或換提示。
-_LEGACY_SEMANTICS_HASH = (
-    "31a72c95ff107def312071c697d2af5fb31c96f411f3b12bae4de0af766458d1"
-)
-_INDEPENDENT_SEMANTICS_HASH = (
-    "e2b29d956a9f1a4b15f10840caea915fcf4aae96636d66b277fdfd4aa117fc5a"
-)
-
-
-def _semantics_policy_hash(value):
-    return canonical_sha256(
-        {k: v for k, v in value.items() if k not in ("max_tokens", "max_concurrency")}
-    )
-
-
 def same_material_runtime(first_lock, first_binding, second_lock, second_binding):
     if not lock_matches_binding(first_lock, first_binding) or not lock_matches_binding(
         second_lock, second_binding
@@ -636,20 +549,11 @@ def same_material_runtime(first_lock, first_binding, second_lock, second_binding
         second_lock["semantic_service"],
     )
     if first_service != second_service:
-        # 保留舊 272K 快照與已驗證批次的比較語意；舊協定的新請求由語意入口拒絕。
-        # 其餘同模型、同 provider 僅擴大容量時可接續，舊 hash 保持原值。
+        # 同模型、同 provider 擴大容量時可接續，舊 hash 保持原值。
         if not (
             first_service.get("api_protocol") == second_service.get("api_protocol")
-            and first_service.get("api_protocol")
-            in {"codex-exec-luna/v1", "openai-chat-completions/v1"}
-            and (
-                first_service["max_model_len"] <= second_service["max_model_len"]
-                or (
-                    first_service["api_protocol"] == "codex-exec-luna/v1"
-                    and first_service["max_model_len"] == 272000
-                    and second_service["max_model_len"] == 65536
-                )
-            )
+            == "openai-chat-completions/v1"
+            and first_service["max_model_len"] <= second_service["max_model_len"]
             and {k: v for k, v in first_service.items() if k != "max_model_len"}
             == {k: v for k, v in second_service.items() if k != "max_model_len"}
         ):
@@ -657,8 +561,6 @@ def same_material_runtime(first_lock, first_binding, second_lock, second_binding
     # 額度調整不作廢已驗證的批次；各工作仍保留原始 lock 與 hash。
     for task in ("material_semantics", "material_review"):
         first, second = first_lock.get(task), second_lock.get(task)
-        if first is None and second is None:
-            continue
         if not isinstance(first, dict) or not isinstance(second, dict):
             return False
         ignored = (
@@ -669,10 +571,5 @@ def same_material_runtime(first_lock, first_binding, second_lock, second_binding
         if {k: v for k, v in first.items() if k not in ignored} != {
             k: v for k, v in second.items() if k not in ignored
         }:
-            if not (
-                task == "material_semantics"
-                and _semantics_policy_hash(first) == _LEGACY_SEMANTICS_HASH
-                and _semantics_policy_hash(second) == _INDEPENDENT_SEMANTICS_HASH
-            ):
-                return False
+            return False
     return True

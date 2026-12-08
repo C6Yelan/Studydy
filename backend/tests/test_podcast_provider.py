@@ -404,18 +404,15 @@ def test_review_contract_must_match_the_runtime_lock_before_any_model_call(monke
     assert str(error.value)=='PODCAST_REVIEW_CONTRACT_INVALID' and calls==[]
 
 
-def test_review_contract_is_added_without_invalidating_old_runtime_snapshots():
+def test_review_contract_validates_current_lock():
     from runtime import podcast_review
     from runtime.local_ai_config import configured_lock
     from runtime.material_runtime import validate_runtime_lock, MaterialAnalysisError
-    from content_identity import canonical_sha256
     current=configured_lock()
     assert current['podcast_script_review']=={'version':'podcast-script-review/v2','prompt':podcast_review.PROMPT}
-    old=deepcopy(current);old.pop('podcast_script_review');old_hash=canonical_sha256(old)
-    assert validate_runtime_lock(old)==old and canonical_sha256(old)==old_hash
     assert validate_runtime_lock(current)==current
-    for broken in ({'version':'podcast-script-review/v0','prompt':'x'},{'version':'podcast-script-review/v1','prompt':' '},
-                   {'version':'podcast-script-review/v1','prompt':'x','extra':1}):
+    for broken in ({'version':'podcast-script-review/v0','prompt':'x'},{'version':'podcast-script-review/v2','prompt':' '},
+                   {'version':'podcast-script-review/v2','prompt':'x','extra':1}):
         with pytest.raises(MaterialAnalysisError):validate_runtime_lock({**current,'podcast_script_review':broken})
 
 

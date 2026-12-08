@@ -35,8 +35,6 @@ MIN_OUTPUT_TOKENS = {
     "assessment_check": 16384,
     "concept_card": 4096,
 }
-# 候選目錄最多占 8K tokens；原始來源與最低輸出空間仍各自檢查。
-MAX_MATERIAL_CATALOG_TOKENS = 8192
 # 截斷多半是模型在字串內重複到上限；重試一次並縮小該次輸出上限，讓重複較早停止。
 TRUNCATION_RETRY_MAX_TOKENS = 8192
 # 模型服務暫時中斷（連線失敗或 5xx）時原地等待，總時長有上限，不讓整份工作立即失敗。
@@ -587,44 +585,13 @@ def material_request_fits(
     """以模型服務 tokenizer 計算分批容量；不截斷單一來源區塊。"""
 
     task = runtime_lock["material_semantics"]
-    if task["bundle_policy"] == "independent-evidence-blocks/v1":
-        from knowledge_map.independent_blocks import request_view
+    from knowledge_map.independent_blocks import request_view
 
-        request = request_view(request)
-        fixed = {**request, "sections": [], "source_pages": []}
-        if cancellation_check:
-            cancellation_check()
-        service = _service(runtime_lock)
-        try:
-            count = _token_count(
-                client,
-                service,
-                _messages(task["prompt"], request),
-                task["generation"]["chat_template_kwargs"],
-                cancellation_check,
-            )
-            base_count = _token_count(
-                client,
-                service,
-                _messages(task["prompt"], fixed),
-                task["generation"]["chat_template_kwargs"],
-                cancellation_check,
-            )
-        except httpx.TimeoutException:
-            raise SemanticServiceError("SEMANTIC_SERVICE_TIMEOUT") from None
-        except (httpx.HTTPError, UnicodeError, ValueError):
-            raise SemanticServiceError("SEMANTIC_SERVICE_UNAVAILABLE") from None
-        context_limit = service["max_model_len"]
-        single = sum(len(section["evidence"]) for section in request["sections"]) == 1
-        # 不截斷單一 Evidence；保留完整輸出預算及包裝餘裕。
-        reserve = min(
-            task["max_tokens"], context_limit - MIN_OUTPUT_TOKENS["material_semantics"]
-        )
-        return (
-            single or count - base_count <= task["max_new_input_tokens"]
-        ) and count + reserve + 4096 <= context_limit
+    request = request_view(request)
+    fixed = {**request, "sections": [], "source_pages": []}
+    if cancellation_check:
+        cancellation_check()
     service = _service(runtime_lock)
-    task = runtime_lock["material_semantics"]
     try:
         count = _token_count(
             client,
@@ -633,35 +600,26 @@ def material_request_fits(
             task["generation"]["chat_template_kwargs"],
             cancellation_check,
         )
-        try:
-            _output_budget(
-                "material_semantics",
-                task["max_tokens"],
-                count,
-                service["max_model_len"],
-            )
-        except SemanticServiceError:
-            return False
-        new_count = count
-        if request.get("existing_concepts"):
-            fresh_request = {**request, "existing_concepts": []}
-            new_count = _token_count(
-                client,
-                service,
-                _messages(task["prompt"], fresh_request),
-                task["generation"]["chat_template_kwargs"],
-                cancellation_check,
-            )
-            if count - new_count > MAX_MATERIAL_CATALOG_TOKENS:
-                return False
-        # 原始 block 不截斷；單一區塊仍必須符合總容量與目錄預算。
-        if sum(len(section["evidence"]) for section in request["sections"]) == 1:
-            return True
-    except httpx.TimeoutException as error:
-        raise SemanticServiceError("SEMANTIC_SERVICE_TIMEOUT") from error
-    except (httpx.HTTPError, UnicodeError, ValueError) as error:
-        raise SemanticServiceError("SEMANTIC_SERVICE_UNAVAILABLE") from error
-    return new_count <= task["max_new_input_tokens"]
+        base_count = _token_count(
+            client,
+            service,
+            _messages(task["prompt"], fixed),
+            task["generation"]["chat_template_kwargs"],
+            cancellation_check,
+        )
+    except httpx.TimeoutException:
+        raise SemanticServiceError("SEMANTIC_SERVICE_TIMEOUT") from None
+    except (httpx.HTTPError, UnicodeError, ValueError):
+        raise SemanticServiceError("SEMANTIC_SERVICE_UNAVAILABLE") from None
+    context_limit = service["max_model_len"]
+    single = sum(len(section["evidence"]) for section in request["sections"]) == 1
+    # 不截斷單一 Evidence；保留完整輸出預算及包裝餘裕。
+    reserve = min(
+        task["max_tokens"], context_limit - MIN_OUTPUT_TOKENS["material_semantics"]
+    )
+    return (
+        single or count - base_count <= task["max_new_input_tokens"]
+    ) and count + reserve + 4096 <= context_limit
 
 
 def generate(prompt, schema, *, request=None, cancellation_check=None, cancelled=None):

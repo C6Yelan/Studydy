@@ -106,7 +106,7 @@ def test_quantity_guard_allows_repetition_removal_spacing_and_reordered_independ
     assert preserves_literals('速率為 10 MB/s，質量為5kg。', sources)
 
 
-def test_persisted_legacy_claims_remain_readable_but_new_projection_rejects_numeric_loss():
+def test_persisted_projection_rejects_numeric_loss():
     from copy import deepcopy
     from test_material_consolidation import document
     from knowledge_map.structure_rules import _id, _revision
@@ -115,10 +115,10 @@ def test_persisted_legacy_claims_remain_readable_but_new_projection_rejects_nume
     original = document(['值為 1 或 10。'], ['數值'])
     assert original['concepts'][0]['claims'][0]['projection'] == 'localized_meaning_v2'
     assert validate_knowledge_structure(original)
-    legacy = deepcopy(original)
-    concept = legacy['concepts'][0]
+    changed = deepcopy(original)
+    concept = changed['concepts'][0]
     claim = concept['claims'][0]
-    claim.update(text='值為 10。', projection='localized_meaning')
+    claim['text'] = '值為 10。'
 
     def rebind():
         previous = concept['concept_id']
@@ -127,15 +127,11 @@ def test_persisted_legacy_claims_remain_readable_but_new_projection_rejects_nume
             'label': concept['label'], 'aliases': concept['aliases'],
             'claim_ids': [claim['claim_id']], 'evidence_refs': concept['evidence_refs'],
         })
-        for section in legacy['document_tree']['sections']:
+        for section in changed['document_tree']['sections']:
             section['concept_ids'] = [concept['concept_id'] if key == previous else key for key in section['concept_ids']]
-        legacy['initial_learning_path'][0]['concept_id'] = concept['concept_id']
-        legacy['revision'] = _revision(legacy)
+        changed['initial_learning_path'][0]['concept_id'] = concept['concept_id']
+        changed['revision'] = _revision(changed)
 
     rebind()
-    before = deepcopy(legacy)
-    assert validate_knowledge_structure(legacy) and legacy == before
-    claim['projection'] = 'localized_meaning_v2'
-    rebind()
-    assert not validate_knowledge_structure(legacy)
-    assert original['evidence'] == legacy['evidence']
+    assert not validate_knowledge_structure(changed)
+    assert original['evidence'] == changed['evidence']

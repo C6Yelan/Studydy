@@ -114,7 +114,6 @@ def publish_knowledge_structure(
                     and document.get("source_set_sha256") is not None
                     and document.get("source_set_sha256")
                     == base.get("source_set_sha256")
-                    and "material_review" in locked_run.runtime_lock_document
                 )
                 if not review_only and not full_reanalysis and not any(
                     added_evidence.intersection(claim["evidence_refs"])

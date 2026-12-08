@@ -24,12 +24,7 @@ MAX_CONCEPT_NAME_LENGTH = 256
 MAX_RELATION_REASON_LENGTH = 1024
 MAX_CLAIM_TEXT_LENGTH = 4096
 _KEY = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,63}")
-_TECHNICAL = re.compile(
-    r"\\(?:[0abfnrtv\\'\"?]|x[0-9A-Fa-f]+|u[0-9A-Fa-f]{4}|U[0-9A-Fa-f]{8})"
-    r"|'[^'\n]{0,80}'|\"[^\"\n]{0,80}\"|(?:==|!=|<=|>=|->|::|&&|\|\||<<|>>)"
-    r"|[+\-*/%<>&|!~]"
-    r"|(?<!\w)[+-]?(?:\d+(?:\.\d+)?|\.\d+)(?:\s?(?:%|[A-Za-zµμ°][A-Za-z0-9µμ°/^.-]{0,15}))?"
-)
+# 括號、指數、指派等符號是程式或公式的線索，頁眉頁尾辨識會用到。
 _CODE_OR_FORMULA = re.compile(r"[;{}]|\[[^\]]*\]|\([^\n()]*\)|\^|(?<![<>=!])=(?!=)")
 _GENERIC_REASONS = {
     "有關",

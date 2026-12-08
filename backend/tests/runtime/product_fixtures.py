@@ -107,12 +107,8 @@ def seed_run(owner, material, key, settings, *, dsn):
         [source["normalization_id"] for source in normalization.read_sources(owner, material, dsn=dsn)["sources"]]
         if base_revision is None else []
     )
-    config = deepcopy(settings)
-    if base_revision is not None:
-        lock_path = Path(__file__).parents[3] / "local_ai/runtime-lock.json"
-        config["runtime_lock"]["material_review"] = json.loads(lock_path.read_text())["material_review"]
     return create_revision(
-        owner, material, normalization_ids, key, config, base_revision=base_revision, dsn=dsn,
+        owner, material, normalization_ids, key, settings, base_revision=base_revision, dsn=dsn,
     )
 
 
@@ -209,8 +205,6 @@ def publish_fixture_structure(owner, material, run, document, *, dsn):
 def _settings(tmp_path: Path) -> dict:
     root = tmp_path / "installed"
     lock = json.loads((Path(__file__).parents[3] / "local_ai/runtime-lock.json").read_text())
-    # 此 fixture 驗證已保存分析／作答；獨立檢核由 test_material_review_flow 啟用測試。
-    lock.pop('material_review', None)
     return {
         "private_runtime_root": str(root / "runtime"),
         "runtime_lock": lock,

@@ -42,9 +42,10 @@ class Archive:
     def load_checkpoint(self): return deepcopy(self.original)
     def save_checkpoint(self, data): self.saved = deepcopy(data)
     def save_ocr_recovery(self, data): self.recoveries.append(deepcopy(data))
-    def reuse_review_response(self, request): return None
-    def prepare_call(self, *args): pass
-    def save_response(self, *args): pass
+    def load_block_response(self, *args): return None
+    def prepare_block_call(self, *args): pass
+    def save_block_response(self, *args): pass
+    def complete_block(self, *args): pass
 
 
 @pytest.mark.parametrize('outcome', ['recovered', 'still_oversized', 'write_failure'])
@@ -56,7 +57,7 @@ def test_pipeline_recovers_only_unused_block_and_keeps_completed_batches(tmp_pat
     class OCR:
         def request(self, request, timeout, **kwargs):
             calls.append(request)
-            text = 'Recovered table content.' if outcome != 'still_oversized' else saved['context']['evidence'][1]['exact_text']
+            text = '復原的表格資料。' if outcome != 'still_oversized' else saved['context']['evidence'][1]['exact_text']
             return {'schema': 'local-ocr-response/v1', 'request_id': request['request_id'],
                     'blocks': [{'type': 'table', 'bbox': [0, 0, 1000, 1000], 'text': text}]}
         def close(self): pass
@@ -67,7 +68,7 @@ def test_pipeline_recovers_only_unused_block_and_keeps_completed_batches(tmp_pat
     semantics = []
     def semantic(client, **kwargs):
         semantics.append(kwargs['request'])
-        return {'concepts': [{'k': 'continued', 'l': 'Continued', 'a': [], 'c': [{'m': None, 's': [1]}]}], 'relations': []}
+        return {'concepts': [{'l': '表格', 'a': [], 'c': [{'m': None, 's': [1]}]}], 'relations': []}
     if outcome == 'write_failure':
         def fail(data): raise RuntimeError('Synthetic recovery write failure')
         archive.save_ocr_recovery = fail

@@ -33,14 +33,19 @@ def pdf(text):
 @pytest.fixture
 def revisions(closed_loop, monkeypatch):
     learner, _, settings, _, dsn, _ = closed_loop
-    import json
-    from pathlib import Path
-    settings['runtime_lock']['material_semantics'] = json.loads((Path(__file__).parents[2]/'fixtures/legacy_material_semantics.json').read_text())
+    settings['runtime_lock']['material_semantics']['max_concurrency'] = 1
     from pdf_evidence import material_pipeline
     import runtime.material_processing as processing
     monkeypatch.setattr(processing, "runtime_preflight", lambda config: runtime_binding(config))
     monkeypatch.setattr(material_pipeline, "material_request_fits", lambda *_, **kwargs: True)
     actual = material_pipeline.analyze_material
+    from backend.tests.runtime.sources.test_material_review_flow import keep_response
+    from test_material_consolidation import keep_consolidation_response
+
+    monkeypatch.setattr('runtime.material_review.request_semantics',
+                        lambda _client, **kw: keep_response(kw['request']))
+    monkeypatch.setattr('runtime.material_consolidation.request_semantics',
+                        lambda _client, **kw: keep_consolidation_response(kw['request']))
     requests = []
 
     def semantic(_client, **kwargs):
@@ -53,15 +58,13 @@ def revisions(closed_loop, monkeypatch):
         result = {
             "concepts": [
                 {
-                    "k": f"new_{row[0]}", "l": f"Concept {row[0]}", "a": [],
-                    "c": [{"m": None, "s": [row[0]]}],
+                    "l": "教材概念", "a": [],
+                    "c": [{"m": f"教材說明了 {row[3].split()[1]} 的用法。", "s": [row[0]]}],
                 }
                 for row in rows
             ],
             "relations": [],
         }
-        if "update_policy" in request:
-            result["review_required"] = False
         return result
 
     def analyze(*args, **kwargs):
@@ -115,7 +118,7 @@ def test_append_uses_only_new_semantics_preserves_history_and_replays_after_prom
     newest=read_knowledge_structure(learner.learner_id,material,run_id=result.run_id,dsn=dsn).document
     assert newest['schema']=='knowledge-structure/v1' and 'source_sha256' not in newest
     assert newest['page_count']==2 and len(newest['input_binding']['manifest']['items'])==2
-    assert 'existing_concepts' in requests[-1]  # 無相關舊概念時可為空；來源綁定仍須保留。
+    assert 'existing_concepts' not in requests[-1]  # 獨立分析只送本批來源。
     assert {row[1] for section in requests[-1]['sections'] for row in section['evidence']}=={2}
     assert read_knowledge_structure(learner.learner_id,material,revision=old['revision'],dsn=dsn).document==snapshot
     assert start([second],'append',old['revision']).run_id==run.run_id
@@ -263,7 +266,7 @@ def test_retry_after_completed_analysis_reuses_saved_results_without_model_or_oc
     directory=_material_directory(learner.learner_id,material)/run.run_id.hex
     saved=json.loads((directory/'checkpoint.json').read_bytes())['data']
     assert saved['cursor']==len(saved['context']['evidence'])
-    assert (directory/'call-000001/decoded.json').is_file() and (directory/'failure.json').is_file()
+    assert len(list(directory.glob('blocks/*/complete.json'))) == 1 and (directory/'failure.json').is_file()
     calls_before=len(requests)
     def no_extraction(*_args,**_kwargs):raise AssertionError('Completed Evidence must be reused')
     monkeypatch.setattr(material_pipeline,'_page_evidence',no_extraction)
@@ -277,7 +280,7 @@ def test_retry_after_completed_analysis_reuses_saved_results_without_model_or_oc
     assert json.loads((completed/'completion.json').read_bytes())['reused_from_run']==str(run.run_id)
     assert not (completed/'checkpoint.json').exists()
     assert not (directory/'checkpoint.json').exists(),'已被成功接續的 checkpoint 不再需要保留'
-    assert (directory/'call-000001/decoded.json').is_file() and (directory/'failure.json').is_file()
+    assert len(list(directory.glob('blocks/*/complete.json'))) == 1 and (directory/'failure.json').is_file()
 
 
 def test_checkpoint_write_failure_stops_before_model_and_corrupt_checkpoint_never_restarts_silently(revisions,monkeypatch):
@@ -318,7 +321,7 @@ def test_retry_without_usable_added_claims_reuses_evidence_but_retries_semantics
     start([second],'no-added-claims',old['revision'])
     with monkeypatch.context() as patch:
         patch.setattr(processing,'analyze_material',lambda *args,**kwargs:material_pipeline.analyze_material(*args,**kwargs,
-            semantic_call=lambda *_a,**_kw:{'concepts':[],'relations':[],'review_required':False}))
+            semantic_call=lambda *_a,**_kw:{'concepts':[],'relations':[]}))
         assert execute().error_code=='NO_USABLE_ADDED_CONTENT'
     before=len(requests)
     monkeypatch.setattr(material_pipeline,'_page_evidence',lambda *_a,**_kw:(_ for _ in ()).throw(AssertionError('Saved Evidence must be reused')))
@@ -389,8 +392,8 @@ def test_retry_continues_at_failed_block_then_cleans_checkpoints_and_keeps_call_
         assert len(rows)==1
         handle=rows[0][0];calls.append(handle)
         if fail_later and len(calls)>1:raise SemanticServiceError('SEMANTIC_SERVICE_UNAVAILABLE')
-        return {'concepts':[{'k':f'item_{handle}','l':f'Item {handle}','a':[],'c':[{'m':None,'s':[handle]}]}],
-                'relations':[],'review_required':False}
+        return {'concepts':[{'l':f'項目 {handle}','a':[],'c':[{'m':'教材說明了這個概念。','s':[handle]}]}],
+                'relations':[]}
     monkeypatch.setattr(processing,'analyze_material',lambda *args,**kwargs:material_pipeline.analyze_material(*args,**kwargs,semantic_call=semantic))
     start([source['normalization_id']],'mid-page-failure',old['revision'])
     # 暫時性失敗先自動接續一次，第二次失敗才停下。
@@ -410,14 +413,13 @@ def test_retry_continues_at_failed_block_then_cleans_checkpoints_and_keeps_call_
     directory=_material_directory(learner.learner_id,material)
     assert not (directory/failed.run_id.hex/'checkpoint.json').exists()
     assert not (directory/result.run_id.hex/'checkpoint.json').exists()
-    assert (directory/failed.run_id.hex/'call-000001/decoded.json').is_file()
+    assert len(list((directory/failed.run_id.hex).glob('blocks/*/complete.json'))) == 1
     # 只在使用者明確刪除整份教材時，連同該教材的分析保存資料清除。
     assert request_material_discard(learner.learner_id,material,dsn=dsn)=='removed'
     assert not directory.exists()
 
 
-@pytest.mark.parametrize('review_required',[False,True])
-def test_empty_update_never_replaces_head_even_with_a_review_flag(revisions,monkeypatch,review_required):
+def test_empty_update_never_replaces_head(revisions,monkeypatch):
     from pdf_evidence import material_pipeline
     import runtime.material_processing as processing
     learner,material,settings,dsn,add,start,execute,r1,old,_=revisions
@@ -425,8 +427,8 @@ def test_empty_update_never_replaces_head_even_with_a_review_flag(revisions,monk
     second=add('B.pdf','A new source requiring review.')
     run=start([second],'review',old['revision'])
     def semantics(*_args,**_kwargs):
-        return {'concepts':[{'k':'invalid','l':'Unsupported','a':[],'c':[{'m':None,'s':[999999]}]}],
-                'relations':[],'review_required':review_required}
+        return {'concepts':[{'l':'缺少支持','a':[],'c':[{'m':None,'s':[999999]}]}],
+                'relations':[]}
     monkeypatch.setattr(processing,'analyze_material',lambda *args,**kw:material_pipeline.analyze_material(*args,**kw,semantic_call=semantics))
     result=execute()
     assert result.status=='failed'
@@ -438,69 +440,6 @@ def test_empty_update_never_replaces_head_even_with_a_review_flag(revisions,monk
     assert read_knowledge_structure(learner.learner_id,material,revision=old['revision'],dsn=dsn).document==old
 
 
-def test_model_review_flag_is_advisory_and_keeps_old_claims_and_learning(revisions,monkeypatch):
-    from pdf_evidence import material_pipeline
-    import runtime.material_processing as processing
-    from product_fixtures import read_study_session
-    learner,material,settings,dsn,add,start,execute,_,old,_=revisions
-    study=create_study_session(learner,material,old['revision'],'before-review-notice',dsn=dsn)
-    second=add('B.pdf','A queue removes the first inserted element first.')
-    def semantic(_client,**kwargs):
-        handle=kwargs['request']['sections'][0]['evidence'][0][0]
-        return {'concepts':[{'k':'queue','l':'Queue','a':[],'c':[{'m':None,'s':[handle]}]}],
-                'relations':[],'review_required':True}
-    monkeypatch.setattr(processing,'analyze_material',lambda *args,**kwargs:material_pipeline.analyze_material(*args,**kwargs,semantic_call=semantic))
-    start([second],'review-advisory',old['revision'])
-    result=execute()
-    assert result.status=='partial' and result.error_code is None
-    document=read_knowledge_structure(learner.learner_id,material,run_id=result.run_id,dsn=dsn).document
-    assert document['source_review_required'] is True
-    assert document['status']['quality']=='needs_review'
-    assert document['status']['reason_codes']==['SOURCE_REVIEW_SUGGESTED']
-    assert len(document['concepts'])==2
-    with database_session(dsn) as session:assert session.get(Material,material).head_revision==document['revision']
-    assert read_knowledge_structure(learner.learner_id,material,revision=old['revision'],dsn=dsn).document==old
-    assert read_study_session(learner,study.study_session_id,dsn=dsn)==study
-
-
-def test_retry_reuses_previously_blocked_review_response_before_requesting_remaining_batches(revisions,monkeypatch):
-    from pdf_evidence import material_pipeline
-    from runtime.storage.analysis_archive import AnalysisArchive
-    import runtime.material_processing as processing
-    learner,material,settings,dsn,_,start,execute,_,old,_=revisions
-    with pymupdf.open() as document:
-        document.new_page().insert_text((72,72),'A queue removes the first inserted element first.')
-        document.new_page().insert_text((72,72),'A binary tree has left and right child nodes.')
-        document.new_page().insert_text((72,72),'A graph contains vertices connected by edges.')
-        source_id=upload_source(learner.learner_id,material,document.tobytes(),'B.pdf','application/pdf','review-replay-source',dsn=dsn)
-    assert normalize_next(dsn=dsn)
-    source=next(item for item in read_sources(learner.learner_id,material,dsn=dsn)["sources"] if item['source_id']==source_id)
-    monkeypatch.setattr(material_pipeline,'material_request_fits',lambda _client,_lock,request,**kwargs:sum(len(section['evidence']) for section in request['sections'])<=1)
-    calls=[]
-    def semantic(_client,**kwargs):
-        handle=kwargs['request']['sections'][0]['evidence'][0][0];calls.append(handle)
-        return {'concepts':[{'k':f'new_{handle}','l':f'Concept {handle}','a':[],'c':[{'m':None,'s':[handle]}]}],
-                'relations':[],'review_required':len(calls)==2}
-    monkeypatch.setattr(processing,'analyze_material',lambda *args,**kwargs:material_pipeline.analyze_material(*args,**kwargs,semantic_call=semantic))
-    original_save=AnalysisArchive.save_response
-    def old_veto(archive,index,request,response):
-        original_save(archive,index,request,response)
-        if response['review_required']:raise material_pipeline.MaterialAnalysisError('SOURCE_UPDATE_NEEDS_REVIEW')
-    original=start([source['normalization_id']],'previous-review-veto',old['revision'])
-    with monkeypatch.context() as patch:
-        patch.setattr(AnalysisArchive,'save_response',old_veto)
-        assert execute().error_code=='SOURCE_UPDATE_NEEDS_REVIEW'
-    assert len(calls)==2
-    completed_handles=list(calls)
-    start([source['normalization_id']],'resume-review-veto',old['revision'])
-    result=execute()
-    assert result.status=='partial' and result.error_code is None
-    assert len(calls)==3 and all(calls.count(handle)==1 for handle in completed_handles)
-    document=read_knowledge_structure(learner.learner_id,material,run_id=result.run_id,dsn=dsn).document
-    assert len(document['concepts'])==4 and document['metrics']['semantic_calls']==3
-    assert document['source_review_required'] is True
-
-
 def test_quality_notices_promote_new_content_and_do_not_block_the_next_append(revisions,monkeypatch):
     from pdf_evidence import material_pipeline
     import runtime.material_processing as processing
@@ -510,21 +449,24 @@ def test_quality_notices_promote_new_content_and_do_not_block_the_next_append(re
     second=add('B.pdf','The queue capacity is 42 elements.')
     start([second],'append-with-notices',old['revision'])
     def semantics(_client,**kwargs):
-        handle=kwargs['request']['sections'][0]['evidence'][0][0]
-        return {'concepts':[{'k':'queue','l':'Queue','a':[],'c':[
-                    {'m':'The queue capacity is 999 elements.','s':[handle]},
+        request = kwargs['request']
+        if 'localization' in request:
+            return {key: '佇列容量為' + ''.join(item['literals']) + '。'
+                    for key, item in request['localization'].items()}
+        handle=request['sections'][0]['evidence'][0][0]
+        return {'concepts':[{'l':'佇列','a':[],'c':[
+                    {'m':'佇列容量為 42 個元素。','s':[handle]},
                     {'m':None,'s':[999999]},
                 ]}],
-                'relations':[{'s':'queue','t':'missing','k':'prerequisite','r':'Unsupported edge','e':[handle],'c':1}],
-                'review_required':False}
+                'relations':[{'s':0,'t':1,'k':'prerequisite','r':'缺少端點','e':[handle],'c':1}]}
     monkeypatch.setattr(processing,'analyze_material',lambda *args,**kw:material_pipeline.analyze_material(*args,**kw,semantic_call=semantics))
     result=execute()
     assert result.status=='partial',result.error_code
     second_doc=read_knowledge_structure(learner.learner_id,material,run_id=result.run_id,dsn=dsn).document
     assert second_doc['status']['quality']=='needs_review'
-    assert set(second_doc['status']['reason_codes'])=={'LITERALS_RESTORED_FROM_SOURCE','CLAIMS_REJECTED','RELATIONS_REJECTED'}
+    assert set(second_doc['status']['reason_codes'])=={'CLAIMS_REJECTED','RELATIONS_REJECTED'}
     assert len(second_doc['concepts'])==2
-    assert next(c for c in second_doc['concepts'] if c['label']=='Queue')['claims'][0]['text']=='The queue capacity is 42 elements.'
+    assert '42' in next(c for c in second_doc['concepts'] if c['label']=='佇列')['claims'][0]['text']
     with database_session(dsn) as session:assert session.get(Material,material).head_revision==second_doc['revision']
 
     # 第二次回應沒有新增品質問題；舊提示仍保留，但不得卡住再次追加。

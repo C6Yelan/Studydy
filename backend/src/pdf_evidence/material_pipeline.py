@@ -21,16 +21,10 @@ import pymupdf
 
 from knowledge_map.structure import (
     SemanticState,
-    apply_semantic_response,
     build_document_context,
     build_structure_draft,
-    build_semantic_bundles,
-    semantic_request,
-    semantic_response_schema,
 )
-from runtime import model_calls
 from runtime.semantic_service import (
-    SemanticServiceError,
     material_request_fits,
     request_semantics,
     semantic_client,
@@ -342,17 +336,14 @@ def analyze_material(
                 context["learning_scopes"] = deepcopy(
                     input_binding["bundle"]["learning_scopes"]
                 )
-            if lock["material_semantics"].get("spoken_policy") == "source-excerpts/v1":
-                context["spoken_sources"] = {
-                    item["source_id"]: deepcopy(item["transcript"])
-                    for item in input_binding["manifest"]["items"]
-                    if "transcript" in item
-                }
+            context["spoken_sources"] = {
+                item["source_id"]: deepcopy(item["transcript"])
+                for item in input_binding["manifest"]["items"]
+                if "transcript" in item
+            }
         except ValueError as error:
             raise MaterialAnalysisError("DOCUMENT_EVIDENCE_INVALID") from error
         state = _initial_semantic_state(base_structure, context, input_binding)
-        if base_structure is not None:
-            context["incremental"] = True
         cursor = semantic_calls = previous_semantic_ms = 0
     if restored is not None and restored.get("restart_semantics"):
         state = _initial_semantic_state(base_structure, context, input_binding)
@@ -368,10 +359,6 @@ def analyze_material(
         restored.get("recovered_ocr_blocks", []) if restored else []
     )
     complete = bool(restored and restored.get("complete"))
-    evidence_indices = {
-        item["evidence_id"]: index for index, item in enumerate(context["evidence"])
-    }
-
     parallel_progress = {
         "cursor": cursor,
         "semantic_calls": semantic_calls,
@@ -431,11 +418,7 @@ def analyze_material(
     owned_client = client is None and not complete
     http = semantic_client() if owned_client else client
     try:
-        if (
-            lock["material_semantics"]["bundle_policy"]
-            == "independent-evidence-blocks/v1"
-            and not complete
-        ):
+        if not complete:
             from .semantic_blocks import analyze_blocks
 
             def checkpoint_blocks():
@@ -498,153 +481,9 @@ def analyze_material(
                     # 先前並行請求已收完，且此區塊尚未使用，才可變更後續 Evidence handles。
                     recover_evidence(evidence, remaining)
                     save_checkpoint()
-        elif not complete:
-            bundles = iter(
-                build_semantic_bundles(
-                    context,
-                    state=state,
-                    fits=lambda request: material_request_fits(
-                        http, lock, request, cancellation_check=check_wait
-                    ),
-                    minimum_page=base_structure["page_count"] + 1
-                    if base_structure
-                    else 1,
-                    minimum_evidence_index=cursor,
-                )
-            )
-            while True:
-                check_cancel()
-                try:
-                    bundle = next(bundles)
-                except StopIteration:
-                    complete = True
-                    break
-                except ValueError as error:
-                    # 分批器也可能在呼叫模型前拒絕輸入，保留可公開的原因碼。
-                    remaining = next(
-                        (
-                            index
-                            for index in range(cursor, len(context["evidence"]))
-                            if context["evidence"][index]["evidence_id"]
-                            not in context.get("non_content_evidence_ids", [])
-                        ),
-                        None,
-                    )
-                    evidence = (
-                        context["evidence"][remaining]
-                        if remaining is not None
-                        else None
-                    )
-                    if (
-                        str(error) == "SEMANTIC_INPUT_TOO_LARGE"
-                        and analysis_archive is not None
-                        and evidence is not None
-                        and evidence["source"] == "unlimited_ocr"
-                        and evidence["kind"] != "heading"
-                        and evidence["source_locator"]["block_id"]
-                        not in recovered_ocr_blocks
-                    ):
-                        recover_evidence(evidence, remaining)
-                        evidence_indices = {
-                            item["evidence_id"]: i
-                            for i, item in enumerate(context["evidence"])
-                        }
-                        save_checkpoint()
-                        bundles = iter(
-                            build_semantic_bundles(
-                                context,
-                                state=state,
-                                fits=lambda request: material_request_fits(
-                                    http, lock, request, cancellation_check=check_wait
-                                ),
-                                minimum_evidence_index=cursor,
-                            )
-                        )
-                        continue
-                    raise MaterialAnalysisError(_reason(error)) from None
-                request_document = semantic_request(context, bundle, state)
-                last_error: Exception | None = None
-                for _attempt in range(lock["material_semantics"]["retry_attempts"]):
-                    check_cancel()
-                    candidate_state = deepcopy(state)
-                    try:
-                        response = (
-                            analysis_archive.reuse_review_response(request_document)
-                            if analysis_archive is not None
-                            else None
-                        )
-                        if response is None:
-                            semantic_calls += 1
-                            if analysis_archive is not None:
-                                analysis_archive.prepare_call(
-                                    semantic_calls, request_document
-                                )
-                            response = semantic_call(
-                                http,
-                                runtime_lock=lock,
-                                task="material_semantics",
-                                tags=model_calls.tags(feature="material_analysis", stage="analysis"),
-                                cancellation_check=check_wait,
-                                request=request_document,
-                                response_schema=semantic_response_schema(
-                                    [
-                                        row[0]
-                                        for section in request_document["sections"]
-                                        for row in section["evidence"]
-                                    ],
-                                    incremental=base_structure is not None,
-                                ),
-                            )
-                        if analysis_archive is not None:
-                            analysis_archive.save_response(
-                                semantic_calls, request_document, response
-                            )
-                        if base_structure is not None:
-                            if (
-                                not isinstance(response, dict)
-                                or type(response.get("review_required")) is not bool
-                            ):
-                                raise ValueError("SEMANTIC_OUTPUT_INVALID")
-                            candidate_state.source_review_required |= response[
-                                "review_required"
-                            ]
-                            response = {
-                                key: value
-                                for key, value in response.items()
-                                if key != "review_required"
-                            }
-                        apply_semantic_response(
-                            response,
-                            context=context,
-                            bundle=bundle,
-                            state=candidate_state,
-                        )
-                        state.concepts = candidate_state.concepts
-                        state.relations = candidate_state.relations
-                        state.rejected_claims = candidate_state.rejected_claims
-                        state.rejected_relations = candidate_state.rejected_relations
-                        state.literal_repairs = candidate_state.literal_repairs
-                        state.source_review_required = (
-                            candidate_state.source_review_required
-                        )
-                        last_error = None
-                        break
-                    except SemanticServiceError as error:
-                        last_error = error
-                    except ValueError as error:
-                        last_error = error
-                if last_error is not None:
-                    raise MaterialAnalysisError(_reason(last_error)) from None
-                cursor = evidence_indices[bundle["evidence"][-1]["evidence_id"]] + 1
-                save_checkpoint()
-                report("semantics", cursor, len(context["evidence"]))
     finally:
-        if (
-            lock["material_semantics"]["bundle_policy"]
-            == "independent-evidence-blocks/v1"
-        ):
-            cursor = parallel_progress["cursor"]
-            semantic_calls = parallel_progress["semantic_calls"]
+        cursor = parallel_progress["cursor"]
+        semantic_calls = parallel_progress["semantic_calls"]
         if owned_client:
             http.close()
         save_checkpoint()

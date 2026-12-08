@@ -8,9 +8,7 @@ import unicodedata
 
 LITERAL_PROJECTION = "localized_meaning_v2"
 EXCERPT_PROJECTION = "spoken_excerpt_meaning/v1"
-EXCERPT_REPAIR = "spoken_excerpt_literal_repair/v1"
-EXCERPT_PROJECTIONS = {EXCERPT_PROJECTION, EXCERPT_REPAIR}
-LITERAL_REPAIRS = {"source_literal_repair", EXCERPT_REPAIR}
+LITERAL_REPAIR = "source_literal_repair"
 
 _NUMBER = r"[+−-]?(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?(?:[eE][+−-]?\d+)?"
 _UNIT = (
@@ -193,7 +191,7 @@ def restore_literals(value, literals):
 
 
 def literal_differences(
-    meaning: str, sources: list[dict], *, legacy: bool = False
+    meaning: str, sources: list[dict]
 ) -> tuple[set[str], set[str]]:
     """驗證與模型補正共用缺漏／新增字面值，不讓診斷再次漏掉短數值。"""
     source_text = " ".join(source["exact_text"] for source in sources)
@@ -219,27 +217,26 @@ def literal_differences(
         literal for literal in meaning_literals
         if literal not in compact_source and literal not in calendar_numbers
     }
-    if not legacy:
-        # 數量以完整 token 比較；獨立的 1 不能由 10 或 -1 代替。
-        # 不比次數，允許同一事實去重；逐個來源取值，避免跨區塊拼成單位。
-        source_quantities = {
-            _compact(match[0])
-            for source in sources
-            for match in _QUANTITY.finditer(source["exact_text"])
-        }
-        meaning_quantities = {_compact(match[0]) for match in _QUANTITY.finditer(meaning)}
-        missing.update(source_quantities - meaning_quantities)
-        unexpected.update(meaning_quantities - source_quantities - calendar_numbers)
+    # 數量以完整 token 比較；獨立的 1 不能由 10 或 -1 代替。
+    # 不比次數，允許同一事實去重；逐個來源取值，避免跨區塊拼成單位。
+    source_quantities = {
+        _compact(match[0])
+        for source in sources
+        for match in _QUANTITY.finditer(source["exact_text"])
+    }
+    meaning_quantities = {_compact(match[0]) for match in _QUANTITY.finditer(meaning)}
+    missing.update(source_quantities - meaning_quantities)
+    unexpected.update(meaning_quantities - source_quantities - calendar_numbers)
     return missing, unexpected
 
 
-def preserves_literals(meaning: str, sources: list[dict], *, legacy: bool = False) -> bool:
+def preserves_literals(meaning: str, sources: list[dict]) -> bool:
     """共用於生成投影、審查修正及發布驗證，不以英文全文相等代替忠實度檢查。"""
     source_text = " ".join(source["exact_text"] for source in sources)
     normalized = " ".join(meaning.split())
     if normalized == " ".join(source_text.split()):
         return True
-    if any(literal_differences(meaning, sources, legacy=legacy)):
+    if any(literal_differences(meaning, sources)):
         return False
     for source in sources:
         text = source["exact_text"]

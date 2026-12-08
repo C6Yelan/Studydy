@@ -223,27 +223,19 @@ def test_invalid_response_exhausts_three_batches_with_one_correction_each(kind):
 
 
 
-def test_notes_contract_preserves_old_runtime_snapshots():
+def test_notes_contract_matches_current_lock():
     from runtime.local_ai_config import configured_lock
     from runtime.material_runtime import validate_runtime_lock
-    from content_identity import canonical_sha256
     current = configured_lock()
-    old = deepcopy(current)
-    old.pop("material_notes")
-    old_hash = canonical_sha256(old)
-    assert validate_runtime_lock(old) == old
-    assert canonical_sha256(old) == old_hash
     assert validate_runtime_lock(current) == current
     assert current["material_notes"]["prompt"] == nc.PROMPT
 
 
 
 @pytest.mark.parametrize("change", [
-    {"version": "material-notes/v10"},
-    {"version": "material-notes/v10", "summary_layout": "invalid"},
     {"version": "material-notes/v999"},
 ])
-def test_invalid_historical_notes_contract_is_rejected(change):
+def test_invalid_notes_contract_is_rejected(change):
     from runtime.local_ai_config import configured_lock
     from runtime.material_runtime import validate_runtime_lock
     from runtime.material_runtime import MaterialAnalysisError
@@ -251,23 +243,6 @@ def test_invalid_historical_notes_contract_is_rejected(change):
     lock["material_notes"].update(change)
     with pytest.raises(MaterialAnalysisError, match="RUNTIME_LOCK_INVALID"):
         validate_runtime_lock(lock)
-
-
-
-@pytest.mark.parametrize("version", ["material-notes/v10", "material-notes/v11", "material-notes/v12"])
-def test_notes_generation_rejects_historical_policy(monkeypatch, version):
-    lock = deepcopy(mn.configured_lock())
-    lock["material_notes"]["version"] = version
-    if version == "material-notes/v10":
-        lock["material_notes"]["summary_layout"] = "a4-12pt-18mm/v1"
-    if version == "material-notes/v12":
-        lock["material_notes"]["review_prompt"] = "歷史 v12 核對提示"
-    claim = {"lock": lock, "key": (None, None, None, "summary"), "token": "lease"}
-    saved = []
-    monkeypatch.setattr(mn, "_claim", lambda *args, **kwargs: claim)
-    monkeypatch.setattr(mn, "_save", lambda *args, **kwargs: saved.append(kwargs))
-    assert mn.step(call=lambda _: pytest.fail("歷史筆記契約不可呼叫模型"))
-    assert saved[0]["error"] == "NOTE_CONTRACT_INVALID"
 
 
 

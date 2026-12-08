@@ -305,8 +305,8 @@ def test_running_metadata_is_preserved_but_not_a_claim_source(tmp_path):
         ) for n in range(1, 4)]
     context = build_document_context(pages, page_count=3)
     state = SemanticState()
-    bundle = next(build_semantic_bundles(context, state=state, fits=lambda _: True))
-    request = semantic_request(context, bundle, state)
+    bundle = next(build_semantic_bundles(context, fits=lambda _: True))
+    request = semantic_request(context, bundle)
     rows = [row for section in request["sections"] for row in section["evidence"]]
     assert any("Publisher Copyright" in e["exact_text"] for e in context["evidence"])
     assert all("Publisher Copyright" not in row[3] for row in rows)

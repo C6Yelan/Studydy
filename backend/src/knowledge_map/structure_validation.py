@@ -10,7 +10,7 @@ from uuid import UUID
 
 from .semantic_projection import _unsupported_null_meaning
 from .claim_literals import (
-    LITERAL_PROJECTION, EXCERPT_PROJECTION, EXCERPT_PROJECTIONS, LITERAL_REPAIRS,
+    LITERAL_PROJECTION, EXCERPT_PROJECTION, LITERAL_REPAIR,
     preserves_literals, quoted_sources, transcript_evidence_ids,
 )
 from .structure_rules import (
@@ -22,9 +22,7 @@ from .structure_rules import (
     STRUCTURE_SCHEMA,
     RELATION_BASIS,
     RELATION_TYPES,
-    _CODE_OR_FORMULA,
     _GENERIC_REASONS,
-    _TECHNICAL,
     _id,
     _path,
     _revision,
@@ -304,7 +302,7 @@ def _validate_concepts(document):
                 return False
             sources = quoted_sources(
                 claim["source_spans"], evidence_by_id,
-                excerpts=claim["projection"] in EXCERPT_PROJECTIONS,
+                excerpts=claim["projection"] == EXCERPT_PROJECTION,
                 # 草稿尚未綁來源；完整區塊的來源類型在 finalize 時核對。
                 # 生成投影已按 context 檢查逐字稿，這裡不把 PDF 短標題誤當口語節錄。
                 excerpt_evidence_ids=excerpt_evidence_ids
@@ -321,32 +319,11 @@ def _validate_concepts(document):
             source_text = " ".join(span["quote"] for span in claim["source_spans"])
             if _unsupported_null_meaning(claim["text"], source_text):
                 return False
-            if claim["projection"] in LITERAL_REPAIRS:
+            if claim["projection"] == LITERAL_REPAIR:
                 if claim["text"] != source_text:
                     return False
-            # 已發布的原投影沿用當時規則；不重寫舊內容或雜湊。
-            elif claim["projection"] == "semantic_meaning":
-                if (
-                    any(
-                        literal not in source_text
-                        for literal in _TECHNICAL.findall(claim["text"])
-                    )
-                    or any(
-                        literal not in claim["text"]
-                        for literal in _TECHNICAL.findall(source_text)
-                    )
-                    or (
-                        _CODE_OR_FORMULA.search(source_text)
-                        and claim["text"] not in source_text
-                    )
-                ):
-                    return False
-            elif claim["projection"] in {"localized_meaning", LITERAL_PROJECTION, EXCERPT_PROJECTION}:
-                if not preserves_literals(
-                    claim["text"],
-                    sources,
-                    legacy=claim["projection"] == "localized_meaning",
-                ):
+            elif claim["projection"] in {LITERAL_PROJECTION, EXCERPT_PROJECTION}:
+                if not preserves_literals(claim["text"], sources):
                     return False
             else:
                 return False

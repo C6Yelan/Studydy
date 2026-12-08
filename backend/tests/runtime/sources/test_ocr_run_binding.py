@@ -33,7 +33,7 @@ def test_single_page_recovery_survives_publication_and_run_api(closed_loop, tmp_
             requests.append(request)
             return {
                 "schema": "local-ocr-response/v1", "request_id": request["request_id"],
-                "blocks": [{"type": "table", "bbox": [0, 0, 1000, 1000], "text": "Recovered table content."}],
+                "blocks": [{"type": "table", "bbox": [0, 0, 1000, 1000], "text": "復原的表格資料。"}],
             }
         def close(self): pass
         def abort(self): pass
@@ -45,7 +45,7 @@ def test_single_page_recovery_survives_publication_and_run_api(closed_loop, tmp_
         [_request(source)], binding, settings, run_id=str(run.run_id),
         client=Client(), analysis_archive=Archive(saved),
         semantic_call=lambda *args, **kwargs: {
-            "concepts": [{"k": "continued", "l": "Continued", "a": [], "c": [{"m": None, "s": [1]}]}],
+            "concepts": [{"l": "表格", "a": [], "c": [{"m": None, "s": [1]}]}],
             "relations": [],
         },
     )

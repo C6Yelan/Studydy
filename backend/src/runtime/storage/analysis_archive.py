@@ -91,8 +91,6 @@ class AnalysisArchive:
         self.reused_from = None
         self._loaded = False
         self._checkpoint = None
-        self._review_response_runs = []
-        self._replayed_responses = set()
         self.review_reuses = []
         self._evidence_candidates = None
         self._block_candidates = None
@@ -125,11 +123,6 @@ class AnalysisArchive:
                 )
         if self.run.auto_retry_count and (self.directory / "checkpoint.json").exists():
             candidates.insert(0, (self.run.run_id, self.run.auto_retry_reason, self.signature))
-        self._review_response_runs = [
-            (run_id, signature)
-            for run_id, error_code, signature in candidates
-            if error_code == "SOURCE_UPDATE_NEEDS_REVIEW"
-        ]
         for run_id, error_code, signature in candidates:
             path = self.directory.parent / run_id.hex / "checkpoint.json"
             if not path.exists():
@@ -147,45 +140,6 @@ class AnalysisArchive:
             except (OSError, ValueError, KeyError, TypeError):
                 raise AnalysisArchiveError("ANALYSIS_CHECKPOINT_INVALID") from None
         self._loaded = True
-        return None
-
-    def reuse_review_response(self, request):
-        """重用同一輸入中僅因複核旗標被拒絕的回應。"""
-        if self._checkpoint is None or self._checkpoint.get("restart_semantics"):
-            return None
-        for run_id, signature in self._review_response_runs:
-            for path in sorted(
-                (self.directory.parent / run_id.hex).glob("call-*/decoded.json"),
-                reverse=True,
-            ):
-                if path in self._replayed_responses:
-                    continue
-                try:
-                    data = _read_envelope(path, run_id, signature)["data"]
-                    # checkpoint 的 JSON 會排序字典 key；catalog 的陣列順序因此可能改變。
-                    # 概念以 k 識別，比對完整內容，但不把 catalog 排序誤當輸入改變。
-                    original_request = {
-                        **data["request"],
-                        "existing_concepts": sorted(
-                            data["request"].get("existing_concepts", []),
-                            key=lambda item: item["k"],
-                        ),
-                    }
-                    current_request = {
-                        **request,
-                        "existing_concepts": sorted(
-                            request.get("existing_concepts", []),
-                            key=lambda item: item["k"],
-                        ),
-                    }
-                    if (
-                        original_request == current_request
-                        and data["response"].get("review_required") is True
-                    ):
-                        self._replayed_responses.add(path)
-                        return data["response"]
-                except (OSError, ValueError, KeyError, TypeError):
-                    raise AnalysisArchiveError("ANALYSIS_CHECKPOINT_INVALID") from None
         return None
 
     def save_provider_failure(self, candidates):
@@ -396,15 +350,6 @@ class AnalysisArchive:
             name,
             count=1,
         )
-
-    def save_response(self, index, request, response):
-        self._write(
-            self._attempt_name(f"call-{index:06d}/decoded.json"),
-            {"request": request, "response": response},
-        )
-
-    def prepare_call(self, index, request):
-        self._write(self._attempt_name(f"call-{index:06d}/request.json"), request)
 
     def save_review(self, name, data):
         self._write(f"review/{self._attempt_name(name)}.json", data)

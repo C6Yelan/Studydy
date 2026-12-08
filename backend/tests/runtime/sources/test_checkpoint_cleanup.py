@@ -18,7 +18,7 @@ from product_fixtures import product_snapshot, closed_loop
 from test_source_revisions import revisions
 
 
-def _review_semantics(monkeypatch, review_required):
+def _review_semantics(monkeypatch, reject_claim):
     calls = []
 
     def semantic(_client, **kwargs):
@@ -27,13 +27,12 @@ def _review_semantics(monkeypatch, review_required):
         handle = request["sections"][0]["evidence"][0][0]
         return {
             "concepts": [{
-                "k": "queue",
-                "l": "Queue",
+                "l": "佇列",
                 "a": [],
-                "c": [{"m": None, "s": [handle]}],
+                "c": [{"m": "佇列會先移除最早加入的元素。", "s": [handle]}]
+                + ([{"m": "沒有來源的敘述。", "s": [999999]}] if reject_claim else []),
             }],
             "relations": [],
-            "review_required": review_required,
         }
 
     def analyze(*args, **kwargs):
@@ -43,10 +42,10 @@ def _review_semantics(monkeypatch, review_required):
     return calls
 
 
-@pytest.mark.parametrize("review_required", [False, True])
-def test_published_checkpoint_is_removed_even_when_quality_needs_review(revisions, monkeypatch, review_required):
+@pytest.mark.parametrize("reject_claim", [False, True])
+def test_published_checkpoint_is_removed_even_when_quality_needs_review(revisions, monkeypatch, reject_claim):
     learner, material, _, dsn, add, start, execute, _, old, _ = revisions
-    calls = _review_semantics(monkeypatch, review_required)
+    calls = _review_semantics(monkeypatch, reject_claim)
     archives = []
     factory = processing.AnalysisArchive
 
@@ -59,19 +58,19 @@ def test_published_checkpoint_is_removed_even_when_quality_needs_review(revision
     second = add("B.pdf", "A queue removes the first inserted element first.")
     run = start([second], "review-cleanup", old["revision"])
     result = execute()
-    assert result.status == ("partial" if review_required else "succeeded")
+    assert result.status == ("partial" if reject_claim else "succeeded")
     assert result.error_code is None
     document = read_knowledge_structure(
         learner.learner_id, material, run_id=run.run_id, dsn=dsn,
     ).document
-    if review_required:
-        assert document["source_review_required"] is True
+    if reject_claim:
+        assert "CLAIMS_REJECTED" in document["status"]["reason_codes"]
         assert document["status"]["quality"] == "needs_review"
 
     directory = _material_directory(learner.learner_id, material) / run.run_id.hex
     checkpoint = directory / "checkpoint.json"
     assert not checkpoint.exists()
-    assert (directory / "call-000001/decoded.json").is_file()
+    assert len(list(directory.glob("blocks/*/complete.json"))) == 1
     completion = json.loads((directory / "completion.json").read_text())
     assert completion["knowledge_structure_revision"] == document["revision"]
     assert project_material_run(result).analysis_saved is False

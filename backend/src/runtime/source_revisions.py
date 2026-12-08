@@ -197,8 +197,6 @@ def create_revision(
         set(normalization_ids)
     ) != len(normalization_ids):
         raise SourceError("REQUEST_INVALID")
-    if not normalization_ids and "material_review" not in config["runtime_lock"]:
-        raise SourceError("REQUEST_INVALID")
     digest = _key_digest(key)
     # 先查已保存意圖：head 已切換或目前環境設定改變，不使合法重播失效。
     with database_session(dsn) as session:

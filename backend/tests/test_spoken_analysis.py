@@ -162,9 +162,12 @@ def test_new_contract_rejects_old_checkpoint_without_changing_old_hashes(tmp_pat
     task.pop('spoken_policy')
     task.update(request_schema='material-block-request/v1', response_schema='material-block-response/v1')
     before = canonical_sha256(previous['runtime_lock'])
-    validate_runtime_lock(previous['runtime_lock']); validate_runtime_lock(current['runtime_lock'])
-    assert not same_material_runtime(previous['runtime_lock'], runtime_binding(previous), current['runtime_lock'], runtime_binding(current))
+    from runtime.material_runtime import MaterialAnalysisError
+    with pytest.raises(MaterialAnalysisError, match='RUNTIME_LOCK_INVALID'):
+        validate_runtime_lock(previous['runtime_lock'])
+    validate_runtime_lock(current['runtime_lock'])
     assert canonical_sha256(previous['runtime_lock']) == before
+
 
 
 def test_transcript_metadata_is_bound_to_verified_mapping(monkeypatch):

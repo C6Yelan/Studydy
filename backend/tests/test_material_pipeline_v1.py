@@ -17,7 +17,7 @@ class Client:
 
 def _settings(tmp_path: Path) -> dict:
     lock = json.loads((Path(__file__).parents[2] / "local_ai/runtime-lock.json").read_text())
-    lock['material_semantics'] = json.loads((Path(__file__).parent / 'fixtures/legacy_material_semantics.json').read_text())
+    lock['material_semantics']['max_concurrency'] = 1
     return {
         "private_runtime_root": str(tmp_path / "runtime"),
         "runtime_lock": lock,
@@ -82,8 +82,8 @@ def _semantic(calls: list[dict]):
         first = next(item for section in request["sections"] for item in section["evidence"] if item[2] != "heading")
         return {
             "concepts": [{
-                "k": "algorithm", "l": "Algorithm", "a": [],
-                "c": [{"m": None, "s": [first[0]]}],
+                "l": "演算法", "a": [],
+                "c": [{"m": "確定性的學習概念 " + str(first[1]) + "。", "s": [first[0]]}],
             }],
             "relations": [],
         }
@@ -190,14 +190,14 @@ class FailedOcr:
 
 
 
-def test_http_batching_carries_concepts_across_all_ninety_pages(tmp_path):
+def test_http_batching_covers_all_ninety_pages(tmp_path):
     from runtime.semantic_service import material_request_fits
 
     class BudgetClient:
         def post(self, url, **kwargs):
             assert url.endswith("/tokenize")
             request = json.loads(kwargs["json"]["messages"][-1]["content"].split("\nINPUT:\n", 1)[1])
-            count = 700 * sum(len(section["evidence"]) for section in request["sections"])
+            count = 100 + 700 * sum(len(section["evidence"]) for section in request["sections"])
             return httpx.Response(
                 200, json={"count": count, "max_model_len": 65536},
                 request=httpx.Request("POST", url),
@@ -220,8 +220,7 @@ def test_http_batching_carries_concepts_across_all_ninety_pages(tmp_path):
     assert {row[1] for row in rows} == set(range(1, 91))
     assert len({row[0] for row in rows}) == len(rows), "Evidence repeated across batches"
     assert len(rows) == len(structure["evidence"]), "Evidence missing from the submitted input"
-    assert all(call["existing_concepts"] for call in calls[1:])
-    assert len(calls[-1]["existing_concepts"][0]["c"]) > len(calls[1]["existing_concepts"][0]["c"])
+    assert all("existing_concepts" not in call for call in calls)
     assert all(material_request_fits(BudgetClient(), settings["runtime_lock"], call) for call in calls)
     completed = [done for stage, done, _ in progress if stage == "semantics"]
     assert completed == sorted(completed)
@@ -299,7 +298,8 @@ def test_cancellation_stops_semantic_retries_and_next_bundles(tmp_path, monkeypa
                 raise ValueError("synthetic invalid model response")
             return _semantic(calls)(client, **arguments)
 
-        original_bundles = pipeline.build_semantic_bundles
+        from pdf_evidence import semantic_blocks
+        original_bundles = semantic_blocks.build_semantic_bundles
 
         def two_bundles(*args, **kwargs):
             first = next(iter(original_bundles(*args, **kwargs)))
@@ -307,7 +307,7 @@ def test_cancellation_stops_semantic_retries_and_next_bundles(tmp_path, monkeypa
             yield first
 
         with monkeypatch.context() as patch:
-            patch.setattr(pipeline, "build_semantic_bundles", two_bundles)
+            patch.setattr(semantic_blocks, "build_semantic_bundles", two_bundles)
             with pytest.raises(Cancelled):
                 _analyze(source, _settings(tmp_path), client=Client(), semantic_call=semantic, cancellation_check=check)
         assert len(calls) == 1

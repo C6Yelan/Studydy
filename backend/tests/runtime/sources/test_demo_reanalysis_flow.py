@@ -7,7 +7,8 @@ from sqlalchemy import delete
 
 from product_fixtures import closed_loop
 from test_source_revisions import revisions
-from test_material_review_flow import enable_review, keep_response
+from test_material_review_flow import keep_response
+from test_material_consolidation import keep_consolidation_response
 from runtime import maintenance_reanalysis as maintenance
 from model_fixtures import model_transport
 from runtime.source_revisions import retry_revision, SourceError
@@ -26,7 +27,6 @@ def maintained(revisions, monkeypatch, request):
         prior = execute()
         assert prior.status == "succeeded"
         original = read_knowledge_structure(owner.learner_id, material, run_id=prior.run_id, dsn=dsn).document
-    enable_review(settings)
     monkeypatch.setattr(maintenance, "MATERIAL_ID", material)
     monkeypatch.setattr("runtime.material_processing.analyze_material", analyze_material)
     sent = []
@@ -51,12 +51,14 @@ def maintained(revisions, monkeypatch, request):
                 "blocks": [{"type": "text", "text": q["text"]}], "claim_ids": [q["claim_id"]],
                 "evidence_ids": q.get("evidence_ids") or [e["evidence_id"] for e in q["evidence"]]}
                 for c in request["concepts"] for q in c["claims"]]}
+        if "operation" in request:
+            return keep_consolidation_response(request)
         if "sections" not in request:
             return keep_response(request)
         rows = [row for section in request["sections"] for row in section["evidence"] if row[2] != "heading"]
         assert rows  # 同來源仍須送完整原文，不可落入增量零頁或review-only。
-        return {"concepts": [{"k": f"new_{row[0]}", "l": f"Concept {row[0]}", "a": [],
-            "c": [{"m": None, "s": [row[0]]}]} for row in rows], "relations": []}
+        return {"concepts": [{"l": f"教材概念 {row[3].split()[1]}", "a": [],
+            "c": [{"m": f"教材說明了 {row[3].split()[1]} 的用法。", "s": [row[0]]}]} for row in rows], "relations": []}
 
     model_transport(monkeypatch, provider)
     return owner, material, settings, dsn, execute, original, sent

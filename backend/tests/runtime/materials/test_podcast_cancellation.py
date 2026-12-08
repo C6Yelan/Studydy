@@ -242,7 +242,7 @@ def test_preview_requires_all_media_and_retry_preserves_ready_episodes(closed_lo
         from uuid import UUID
         rows[0].artifact_id = UUID(original_audio[0]['artifact_id'])
         rows[0].manifest = {'synthetic': True}
-        rows[1].status = 'failed'; rows[1].error_code = 'LUNA_GENERATION_TIMEOUT'
+        rows[1].status = 'failed'; rows[1].error_code = 'VIDEO_PROVIDER_UNAVAILABLE'
         rows[2].status = "cancelled"
         ready_version = rows[0].version
     view = podcasts.read_podcast(owner.learner_id, identity, dsn=dsn)

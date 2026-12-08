@@ -14,24 +14,9 @@ from runtime.semantic_service import (
 
 def _lock() -> dict:
     lock=json.loads((Path(__file__).parents[2] / "local_ai/runtime-lock.json").read_text())
-    lock['material_semantics']=json.loads((Path(__file__).parent/'fixtures/legacy_material_semantics.json').read_text())
     # 原有邊界案例刻意驗證仍支援的 32K 設定。
     lock["semantic_service"]["max_model_len"]=32768
     return lock
-
-
-def test_saved_legacy_identity_is_readable_but_cannot_send_new_requests():
-    from copy import deepcopy
-    from legacy_model_lock import test_lock
-    from runtime.material_runtime import validate_runtime_lock
-
-    lock = test_lock(_lock())
-    original = deepcopy(lock)
-    validate_runtime_lock(lock)
-    with httpx.Client(transport=httpx.MockTransport(lambda _: pytest.fail("legacy work sent"))) as client:
-        with pytest.raises(SemanticServiceError, match="SEMANTIC_SERVICE_CONFIG_INVALID"):
-            request_semantics(client, runtime_lock=lock, task="material_semantics", request={}, response_schema={})
-    assert lock == original
 
 
 def test_gemma_64k_capacity_upgrade_preserves_old_binding_and_rejects_downgrade():
@@ -52,7 +37,7 @@ def test_gemma_64k_capacity_upgrade_preserves_old_binding_and_rejects_downgrade(
     assert old == before
 
 
-@pytest.mark.parametrize('count,fits', [(57344, True), (57345, False)])
+@pytest.mark.parametrize('count,fits', [(28672, True), (28673, False)])
 def test_gemma_64k_still_reserves_material_output_room(count, fits):
     lock = _lock()
     lock['semantic_service']['max_model_len'] = 65536
@@ -111,7 +96,7 @@ def test_tasks_share_configured_http_wire(task, budget):
         body = json.loads(request.content)
         requests.append((request.url.path, body))
         assert body['model'] == 'example/semantic-model'
-        assert body['chat_template_kwargs'] == {'enable_thinking': task != 'material_review'}
+        assert body['chat_template_kwargs'] == {'enable_thinking': task in {'assessment', 'assessment_check'}}
         if request.url.path == '/tokenize':
             return httpx.Response(200, json={'count': 50, 'max_model_len': 32768})
         assert body['max_tokens'] == budget
@@ -167,7 +152,7 @@ def test_preflight_checks_configured_model_and_service_identity(model, context, 
 
 
 @pytest.mark.parametrize("count, fits", [(24576, True), (24577, False)])
-def test_material_packing_and_generation_share_exact_token_budget(count, fits):
+def test_independent_packing_reserves_more_output_room_than_generation(count, fits):
     requests = []
 
     def respond(request):
@@ -186,43 +171,17 @@ def test_material_packing_and_generation_share_exact_token_budget(count, fits):
             "request": {"sections": [{"evidence": [[0, 1, "code", "x"]]}]},
             "response_schema": {},
         }
-        assert material_request_fits(client, _lock(), arguments["request"]) is fits
+        assert not material_request_fits(client, _lock(), arguments["request"])
         reason = "SEMANTIC_OUTPUT_TRUNCATED" if fits else "SEMANTIC_INPUT_TOO_LARGE"
         with pytest.raises(SemanticServiceError, match=reason):
             request_semantics(client, **arguments)
-    assert requests[0][1]["messages"] == requests[1][1]["messages"]
-    template = {"enable_thinking": True}
+    assert requests[0][1]["messages"] == requests[2][1]["messages"]
+    template = {"enable_thinking": False}
     assert requests[0][1]["chat_template_kwargs"] == template
     assert requests[1][1]["chat_template_kwargs"] == template
     if fits:
         assert requests[2][1]["chat_template_kwargs"] == template
     assert sum(path == "/v1/chat/completions" for path, _ in requests) == 2 * int(fits)
-
-
-@pytest.mark.parametrize("fresh_count,fits", [(1536, True), (1537, False)])
-def test_material_bundle_budget_excludes_existing_catalog(fresh_count, fits):
-    """舊概念目錄只佔 context；新增教材另有輸出容量預算。"""
-    calls = []
-    def respond(request):
-        body = json.loads(request.content)
-        material = json.loads(body["messages"][-1]["content"].split("\nINPUT:\n", 1)[1])
-        calls.append(material)
-        count = 6000 if material["existing_concepts"] else fresh_count
-        return httpx.Response(200, json={"count": count, "max_model_len": 32768})
-    material = {
-        "existing_concepts": [{
-            "k": "array", "l": "Array", "a": [], "c": ["Existing claim"], "e": [0],
-        }],
-        "sections": [{
-            "title": "New material",
-            "evidence": [[1, 1, "paragraph", "First"], [2, 2, "paragraph", "Second"]],
-        }],
-    }
-    with httpx.Client(transport=httpx.MockTransport(respond)) as client:
-        assert material_request_fits(client, _lock(), material) is fits
-    assert calls[0] == material
-    assert calls[1]["existing_concepts"] == []
-    assert calls[1]["sections"] == material["sections"]
 
 
 @pytest.mark.parametrize(("failure", "reason"), [

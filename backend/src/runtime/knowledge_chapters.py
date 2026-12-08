@@ -466,10 +466,7 @@ def _semantic_call(claim, dsn, stop):
         try:
             check()
             # 沿用教材複核的文字工作通道，只換提示與輸出上限。
-            task_lock = deepcopy(
-                lock.get("material_review")
-                or {"generation": lock["material_semantics"]["generation"]}
-            )
+            task_lock = deepcopy(lock["material_review"])
             task_lock.update(prompt=PROMPT, max_tokens=budget)
             with semantic_client() as client:
                 return (maintenance_call or request_semantics)(

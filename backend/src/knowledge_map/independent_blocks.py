@@ -30,7 +30,7 @@ def request_view(request):
 
 
 def block_request(context, bundle):
-    return request_view(semantic_request(context, bundle, SemanticState()))
+    return request_view(semantic_request(context, bundle))
 
 
 def block_schema(handles, *, excerpt_handles=frozenset()):
@@ -96,7 +96,7 @@ def project_block(context, bundle, identity, response):
     apply_semantic_response(
         {"concepts": concepts, "relations": relations},
         context=context,
-        bundle={**bundle, "catalog_keys": []},
+        bundle=bundle,
         state=result,
     )
     return result

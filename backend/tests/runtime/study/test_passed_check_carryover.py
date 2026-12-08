@@ -39,7 +39,7 @@ def append_revision(fixture, *, mutation=None):
     evidence['source_locator']['page'] = document['page_count']
     document['evidence'].append(evidence)
     claim = {'claim_id': 'additional-claim', 'text': evidence['exact_text'],
-             'projection': 'semantic_meaning', 'evidence_refs': [evidence['evidence_id']],
+             'projection': 'localized_meaning_v2', 'evidence_refs': [evidence['evidence_id']],
              'source_spans': [{'evidence_id': evidence['evidence_id'], 'quote': evidence['exact_text']}]}
     target = next(c for c in document['concepts'] if c['label'] == 'Signals')
     if mutation == 'added_point':

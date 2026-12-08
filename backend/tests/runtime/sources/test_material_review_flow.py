@@ -13,24 +13,15 @@ from product_fixtures import closed_loop
 from backend.tests.runtime.sources.test_source_revisions import revisions
 
 
-def enable_review(settings, *, consolidation=False):
-    path = Path(__file__).parents[4] / "local_ai/runtime-lock.json"
-    lock = json.loads(path.read_text())
-    settings["runtime_lock"]["material_review"] = lock["material_review"]
-    if not consolidation:
-        settings['runtime_lock']['material_review'].pop('consolidation_policy', None)
-
-
 def test_consolidation_review_only_preserves_source_locations_and_old_revision(revisions, monkeypatch):
     from runtime.storage.knowledge_reads import resolve_evidence_source
     from test_material_consolidation import approved
     owner, material, settings, dsn, add, start, execute, first, original, requests = revisions
-    second = add('Same-definition.pdf', original['concepts'][0]['claims'][0]['text'])
+    second = add('Same-definition.pdf', original['evidence'][0]['exact_text'])
     start([second], 'append-duplicate', original['revision'])
     prior = execute()
     old = read_knowledge_structure(owner.learner_id, material, run_id=prior.run_id, dsn=dsn).document
     assert len(old['concepts']) == 2
-    enable_review(settings, consolidation=True)
     monkeypatch.setattr('runtime.material_review.request_semantics', lambda _client, **kw: keep_response(kw['request']))
     operations = []
     def model(_client, **kw):
@@ -65,7 +56,6 @@ def test_failed_consolidation_reuses_rejected_draft_only_as_repair_input(revisio
     from runtime.semantic_service import SemanticServiceError
     from test_material_consolidation import approved, keep
     owner, material, settings, dsn, add, start, execute, first, original, requests = revisions
-    enable_review(settings, consolidation=True)
     monkeypatch.setattr('runtime.material_review.request_semantics', lambda _client, **kw: keep_response(kw['request']))
     def fail(_client, **kw):
         request = kw['request']
@@ -124,7 +114,6 @@ def keep_response(request):
 def test_incremental_review_only_sends_changed_concepts_and_keeps_old_sources(revisions, monkeypatch):
     from knowledge_map.source_identity import unchanged_claims
     owner, material, settings, dsn, add, start, execute, first, original, requests = revisions
-    enable_review(settings)
     calls = []
     def model(client, **kw):
         calls.append(kw['request'])
@@ -146,7 +135,6 @@ def test_incremental_review_only_sends_changed_concepts_and_keeps_old_sources(re
 
 def test_review_publishes_new_revision_without_ocr_or_analysis_and_preserves_old(revisions, monkeypatch):
     owner, material, settings, dsn, add, start, execute, first, original, requests = revisions
-    enable_review(settings)
     calls = []
     def model(client, **kw):
         assert kw['task'] == 'material_review'
@@ -161,7 +149,8 @@ def test_review_publishes_new_revision_without_ocr_or_analysis_and_preserves_old
     doc = read_knowledge_structure(owner.learner_id, material, run_id=new.run_id, dsn=dsn).document
     assert validate_knowledge_structure(doc) and doc['revision'] != original['revision']
     assert doc['evidence'] == original['evidence'] and doc['concepts'] == original['concepts']
-    assert doc['metrics']['ocr_calls'] == 0 and doc['metrics']['semantic_calls'] == len(calls) == 1
+    assert doc['metrics']['ocr_calls'] == 0 and len(calls) == 1
+    assert doc['metrics']['semantic_calls'] == 3  # 單一概念複核、合併提案及核對。
     assert read_knowledge_structure(owner.learner_id, material, revision=original['revision'], dsn=dsn).document == original
     assert create_revision(owner.learner_id, material, [], 'review', settings, base_revision=original['revision'], dsn=dsn).run_id == new.run_id
     with pytest.raises(SourceError, match='REVISION_CONFLICT'):
@@ -171,7 +160,6 @@ def test_review_publishes_new_revision_without_ocr_or_analysis_and_preserves_old
 @pytest.mark.parametrize('raise_budget', [False, True])
 def test_new_analysis_runs_review_and_failed_review_keeps_head(revisions, monkeypatch, raise_budget):
     owner, material, settings, dsn, add, start, execute, first, original, requests = revisions
-    enable_review(settings)
     settings["runtime_lock"]["material_semantics"]["max_tokens"] = 8192
     settings["runtime_lock"]["material_review"]["max_tokens"] = 8192
     calls = []
@@ -210,7 +198,6 @@ def test_explicit_review_after_cancellation_reuses_saved_responses(revisions, mo
     from runtime.material_processing import request_material_processing_cancellation
     from runtime.storage.analysis_archive import AnalysisArchive
     owner, material, settings, dsn, add, start, execute, first, original, requests = revisions
-    enable_review(settings)
     run = create_revision(owner.learner_id, material, [], 'cancel-review', settings, base_revision=original['revision'], dsn=dsn)
     save_review = AnalysisArchive.save_review
     def save_then_cancel(archive, name, data):
@@ -232,7 +219,6 @@ def test_explicit_review_after_cancellation_reuses_saved_responses(revisions, mo
                                       'REVIEW_METADATA_REASON_INVALID'])
 def test_contract_failure_retry_repairs_saved_response_without_analysis(revisions, monkeypatch, error_code):
     owner, material, settings, dsn, add, start, execute, first, original, requests = revisions
-    enable_review(settings)
     calls = []
 
     def model(client, **kw):
@@ -268,7 +254,6 @@ def test_contract_failure_retry_repairs_saved_response_without_analysis(revision
 
 def test_retry_corrects_latest_repair_instead_of_repeating_original_error(revisions, monkeypatch):
     owner, material, settings, dsn, add, start, execute, first, original, requests = revisions
-    enable_review(settings)
     calls = []
     def model(client, **kwargs):
         request = kwargs['request']
@@ -303,7 +288,6 @@ def test_review_capacity_splits_concepts_without_truncating_sources(revisions, m
     from runtime.semantic_service import SemanticServiceError
     from runtime.storage.analysis_archive import _material_directory
     owner, material, settings, dsn, add, start, execute, first, original, requests = revisions
-    enable_review(settings)
     second = add('B.pdf', 'A queue removes the first inserted element first.')
     original_inputs = review.review_inputs
     def inputs(document, **_scope):
@@ -344,7 +328,7 @@ def test_review_capacity_splits_concepts_without_truncating_sources(revisions, m
         assert receipt['model_calls'] == receipt['units'] == len(model_calls)
         review_progress = [row[1:] for row in observed if row[0] == 'review']
         assert review_progress[0] == (0, 1)
-        assert review_progress[-1] == (len(model_calls), len(model_calls))
+        assert (len(model_calls), len(model_calls)) in review_progress
         assert any(done == 0 and total > 1 for done, total in review_progress)
         assert observed[-1] == ('publishing', None, None)
         source = json.loads((_material_directory(owner.learner_id, material) / result.run_id.hex / 'review/source.json').read_text())['data']
@@ -362,15 +346,11 @@ def test_parallel_database_archive_keeps_successes_across_failed_batch(revisions
     from threading import Barrier, Lock
     from collections import Counter
     from runtime import material_review as review
-    from legacy_model_lock import test_lock
     from runtime.storage.analysis_archive import _material_directory
     from learning_adaptation.study_sessions import create_study_session
     owner, material, settings, dsn, add, start, execute, first, original, requests = revisions
     create_study_session(owner, material, original['revision'], 'preserve-parallel-base', dsn=dsn)
-    enable_review(settings)
     monkeypatch.setenv('STUDYDY_MATERIAL_REVIEW_CONCURRENCY', '2')
-    actual = review._review_units
-    monkeypatch.setattr(review, '_review_units', lambda view, units, lock, *a, **k: actual(view, units, test_lock(lock), *a, **k))
     b = add('B.pdf', 'A queue removes the first inserted element first.')
     c = add('C.pdf', 'A tree has a root and child nodes.')
     gate, mutex = Barrier(2), Lock()

@@ -235,11 +235,12 @@ def test_repair_uses_current_issues_and_latest_failed_candidate(closed_loop):
     assert card_sets.generation_status(owner.learner_id, identity, dsn=dsn)['status'] == 'ready'
 
 
-def test_provider_switch_does_not_mix_luna_and_gemma_results(closed_loop, monkeypatch):
+def test_provider_switch_does_not_mix_semantic_model_results(closed_loop, monkeypatch):
     owner, _, _, _, dsn, _ = closed_loop
-    from legacy_model_lock import test_lock
     original = card_generation.configured_lock()
-    monkeypatch.setattr(card_generation, 'configured_lock', lambda: test_lock(original))
+    previous = deepcopy(original)
+    previous['semantic_service']['revision'] = 'a' * 40
+    monkeypatch.setattr(card_generation, 'configured_lock', lambda: previous)
     identity = create(closed_loop)
     monkeypatch.setattr(card_generation, 'configured_lock', lambda: original)
     finish(dsn, lambda *_: (_ for _ in ()).throw(AssertionError('must not call a different provider')))

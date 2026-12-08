@@ -222,9 +222,12 @@ def test_local_translation_issue_preserves_original_without_blocking_other_revie
                 {'claim': 1, 'meaning': '上限為5。', 'evidence': [1], 'reason': '整理說明。'},
             ]})
     monkeypatch.setattr('runtime.material_review.request_semantics', model)
+    from test_material_consolidation import keep_consolidation_response
+    monkeypatch.setattr('runtime.material_consolidation.request_semantics',
+                        lambda _client, **kwargs: keep_consolidation_response(kwargs['request']))
     archive = Archive(tmp_path / 'archive'); archive.review_reuses = []
     lock = {'material_review': {'prompt': 'synthetic'},
-            'material_semantics': {'localization_policy': 'traditional-chinese-literals/v1'},
+            'material_semantics': {'localization_policy': 'traditional-chinese-literals/v2'},
             'semantic_service': {'api_protocol': 'openai-chat-completions/v1'}}
     result = review_structure(doc, lock, archive, lambda: None, lambda *args: None)
     assert len(calls) == 1

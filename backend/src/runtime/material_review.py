@@ -325,7 +325,7 @@ def _checked_review(
     """可定位的提案契約錯誤最多補正一次；不套用無法驗證的提案。"""
     localized = (
         lock.get("material_semantics", {}).get("localization_policy")
-        in {"traditional-chinese-literals/v1", LOCALIZATION_POLICY}
+        == LOCALIZATION_POLICY
     )
     translations = [
         i
@@ -778,8 +778,6 @@ def review_structure(
     """重用已保存的有效批次，檢核與發布仍由單一協調者完成。"""
     from .material_consolidation import consolidate_structure
 
-    if "material_review" not in lock:
-        return document
     from knowledge_map.source_identity import unchanged_concepts
 
     preserved = (
@@ -836,7 +834,7 @@ def review_structure(
     uncertain_claims = _uncertain_claim_ids(unit, proposal["assignments"])
     localized = (
         lock.get("material_semantics", {}).get("localization_policy")
-        in {"traditional-chinese-literals/v1", LOCALIZATION_POLICY}
+        == LOCALIZATION_POLICY
     )
     # 整理提案不是重新匯入門檻。局部翻譯未改善時，保留已可回查的原主張，
     # 不因一筆混用外文的修正就讓整批補充失敗。

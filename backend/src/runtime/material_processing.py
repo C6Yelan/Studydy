@@ -355,7 +355,7 @@ def _retry_or_fail(row, reason, now):
     """持有工作列鎖時，暫時性失敗與重啟共用一次持久重試額度。"""
     retryable = reason in {
         "RESTART_INTERRUPTED", "SEMANTIC_SERVICE_TIMEOUT", "SEMANTIC_SERVICE_UNAVAILABLE",
-        "LUNA_GENERATION_TIMEOUT", "GENERATION_PROVIDER_UNAVAILABLE", "VOICE_PROVIDER_UNAVAILABLE",
+        "GENERATION_PROVIDER_UNAVAILABLE", "VOICE_PROVIDER_UNAVAILABLE",
         "STORAGE_BUSY", "SOURCE_BUSY", "SEMANTIC_OUTPUT_TRUNCATED",
     }
     row.updated_at = now

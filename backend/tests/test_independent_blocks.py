@@ -149,7 +149,7 @@ def test_cancellation_drains_all_eight_inflight_calls():
     assert active==0
 
 
-def test_legacy_state_and_cursor_are_preserved_while_only_remaining_blocks_run():
+def test_saved_state_and_cursor_are_preserved_while_only_remaining_blocks_run():
     ctx=context(10);state=SemanticState(concepts={'saved':{'label':'Saved','aliases':[],'claims':[]}})
     old=deepcopy(state);calls=[]
     def call(client,**kwargs):calls.append(kwargs['request']['sections'][0]['evidence'][0][0]);return response(kwargs)
@@ -160,7 +160,7 @@ def test_legacy_state_and_cursor_are_preserved_while_only_remaining_blocks_run()
 
 
 def test_local_schema_and_projection_keep_source_and_endpoint_boundaries():
-    ctx=context(2);bundle={'sections':[{**ctx['sections'][0],'evidence_ids':[ctx['evidence'][0]['evidence_id']]}],'evidence':ctx['evidence'][:1],'catalog_keys':[]}
+    ctx=context(2);bundle={'sections':[{**ctx['sections'][0],'evidence_ids':[ctx['evidence'][0]['evidence_id']]}],'evidence':ctx['evidence'][:1]}
     schema=block_schema([0]);assert 'k' not in schema['properties']['concepts']['items']['properties']
     assert schema['properties']['relations']['items']['properties']['e']['items']['enum']==[0]
     result={'concepts':[{'l':'概念','a':[],'c':[{'m':None,'s':[0]},{'m':None,'s':[1]}]}],
@@ -170,28 +170,6 @@ def test_local_schema_and_projection_keep_source_and_endpoint_boundaries():
     merge_block(a,b)
     assert len(a.concepts)==2
     with pytest.raises(ValueError,match='ANALYSIS_CHECKPOINT_INVALID'):merge_block(a,b)
-
-
-def test_only_approved_forward_policy_upgrade_preserves_runtime(tmp_path):
-    old=_settings(tmp_path);new=deepcopy(old);new['runtime_lock']=_runtime_lock()
-    # 已核准的舊升級使用當時的精確提示，不能隨目前語言政策一起改寫。
-    new['runtime_lock']['material_semantics']=json.loads((Path(__file__).parent/'fixtures/independent_material_semantics.json').read_text())
-    old_before=deepcopy(old)
-    validate_runtime_lock(old['runtime_lock']);validate_runtime_lock(new['runtime_lock'])
-    assert same_material_runtime(old['runtime_lock'],runtime_binding(old),new['runtime_lock'],runtime_binding(new))
-    assert not same_material_runtime(new['runtime_lock'],runtime_binding(new),old['runtime_lock'],runtime_binding(old))
-    changed=deepcopy(new);changed['runtime_lock']['material_semantics']['prompt']+=' Different meaning.'
-    assert not same_material_runtime(old['runtime_lock'],runtime_binding(old),changed['runtime_lock'],runtime_binding(changed))
-    changed=deepcopy(new);changed['runtime_lock']['material_semantics']['max_concurrency']=4
-    assert same_material_runtime(new['runtime_lock'],runtime_binding(new),changed['runtime_lock'],runtime_binding(changed))
-    assert old==old_before
-
-
-def test_cross_language_policy_does_not_reuse_old_semantic_checkpoints(tmp_path):
-    current=_settings(tmp_path);current['runtime_lock']=_runtime_lock()
-    before=deepcopy(current)
-    before['runtime_lock']['material_semantics']=json.loads((Path(__file__).parent/'fixtures/independent_material_semantics.json').read_text())
-    assert not same_material_runtime(before['runtime_lock'],runtime_binding(before),current['runtime_lock'],runtime_binding(current))
 
 
 @pytest.mark.parametrize('length,expected',[(4096,True),(4097,False)])
@@ -212,7 +190,7 @@ def test_unprocessed_oversized_block_is_reported_only_after_prior_jobs_are_saved
     assert p['cursor']==2 and p['ranges']==[] and len(archive.responses)==2
 
 
-def test_pipeline_restores_old_checkpoint_without_extracting_completed_pdf(tmp_path,monkeypatch):
+def test_pipeline_restores_checkpoint_without_extracting_completed_pdf(tmp_path,monkeypatch):
     from pdf_evidence import material_pipeline as pipeline
     from test_material_pipeline_v1 import _pdf,_request,Client
     from knowledge_map.semantic_projection import apply_semantic_response

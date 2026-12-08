@@ -37,6 +37,14 @@ def keep(payload):
         for c in payload['concepts']]}
 
 
+def keep_consolidation_response(request):
+    if request["operation"] == "consolidation_candidates":
+        return {"groups": []}
+    if request["operation"] == "consolidation_rewrite":
+        return keep(request)
+    return approved(request)
+
+
 def proposal(doc):
     result = keep(merge.pack(doc, [0, 1, 2])[0])
     result['concepts'][0].update(concepts=[0, 1],

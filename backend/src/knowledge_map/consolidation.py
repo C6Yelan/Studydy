@@ -6,7 +6,7 @@ from collections import Counter
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from .claim_literals import (
-    LITERAL_PROJECTION, EXCERPT_PROJECTION, EXCERPT_PROJECTIONS,
+    LITERAL_PROJECTION, EXCERPT_PROJECTION,
     literal_differences, preserves_literals, quoted_sources, transcript_evidence_ids,
 )
 from .material_review import ReviewError
@@ -105,7 +105,7 @@ def pack(document, handles):
                 **({"quotes": [
                     {"e": positions[span["evidence_id"]], "q": span["quote"]}
                     for span in q["source_spans"]
-                ]} if q["projection"] in EXCERPT_PROJECTIONS else {}),
+                ]} if q["projection"] == EXCERPT_PROJECTION else {}),
             }
             for i, q in enumerate(claims)
         ],
@@ -190,7 +190,7 @@ def project(document, handles, response, *, preserved_claim_ids=frozenset()):
                         r for q in original_claims for r in q["evidence_refs"]
                     )
                 )
-                excerpts = any(q["projection"] in EXCERPT_PROJECTIONS for q in original_claims)
+                excerpts = any(q["projection"] == EXCERPT_PROJECTION for q in original_claims)
                 spans = []
                 for original in original_claims:
                     for span in original["source_spans"]:

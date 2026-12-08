@@ -4,7 +4,7 @@ from contextvars import copy_context
 from concurrent.futures import ThreadPoolExecutor, wait, FIRST_COMPLETED
 from threading import Event, Lock
 
-from knowledge_map.semantic_projection import SemanticState, build_semantic_bundles, spoken_handles
+from knowledge_map.semantic_projection import build_semantic_bundles, spoken_handles
 from knowledge_map.independent_blocks import (
     block_request,
     block_schema,
@@ -63,7 +63,6 @@ def analyze_blocks(
     stream = iter(
         build_semantic_bundles(
             context,
-            state=SemanticState(),
             fits=lambda request: sum(len(s["evidence"]) for s in request["sections"])
             <= share
             and fits(request),
@@ -119,7 +118,7 @@ def analyze_blocks(
                             response, context, job["bundle"], repair_quotes
                         )
                         block = project_block(context, job["bundle"], job["id"], response)
-                    if task.get("localization_policy") in {"traditional-chinese-literals/v1", LOCALIZATION_POLICY}:
+                    if task.get("localization_policy") == LOCALIZATION_POLICY:
 
                         def translate(request, schema):
                             nonlocal number

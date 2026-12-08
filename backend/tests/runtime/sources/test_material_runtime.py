@@ -30,31 +30,6 @@ def test_only_material_dependencies_and_actual_model_define_resume_compatibility
     assert not same_material_runtime(config['runtime_lock'], first, changed['runtime_lock'], third)
 
 
-@pytest.mark.parametrize('version', ['material-notes/v10', 'material-notes/v11', 'material-notes/v12'])
-def test_historical_notes_lock_remains_valid_for_material_resume(tmp_path, version):
-    from content_identity import canonical_sha256
-    from runtime.material_runtime import validate_runtime_lock
-
-    config = _settings(tmp_path)
-    current = runtime_binding(config)
-    historical = deepcopy(config)
-    historical['runtime_lock']['material_notes'].update(
-        version=version,
-        prompt='歷史筆記提示', selection_prompt='歷史選點提示', review_prompt='歷史核對提示')
-    if version == 'material-notes/v10':
-        historical['runtime_lock']['material_notes']['summary_layout'] = 'a4-12pt-18mm/v1'
-    old = historical['runtime_lock']
-    before = deepcopy(old)
-    # 合法 binding 只更新對應的封存 hash，不依賴待測 validator 建立。
-    saved = {key: value for key, value in current.items() if key != 'runtime_binding_sha256'}
-    saved['runtime_lock_sha256'] = canonical_sha256(old)
-    saved['runtime_binding_sha256'] = canonical_sha256(saved)
-    assert same_material_runtime(old, saved, config['runtime_lock'], current)
-    assert validate_runtime_lock(old) == before
-    assert runtime_binding(historical) == saved
-    assert old == before and canonical_sha256(old) == saved['runtime_lock_sha256']
-
-
 def test_http_model_change_is_not_an_assessment_only_update(tmp_path):
     config = _settings(tmp_path)
     first = runtime_binding(config)
@@ -83,7 +58,7 @@ def test_pending_run_uses_its_frozen_settings_after_assessment_update(revisions)
         assert session.get(MaterialProcessingRun, run.run_id).runtime_lock_document == original_lock
 
 
-@pytest.mark.parametrize('update', ['assessment', 'budgets', 'context_capacity', 'luna_capacity'])
+@pytest.mark.parametrize('update', ['assessment', 'budgets', 'context_capacity'])
 def test_failed_checkpoint_resumes_after_settings_update_without_repeating_models(revisions, monkeypatch, update):
     learner, material, settings, dsn, add, start, execute, _, old, calls = revisions
     second = add('B.pdf', 'A queue removes the first inserted element first.')
@@ -91,10 +66,6 @@ def test_failed_checkpoint_resumes_after_settings_update_without_repeating_model
         settings['runtime_lock']['material_semantics']['max_tokens'] = 8192
     elif update == 'context_capacity':
         settings['runtime_lock']['semantic_service']['max_model_len'] = 32768
-    elif update == 'luna_capacity':
-        from legacy_model_lock import test_lock as luna_lock
-        settings['runtime_lock'] = luna_lock(settings['runtime_lock'])
-        settings['runtime_lock']['semantic_service']['max_model_len'] = 272000
     run = start([second], 'before-update-failed', old['revision'])
     def fail_publication(*_args, **_kwargs):
         raise ValueError("Synthetic publication failure")
@@ -110,7 +81,7 @@ def test_failed_checkpoint_resumes_after_settings_update_without_repeating_model
     settings['runtime_lock']['schema'] = 'studydy-runtime-lock/v1'
     if update == 'budgets':
         settings['runtime_lock']['material_semantics']['max_tokens'] = 32768
-    elif update in ('context_capacity', 'luna_capacity'):
+    elif update == 'context_capacity':
         settings['runtime_lock']['semantic_service']['max_model_len'] = 65536
     else:
         settings['runtime_lock']['assessment']['prompt'] += ' New quality guidance.'

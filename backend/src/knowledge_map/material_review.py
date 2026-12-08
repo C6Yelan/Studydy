@@ -11,7 +11,7 @@ import unicodedata
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from content_identity import canonical_sha256
-from .claim_literals import LITERAL_PROJECTION, EXCERPT_PROJECTION, EXCERPT_PROJECTIONS, transcript_evidence_ids
+from .claim_literals import LITERAL_PROJECTION, EXCERPT_PROJECTION, transcript_evidence_ids
 from .semantic_projection import _project_claim
 from .structure_rules import (
     concept_identity_id,
@@ -898,7 +898,8 @@ def apply_review(
                 refs = list(
                     dict.fromkeys(claim["evidence_refs"] + edit["evidence_ids"])
                 )
-                excerpts = claim["projection"] in EXCERPT_PROJECTIONS
+                excerpts = claim["projection"] == EXCERPT_PROJECTION
+                # 逐字稿節錄保留原有片段，再補上新引用。一般引用則按全部引用重建完整來源區塊。
                 spans = deepcopy(claim["source_spans"]) if excerpts else []
                 spans.extend([
                     {"evidence_id": ref, "quote": evidence[ref]["exact_text"]}

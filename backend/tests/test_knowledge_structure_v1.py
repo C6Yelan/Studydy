@@ -78,7 +78,7 @@ def apply_semantic_response(response, *, context, bundle, state):
 
 def _bundles(context, maximum_evidence=1000):
     return list(build_semantic_bundles(
-        context, state=SemanticState(),
+        context,
         fits=lambda request: sum(len(section["evidence"]) for section in request["sections"]) <= maximum_evidence,
     ))
 
@@ -460,76 +460,6 @@ def test_cross_section_concept_has_one_primary_tree_placement_and_zero_prerequis
     ]
 
 
-def test_later_bundle_reuses_listed_concept_key_without_pairwise_dedup_stage():
-    context = _context()
-    state = SemanticState()
-    sections = context["sections"]
-    first_evidence = [item for item in context["evidence"] if item["section_id"] == sections[0]["section_id"]]
-    second_evidence = [item for item in context["evidence"] if item["section_id"] == sections[1]["section_id"]]
-    for items, section, label in (
-        (first_evidence, sections[0], "Pointer"),
-        (second_evidence, sections[1], "Pointer"),
-    ):
-        source = next(item for item in items if item["kind"] != "heading")
-        apply_semantic_response(
-            {
-                "concepts": [{
-                    "key": "shared-concept",
-                    "label": label,
-                    "aliases": [],
-                    "claims": [{
-                        "meaning": source["exact_text"],
-                        "source_spans": [{"evidence_id": source["evidence_id"], "quote": source["exact_text"]}],
-                    }],
-                }],
-                "relations": [],
-            },
-            context=context,
-            bundle={"sections": [section], "evidence": items, "catalog_keys": list(state.concepts)},
-            state=state,
-        )
-    assert list(state.concepts) == ["shared-concept"]
-    assert len(state.concepts["shared-concept"]["claims"]) == 2
-    request = semantic_request(
-        context,
-        {"sections": [sections[1]], "evidence": second_evidence},
-        state,
-    )
-    catalog = request["existing_concepts"][0]
-    assert len(catalog["e"]) == 2
-    assert all(type(ref) is int for ref in catalog["e"])
-    assert set(catalog) == {"k", "l", "a", "c", "e"}
-
-
-def test_alternate_label_across_batches_does_not_invalidate_completed_structure():
-    context = _context()
-    state = SemanticState()
-    evidence = [
-        (index, item) for index, item in enumerate(context["evidence"])
-        if item["kind"] != "heading"
-    ]
-    for index, (handle, item) in enumerate(evidence[:2]):
-        apply_wire_response(
-            {"concepts": [{
-                "k": "pointer", "l": "Pointer" if index == 0 else "指標",
-                "a": ["指標"] if index == 0 else ["Pointer"],
-                "c": [{"m": None, "s": [handle]}],
-            }], "relations": []},
-            context=context,
-            bundle={"evidence": [item], "sections": context["sections"]},
-            state=state,
-        )
-    assert state.concepts["pointer"]["aliases"] == ["指標"]
-    document = build_knowledge_structure(
-        context, state, source_sha256="1" * 64, run_id=RUN_ID,
-        produced_at=PRODUCED_AT, runtime_lock_sha256="a" * 64,
-        model_id="google/gemma-4-31B-it-qat-w4a16-ct",
-        model_revision=MODEL_REVISION, semantic_calls=2, ocr_calls=0,
-    )
-    assert validate_knowledge_structure(document)
-    assert len(document["concepts"][0]["claims"]) == 2
-
-
 def test_identical_content_under_different_model_keys_has_one_canonical_node():
     context = _context()
     state = SemanticState()
@@ -633,12 +563,12 @@ def test_material_source_identity_mismatch_is_rejected_before_publication():
 
 def test_compact_wire_keeps_all_source_text_without_canonical_metadata():
     context = _context()
-    request = semantic_request(context, _bundles(context)[0], SemanticState())
+    request = semantic_request(context, _bundles(context)[0])
     rows = [row for section in request["sections"] for row in section["evidence"]]
     assert [row[0] for row in rows] == list(range(len(context["evidence"])))
     assert [row[3] for row in rows] == [item["exact_text"] for item in context["evidence"]]
     assert "sha256" not in str(request)
-    assert set(request) == {"sections", "existing_concepts", "catalog_policy"}
+    assert set(request) == {"sections"}
     assert set(semantic_response_schema([0])["properties"]) == {"concepts", "relations"}
 
 
@@ -680,55 +610,6 @@ def test_whole_units_preserve_unicode_literals_and_reject_offsets_or_unseen_evid
     assert state.rejected_claims == 4
 
 
-def test_token_packing_rechecks_current_catalog_and_never_drops_evidence():
-    context = _context()
-    state = SemanticState()
-    sizes = []
-    def fits(request):
-        count = sum(len(section["evidence"]) for section in request["sections"])
-        sizes.append((len(request["existing_concepts"]), count))
-        return count + len(request["existing_concepts"]) <= 3
-    bundles = build_semantic_bundles(context, state=state, fits=fits)
-    first = next(bundles)
-    state.concepts["c0"] = {"label": "Array", "aliases": [], "claims": []}
-    remaining = list(bundles)
-    assert any(catalog == 1 for catalog, _ in sizes)
-    bundled_ids = [
-        item["evidence_id"]
-        for bundle in [first, *remaining]
-        for item in bundle["evidence"]
-    ]
-    assert bundled_ids == [item["evidence_id"] for item in context["evidence"]]
-    with pytest.raises(ValueError, match="SEMANTIC_INPUT_TOO_LARGE"):
-        list(build_semantic_bundles(context, state=state, fits=lambda request: False))
-
-
-def test_catalog_selects_related_identities_without_mutating_saved_state():
-    context = build_document_context([
-        _page(1, [_block(1, 0, 'heading', 'Earlier'), _block(1, 1, 'paragraph', 'Earlier facts.')]),
-        _page(2, [_block(2, 0, 'heading', 'Current'), _block(2, 1, 'paragraph', 'TCP uses transport ports.')]),
-    ], page_count=2)
-    prior = context['evidence'][1]
-    current = context['evidence'][-1]
-    def concept(label, aliases, evidence):
-        return {'label': label, 'aliases': aliases, 'claims': [{'text': 'Saved fact', 'source_spans': [
-            {'evidence_id': evidence['evidence_id'], 'quote': evidence['exact_text']},
-        ]}]}
-    state = SemanticState(concepts={
-        'transport': concept('傳輸控制協定', ['TCP'], prior),
-        'local': concept('同章節概念', [], current),
-        'unrelated': concept('Unrelated topic', [], prior),
-        'substring': concept('port', [], prior),
-    })
-    before = deepcopy(state)
-    bundle = {'sections': [context['sections'][-1]], 'evidence': context['evidence'][2:]}
-    request = semantic_request(context, bundle, state)
-    entries = {item['k']: item for item in request['existing_concepts']}
-    assert set(entries) == {'transport', 'local'}
-    assert {key for key, item in entries.items() if 'c' in item} == {'transport', 'local'}
-    assert state == before
-
-
 def test_token_packing_bounds_probes_and_preserves_long_document_order():
     context = build_document_context([
         _page(1, [_block(1, i, 'paragraph', f'Fact {i}.') for i in range(1000)]),
@@ -738,44 +619,11 @@ def test_token_packing_bounds_probes_and_preserves_long_document_order():
         count = sum(len(section['evidence']) for section in request['sections'])
         sizes.append(count)
         return count <= 10
-    bundles = list(build_semantic_bundles(context, state=SemanticState(), fits=fits))
+    bundles = list(build_semantic_bundles(context, fits=fits))
     assert max(sizes) <= 16
     assert [e['evidence_id'] for b in bundles for e in b['evidence']] == [
         e['evidence_id'] for e in context['evidence']
     ]
-
-
-def test_overflow_falls_back_to_all_identities_without_losing_new_evidence_or_saved_claims():
-    context = _context()
-    first = context['evidence'][1]
-    state = SemanticState(concepts={'pointer': {
-        'label': 'Pointers', 'aliases': ['Pointer'],
-        'claims': [{'text': 'Large saved detail ' * 1000, 'source_spans': [
-            {'evidence_id': first['evidence_id'], 'quote': first['exact_text']},
-        ]}],
-    }})
-    before = deepcopy(state)
-    seen = []
-    def fits(request):
-        seen.append(request)
-        return all('c' not in concept for concept in request['existing_concepts'])
-    bundles = list(build_semantic_bundles(context, state=state, fits=fits))
-    assert len(bundles) == 1
-    assert any('c' in c for c in seen[0]['existing_concepts'])
-    actual = semantic_request(context, bundles[0], state)
-    assert actual == seen[-1]
-    assert actual['existing_concepts'] == [{'k': 'pointer', 'l': 'Pointers', 'a': ['Pointer']}]
-    assert [row[0] for section in actual['sections'] for row in section['evidence']] == list(range(len(context['evidence'])))
-    assert state == before
-
-
-def test_catalog_fallback_does_not_bypass_source_or_identity_capacity_limits():
-    context = _context()
-    state = SemanticState(concepts={'pointer': {'label': 'Pointers', 'aliases': [], 'claims': []}})
-    before = deepcopy(context)
-    with pytest.raises(ValueError, match='SEMANTIC_INPUT_TOO_LARGE'):
-        list(build_semantic_bundles(context, state=state, fits=lambda request: False))
-    assert context == before
 
 
 @pytest.mark.parametrize('heading',[
@@ -826,8 +674,8 @@ def test_slide_production_labels_are_filtered_before_semantics_without_changing_
         _block(1, 0, label_kind, label), _block(1, 1, 'paragraph', body),
         _block(1, 2, 'paragraph', 'GPT 是模型名稱，DCOURSE 是課程代號。'),
     ])], page_count=1)
-    bundle = next(build_semantic_bundles(context, state=SemanticState(), fits=lambda _: True))
-    request = semantic_request(context, bundle, SemanticState())
+    bundle = next(build_semantic_bundles(context, fits=lambda _: True))
+    request = semantic_request(context, bundle)
     rows = [row for section in request['sections'] for row in section['evidence']]
     assert [row[3] for row in rows] == ['重試上限為 8 次。', 'GPT 是模型名稱，DCOURSE 是課程代號。']
     assert all('[GPT]' not in section['title'] for section in request['sections'])

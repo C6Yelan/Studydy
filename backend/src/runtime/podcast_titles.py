@@ -59,10 +59,7 @@ def semantic_call():
     lock = deepcopy(configured_lock())
 
     def call(request):
-        task_lock = deepcopy(
-            lock.get("material_review")
-            or {"generation": lock["material_semantics"]["generation"]}
-        )
+        task_lock = deepcopy(lock["material_review"])
         task_lock.update(prompt=PROMPT, max_tokens=512)
         cancellation = _cancellation.get()
         diagnostics = []

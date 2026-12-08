@@ -154,8 +154,6 @@ def consolidate_structure(
     document, lock, archive, check_cancel, progress, *, wait_cancellation_check=None,
     preserved_claim_ids=frozenset(), semantic_call=None,
 ):
-    if lock.get("material_review", {}).get("consolidation_policy") != merge.POLICY:
-        return document
     started = time.monotonic()
     calls, responses, new_proposals = 0, 0, 0
     audit = {
