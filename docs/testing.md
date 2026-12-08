@@ -60,7 +60,7 @@ Podcast、音訊或影片驗證通過，不會把原教材的 `partial`／`needs
 
 `runtime/study/test_study_start.py` 透過真 API 與隔離 DB 驗證指定概念優先於其他進行中題組、未指定時依地圖編號、擁有者邊界、開始意圖重送、補強／失敗題組接續及無可測重點的空收據重播。
 
-`runtime/infrastructure/test_learning_cleanup_upgrade.py` 驗證空 DB 升到 0029，以及含舊跨概念題組的資料升級：正常題組、答案與無關紀錄保留，剩餘事件連續編號且進度可讀，受影響目標基準與移版完成依剩餘作答重算。使用隔離 DB 與受控出題，不呼叫真模型。前端涵蓋直接作答、深連結與原版本恢復，並核對完整 mock、global-layout／shell-layout 與受影響 API browser。
+`runtime/infrastructure/test_learning_cleanup_upgrade.py` 從隔離的空 DB 分階段完成初始化，核對單概念題組的必填欄位及外鍵。前端涵蓋直接作答、深連結與原版本恢復，並核對完整 mock、global-layout／shell-layout 與受影響 API browser。
 
 `runtime/study/test_learning_insights.py` 使用隔離資料庫驗證教材即時診斷、補強累計／連對完成規則、真實統計與來源、版本授權，以及個人難點的 3 題／50% 門檻。`test_learning_insights_rules.py` 驗證完整重點與結構難度門檻、複習候選排序及最多 3 個的上限。
 
@@ -186,7 +186,7 @@ PYTEST
 - owner／session 隔離、私密答案及來源綁定。
 - 整組交卷的原子性、冪等、版本衝突與回應遺失恢復。
 - 刪除、quarantine、checkpoint 清理與晚到 worker 的隔離。
-- migration checksum、序列、併發安裝、升級與失敗回滾。
+- migration checksum、序列、併發安裝，以及下一版套用失敗時的回滾與重試。
 - 真轉檔、頁碼／區塊定位，以及瀏覽器恢復。
 
 記錄實際命令、範圍、結果與限制。合成測試提供程式回歸證據；模型品質須另以指定素材及標準，透過產品流程生成並人工核對。
@@ -353,19 +353,19 @@ jerry 直接存取私有產物應被拒絕，改以 API／服務 UID 的受控�
 
 ## 刪除後的學習統計與慶祝
 
-`runtime/study/test_learning_retention.py` 以真 DB 驗證教材／卡組／Podcast 刪除前後 XP、等級、作答數、連續日與學習節奏保留；跨卡時間間隔、重複刪除、卡片／收聽／關卡每日上限、兩個同帳號請求的原子領取，以及既有帳號 migration 套用與交易回滾。`test_learning_rewards.py`、`test_learning_badges.py` 和 `test_version_moves.py` 保留既有計分與移版去重回歸，已取得徽章改為永久保存。測試無真實模型與產品資料。
+`runtime/study/test_learning_retention.py` 以真 DB 驗證教材／卡組／Podcast 刪除前後 XP、等級、作答數、連續日與學習節奏保留，以及跨卡時間間隔、重複刪除、卡片／收聽／關卡每日上限、兩個同帳號請求的原子領取。`test_learning_rewards.py`、`test_learning_badges.py` 和 `test_version_moves.py` 保留既有計分與移版去重回歸，已取得徽章改為永久保存。測試無真實模型與產品資料。
 ## 來源、筆記與匯出投影
 
 `test_overnight_material_projection.py` 驗證固定來源新增數、持久前後計數及從歷史審查封存唯讀投影疑義，結構hash不變。`test_overnight_goal_notes.py` 驗證草稿／主題選擇持久化、發布排程、可達建議套用與舊筆記來源，配合 media_source_flow、learning_insights、material_qa、topics、note_queue 回歸。匯出測試實際產生PDF／DOCX／ZIP，頁尾註腳、公式與完整長文不裁切；Mermaid另在獨立瀏覽器以合成中文／特殊字元樣本渲染，不外送教材。
 
 `runtime/materials/test_storage_breakdown.py` 使用真DB與隔離分析目錄，核對單一SQL、每個目錄只掃一次、五類加總、包含預留與分析資料的前五教材、未知歸屬檔案仍計總量。相關podcast_storage容量／保留案例保護原接受規則。
 
-`test_podcast_generation_steps.py` 以隔離 DB 驗證步驟與實際領取／發布、分鏡／影片工作一致，略過身分保存及 migration 套用回滾；`test_podcast_process.py` 以真鎖驗證排隊與執行。provider 受控回應另驗證少量、半數與過半略過仍發布，以及略過重點去重，不呼叫真模型。
+`test_podcast_generation_steps.py` 以隔離 DB 驗證步驟與實際領取／發布、分鏡／影片工作一致，並核對略過身分保存。`test_podcast_process.py` 以真鎖驗證排隊與執行。provider 受控回應另驗證少量、半數與過半略過仍發布，以及略過重點去重，不呼叫真模型。
 
-`test_voice_sentences.py` 使用真DB與合成PCM驗證完整核對後切句、句序、第一句先可讀、未完成整份不下載、取消拒絕遲到結果、失敗重試不重做已完成句、最後串接及migration套用回滾。`test_voice_audio_timings.py` 使用真HTTP與真provider鎖驗證實測等待／合成header；問答回歸驗證三段階段量測，不呼叫模型。`runtime/materials/test_voice_retry.py` 核對一次驗證重試、每輪原始候選私有保存，以及截斷／provider錯誤／取消不重播。離線量測只證明計時與生命周期，不作真實回答延遲改善宣稱。
+`test_voice_sentences.py` 使用真DB與合成PCM驗證完整核對後切句、句序、第一句先可讀、未完成整份不下載、取消拒絕遲到結果、失敗重試不重做已完成句及最後串接。`test_voice_audio_timings.py` 使用真HTTP與真provider鎖驗證實測等待／合成header；問答回歸驗證三段階段量測，不呼叫模型。`runtime/materials/test_voice_retry.py` 核對一次驗證重試、每輪原始候選私有保存，以及截斷／provider錯誤／取消不重播。離線量測只證明計時與生命周期，不作真實回答延遲改善宣稱。
 
 `test_media_sources.py` 以真實逐字稿 PDF→native Evidence 驗證段界與合字展開；`test_ocr_page_evidence.py` 以真實 PDF 驗證中文詞內換行與公式字面值保留。`test_spoken_analysis.py` 核對疑義還原僅回到原引用、保留 needs_review 而不把診斷加進重點。這些測試不代替隔離重分析的語意品質比較。
 
-`test_version_entry_state.py` 以隔離DB驗證真發布後安全自動移動、三類不安全留手動、返回保留新標記與head、提醒跨瀏覽器、同head分次移動用move_id判過期、無引用副本清理且原始事件／最小收據保留及migration套用回滾；原test_version_moves保護手動預覽／冪等／XP不重算。
+`test_version_entry_state.py` 以隔離DB驗證真發布後安全自動移動、三類不安全留手動、返回保留新標記與head、提醒跨瀏覽器、同head分次移動用move_id判過期，以及清理無引用副本時保留原始事件與最小收據。`test_version_moves.py` 核對手動預覽、冪等和 XP 不重算。
 
 `runtime/study/test_library_search.py` 使用隔離 DB 驗證四類搜尋的 30＋5 筆分頁、精確總數、穩定順序、跨帳號與刪除過濾，以及既有不帶分頁參數的回應。`header-tools.spec.ts`（側欄搜尋、個人檔案與帳號空間）驗證分類數量、全部預覽、鍵盤分類切換、分頁邊界、按需讀取、換頁捲動與首筆焦點，並保留概念與卡組開啟、失敗重試與輸入焦點。

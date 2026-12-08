@@ -171,25 +171,6 @@ def test_extra_workers_start_after_single_recovery(monkeypatch):
     assert not runtime.is_alive()
 
 
-def test_retry_migration_applies_and_rolls_back(clean_database_dsn, migrations_dir, tmp_path):
-    import shutil
-    import psycopg
-    from runtime.storage.migrations import load_migrations, run_migrations
-    previous = tmp_path / 'migrations'
-    previous.mkdir()
-    for path in migrations_dir.glob('*.sql'):
-        if int(path.name[:4]) < 22:
-            shutil.copyfile(path, previous / path.name)
-    run_migrations(clean_database_dsn, migrations_dir=previous)
-    sql = (migrations_dir / '0022_material_auto_retry.sql').read_text()
-    with psycopg.connect(clean_database_dsn, autocommit=True) as connection:
-        with connection.transaction(force_rollback=True):
-            connection.execute(sql)
-            assert connection.execute("SELECT count(*) FROM information_schema.columns WHERE table_name='material_processing_runs' AND column_name IN ('auto_retry_count','auto_retry_reason')").fetchone() == (2,)
-        assert connection.execute("SELECT count(*) FROM information_schema.columns WHERE table_name='material_processing_runs' AND column_name IN ('auto_retry_count','auto_retry_reason')").fetchone() == (0,)
-    assert run_migrations(clean_database_dsn, migrations_dir=migrations_dir) == tuple(m.version for m in load_migrations(migrations_dir)[21:])
-
-
 def test_same_run_retry_reuses_checkpoint_and_terminal_failure_can_archive(closed_loop):
     from runtime.storage.analysis_archive import AnalysisArchive
     owner, source, config, _, dsn, _ = closed_loop

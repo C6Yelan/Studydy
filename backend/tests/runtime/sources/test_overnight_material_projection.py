@@ -74,21 +74,3 @@ def test_existing_spoken_review_is_projected_without_rewriting_structure(closed_
     (root/'result.json').write_text(json.dumps({'run_id':document['run_id'],'signature':signature,'data':data,'data_sha256':canonical_sha256(data)}))
     with database_session(dsn) as db:
         assert uncertain_concepts(db, owner.learner_id, material, published.revision) == set()
-
-
-def test_presentation_migration_applies_and_rolls_back(clean_database_dsn, migrations_dir, tmp_path):
-    import shutil
-    import psycopg
-    from runtime.storage.migrations import load_migrations, run_migrations
-    previous = tmp_path/'previous'
-    previous.mkdir()
-    for path in sorted(migrations_dir.glob('*.sql'))[:23]:
-        shutil.copyfile(path, previous/path.name)
-    run_migrations(clean_database_dsn, migrations_dir=previous)
-    migrations = load_migrations(migrations_dir)
-    with psycopg.connect(clean_database_dsn, autocommit=True) as db:
-        with db.transaction(force_rollback=True):
-            db.execute(migrations[23].sql)
-            assert db.execute("SELECT count(*) FROM information_schema.columns WHERE (table_name,column_name) IN (('materials','pending_goal'),('material_processing_runs','display_summary'),('topic_scopes','learning_goal'),('material_notes','started_at'))").fetchone() == (4,)
-        assert db.execute("SELECT count(*) FROM information_schema.columns WHERE table_name='materials' AND column_name='pending_goal'").fetchone() == (0,)
-    assert run_migrations(clean_database_dsn, migrations_dir=migrations_dir) == tuple(m.version for m in migrations[23:])

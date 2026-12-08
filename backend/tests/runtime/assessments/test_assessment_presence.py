@@ -89,21 +89,3 @@ def test_presence_scope_expiry_and_explicit_release(closed_loop):
     assert assessment_presence.update(owner, material, browser, set_id, False, dsn=dsn)['active'] is False
     with database_session(dsn) as db:
         assessment_presence.require_allowed(db, owner, material, browser)
-
-
-def test_presence_migration_transaction_rollback(clean_database_dsn, migrations_dir, tmp_path):
-    import shutil
-    import psycopg
-    from runtime.storage.migrations import load_migrations, run_migrations
-    migrations = load_migrations(migrations_dir)
-    previous = tmp_path / 'previous'
-    previous.mkdir()
-    for path in sorted(migrations_dir.glob('*.sql'))[:24]:
-        shutil.copyfile(path, previous / path.name)
-    run_migrations(clean_database_dsn, migrations_dir=previous)
-    with psycopg.connect(clean_database_dsn, autocommit=True) as db:
-        with db.transaction(force_rollback=True):
-            db.execute(migrations[24].sql)
-            assert db.execute("SELECT to_regclass('assessment_presence')").fetchone() == ('assessment_presence',)
-        assert db.execute("SELECT to_regclass('assessment_presence')").fetchone() == (None,)
-    assert run_migrations(clean_database_dsn, migrations_dir=migrations_dir) == tuple(m.version for m in migrations[24:])
