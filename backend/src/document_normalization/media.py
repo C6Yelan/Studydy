@@ -1,5 +1,7 @@
-"""在隔離子程序中處理圖片組、音訊與逐字稿；不連網、不接 DB 或模型。
+"""在隔離的子程序中處理圖片組、音訊與逐字稿，全程不連網，也不存取資料庫或模型。
 
+關係：converter.media_step 在沙箱中呼叫本腳本，轉檔常數來自 contract.py。
+流程位置：converter 傳入圖片、影音或逐字稿 → 本腳本在沙箱內處理 → 呼叫端讀取產物。
 用法：media.py <command> <input> <output_dir>
 - probe：輸出音訊長度
 - extract：影片只保留第一條音軌（mp4 容器），原影片不輸出
@@ -18,35 +20,33 @@ import zipfile
 import av
 import pymupdf
 
+from document_normalization.contract import (
+    A4_SIZE,
+    MAPPING_JSON,
+    MAPPING_SCHEMA,
+    MAX_IMAGE_SET_BYTES,
+    MAX_IMAGES,
+    MAX_MEDIA_SECONDS,
+    MEDIA_ERRORS,
+    NORMALIZED_PDF,
+    SEGMENT_SECONDS,
+    TEXT_BOX,
+)
 
-MAX_IMAGES = 50
-MAX_IMAGE_SET_BYTES = 100 * 1024 * 1024
+
 MAX_IMAGE_PIXELS = 40_000_000
 # OCR 以 200 dpi 繪製長邊 842 pt 的頁面（約 2,340 px）；更高的解析度只會讓 PDF 變大。
 MAX_EMBED_SIDE = 2500
 # 小於此大小、解析度也夠低的 JPEG 原樣嵌入；其餘重新壓縮，讓 50 張照片仍在 100 MiB 內。
 KEEP_ORIGINAL_BYTES = 1536 * 1024
-MAX_MEDIA_SECONDS = 2 * 60 * 60
 # 長度以容器 metadata 判斷；容許少量編碼尾端誤差，不容許實際更長的內容。
 DURATION_TOLERANCE_SECONDS = 1
-SEGMENT_SECONDS = 120
-PAGE = pymupdf.Rect(0, 0, 595, 842)
+PAGE = pymupdf.Rect(0, 0, *A4_SIZE)
 _IMAGE_TYPES = {
     ".png": b"\x89PNG\r\n\x1a\n",
     ".jpg": b"\xff\xd8\xff",
     ".jpeg": b"\xff\xd8\xff",
     ".webp": b"RIFF",
-}
-_SAFE_ERRORS = {
-    "MEDIA_UNREADABLE",
-    "MEDIA_NO_AUDIO",
-    "MEDIA_TOO_LONG",
-    "MATERIAL_TOO_LARGE",
-    "IMAGE_SET_INVALID",
-    "IMAGE_UNREADABLE",
-    "IMAGE_TOO_LARGE",
-    "TRANSCRIPT_EMPTY",
-    "TRANSCRIPT_INVALID",
 }
 
 
@@ -57,7 +57,7 @@ def _audio_stream(container):
 
 
 def media_duration(path):
-    """先讀 metadata；沒有長度時實際解碼計算，不以檔案大小猜測。"""
+    """先讀取媒體容器記錄的時長。缺少時長時，解碼後按實際內容計算。"""
     try:
         with av.open(str(path)) as container:
             stream = _audio_stream(container)
@@ -174,6 +174,7 @@ def _jpeg_rotation(data):
                 start = offset + 2 + entry * 12
                 if start + 12 > len(tiff):
                     return 0
+                # EXIF 以 0x0112 標示拍攝方向，依檔案的位元組順序讀取，才能正確還原直拍照片。
                 if int.from_bytes(tiff[start : start + 2], order) == 0x0112:
                     value = int.from_bytes(tiff[start + 8 : start + 10], order)
                     # PyMuPDF 的 rotate 為逆時針；EXIF 6 需順時針 90 度，即逆時針 270 度。
@@ -221,7 +222,7 @@ def _image_pixmap(name, data):
 
 
 def _embedded_image(name, data):
-    """回傳要嵌入 PDF 的壓縮影像 bytes、原始寬高與旋轉角度，不以未壓縮像素嵌入。"""
+    """回傳可直接嵌入 PDF 的壓縮影像，以及原始寬高與旋轉角度。"""
     pixmap, rotation = _image_pixmap(name, data)
     width, height = pixmap.width, pixmap.height
     if (
@@ -256,6 +257,7 @@ def image_set(source, output):
             entry.file_size for entry in entries
         ) > MAX_IMAGE_SET_BYTES:
             raise ValueError("IMAGE_SET_INVALID")
+        # 依封裝內的順序核對 0001 起的連號，讓來源圖片編號與產出的 PDF 頁碼一致。
         for number, entry in enumerate(entries, 1):
             stem, _, extension = entry.filename.partition(".")
             if (
@@ -265,7 +267,7 @@ def image_set(source, output):
                 or entry.compress_type not in (zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED)
             ):
                 raise ValueError("IMAGE_SET_INVALID")
-        target = output / "normalized.pdf"
+        target = output / NORMALIZED_PDF
         records = []
         with pymupdf.open() as document:
             for number, entry in enumerate(entries, 1):
@@ -289,7 +291,7 @@ def image_set(source, output):
 
 
 def transcript_pages(segments, duration):
-    """約 2 分鐘一頁：依每句開始時間歸入時間段，句子不拆開；沒有語音的時間段不成頁。"""
+    """將逐字稿按兩分鐘分段。每句依開始時間放在同一頁，沒有語音的時段略過。"""
     windows = {}
     for segment in segments:
         windows.setdefault(int(segment["start"] // SEGMENT_SECONDS), []).append(segment)
@@ -297,6 +299,7 @@ def transcript_pages(segments, duration):
     for window in sorted(windows):
         items = windows[window]
         start = window * SEGMENT_SECONDS
+        # 句子可能跨越兩分鐘的分界，頁面的來源時間須涵蓋最後一句的結尾。
         end = max(
             min(start + SEGMENT_SECONDS, duration),
             max(item["end"] for item in items),
@@ -308,10 +311,11 @@ def transcript_pages(segments, duration):
 
 
 def _paragraphs(segments, size=180):
-    """辨識片段多半只有半句；併成約 180 字的段落，避免 Evidence 碎成單句。原文不改寫。"""
+    """語音辨識的片段往往只有半句。將它們接成約 180 字的段落，保留原文，讓 Evidence 有足夠的上下文。"""
     paragraphs, current = [], []
     for item in segments:
         current.append(item["text"])
+        # 累積到目標字數後才在片段邊界分段，以保留整段辨識文字。
         if sum(len(text) for text in current) >= size:
             paragraphs.append(" ".join(current))
             current = []
@@ -320,7 +324,7 @@ def _paragraphs(segments, size=180):
     return paragraphs
 
 
-BOX = pymupdf.Rect(40, 40, 555, 802)
+BOX = pymupdf.Rect(*TEXT_BOX)
 
 
 def _fitting_css(markup):
@@ -359,7 +363,7 @@ def transcript(source, output):
     if not cleaned:
         raise ValueError("TRANSCRIPT_EMPTY")
     pages = transcript_pages(sorted(cleaned, key=lambda item: item["start"]), duration)
-    target = output / "normalized.pdf"
+    target = output / NORMALIZED_PDF
     buffer = io.BytesIO()
     # 同一個 writer 只嵌入一次字型，存檔前再取子集，避免逐字稿 PDF 過大。
     writer = pymupdf.DocumentWriter(buffer)
@@ -401,7 +405,7 @@ def _write_mapping(target, output, kind, records, media):
         if len(document) != len(records):
             raise ValueError("TRANSCRIPT_INVALID")
         mapping = {
-            "schema": "source-mapping/v1",
+            "schema": MAPPING_SCHEMA,
             "format": kind,
             "page_count": len(document),
             "records": records,
@@ -409,7 +413,7 @@ def _write_mapping(target, output, kind, records, media):
         }
     if media is not None:
         mapping["media"] = media
-    (output / "mapping.json").write_text(
+    (output / MAPPING_JSON).write_text(
         json.dumps(mapping, ensure_ascii=False, separators=(",", ":"))
     )
 
@@ -427,5 +431,5 @@ if __name__ == "__main__":
     try:
         COMMANDS[sys.argv[1]](Path(sys.argv[2]), Path(sys.argv[3]))
     except Exception as error:
-        print(str(error) if str(error) in _SAFE_ERRORS else "MEDIA_PROCESSING_FAILED")
+        print(str(error) if str(error) in MEDIA_ERRORS else "MEDIA_PROCESSING_FAILED")
         raise SystemExit(1)

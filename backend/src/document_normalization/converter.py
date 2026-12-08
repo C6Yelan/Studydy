@@ -1,4 +1,13 @@
-"""在受限子程序中將來源轉為 PDF，並核對輸出與來源對照。"""
+"""啟動沙箱將來源轉成 PDF，並核對沙箱傳回的 PDF 與來源對照。
+
+- conversion_policy、media_policy 依目前的環境計算轉換政策。建立工作時保存政策，轉檔時重新計算並比對。
+- convert 核對文件格式，呼叫 renderer.py 轉檔，再檢查輸出大小。
+- media_step 執行 media.py，供圖片轉檔、音訊處理與逐字稿排版使用。
+關係：runtime/source_normalization.py、runtime/media_sources.py 與 api/app.py 使用這個主程式端入口。
+轉檔常數來自 contract.py。
+流程位置：使用者上傳教材 → runtime/source_normalization.py 排入背景工作 → 正規化（本模組）→ pdf_evidence 擷取 PDF 原生文字或執行 OCR，建立 Evidence → 語意分析。
+修改時要注意：若變更參與比對的轉換政策欄位或規則，已排隊的工作會以 NORMALIZER_VERSION_MISMATCH 失敗。
+"""
 
 from __future__ import annotations
 
@@ -14,17 +23,25 @@ import tempfile
 import sys
 import sysconfig
 
+from document_normalization.contract import (
+    A4_SIZE,
+    DOCUMENT_ERRORS,
+    MAPPING_JSON,
+    MAX_FILE_BYTES,
+    MAX_IMAGES,
+    MAX_MEDIA_SECONDS,
+    MEDIA_ERRORS,
+    MIME,
+    NORMALIZED_PDF,
+    SEGMENT_SECONDS,
+    SOFFICE_PATH,
+)
 
-MIME = {
-    ".pdf": "application/pdf",
-    ".doc": "application/msword",
-    ".ppt": "application/vnd.ms-powerpoint",
-    ".docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-    ".pptx": "application/vnd.openxmlformats-officedocument.presentationml.presentation",
-    ".txt": "text/plain",
-    ".md": "text/markdown",
-}
-MAX_FILE_BYTES = 100 * 1024 * 1024
+
+_SANDBOX_PYTHON_NAME = "python3.12"
+_SANDBOX_PYTHON = f"/runtime/bin/{_SANDBOX_PYTHON_NAME}"
+_SANDBOX_CONTRACT = Path(__file__).with_name("contract.py")
+
 # 圖片組在瀏覽器依順序打包成 0001.png… 的 ZIP，原檔即此壓縮檔。
 IMAGE_MIME = {
     ".png": "image/png",
@@ -33,7 +50,6 @@ IMAGE_MIME = {
     ".webp": "image/webp",
 }
 IMAGE_SET_MIME = "application/zip"
-MAX_IMAGES = 50
 AUDIO_MIME = {".mp3": "audio/mpeg", ".m4a": "audio/mp4", ".wav": "audio/wav"}
 VIDEO_MIME = {".mp4": "video/mp4"}
 # 影片只保存抽出的音軌，原影片不進 artifact store。
@@ -41,40 +57,27 @@ VIDEO_AUDIO_MIME = "audio/mp4"
 YOUTUBE_MIME = "application/vnd.studydy.youtube+json"
 MAX_AUDIO_BYTES = 300 * 1024 * 1024
 MAX_VIDEO_BYTES = 2 * 1024 * 1024 * 1024
-MAX_MEDIA_SECONDS = 2 * 60 * 60
-SEGMENT_SECONDS = 120
 MEDIA_POLICY = {
     "schema": "normalization-policy/v1",
     "kind": "media",
     "version": 1,
     "max_images": MAX_IMAGES,
-    "image_page_points": 842,
+    "image_page_points": A4_SIZE[1],  # 圖片頁的長邊取 A4 紙張高度，約 842 pt。
     "max_media_seconds": MAX_MEDIA_SECONDS,
-    "segment_seconds": SEGMENT_SECONDS,
+    "segment_seconds": SEGMENT_SECONDS,  # 逐字稿依每句開始時間分頁，每頁約 120 秒。
+    # stt 記錄語音辨識引擎、模型與輸出逐字稿的格式版本。
     "stt": "faster-whisper:large-v3-turbo;media-transcript/v1",
+    # 只採用上傳者提供的字幕，依序選繁體中文、簡體中文、原文。
     "youtube_subtitles": "uploader-only;zh-Hant>zh-Hans>original",
 }
 POLICY = {
     "schema": "normalization-policy/v1",
     "version": 4,
     "max_file_bytes": MAX_FILE_BYTES,
-    "visible_slides_only": True,
-    "notes": False,
-    "remote_resources": "public-images-best-effort",
-    "text_columns": 72,
-}
-_SAFE_ERRORS = {
-    "UNSUPPORTED_MEDIA_TYPE",
-    "MATERIAL_TOO_LARGE",
-    "PDF_UNUSABLE",
-    "PDF_DAMAGED",
-    "ZIP_PATH",
-    "OFFICE_ACTIVE_OR_ENCRYPTED",
-    "OFFICE_TYPE_MISMATCH",
-    "OFFICE_INVALID_PACKAGE",
-    "UTF8_REQUIRED",
-    "SLIDE_PAGE_COUNT_MISMATCH",
-    "UNSAFE_RENDER_HTML",
+    "visible_slides_only": True,  # 只轉可見投影片。
+    "notes": False,  # PDF 不收錄講者備忘稿。
+    "remote_resources": "public-images-best-effort",  # 嘗試下載 Office 文件外連的公開圖片，失敗就略過該圖片。
+    "text_columns": 72,  # 純文字以 72 個半形字元的寬度折行，寬字元占兩格。
 }
 
 
@@ -83,10 +86,10 @@ class NormalizationError(RuntimeError):
 
 
 def normalizer_available():
-    """核對轉檔工具與字型版本，建立來源 mapping 使用的政策身分。"""
+    """檢查 prlimit、bwrap、fc-list 與 LibreOffice 是否已安裝。"""
     return (
         all(shutil.which(tool) for tool in ("prlimit", "bwrap", "fc-list"))
-        and Path("/usr/lib/libreoffice/program/soffice").is_file()
+        and Path(SOFFICE_PATH).is_file()
     )
 
 
@@ -109,13 +112,14 @@ def is_media(media_type):
 
 
 def media_policy():
-    """圖片組、音訊、影片與 YouTube 的轉換政策；文件仍用 conversion_policy。"""
+    """依目前環境計算圖片組、音訊、影片與 YouTube 的轉換政策。文件政策由 conversion_policy 計算。"""
     if not media_available():
         raise NormalizationError("NORMALIZER_UNAVAILABLE")
     import av
     import pymupdf
     import yt_dlp
 
+    # 部署時鎖定套件版本，建立媒體政策時記錄實際載入的版本。
     return {
         **MEDIA_POLICY,
         "av": av.__version__,
@@ -125,6 +129,7 @@ def media_policy():
 
 
 def conversion_policy():
+    """依目前的工具版本和中文字型清單檢查碼計算文件轉換政策。"""
     if not normalizer_available():
         raise NormalizationError("NORMALIZER_UNAVAILABLE")
     import markdown_it
@@ -132,7 +137,7 @@ def conversion_policy():
     import pymupdf
 
     office_version = subprocess.check_output(
-        ["/usr/lib/libreoffice/program/soffice", "--version"], text=True
+        [SOFFICE_PATH, "--version"], text=True
     ).split()[1]
     fonts = subprocess.check_output(
         ["fc-list", ":lang=zh", "file", "family"], text=True
@@ -144,6 +149,7 @@ def conversion_policy():
         "libreoffice": office_version,
         "pymupdf": pymupdf.VersionBind,
         "markdown_it": markdown_it.__version__,
+        # 排序後以支援中文的字型路徑與家族名稱計算檢查碼，讓政策能反映字型清單的變動。
         "fonts_sha256": hashlib.sha256(font_lines.encode()).hexdigest(),
     }
 
@@ -157,6 +163,7 @@ def convert(
     cancellation_check=None,
 ) -> tuple[bytes, dict]:
     """依目前的轉換政策產生 PDF，並在對照表記錄原檔與 PDF 的檢查碼。"""
+    # Dockerfile 鎖定部署環境。工作排隊後若工具、字型或規則已變，就停止轉檔，以免產出不同的 PDF。
     if policy != conversion_policy():
         raise NormalizationError("NORMALIZER_VERSION_MISMATCH")
     if extension not in MIME or MIME[extension] != media_type:
@@ -176,7 +183,7 @@ def convert(
             [("--ro-bind", str(source), "/input")], output, MAX_FILE_BYTES
         )
         renderer = [
-            "/runtime/bin/python3.12",
+            _SANDBOX_PYTHON,
             "/renderer.py",
             "/input/source" + extension,
             "/output",
@@ -195,7 +202,7 @@ def convert(
             _run_sandbox(
                 command + network + renderer + (["--prepare-office"] if prepare else []),
                 cancellation_check,
-                _SAFE_ERRORS,
+                DOCUMENT_ERRORS,
                 "NORMALIZATION_FAILED",
             )
 
@@ -205,14 +212,15 @@ def convert(
 
 
 def _sandbox_command(binds, output, fsize, script="renderer.py"):
-    """子程序只讀所需 runtime／系統資源，僅 output 可寫；不繼承外部環境。"""
-    # venv 的 Python 為 symlink，須掛載基底直譯器及套件目錄。
+    """讓子程序唯讀存取所需的執行環境與系統資源。只有輸出目錄可寫，環境變數另行設定。"""
+    # 虛擬環境的 Python 是符號連結，因此要掛載基底直譯器和套件目錄。
     base = Path(sys.base_prefix)
     site = Path(sysconfig.get_path("purelib"))
     if not site.is_dir():
         raise NormalizationError("NORMALIZER_UNAVAILABLE")
+    # 限制記憶體、檔案大小、開檔數與程序數，避免單份教材耗盡主機資源。
     return [
-        # 由已 exec 的工具設限，避免在背景 Thread 的 fork 子程序執行 Python。
+        # 交由 prlimit 套用限制，避免背景執行緒 fork 後在子程序執行 Python。
         "prlimit",
         f"--as={2 * 1024**3}",
         f"--fsize={fsize}",
@@ -235,8 +243,9 @@ def _sandbox_command(binds, output, fsize, script="renderer.py"):
         "--dev", "/dev",
         "--tmpfs", "/tmp",
         "--ro-bind", str(base), "/runtime",
-        "--ro-bind", str(site), "/runtime/lib/python3.12/site-packages",
+        "--ro-bind", str(site), f"/runtime/lib/{_SANDBOX_PYTHON_NAME}/site-packages",
         "--ro-bind", str(Path(__file__).with_name(script)), "/" + script,
+        "--ro-bind", str(_SANDBOX_CONTRACT), "/document_normalization/contract.py",
         *[item for bind in binds for item in bind],
         "--bind", str(output), "/output",
         "--clearenv",
@@ -258,6 +267,7 @@ def _run_sandbox(command, cancellation_check, safe_errors, fallback):
         start_new_session=True,
     )
     try:
+        # 每等候 0.5 秒就重新檢查取消要求，長時間轉檔也能中斷。
         while True:
             if cancellation_check:
                 cancellation_check()
@@ -267,32 +277,21 @@ def _run_sandbox(command, cancellation_check, safe_errors, fallback):
             except subprocess.TimeoutExpired:
                 continue
     except BaseException:
+        # 一起終止沙箱和它啟動的轉檔程序，避免工作取消後仍繼續寫入。
         os.killpg(process.pid, signal.SIGKILL)
         process.communicate()
         raise
     if process.returncode:
+        # 沙箱的輸出可能含有文件內容或工具診斷，只將清單內的錯誤碼交給呼叫端。
         reason = stdout.decode(errors="replace").strip()
         raise NormalizationError(reason if reason in safe_errors else fallback)
 
 
-_MEDIA_ERRORS = {
-    "MEDIA_UNREADABLE",
-    "MEDIA_NO_AUDIO",
-    "MEDIA_TOO_LONG",
-    "MATERIAL_TOO_LARGE",
-    "IMAGE_SET_INVALID",
-    "IMAGE_UNREADABLE",
-    "IMAGE_TOO_LARGE",
-    "TRANSCRIPT_EMPTY",
-    "TRANSCRIPT_INVALID",
-}
-
-
 @contextmanager
 def media_step(command, source_path, *, work_dir=None, cancellation_check=None):
-    """在斷網沙箱執行 media.py；回傳只含輸出檔的暫存目錄，離開時刪除。
+    """在斷網沙箱執行 media.py，交回只含輸出檔的暫存目錄。離開時刪除目錄。
 
-    影片可達 2 GiB，因此輸入以唯讀 bind 掛入，不複製；大型暫存放在呼叫端指定的磁碟。
+    影片可達 2 GiB，因此直接唯讀掛載輸入檔。大型暫存檔放在呼叫端指定的磁碟。
     """
     if not media_available():
         raise NormalizationError("NORMALIZER_UNAVAILABLE")
@@ -308,23 +307,24 @@ def media_step(command, source_path, *, work_dir=None, cancellation_check=None):
             output,
             MAX_AUDIO_BYTES,
             "media.py",
-        ) + ["/runtime/bin/python3.12", "/media.py", command, target, "/output"]
+        ) + [_SANDBOX_PYTHON, "/media.py", command, target, "/output"]
         _run_sandbox(
-            command_line, cancellation_check, _MEDIA_ERRORS, "MEDIA_PROCESSING_FAILED"
+            command_line, cancellation_check, MEDIA_ERRORS, "MEDIA_PROCESSING_FAILED"
         )
         yield output
 
 
 def _normalized_output(output, original_sha256, *, check_page_records=True):
     try:
-        pdf = (output / "normalized.pdf").read_bytes()
-        mapping = json.loads((output / "mapping.json").read_text())
+        pdf = (output / NORMALIZED_PDF).read_bytes()
+        mapping = json.loads((output / MAPPING_JSON).read_text())
         if (
             not pdf
             or len(pdf) > MAX_FILE_BYTES
             or (check_page_records and mapping["page_count"] != len(mapping["records"]))
         ):
             raise ValueError
+        # 以沙箱外取得的原檔檢查碼和實際讀回的 PDF 寫入對照表，讓下游能核對所用檔案。
         mapping["original_sha256"] = original_sha256
         mapping["normalized_sha256"] = hashlib.sha256(pdf).hexdigest()
     except (OSError, KeyError, ValueError, TypeError):

@@ -1,4 +1,12 @@
-"""在隔離子程序中轉檔；Office 外部資源盡力取得，不匯入產品 DB／模型。"""
+"""在隔離的子程序中轉檔，全程不存取產品資料庫或模型。
+
+- validate 檢查來源格式，拒絕加密文件與含巨集的 Office 檔案。
+- main 將 PDF、Word、PowerPoint、純文字和 Markdown 統一輸出為 PDF。依來源格式記錄原檔的頁碼、段落、投影片或行號。
+關係：converter.convert 在沙箱中呼叫本腳本，轉檔常數來自 contract.py。
+處理 docx 和 pptx 時，converter 先在可連網的沙箱用 --prepare-office 嘗試下載並嵌入公開的外連圖片。失敗的圖片會略過，接著在斷網沙箱轉檔。
+流程位置：converter 傳入文件 → 本腳本在沙箱內轉檔 → converter 讀回 PDF 與來源對照。
+用法：renderer.py <來源檔> <輸出目錄> <MIME> [--prepare-office]
+"""
 
 from collections import Counter
 import hashlib
@@ -26,20 +34,21 @@ from markdown_it import MarkdownIt
 import olefile
 import pymupdf
 
+from document_normalization.contract import (
+    A4_SIZE,
+    DOCUMENT_ERRORS,
+    MAPPING_JSON,
+    MAPPING_SCHEMA,
+    MAX_FILE_BYTES,
+    MIME,
+    NORMALIZED_PDF,
+    SOFFICE_PATH,
+    TEXT_BOX,
+)
+
 
 W = "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
 P = "http://schemas.openxmlformats.org/presentationml/2006/main"
-MAX_FILE_BYTES = 100 * 1024 * 1024
-# 子程序不匯入 converter；格式契約在隔離邊界再次核對。
-MIME = {
-    ".pdf": "application/pdf",
-    ".doc": "application/msword",
-    ".ppt": "application/vnd.ms-powerpoint",
-    ".docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-    ".pptx": "application/vnd.openxmlformats-officedocument.presentationml.presentation",
-    ".txt": "text/plain",
-    ".md": "text/markdown",
-}
 _STORY_CSS = (
     "body {font-family:sans-serif;font-size:11pt;} "
     "p {margin:0 0 6pt;} "
@@ -64,19 +73,6 @@ _OFFICE_EXPORT_OPTIONS = (
     "ExportOnlyNotesPages",
     "ExportFormFields",
 )
-_SAFE_ERRORS = {
-    "UNSUPPORTED_MEDIA_TYPE",
-    "MATERIAL_TOO_LARGE",
-    "PDF_UNUSABLE",
-    "PDF_DAMAGED",
-    "ZIP_PATH",
-    "OFFICE_ACTIVE_OR_ENCRYPTED",
-    "OFFICE_TYPE_MISMATCH",
-    "OFFICE_INVALID_PACKAGE",
-    "UTF8_REQUIRED",
-    "SLIDE_PAGE_COUNT_MISMATCH",
-    "UNSAFE_RENDER_HTML",
-}
 
 
 def wrap_text(line):
@@ -142,6 +138,7 @@ def validate(source):
         try:
             with zipfile.ZipFile(source) as archive:
                 for entry in archive.infolist():
+                    # Office 文件是 ZIP 封裝。交給轉檔工具前，先拒絕可能指向封裝外的路徑及加密、含主動內容的項目。
                     entry_path = PurePosixPath(entry.filename)
                     if (
                         entry_path.is_absolute()
@@ -182,7 +179,8 @@ def validate(source):
 
 
 def _image_resource(url, *, limit, deadline):
-    """逐次核對公開目的地並固定連線 IP；只回傳有界圖片，不讀代理設定。"""
+    """逐次確認目的地是公開 IP，並直接連到已核對的位址。只回傳符合時間與大小限制的圖片，且不讀取代理設定。"""
+    # 包含轉址在內最多嘗試五個目的地，每次都重新確認只連公開 IP，避免教材網址存取內網服務。
     for _ in range(5):
         parsed = urlsplit(url)
         if (
@@ -235,6 +233,7 @@ def _image_resource(url, *, limit, deadline):
             media_type = response.headers.get_content_type()
             if response.status != 200 or not media_type.startswith("image/"):
                 raise ValueError
+            # 分塊讀取並檢查剩餘時間與容量，避免單張圖片耗盡整份文件的下載額度。
             blob = bytearray()
             while True:
                 if time.monotonic() >= deadline:
@@ -281,6 +280,7 @@ def office_resources(source, target):
                     ).endswith("/hyperlink"):
                         continue
                     url = relation.get("Target", "")
+                    # 下載外部圖片：共用整份文件的時間與容量額度，取不到的素材略過，讓其餘內容仍可轉檔。
                     try:
                         if (
                             deadline <= time.monotonic()
@@ -312,7 +312,8 @@ def office_resources(source, target):
                                 "ContentType": media_type,
                             },
                         )
-                    # 關聯路徑是相對於所屬文件 part，而非 .rels 自己的目錄。
+                    # 改寫關聯檔：將下載成功的圖片指向封裝內的副本，記下稍後要更新的引用。
+                    # 關聯路徑以所屬文件元件的位置為基準。
                     owner = PurePosixPath(entry.filename).parent.parent.as_posix()
                     relation.set("Target", posixpath.relpath(part, owner))
                     relation.attrib.pop("TargetMode")
@@ -331,7 +332,8 @@ def office_resources(source, target):
                     relationships, encoding="utf-8", xml_declaration=True
                 )
             elif entry.filename in linked_images:
-                # DOM 保留原 namespace 宣告，包含 mc:Ignorable 使用的前綴。
+                # 改寫圖片引用：將已內嵌圖片的外連屬性改為內嵌屬性，讓斷網轉檔時也能顯示。
+                # 用 DOM 保留原有的 XML 命名空間宣告，包括 mc:Ignorable 引用的前綴。
                 tree = minidom.parseString(data)
                 relationship_ns = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
                 for blip in tree.getElementsByTagNameNS(
@@ -392,7 +394,7 @@ def text_html(source):
                     child.tag = "span"
                     child.attrs = {}
 
-    # fenced code renderer 原生不保留 token attrs，明確加入 source block id。
+    # 程式碼區塊的預設輸出會丟掉 token 屬性，因此在這裡補上來源區塊 ID。
     fence = parser.renderer.rules["fence"]
 
     def fenced(tokens, index, options, environment):
@@ -427,8 +429,8 @@ def story_pdf(source, target):
         page = 0
         while True:
             page += 1
-            device = writer.begin_page(pymupdf.Rect(0, 0, 595, 842))
-            more, _ = story.place(pymupdf.Rect(40, 40, 555, 802))
+            device = writer.begin_page(pymupdf.Rect(0, 0, *A4_SIZE))
+            more, _ = story.place(pymupdf.Rect(*TEXT_BOX))
 
             def position(item):
                 if item.id in anchors and item.open_close & 1:
@@ -469,6 +471,7 @@ def docx_mapping(source, document):
             if text
             else []
         )
+        # 原文段落與 PDF 中的位置都必須唯一，才可把命中位置當作精確來源。
         if counts[text] == 1 and len(hits) == 1:
             status = "exact"
             reason = "unique_text_match"
@@ -534,7 +537,7 @@ def main():
     if len(sys.argv) == 5 and sys.argv[4] == "--prepare-office":
         office_resources(source, output / ("render" + source.suffix))
         return
-    target = output / "normalized.pdf"
+    target = output / NORMALIZED_PDF
     extension = source.suffix
     if extension == ".pdf":
         target.write_bytes(source.read_bytes())
@@ -563,7 +566,7 @@ def main():
         )
         completed = subprocess.run(
             [
-                "/usr/lib/libreoffice/program/soffice",
+                SOFFICE_PATH,
                 "-env:UserInstallation=file:///tmp/profile",
                 "--headless",
                 "--nologo",
@@ -603,13 +606,13 @@ def main():
             # DOC／PPT 僅提供轉換後 PDF 頁碼與原檔下載。
             records = []
         mapping = {
-            "schema": "source-mapping/v1",
+            "schema": MAPPING_SCHEMA,
             "format": extension[1:],
             "page_count": len(document),
             "records": records,
             "quality_notice": "PDF 優先；自動轉換品質不保證。",
         }
-    (output / "mapping.json").write_text(
+    (output / MAPPING_JSON).write_text(
         json.dumps(mapping, ensure_ascii=False, separators=(",", ":"))
     )
 
@@ -618,5 +621,5 @@ if __name__ == "__main__":
     try:
         main()
     except Exception as error:
-        print(str(error) if str(error) in _SAFE_ERRORS else "NORMALIZATION_FAILED")
+        print(str(error) if str(error) in DOCUMENT_ERRORS else "NORMALIZATION_FAILED")
         raise SystemExit(1)
