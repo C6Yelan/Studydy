@@ -26,7 +26,7 @@ function cardSetView() {
     schema: "card-set/v1", version: 1, card_set_id: setId, material_id: materialId,
     material_name: "Synthetic.pdf", name: "複習", card_count: view.concepts.length,
     knowledge_structure_revision: structureRevision, created_at: "2026-10-02T00:00:00Z",
-    is_current_revision: true, source_resolver: decodeURIComponent(view.source_resolver),
+    is_current_revision: true, moved_to_card_set_id: null, source_resolver: decodeURIComponent(view.source_resolver),
     cards: view.concepts.map(({ concept_id, label, claims }) => ({ concept_id, label, claims })),
     status: view.status, excluded_pages: [], display_edits: {},
     generation: { status: "ready", stage: "complete", completed: view.concepts.length, total: view.concepts.length, error_code: null, retained_original: 0, cached: 0 },
@@ -1280,10 +1280,10 @@ test("podcast cancellation accepts only a deletion receipt for the same podcast"
 });
 
 test("podcast background generation counts stay within the episode count", async () => {
-  const value=podcastView();value.generation={active:true,completed_videos:0,failed_videos:0};
+  const value=podcastView();value.generation={active:true,completed_videos:0,failed_videos:0,expected_videos:1};
   assert.equal((await new StudydyApiClient(async()=>Response.json(value)).getPodcast(setId)).generation.active,true);
-  for(const generation of [{active:"yes",completed_videos:0,failed_videos:0},{active:false,completed_videos:2,failed_videos:0},{active:false,completed_videos:1,failed_videos:1}])
-    await assert.rejects(new StudydyApiClient(async()=>Response.json({...value,generation})).getPodcast(setId),e=>e.kind==="schema");
+  for(const patch of [{active:"yes",completed_videos:0,failed_videos:0},{active:false,completed_videos:2,failed_videos:0},{active:false,completed_videos:1,failed_videos:1}])
+    await assert.rejects(new StudydyApiClient(async()=>Response.json({...value,generation:{...value.generation,...patch}})).getPodcast(setId),e=>e.kind==="schema");
 });
 
 
@@ -1876,7 +1876,7 @@ test("assessment presence validates the response and guarded questions explain t
 test("podcast steps and omissions accept observed progress and reject malformed API values", async () => {
   const value=podcastView();
   const step={episode_index:0,step:'audio',status:'queued',started_at:null,elapsed_seconds:null,queue_ahead:null};
-  value.generation={active:true,completed_videos:0,failed_videos:0,steps:[step]};
+  value.generation={active:true,completed_videos:0,failed_videos:0,expected_videos:1,steps:[step]};
   value.episodes[0].omitted_content=[{segment_index:2,claim_ids:[claimId],reason:'source_check_failed'}];
   const client=new StudydyApiClient(async()=>Response.json(value));
   assert.deepEqual((await client.getPodcast(setId)).generation.steps,[step]);

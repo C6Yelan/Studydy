@@ -192,7 +192,7 @@ function summary(id = cardSetId, name = "更新前卡組一"): CardSetSummary {
   return { version: 1, card_set_id: id, material_id: materialId, material_name: "資料結構講義.pdf",
     knowledge_structure_revision: oldRevision, name, card_count: 2,
     generation: { status: "ready", stage: "complete", completed: 2, total: 2, error_code: null, retained_original: 0, cached: 0 },
-    created_at: "2026-10-02T00:00:00Z", is_current_revision: false };
+    created_at: "2026-10-02T00:00:00Z", is_current_revision: false, moved_to_card_set_id: null };
 }
 
 test("dismissal persists across independent browsers and source/card entries remain available", async ({ page, browser }, testInfo) => {

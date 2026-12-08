@@ -110,7 +110,7 @@ async function mockCards(page: Page, { saved = false, long = false, many = false
     version, card_set_id: cardSetId, material_id: materialId, material_name: material.display_name,
     knowledge_structure_revision: structureRevision, name, card_count: cardCount,
     generation: generation ?? readyGeneration(),
-    created_at: "2026-10-02T00:00:00Z", is_current_revision: !long,
+    created_at: "2026-10-02T00:00:00Z", is_current_revision: !long, moved_to_card_set_id: null,
   });
   const batch = (offset = 0) => {
     const selected = selection.slice(offset, offset + 8);

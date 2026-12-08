@@ -348,7 +348,7 @@ for(const supplemental of [false,true])test(`six scope concepts preserve the req
  await page.route('**/v1/topics',r=>json(r,{topics:[topic]}));await page.route(`**/v1/topics/${id}`,r=>json(r,topic));
  await page.route(`**/v1/topics/${id}/approve`,r=>{submitted=r.request().postDataJSON();topic={...topic,status:'approved',version:3,research_id:rid};return json(r,topic);});
  await page.route(`**/v1/research/${rid}`,r=>json(r,{research_id:rid,material_id:materialId,mode:'review',query:request,approved_scope:proposal,status:'searching',selection:[],candidates:[],cursor:null,error_code:null,run_id:null,created_at:'2026-10-06T00:00:00Z'}));
- await page.goto(`/topics/${id}`);
+ await page.goto(supplemental?`/materials/${materialId}/research/scopes/${id}`:`/topics/${id}`);
  const title=page.getByLabel(supplemental?'這次補充的名稱':'教材名稱',{exact:true});await expect(title).toHaveValue(proposal.title);
  expect(await page.locator('.topic-original-request').textContent()).toBe(request);
  await expect(page.getByLabel('觀念名稱 2',{exact:true})).toHaveValue('多頭注意力');await expect(page.getByLabel('想了解的細節 2',{exact:true})).toHaveValue('比較不同注意力頭：各自能捕捉什麼關係');

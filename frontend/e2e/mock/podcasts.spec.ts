@@ -73,7 +73,7 @@ test("scripted episodes without audio keep the podcast production page readable"
   fixture.view.video_enabled = false;
   fixture.view.completed_episodes = 0;
   fixture.view.episodes.forEach(episode => { episode.script = fixture.script; episode.audio = null; });
-  fixture.view.generation = { active: true, completed_videos: 0, failed_videos: 0, steps: fixture.view.episodes.flatMap((_, episode_index) => [
+  fixture.view.generation = { active: true, completed_videos: 0, failed_videos: 0, expected_videos: 0, steps: fixture.view.episodes.flatMap((_, episode_index) => [
     { episode_index, step: "script", status: "completed", started_at: null, elapsed_seconds: null, queue_ahead: null },
     { episode_index, step: "audio", status: episode_index === 0 ? "running" : "waiting", started_at: null, elapsed_seconds: null, queue_ahead: null },
   ]) };
@@ -92,7 +92,7 @@ test("failed podcasts with partial audio show saved production progress and resu
   fixture.view.error_code = "PODCAST_SCRIPT_INVALID";
   fixture.view.video_enabled = false;
   fixture.view.episodes[1].script = fixture.script;
-  fixture.view.generation = { active: false, completed_videos: 0, failed_videos: 0, steps: fixture.view.episodes.flatMap((_, episode_index) => [
+  fixture.view.generation = { active: false, completed_videos: 0, failed_videos: 0, expected_videos: 0, steps: fixture.view.episodes.flatMap((_, episode_index) => [
     { episode_index, step: "script", status: episode_index < 2 ? "completed" : "failed", started_at: null, elapsed_seconds: null, queue_ahead: null },
     { episode_index, step: "audio", status: episode_index === 0 ? "completed" : "waiting", started_at: null, elapsed_seconds: null, queue_ahead: null },
   ]) };
@@ -141,7 +141,7 @@ test("management menu renames with conflict recovery; deletion needs confirmatio
 
 test('unfinished Podcasts show only saved progress, cancel and retry',async({page})=>{
  const fixture=await mockPodcasts(page);
- fixture.view.generation={active:true,completed_videos:0,failed_videos:0,steps:[{episode_index:0,step:'script',status:'completed',started_at:null,elapsed_seconds:12,queue_ahead:null},{episode_index:1,step:'script',status:'running',started_at:null,elapsed_seconds:12,queue_ahead:null}]};
+ fixture.view.generation={active:true,completed_videos:0,failed_videos:0,expected_videos:3,steps:[{episode_index:0,step:'script',status:'completed',started_at:null,elapsed_seconds:12,queue_ahead:null},{episode_index:1,step:'script',status:'running',started_at:null,elapsed_seconds:12,queue_ahead:null}]};
  await page.goto(`/podcasts/${podcastId}`);
  const progress=page.getByRole('region',{name:'Podcast 生成進度'});
  await expect(progress.getByRole('heading',{name:'第 2 / 3 集'})).toBeVisible();
@@ -182,7 +182,7 @@ test("material collections filter both products while outer navigation opens the
   await page.route("**/v1/podcasts", route => json(route, { schema: "podcast-list/v1", podcasts: [fixture.view, { ...fixture.view, podcast_id: secondPodcast, material_id: otherMaterial, name: "別的教材 Podcast" }] }));
   const card = { version: 1, card_set_id: "55555555-5555-4555-8555-555555555555", material_id: materialId,
     material_name: fixture.view.material_name, knowledge_structure_revision: structureRevision,
-    name: "此教材卡組", card_count: 2, created_at: fixture.view.created_at, is_current_revision: true,
+    name: "此教材卡組", card_count: 2, created_at: fixture.view.created_at, is_current_revision: true, moved_to_card_set_id: null,
     generation: { status: "ready", stage: "complete", completed: 2, total: 2, error_code: null, retained_original: 0, cached: 0 } };
   await page.route("**/v1/card-sets", route => json(route, { schema: "card-set-list/v1", card_sets: [card, { ...card, card_set_id: secondPodcast, material_id: otherMaterial, name: "別的教材卡組" }] }));
   await page.goto('/');
@@ -428,7 +428,7 @@ async function mockEpisodeVideo(page:Page, initial:'ready'|'pending'|'failed'='r
   for(const e of fixture.view.episodes){e.script=videoScript;e.audio={...fixture.view.episodes[0].audio!,duration_seconds:12};}
   const wav=Buffer.alloc(44+24000*12*2);wav.write('RIFF');wav.writeUInt32LE(wav.length-8,4);wav.write('WAVEfmt ',8);wav.writeUInt32LE(16,16);wav.writeUInt16LE(1,20);wav.writeUInt16LE(1,22);wav.writeUInt32LE(24000,24);wav.writeUInt32LE(48000,28);wav.writeUInt16LE(2,32);wav.writeUInt16LE(16,34);wav.write('data',36);wav.writeUInt32LE(wav.length-44,40);
   await page.route(`**/v1/podcasts/${podcastId}/episodes/*/audio`,r=>r.fulfill({status:200,contentType:'audio/wav',body:wav}));
-  const setGeneration = (ready:boolean) => { fixture.view.generation={active:!ready,preview_ready:ready,retryable_videos:initial==='failed'&&!ready,completed_videos:ready?3:1,failed_videos:initial==='failed'&&!ready?1:0}; };
+  const setGeneration = (ready:boolean) => { fixture.view.generation={active:!ready,preview_ready:ready,retryable_videos:initial==='failed'&&!ready,completed_videos:ready?3:1,failed_videos:initial==='failed'&&!ready?1:0,expected_videos:3}; };
   setGeneration(initial==='ready');
   let status:string=initial,version=1;
   const actions:string[]=[];
@@ -519,7 +519,7 @@ test('preview waits for every video and audio, including direct links',async({pa
 test('audio-only podcast plays audio in the same player without video progress',async({page})=>{
   const {fixture}=await mockEpisodeVideo(page);
   fixture.view.video_enabled=false;
-  fixture.view.generation={active:false,preview_ready:true,retryable_videos:false,completed_videos:0,failed_videos:0};
+  fixture.view.generation={active:false,preview_ready:true,retryable_videos:false,completed_videos:0,failed_videos:0,expected_videos:0};
   await page.route(`**/v1/podcasts/${podcastId}/episodes/*/video`,r=>json(r,{schema:'podcast-video/v1',podcast_id:podcastId,episode_index:Number(new URL(r.request().url()).pathname.split('/').at(-2)),status:'unprepared',version:0,error_code:null,video:null}));
   await page.goto(`/podcasts/${podcastId}`);
   const media=page.locator('video');
@@ -538,7 +538,7 @@ test('audio-only podcast plays audio in the same player without video progress',
 test('audio-only subtitles recover after alignment without resetting playback',async({page})=>{
   const {fixture}=await mockEpisodeVideo(page);
   fixture.view.video_enabled=false;
-  fixture.view.generation={active:false,preview_ready:true,retryable_videos:false,completed_videos:0,failed_videos:0};
+  fixture.view.generation={active:false,preview_ready:true,retryable_videos:false,completed_videos:0,failed_videos:0,expected_videos:0};
   await page.route(`**/v1/podcasts/${podcastId}/episodes/*/video`,r=>json(r,{schema:'podcast-video/v1',podcast_id:podcastId,episode_index:0,status:'unprepared',version:0,error_code:null,video:null}));
   let aligned=false,subtitleReads=0,timelineReads=0;
   const pending={schema:'api-error/v1',request_id:sessionId,reason_code:'PODCAST_TIMELINE_NOT_READY',retryable:true,message:'Request could not be completed.'};
@@ -673,7 +673,8 @@ test('full dialogue video keeps both speakers inside a shared cue and seeks acro
 
 async function mockTeachingBeats(page:Page) {
   const mock=await mockEpisodeVideo(page);const view=mock.fixture.view;
-  view.episodes=view.episodes.slice(0,1);view.episode_count=view.completed_episodes=1;view.generation!.completed_videos=1;view.is_current_revision=false;
+  view.episodes=view.episodes.slice(0,1);view.episode_count=view.completed_episodes=1;view.is_current_revision=false;
+  view.generation!.completed_videos=view.generation!.expected_videos=1;
   const e=view.episodes[0],texts=['第一個來源說明必要的條件。','第二個來源比較不同的結果。'];
   e.script_sha256='c'.repeat(64);
   e.script={schema:'podcast-script/v2',provider:'synthetic',review:{correctness:{passed:true,reason:'fixture'},teaching_quality:{passed:true,reason:'fixture'}},
@@ -1080,7 +1081,7 @@ test('cancel and delete removes unfinished podcast instead of retaining a paused
 
 for(const entry of ['library','player']) test(`audio ready does not hide remaining generation or cancellation from ${entry}`,async({page})=>{
  const mock=await mockEpisodeVideo(page,'ready');
- mock.fixture.view.generation={active:true,completed_videos:1,failed_videos:0,steps:[{episode_index:0,step:'video',status:'completed',started_at:null,elapsed_seconds:45,queue_ahead:null},{episode_index:1,step:'video',status:'running',started_at:null,elapsed_seconds:45,queue_ahead:null}]};
+ mock.fixture.view.generation={active:true,completed_videos:1,failed_videos:0,expected_videos:3,steps:[{episode_index:0,step:'video',status:'completed',started_at:null,elapsed_seconds:45,queue_ahead:null},{episode_index:1,step:'video',status:'running',started_at:null,elapsed_seconds:45,queue_ahead:null}]};
  await page.goto(entry==='library'?'/podcasts':`/podcasts/${podcastId}`);
  if(entry==='player'){
   await expect(page.getByRole('heading',{name:'第 2 / 3 集'})).toBeVisible();
@@ -1157,9 +1158,9 @@ test('this browser position still resumes playback without being uploaded, and p
 test("podcast tiles show status only while work remains and leave version notes to the player", async ({ page }) => {
   const fixture = await mockPodcasts(page);
   const done = { ...fixture.view, name: "已完成的 Podcast", episode_count: 3, completed_episodes: 3, duration_seconds: 3910, status: "ready", is_current_revision: false,
-    generation: { active: false, preview_ready: true, completed_videos: 3, failed_videos: 0 } };
+    generation: { active: false, preview_ready: true, completed_videos: 3, failed_videos: 0, expected_videos: 3 } };
   const working = { ...done, podcast_id: "88888888-8888-4888-8888-888888888888", name: "影片生成中", is_current_revision: true, status: "running", completed_episodes: 2, duration_seconds: null,
-    generation: { active: true, preview_ready: false, completed_videos: 1, failed_videos: 0 } };
+    generation: { active: true, preview_ready: false, completed_videos: 1, failed_videos: 0, expected_videos: 3 } };
   await page.route("**/v1/podcasts", route => json(route, { schema: "podcast-list/v1", podcasts: [done, working] }));
   await page.goto("/podcasts");
   // 全部完成：按鈕已是「開始收聽」，不再顯示狀態列，也不在列表標示教材新版。

@@ -1603,8 +1603,8 @@ export function podcastSummary(value: unknown): value is PodcastSummary {
       || ['preview_ready','retryable_videos'].some(key => generation[key] !== undefined && typeof generation[key] !== 'boolean')
       || !['completed_videos','failed_videos'].every(key => Number.isInteger(generation[key]) && Number(generation[key]) >= 0)
       || Number(generation.completed_videos) + Number(generation.failed_videos) > Number(item.episode_count)
-      || (generation.expected_videos !== undefined && (!Number.isInteger(generation.expected_videos)
-        || Number(generation.expected_videos) < 0 || Number(generation.expected_videos) > Number(item.episode_count)))) return false;
+      || !Number.isInteger(generation.expected_videos) || Number(generation.expected_videos) < 0
+      || Number(generation.expected_videos) > Number(item.episode_count)) return false;
     if (generation.steps !== undefined && (!Array.isArray(generation.steps) || !generation.steps.every(value => {
       const step = object(value);
       return !!step && Number.isInteger(step.episode_index) && Number(step.episode_index) >= 0 && Number(step.episode_index) < Number(item.episode_count)

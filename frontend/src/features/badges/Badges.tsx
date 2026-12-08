@@ -335,8 +335,7 @@ function SeriesCard({ seriesKey: key, state: { list, earned, top, next } }: { se
 export function BadgeSeriesWall({ activity }: { activity: LearningActivityView }) {
   const byId = new Map(knownBadges(activity).map((badge) => [badge.badge_id, badge]));
   return <>{seriesGroups.map(([name, keys], index) => {
-    // 回應裡沒有的系列（後端規則較舊時）不畫卡。
-    const cards = keys.map((key) => ({ key, state: seriesState(key, byId) })).filter(({ state }) => state.list.length > 0);
+    const cards = keys.map((key) => ({ key, state: seriesState(key, byId) }));
     const earned = cards.reduce((sum, { state }) => sum + state.earned, 0);
     const all = cards.reduce((sum, { state }) => sum + state.list.length, 0);
     return <section key={name} className="badge-series-group" aria-labelledby={`badge-series-group-${index}`}>

@@ -523,8 +523,8 @@ export type CardSetSummary = {
   generation: CardGeneration;
   created_at: string;
   is_current_revision: boolean;
-  /** 已移到新版時指向新版卡組（舊後端沒有此欄位）。 */
-  moved_to_card_set_id?: string | null;
+  /** 已移到新版時指向新版卡組。 */
+  moved_to_card_set_id: string | null;
 };
 
 export type CardSetView = CardSetSummary & {
@@ -905,7 +905,7 @@ export type PodcastSummary = {
   /** 所有分集音訊的總秒數；音訊未全部完成時為 null。 */
   duration_seconds: number | null;
   /** expected_videos：預期會有影片的集數（勾選影片的全部分集扣掉已刪除的；沒勾選時為實際影片工作數）。 */
-  generation?: {steps?:PodcastGenerationStep[]; preview_ready?:boolean; retryable_videos?:boolean; active:boolean; completed_videos:number; failed_videos:number; expected_videos?:number};
+  generation?: {steps?:PodcastGenerationStep[]; preview_ready?:boolean; retryable_videos?:boolean; active:boolean; completed_videos:number; failed_videos:number; expected_videos:number};
 };
 export type PodcastClaim = ConceptCard["claims"][number] & { concept_id: string; label: string };
 export type PodcastContext = {

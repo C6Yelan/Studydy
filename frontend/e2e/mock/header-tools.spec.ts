@@ -106,7 +106,7 @@ test("site search also lists matching card sets and podcasts and opens them", as
   const concept = `concept:sha256:${"c".repeat(64)}`;
   const common = { material_id: materialId, material_name: "Data structures.pdf", knowledge_structure_revision: structureRevision, version: 1, created_at: "2026-10-20T00:00:00Z", is_current_revision: true };
   await page.route("**/v1/card-sets", (route) => route.fulfill({ json: { schema: "card-set-list/v1", card_sets: [
-    { ...common, card_set_id: cardSetId, name: "陣列複習", card_count: 3, concept_ids: [concept],
+    { ...common, card_set_id: cardSetId, name: "陣列複習", card_count: 3, concept_ids: [concept], moved_to_card_set_id: null,
       generation: { status: "ready", stage: "complete", completed: 1, total: 1, retained_original: 0, cached: 0, error_code: null } },
   ] } }));
   await page.route("**/v1/podcasts", (route) => route.fulfill({ json: { schema: "podcast-list/v1", podcasts: [

@@ -111,8 +111,6 @@ export function TopicPage({api,topicId,embedded=false}:{api:StudydyApiClient;top
   if(alive.current)setView(previous=>previous?.research_id===result.research_id?{...previous,research:result}:previous);
  });
  const work=view?.research,working=!!work&&active.has(work.status);
- // 舊網址 /topics/{id} 開到教材找更多資料時，換成教材內網址。
- useEffect(()=>{if(view?.material_id&&!embedded)writeRoute({name:'topic',topicId:view.topic_id,materialId:view.material_id},true);},[view?.material_id,embedded]);
  useEffect(()=>{if(view?.material_id&&view.status==='approved'&&view.research_id)writeRoute({name:'research',materialId:view.material_id,researchId:view.research_id});},[view?.material_id,view?.status,view?.research_id]);
  const back=()=>writeRoute(view?.material_id?{name:'material-content',materialId:view.material_id,kind:'research'}:{name:'materials'});
 
