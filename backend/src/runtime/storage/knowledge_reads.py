@@ -29,6 +29,36 @@ from .artifacts import open_verified_artifact
 from ..errors import SourceError
 
 
+def _relation_evidence(document, relations):
+    # 關係引用完整區塊，不能被同區塊最後一個 Claim 的節錄覆蓋。
+    evidence = {}
+    canonical = {item["evidence_id"]: item for item in document["evidence"]}
+    sources = {
+        item["source_id"]: item for item in document["input_binding"]["manifest"]["items"]
+    }
+    pages = document["input_binding"]["bundle"]["pages"]
+    for relation in relations:
+        for reference in relation["evidence_refs"]:
+            if reference in evidence:
+                continue
+            item = canonical[reference]
+            location = pages[item["page"] - 1]
+            evidence[reference] = {
+                **{
+                    key: item[key]
+                    for key in (
+                        "evidence_id", "page_ref", "page", "block_order",
+                        "kind", "source", "source_locator",
+                    )
+                },
+                "quote": item["exact_text"],
+                "source_id": location["source_id"],
+                "source_name": sources[location["source_id"]]["original_name"],
+                "normalized_page": location["normalized_page"],
+            }
+    return evidence
+
+
 def prepare_concept_index(
     session, owner, material_id, revision, *, document, rebuild=False
 ):
@@ -79,32 +109,7 @@ def prepare_concept_index(
     for relation in view["relations"]:
         for identity in {relation["source_concept_id"], relation["target_concept_id"]}:
             adjacent[identity].append(relation)
-    # 關係引用完整區塊，不能被同區塊最後一個 Claim 的節錄覆蓋。
-    evidence = {}
-    canonical = {item["evidence_id"]: item for item in document["evidence"]}
-    sources = {
-        item["source_id"]: item for item in document["input_binding"]["manifest"]["items"]
-    }
-    pages = document["input_binding"]["bundle"]["pages"]
-    for relation in view["relations"]:
-        for reference in relation["evidence_refs"]:
-            if reference in evidence:
-                continue
-            item = canonical[reference]
-            location = pages[item["page"] - 1]
-            evidence[reference] = {
-                **{
-                    key: item[key]
-                    for key in (
-                        "evidence_id", "page_ref", "page", "block_order",
-                        "kind", "source", "source_locator",
-                    )
-                },
-                "quote": item["exact_text"],
-                "source_id": location["source_id"],
-                "source_name": sources[location["source_id"]]["original_name"],
-                "normalized_page": location["normalized_page"],
-            }
+    evidence = _relation_evidence(document, view["relations"])
     stored = {}
     if rebuild:
         stored = {

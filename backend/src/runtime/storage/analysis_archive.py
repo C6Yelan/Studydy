@@ -79,6 +79,16 @@ def _read_envelope(path, run_id, signature):
     return saved
 
 
+def _ensure_private_directory(directory: Path) -> None:
+    directory.mkdir(mode=0o700, exist_ok=True)
+    details = directory.stat(follow_symlinks=False)
+    if (
+        not stat.S_ISDIR(details.st_mode)
+        or stat.S_IMODE(details.st_mode) != 0o700
+    ):
+        raise OSError
+
+
 class AnalysisArchive:
     def __init__(self, claim, *, dsn):
         self.run = claim.run
@@ -191,25 +201,13 @@ class AnalysisArchive:
                 for directory in reversed(
                     [self.directory, *list(self.directory.parents)[:3]]
                 ):
-                    directory.mkdir(mode=0o700, exist_ok=True)
-                    details = directory.stat(follow_symlinks=False)
-                    if (
-                        not stat.S_ISDIR(details.st_mode)
-                        or stat.S_IMODE(details.st_mode) != 0o700
-                    ):
-                        raise OSError
+                    _ensure_private_directory(directory)
                 destination = self.directory / name
                 parent = self.directory
                 # 子圖包含多層目錄；每層都私有且不能沿 symlink 離開教材範圍。
                 for part in destination.parent.relative_to(self.directory).parts:
                     parent = parent / part
-                    parent.mkdir(mode=0o700, exist_ok=True)
-                    details = parent.stat(follow_symlinks=False)
-                    if (
-                        not stat.S_ISDIR(details.st_mode)
-                        or stat.S_IMODE(details.st_mode) != 0o700
-                    ):
-                        raise OSError
+                    _ensure_private_directory(parent)
                 with tempfile.NamedTemporaryFile(
                     dir=self.directory, prefix=".writing-", delete=False
                 ) as stream:
@@ -485,6 +483,31 @@ def _remove_evidence_checkpoints(directory):
         _sync_directory(directory)
 
 
+def _completion_receipt(checkpoint, run_id, run):
+    # 保留重用來源與新增呼叫計數，供 checkpoint 清理後查核。
+    receipt = {
+        "run_id": str(run_id),
+        "knowledge_structure_revision": run.output_binding[
+            "knowledge_structure_revision"
+        ],
+    }
+    try:
+        saved = _read_envelope(
+            checkpoint, run_id, _checkpoint_input_digest(run)
+        )
+        receipt["reused_from_run"] = saved["reused_from_run"]
+        receipt["evidence_reused_from_runs"] = saved.get(
+            "evidence_reused_from_runs", []
+        )
+    except (ValueError, KeyError, TypeError):
+        # DB 已確認發布，可清理損毀的恢復狀態。
+        _logger.warning(
+            "ANALYSIS_CHECKPOINT_METADATA_UNAVAILABLE",
+            extra={"run_id": str(run_id)},
+        )
+    return receipt
+
+
 def cleanup_published_checkpoints(owner, material_id, run_id, *, dsn):
     """只以已 commit 的發布結果判斷；needs_review 與目前 head 不影響清理。"""
     try:
@@ -525,27 +548,7 @@ def cleanup_published_checkpoints(owner, material_id, run_id, *, dsn):
                 raise AnalysisArchiveError("ANALYSIS_CHECKPOINT_CLEANUP_FAILED")
             if not checkpoint.exists():
                 return False
-            # 保留重用來源與新增呼叫計數，供 checkpoint 清理後查核。
-            receipt = {
-                "run_id": str(run_id),
-                "knowledge_structure_revision": run.output_binding[
-                    "knowledge_structure_revision"
-                ],
-            }
-            try:
-                saved = _read_envelope(
-                    checkpoint, run_id, _checkpoint_input_digest(run)
-                )
-                receipt["reused_from_run"] = saved["reused_from_run"]
-                receipt["evidence_reused_from_runs"] = saved.get(
-                    "evidence_reused_from_runs", []
-                )
-            except (ValueError, KeyError, TypeError):
-                # DB 已確認發布，可清理損毀的恢復狀態。
-                _logger.warning(
-                    "ANALYSIS_CHECKPOINT_METADATA_UNAVAILABLE",
-                    extra={"run_id": str(run_id)},
-                )
+            receipt = _completion_receipt(checkpoint, run_id, run)
             with tempfile.NamedTemporaryFile(
                 dir=directory, prefix=".writing-", delete=False
             ) as stream:

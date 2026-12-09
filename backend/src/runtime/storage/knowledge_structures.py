@@ -63,14 +63,7 @@ def _binding(document: dict[str, Any]) -> dict[str, Any]:
 
 def _prune_unreferenced_structures(session, owner, material_id, head):
     """保留被引用的地圖及工作的重播依據。"""
-    from .tables import (
-        CardSet,
-        MaterialResearch,
-        NoteAnnotation, NoteHighlight, MaterialNotes,
-        Podcast,
-        StudySession,
-        VoiceConversation,
-    )
+    from .tables import MaterialNotes
 
     rows = session.scalars(
         select(KnowledgeStructure)
@@ -97,89 +90,104 @@ def _prune_unreferenced_structures(session, owner, material_id, head):
         # 更新期間仍要回查最後一份可讀筆記的來源，兩種筆記各保護最近一份。
         if row.structure_revision == previous_revision or row.structure_revision in note_revisions:
             continue
-        # 此次維護承諾封存原版；後續追加來源時也保留它。
-        if session.scalar(select(MaterialProcessingRun.run_id).where(
-            MaterialProcessingRun.material_id == material_id,
-            MaterialProcessingRun.base_revision == row.structure_revision,
-            MaterialProcessingRun.maintenance.is_not(None),
-        ).limit(1)) is not None:
-            continue
-        referenced = session.scalar(
-            select(StudySession.study_session_id)
-            .where(
-                StudySession.learner_id == owner,
-                StudySession.material_id == material_id,
-                StudySession.knowledge_structure_revision == row.structure_revision,
-            )
-            .limit(1)
-        )
-        active = session.scalar(
-            select(MaterialProcessingRun.run_id)
-            .where(
-                MaterialProcessingRun.material_id == material_id,
-                MaterialProcessingRun.base_revision == row.structure_revision,
-                MaterialProcessingRun.status.in_(("pending", "running")),
-            )
-            .limit(1)
-        )
-        card_set = session.scalar(
-            select(CardSet.card_set_id)
-            .where(
-                CardSet.learner_id == owner,
-                CardSet.material_id == material_id,
-                CardSet.knowledge_structure_revision == row.structure_revision,
-                CardSet.deleted_at.is_(None),
-            )
-            .limit(1)
-        )
-        podcast = session.scalar(
-            select(Podcast.podcast_id)
-            .where(
-                Podcast.learner_id == owner,
-                Podcast.material_id == material_id,
-                Podcast.knowledge_structure_revision == row.structure_revision,
-            )
-            .limit(1)
-        )
-        conversation = session.scalar(
-            select(VoiceConversation.conversation_id)
-            .where(
-                VoiceConversation.material_id == material_id,
-                VoiceConversation.knowledge_structure_revision
-                == row.structure_revision,
-                VoiceConversation.deleted_at.is_(None),
-            )
-            .limit(1)
-        )
-        # 尚保留的研究以舊版本作比較依據；教材追加後仍須能回查該版本。
-        research = session.scalar(
-            select(MaterialResearch.research_id)
-            .where(
-                MaterialResearch.learner_id == owner,
-                MaterialResearch.material_id == material_id,
-                MaterialResearch.base_revision == row.structure_revision,
-                MaterialResearch.deleted_at.is_(None),
-            )
-            .limit(1)
-        )
-        # 個人註記的原段落仍需能回查當時來源；不能因教材新版就清掉版本。
-        annotation = session.scalar(select(NoteAnnotation.annotation_id).where(
-            NoteAnnotation.learner_id == owner, NoteAnnotation.material_id == material_id,
-            NoteAnnotation.structure_revision == row.structure_revision).limit(1))
-        highlight = session.scalar(select(NoteHighlight.highlight_id).where(
-            NoteHighlight.learner_id == owner, NoteHighlight.material_id == material_id,
-            NoteHighlight.structure_revision == row.structure_revision).limit(1))
-        if (
-            annotation is None
-            and highlight is None
-            and referenced is None
-            and active is None
-            and card_set is None
-            and podcast is None
-            and conversation is None
-            and research is None
+        if not _structure_is_referenced(
+            session, owner, material_id, row.structure_revision
         ):
             session.delete(row)
+
+
+def _structure_is_referenced(session, owner, material_id, revision):
+    from .tables import (
+        CardSet,
+        MaterialResearch,
+        NoteAnnotation,
+        NoteHighlight,
+        Podcast,
+        StudySession,
+        VoiceConversation,
+    )
+
+    # 此次維護承諾封存原版；後續追加來源時也保留它。
+    if session.scalar(select(MaterialProcessingRun.run_id).where(
+        MaterialProcessingRun.material_id == material_id,
+        MaterialProcessingRun.base_revision == revision,
+        MaterialProcessingRun.maintenance.is_not(None),
+    ).limit(1)) is not None:
+        return True
+    referenced = session.scalar(
+        select(StudySession.study_session_id)
+        .where(
+            StudySession.learner_id == owner,
+            StudySession.material_id == material_id,
+            StudySession.knowledge_structure_revision == revision,
+        )
+        .limit(1)
+    )
+    active = session.scalar(
+        select(MaterialProcessingRun.run_id)
+        .where(
+            MaterialProcessingRun.material_id == material_id,
+            MaterialProcessingRun.base_revision == revision,
+            MaterialProcessingRun.status.in_(("pending", "running")),
+        )
+        .limit(1)
+    )
+    card_set = session.scalar(
+        select(CardSet.card_set_id)
+        .where(
+            CardSet.learner_id == owner,
+            CardSet.material_id == material_id,
+            CardSet.knowledge_structure_revision == revision,
+            CardSet.deleted_at.is_(None),
+        )
+        .limit(1)
+    )
+    podcast = session.scalar(
+        select(Podcast.podcast_id)
+        .where(
+            Podcast.learner_id == owner,
+            Podcast.material_id == material_id,
+            Podcast.knowledge_structure_revision == revision,
+        )
+        .limit(1)
+    )
+    conversation = session.scalar(
+        select(VoiceConversation.conversation_id)
+        .where(
+            VoiceConversation.material_id == material_id,
+            VoiceConversation.knowledge_structure_revision == revision,
+            VoiceConversation.deleted_at.is_(None),
+        )
+        .limit(1)
+    )
+    # 尚保留的研究以舊版本作比較依據；教材追加後仍須能回查該版本。
+    research = session.scalar(
+        select(MaterialResearch.research_id)
+        .where(
+            MaterialResearch.learner_id == owner,
+            MaterialResearch.material_id == material_id,
+            MaterialResearch.base_revision == revision,
+            MaterialResearch.deleted_at.is_(None),
+        )
+        .limit(1)
+    )
+    # 個人註記的原段落仍需能回查當時來源；不能因教材新版就清掉版本。
+    annotation = session.scalar(select(NoteAnnotation.annotation_id).where(
+        NoteAnnotation.learner_id == owner, NoteAnnotation.material_id == material_id,
+        NoteAnnotation.structure_revision == revision).limit(1))
+    highlight = session.scalar(select(NoteHighlight.highlight_id).where(
+        NoteHighlight.learner_id == owner, NoteHighlight.material_id == material_id,
+        NoteHighlight.structure_revision == revision).limit(1))
+    return not (
+        annotation is None
+        and highlight is None
+        and referenced is None
+        and active is None
+        and card_set is None
+        and podcast is None
+        and conversation is None
+        and research is None
+    )
 
 
 def _read_verified_document(
