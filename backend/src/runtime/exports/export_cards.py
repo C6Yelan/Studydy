@@ -1,4 +1,12 @@
-"""整組卡面分批暫存與磁碟打包；不佔用容器的 1 GiB /tmp。"""
+"""整組卡面分批暫存與磁碟打包；不佔用容器的 1 GiB /tmp。
+
+主要內容：
+- 建立卡組匯出工作，核對版本、分批順序與容量上限。
+- 將卡面組成 ZIP、PDF 或 Anki 套件，並清理取消、完成或逾時的暫存。
+關係：由 api/export_routes.py 呼叫，workers.py 也會清理檔案儲存根目錄下的 .export-work。卡組資料來自 card_sets。
+流程位置：瀏覽器分批送出卡面 → 暫存、核對與打包（本模組）→ 下載路由串流成品。
+修改時要注意：下載路由分開管理產檔名額與工作鎖，後者保護暫存檔直到下載結束。
+"""
 from contextlib import closing, contextmanager
 from itertools import count, chain
 from html import escape
@@ -41,13 +49,14 @@ def cleanup_stale_uploads():
             continue
         try:
             with (directory / 'state.json').open('r+') as stream:
-                # 正在上傳、組檔或下載的工作不能被維護程序移除。
+                # 上傳、組檔或下載持有工作鎖時，清理程序會跳過該工作。
                 fcntl.flock(stream, fcntl.LOCK_EX | fcntl.LOCK_NB)
                 if (directory / 'state.json').stat().st_mtime < cutoff:
                     shutil.rmtree(directory)
         except BlockingIOError:
             continue
         except FileNotFoundError:
+            # 建好目錄但尚未寫出 state.json 的工作，改用目錄時間判定是否逾時。
             try:
                 if directory.stat().st_mtime < cutoff:
                     shutil.rmtree(directory)
@@ -89,6 +98,7 @@ def upload(owner, identity, upload_id):
             fcntl.flock(stream, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError:
             raise SourceError('EXPORT_IN_PROGRESS') from None
+        # 從開啟狀態檔到取得鎖之間，清理程序可能已移除目錄。
         if not directory.exists():
             raise SourceError('RESOURCE_NOT_FOUND')
         state = json.load(stream)
@@ -108,6 +118,7 @@ def append(owner, identity, upload_id, offset, images, *, dsn=None):
         decoded = []
         deck_key = hashlib.sha256(str(identity).encode()).hexdigest()[:12]
         for image in images:
+            # 每個概念各自從第 0 頁連續編號，計入先前批次與這一批已收的頁面。
             if image.concept_id not in state['concept_ids'] or image.page != sum(e['concept_id'] == image.concept_id for e in entries):
                 raise SourceError('REQUEST_INVALID')
             if image.page >= MAX_CONCEPT_PAGES:
@@ -158,6 +169,7 @@ def render(owner, identity, state, directory, *, dsn=None):
     grouped = {c['concept_id']: [] for c in cards}
     for item in state['images']:
         grouped[item['concept_id']].append(item['name'])
+    # 下載前要求這版卡組的每個概念至少有一張卡面，避免輸出缺卡的整組檔案。
     if any(not pages for pages in grouped.values()):
         raise SourceError('REQUEST_INVALID')
     card_sets.read_card_study(owner, identity, expected_version=version, dsn=dsn)

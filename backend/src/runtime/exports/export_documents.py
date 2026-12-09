@@ -1,4 +1,13 @@
-"""已發布資料的離線文件；不呼叫模型、不修改生成內容。"""
+"""已發布資料的離線文件；不呼叫模型、不修改生成內容。
+
+主要內容：
+- 將筆記、個人註記及來源排成 Markdown、PDF 或 Word。
+- 將學習診斷排成單頁 PDF，並提供 PDF 字型縮減。
+- 提供匯出共用的文字格式與卡面 PNG 讀取檢查。
+關係：api/export_routes.py 使用筆記、診斷與 PDF 字型縮減；export_cards、export_map、export_podcast 共用格式或圖檔工具。筆記沿用 note_content、note_marks 與 note_latex。
+流程位置：匯出路由讀取可下載的內容 → 排版與封裝（本模組）→ 回傳下載檔。
+修改時要注意：來源副檔名的頁／段規則由 source_text 與 export_map 共用；Markdown 跳脫亦供 export_map 和 export_podcast 使用。
+"""
 from functools import lru_cache
 from datetime import datetime
 from zoneinfo import ZoneInfo
@@ -59,6 +68,7 @@ def pdf(html, images=(), *, keep_headings=False, footnotes=None):
         archive.add(image)
     forced_breaks, footer_height, footers = set(), 0, {}
     footer_css = CSS + 'body { font-size:10pt; } p { margin:0 0 3pt; }'
+    # 筆記先試排，找出和正文開頭分頁的標題，並量出放得下來源腳註的頁尾高度。
     while True:
         story = pymupdf.Story(html=html, user_css=CSS, archive=archive)
         if not keep_headings and not footnotes:
@@ -97,6 +107,7 @@ def pdf(html, images=(), *, keep_headings=False, footnotes=None):
         if not orphaned and needed == footer_height:
             story.reset()
             break
+        # 保留已決定的換頁與頁尾高度，再試排兩者改動後的頁碼。
         forced_breaks.update(orphaned)
         footer_height = needed
     stream = BytesIO()
@@ -390,6 +401,7 @@ def _docx_blocks(doc, blocks):
 
 
 def _style_note_docx(doc):
+    """套用 Word 內的中文字型與兩種腳註樣式。"""
     from docx.oxml import OxmlElement
     from docx.oxml.ns import qn
     from docx.shared import Pt
@@ -413,6 +425,7 @@ def _style_note_docx(doc):
 
 
 def _note_docx_footnotes(doc):
+    """建立腳註 XML，並提供逐段加入來源與正文標記的函式。"""
     from docx.oxml import OxmlElement
     from docx.oxml.ns import qn
     footnotes = OxmlElement('w:footnotes')
@@ -453,6 +466,7 @@ def _note_docx_footnotes(doc):
         paragraph.append(run)
         note.append(paragraph)
         footnotes.append(note)
+        # 腳註標記要放在段落內。正文最後若不是段落，就補一個段落承接標記。
         tail = doc.element.body[-2]
         if tail.tag != qn('w:p'):
             tail = doc.add_paragraph()._p
@@ -471,6 +485,7 @@ def _note_docx_footnotes(doc):
 
 
 def _pack_note_docx(doc, footnotes):
+    """在有來源腳註時附上 XML，並以台北時間寫入文件屬性與封裝時間。"""
     from docx.opc.constants import CONTENT_TYPE, RELATIONSHIP_TYPE
     from docx.opc.packuri import PackURI
     from docx.opc.part import XmlPart
@@ -588,6 +603,7 @@ def diagnosis_pdf(view):
         with pymupdf.open(stream=render(), filetype='pdf') as doc:
             return len(doc) == 1
 
+    # 先放複習建議，再放診斷重點。試排溢出時撤回該項，在摘要末尾交代未列出的數量。
     for r in recommendations:
         selected_recommendations.append(f'<p>{escape(r["label"])}：{escape(r["reason"])}</p>')
         if not fits():
@@ -610,6 +626,7 @@ def decode_png(value):
         data = b64decode(value, validate=True)
         if not data.startswith(b'\x89PNG\r\n\x1a\n'):
             raise ValueError()
+        # 先讀圖像尺寸並限制像素數，再解碼整張卡面。
         width, height = unpack('>II', data[16:24])
         if not 0 < width * height <= 16000000:
             raise ValueError()

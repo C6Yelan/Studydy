@@ -1,4 +1,11 @@
-"""依章節列出概念、完整重點、相關概念與來源頁碼的概念大綱；每章附 Mermaid 關係圖供預覽器顯示。"""
+"""依章節列出概念、完整重點、相關概念與來源頁碼的概念大綱；每章附 Mermaid 關係圖供預覽器顯示。
+
+主要內容：
+- 依分區輸出章節圖及各概念的重點、關係與來源。
+- 將同一概念下各來源的頁碼或段次合併顯示。
+關係：api/export_routes.py 從同一讀取快照取得大綱、概念詳情及分區後呼叫 markdown。教材版本短碼、文字跳脫與影音副檔名規則沿用 export_documents。
+流程位置：已發布地圖的分區與概念資料 → 概念大綱 Markdown（本模組）→ 檔案下載。
+"""
 from html import escape
 from .export_documents import TIMED_SOURCE, document_metadata, md_text
 
@@ -31,6 +38,7 @@ def markdown(view, regions):
         for identity in region['concept_ids']:
             label = escape(concepts[identity]['label'], quote=True).replace('\n', '<br/>')
             lines.append(f'  {nodes[identity]}["{label}"]')
+        # 圖內只畫兩端都在本章的關係，跨章連結仍列在起點概念的「相關」下。
         for relation in view['relations']:
             source, target = relation['source_concept_id'], relation['target_concept_id']
             if source in selected and target in selected:

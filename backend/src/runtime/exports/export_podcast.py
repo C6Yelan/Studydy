@@ -1,4 +1,11 @@
-"""從既存音訊與對齊講稿匯出，不重新生成或猜測時間。"""
+"""從既存音訊與對齊講稿匯出，不重新生成或猜測時間。
+
+主要內容：
+- 將已保存的分集音訊轉成 MP3。
+- 匯出本集重點、來源與帶時間的逐字稿 Markdown。
+關係：api/export_routes.py 開啟已核對的音檔或讀取對齊時間軸後呼叫本模組。來源與 Markdown 格式沿用 export_documents。
+流程位置：已保存的音訊或分集對齊 → 轉碼或逐字稿排版（本模組）→ 檔案下載。
+"""
 from io import BytesIO
 import av
 from .export_documents import md_text, source_text
@@ -14,6 +21,7 @@ def mp3(source):
             for converted in resampler.resample(frame):
                 for packet in stream.encode(converted):
                     target.mux(packet)
+        # 先把重採樣器剩下的音訊送進編碼器，再排空編碼器，保留音檔末尾。
         for converted in resampler.resample(None):
             for packet in stream.encode(converted):
                 target.mux(packet)
