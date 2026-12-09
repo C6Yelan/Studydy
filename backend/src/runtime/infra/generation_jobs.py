@@ -1,4 +1,12 @@
-"""背景生成的續租、取消與 HTTP 等待；生成耗時不等於工作失聯。"""
+"""背景生成的續租、取消與 HTTP 等待；生成耗時不等於工作失聯。
+
+主要內容：
+- lease_is_current、check_job 核對工作租約、來源狀態及續期資格。
+- provider_job、cancellable_job 在背景監看取消，解除本機等待並通知媒體服務。
+關係：卡組、Podcast、來源正規化、語音及研究等工作使用；狀態來自資料庫，通知由 provider_http 送出。
+流程位置：工作領取 → 核對並續期租約、監看取消 → 各功能在保存交易內重新核對工作資格。
+修改時要注意：媒體服務用工作 ID 和租約 token 辨認取消目標，欄位須與 ops/podcast/provider.py 一致。
+"""
 
 from contextlib import contextmanager
 from datetime import UTC, datetime, timedelta
@@ -133,6 +141,7 @@ def check_job(model, identity, lease_token, *, dsn, statuses=("running",)):
                 and _source_active(db, row)
             )
             if active and row.lease_expires_at < now + WORKER_LEASE_TTL / 2:
+                # 更新時重帶租約與狀態條件，避免讀取後已被接手的工作覆蓋新租約。
                 renewed = db.execute(
                     update(model)
                     .where(

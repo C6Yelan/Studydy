@@ -1,3 +1,13 @@
+"""組裝並啟動 Studydy 後端 API。
+
+主要內容：
+- create_local_app 將執行環境、公開網址、Cookie 及上傳設定交給 API 工廠。
+- run_local_app 讀取部署設定並啟動 Uvicorn。
+關係：container_app 呼叫啟動函式；依賴 local_ai_config 與 runtime.api.app。
+用法：設定部署環境變數後，可用 python -m runtime.infra.local_app 啟動。
+流程位置：部署環境變數 → API 設定與應用組裝 → Uvicorn 接收請求。
+"""
+
 from __future__ import annotations
 
 from collections.abc import Mapping

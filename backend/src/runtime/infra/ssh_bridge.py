@@ -1,4 +1,13 @@
-"""選用 SSH shell 模型通道；只轉送固定 HTTP 路由，連線失敗不重播請求。"""
+"""選用 SSH shell 模型通道；只轉送固定 HTTP 路由，連線失敗不重播請求。
+
+主要內容：
+- Handler 接收容器網路內的模型 HTTP 請求。
+- SSHBridge 管理連線，將允許的請求交給模型主機並回傳結果。
+關係：Compose 的 model-bridge 服務執行此檔；上游為 semantic_service，下游為遠端 vLLM。
+用法：依部署文件設定 SSH 主機與認證後，以 Compose 的 ssh profile 啟動 model-bridge。
+流程位置：後端模型請求 → model-bridge → 遠端模型 → 回傳 HTTP 結果。
+修改時要注意：增減支援的路徑時，需一起核對本機 ROUTES、遠端允許清單及 semantic_service 的呼叫。
+"""
 
 import base64
 import json
@@ -133,6 +142,7 @@ class SSHBridge:
             "method": method,
             "body": base64.b64encode(body).decode(),
         }
+        # 請求和回應共用同一條連線，須完整讀完目前回應才可送下一筆。
         with self.lock:
             try:
                 self.connect()

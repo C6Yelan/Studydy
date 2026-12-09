@@ -1,3 +1,13 @@
+"""讀取部署設定，組成 OCR 與文字模型共用的執行環境設定。
+
+主要內容：
+- read_local_ai_config_from_environment 依安裝根目錄組合 OCR 路徑並載入 runtime lock。
+- configured_lock 提供使用目前環境的工作取得同一份設定文件。
+關係：local_app、local_runtime 及模型工作使用；設定文件來自 local_ai/runtime-lock.json。
+流程位置：部署環境變數與 runtime lock → 組成執行環境設定 → API、環境驗收或背景工作。
+修改時要注意：OCR 目錄配置需與 material_runtime.runtime_binding 的核對規則一致。
+"""
+
 from __future__ import annotations
 
 from collections.abc import Mapping

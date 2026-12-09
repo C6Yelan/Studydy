@@ -1,4 +1,12 @@
-"""Provider 的 HTTP 傳輸；不擁有對話、研究或媒體工作的生命週期。"""
+"""Provider 的 HTTP 傳輸；不擁有對話、研究或媒體工作的生命週期。
+
+主要內容：
+- provider 將文字生成交給 semantic_service，媒體與語音請求交給本機服務。
+- provider_request 建立服務請求，provider_error_code 讀取有大小限制的錯誤內容。
+- generation_response、generation_cancellation 將工作取消傳給目前的 HTTP 連線。
+關係：語音、研究、Podcast 及媒體來源使用；取消訊號也可由 generation_jobs 傳入。
+流程位置：功能提出請求 → 依工作類型選擇傳輸並等待 → 回傳服務結果或錯誤給功能端。
+"""
 
 from contextlib import contextmanager
 from contextvars import ContextVar

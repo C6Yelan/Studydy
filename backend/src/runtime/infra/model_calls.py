@@ -1,4 +1,12 @@
-"""網站 模型 工作的歸屬及終態診斷；候選只在最終失敗後寫入私人目錄。"""
+"""記錄模型候選所屬的工作，並在工作失敗後保存私人診斷。
+
+主要內容：
+- start、close、discard 管理目前工作及可跨步驟保留的候選。
+- capture、rejected 記錄模型候選與退回原因；completed 標記工作終態。
+- cleanup 清除過期的失敗診斷檔。
+關係：教材、評量、卡組、研究及 Podcast 等工作呼叫；教材可交由 analysis_archive 保存退回的候選。
+流程位置：工作開始 → 收集模型候選及退回原因 → 業務交易完成後依終態保存或清除。
+"""
 
 from contextvars import ContextVar
 from dataclasses import dataclass, field
@@ -60,6 +68,7 @@ def start(feature, work_id, attempt_id, material_id, learner_id, *,
         with _pending_lock:
             previous = _pending.get(_key(work.tags))
             if previous is not None:
+                # 同一次嘗試可能跨多個 worker 步驟，沿用收集中的候選與保護它們的鎖。
                 work.candidates = previous.candidates
                 work.reasons = previous.reasons
                 work.lock = previous.lock

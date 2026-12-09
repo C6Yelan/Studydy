@@ -1,4 +1,14 @@
-"""比對教材接續所需的分析設定，評量設定不影響教材接續。"""
+"""比對教材接續所需的分析設定，評量設定不影響教材接續。
+
+主要內容：
+- validate_runtime_lock 核對 OCR、文字模型與各任務的設定契約。
+- runtime_binding 產生工作所用的設定身分；lock_matches_binding 核對已保存的文件與身分。
+- same_material_runtime 判斷分析工作或續跑快照可否承接。
+- runtime_preflight 核對安裝套件、模型服務與執行目錄。
+關係：API 啟動、教材處理、環境驗收及分析封存使用；連線驗收交給 semantic_service。
+流程位置：安裝設定與 runtime lock → 核對並建立工作身分 → 教材排程、接續與發布。
+修改時要注意：接受的安裝路徑須與 local_ai_config 一致；模型及服務設定需對照 runtime-lock.json 和 semantic_service。
+"""
 
 from copy import deepcopy
 import importlib.metadata
@@ -149,7 +159,7 @@ def _validate_material_contract(material, semantic):
         or not 1 <= material["max_concurrency"] <= 8
         or (type(material["max_tokens"]) is not int)
         or (not 1 <= material["max_tokens"] <= semantic["max_model_len"])
-        # 教材分析與審查可關思考（W3、R0 對照：品質未見差異、耗時降低）；其他欄位維持固定。
+        # 教材分析容許開啟或關閉模型思考，其他採樣參數仍須等於固定設定。
         or (
             material["generation"]
             not in (
@@ -344,6 +354,7 @@ def runtime_binding(local_config: Any) -> dict[str, Any]:
             Path(local_config[key]) != path for key, path in expected.items()
         ):
             raise ValueError
+        # 這份身分供教材流程使用，評量契約由出題流程另外核對。
         lock = validate_runtime_lock(local_config["runtime_lock"], assessment=False)
     except (IndexError, KeyError, MaterialAnalysisError, TypeError, ValueError):
         raise MaterialRuntimeError(

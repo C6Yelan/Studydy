@@ -1,3 +1,13 @@
+"""以產品使用的設定與載入器驗收模型執行環境。
+
+主要內容：
+- verify_local_runtime 核對環境與服務身分，再試載入本機 OCR。
+- main 將驗收結果輸出為 JSON，並用程序結束碼表示成功或失敗。
+關係：維運人員執行此入口；環境核對交給 material_runtime，OCR 載入及鎖由 pdf_evidence 提供。
+用法：python -m runtime.infra.local_runtime verify。
+流程位置：部署設定 → 核對已安裝環境與文字模型服務 → 試載入 OCR → 輸出驗收結果。
+"""
+
 from __future__ import annotations
 
 import json
@@ -25,6 +35,7 @@ def verify_local_runtime(local_config: dict[str, Any]) -> dict[str, Any]:
     """以產品載入器驗證執行環境與模型能力。"""
 
     runtime_preflight(local_config)
+    # 和教材分析共用同一把鎖，避免驗收與處理工作同時載入 OCR。
     with material_analysis_lock(Path(local_config["private_runtime_root"])):
         _verify_model_loads(local_config)
     return {

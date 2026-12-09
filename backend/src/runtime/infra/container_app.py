@@ -1,5 +1,13 @@
 """Compose 的資料初始化與 API 入口；不管理主機程序或模型生命週期。"""
 
+# 主要內容：
+# - initialize_data：建立持久資料目錄，設定新目錄及成品目錄的權限。
+# - check_sandbox：確認容器能使用轉檔所需的 Bubblewrap 隔離。
+# - main：執行資料庫升級、維護指令或啟動 API。
+# 關係：由 backend.Dockerfile 設為容器入口；資料庫升級交給 storage，API 交給 local_app。
+# 用法：python -m runtime.infra.container_app --help 列出子指令及參數。
+# 流程位置：Compose 啟動容器 → 資料初始化或升級與維護 → 啟動 API 服務。
+
 import argparse
 import os
 from pathlib import Path

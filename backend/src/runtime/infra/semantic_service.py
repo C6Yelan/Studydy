@@ -1,3 +1,14 @@
+"""透過 vLLM 呼叫 Studydy 用於教材、評量與其他文字任務的模型。
+
+主要內容：
+- preflight_semantic_service 核對服務版本、模型身分與上下文容量。
+- material_request_fits 使用模型服務算出的 token 數，檢查分批內容與預留輸出能否放入上下文。
+- request_semantics、generate 控制輸出額度、取消及重試，解析回應並記錄診斷。
+關係：教材分析、審查、評量及 Podcast 等使用；候選交給 model_calls 記錄，內容驗證由各功能負責。
+流程位置：任務與 runtime lock → 核算容量並送出 → 解析模型回應 → 功能端檢查內容。
+修改時要注意：模型版本與容量需對照 material_runtime 及 runtime-lock.json；部署網址只影響連線，不寫入工作身分。
+"""
+
 from __future__ import annotations
 
 from collections.abc import Callable, Mapping
@@ -358,7 +369,7 @@ def _token_count(
 
 # 失控輸出的特徵：同一個詞相鄰重複三次以上（「分布分布分布」「matching matching matching」）。
 # 兩次相鄰可能是正常中文斷詞（「可以使用使用者」），「一個一個」這類也正常；原文本來就有的寫法也不算。
-# 思考殘字由 vLLM reasoning parser 分離，開機健康檢查會拒絕外露，不在這裡逐字過濾。
+# 回應解析只取 message.content；此處只檢查內容中的疊字。
 _REPEATED_TEXT = re.compile(
     r"(?<![A-Za-z])([A-Za-z]{2,30})(?:\s+\1){2,}(?![A-Za-z])"
     r"|((?!一)[\u3400-\u9fff]{2,12})\2{2,}",
@@ -390,6 +401,7 @@ def request_semantics(client: httpx.Client, **arguments: Any) -> dict[str, Any]:
         diagnostics = arguments.get("diagnostics")
         return {k: v for k, v in diagnostics[-1].items() if k != "candidate"} if diagnostics else {}
 
+    # Podcast 為各集及段落核對共用同一組請求名額，重試也算在同一名額內。
     with _request_slots.get() or nullcontext():
         source = canonical_bytes(arguments["request"]).decode("utf-8")
         retried = False
@@ -456,6 +468,7 @@ def _request_semantics_once(
         if max_tokens_cap is not None:
             max_tokens = min(max_tokens, max_tokens_cap)
         diagnostic.update(input_tokens=input_tokens, max_tokens=max_tokens)
+        # 先確認有足夠容量，再讓維護工作在送出前登記本次模型呼叫。
         if before_request is not None:
             before_request()
         response = _post(
@@ -532,6 +545,7 @@ def _parse_semantic_response(response, task, input_tokens, max_tokens, usage, di
             candidate=content, request_id=api_body.get("id"),
         )
         if choice.get("finish_reason") != "stop":
+            # 截斷候選交由私人診斷記錄；例外摘要只帶固定結束原因與用量等資料。
             error = SemanticServiceError("SEMANTIC_OUTPUT_TRUNCATED")
             finish_reason = choice.get("finish_reason")
             error.request_metadata = {
