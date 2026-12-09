@@ -67,7 +67,6 @@ def recover_ocr_block(evidence, state, source_inputs, binding, settings, check_c
                 "request_id": "recover-block",
                 "render": render,
             },
-            None,
             cancellation_check=check_cancel,
         )
     except BaseException:

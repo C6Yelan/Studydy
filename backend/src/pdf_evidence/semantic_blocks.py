@@ -12,7 +12,7 @@ from knowledge_map.independent_blocks import (
     merge_block,
     repair_excerpt_quotes,
 )
-from knowledge_map.localization import localize_block, POLICY as LOCALIZATION_POLICY
+from knowledge_map.localization import localize_block
 from runtime import model_calls
 from runtime.semantic_service import semantic_client, SemanticServiceError
 from content_identity import canonical_sha256
@@ -108,34 +108,29 @@ def analyze_blocks(
                 try:
                     response, number = invoke(job["request"], job["schema"])
                     block = project_block(context, job["bundle"], job["id"], response)
-                    if task.get("spoken_policy") == "source-excerpts/v1" and block.rejected_claims:
-                        def repair_quotes(request, schema):
-                            nonlocal number
-                            corrected, number = invoke(request, schema)
-                            return corrected
 
+                    def revise(request, schema):
+                        nonlocal number
+                        revised, number = invoke(request, schema)
+                        return revised
+
+                    if block.rejected_claims:
                         response = repair_excerpt_quotes(
-                            response, context, job["bundle"], repair_quotes
+                            response, context, job["bundle"], revise
                         )
                         block = project_block(context, job["bundle"], job["id"], response)
-                    if task.get("localization_policy") == LOCALIZATION_POLICY:
 
-                        def translate(request, schema):
-                            nonlocal number
-                            translated, number = invoke(request, schema)
-                            return translated
-
-                        # 修正兩輪仍不合格的重點／關係只移除該項並計入拒絕數，
-                        # 教材狀態因此標為部分內容，不讓單一項目使整份分析失敗。
-                        dropped = {}
-                        response = localize_block(
-                            response, context, job["bundle"], translate, dropped
-                        )
-                        block = project_block(
-                            context, job["bundle"], job["id"], response
-                        )
-                        block.rejected_claims += dropped.get("claims", 0)
-                        block.rejected_relations += dropped.get("relations", 0)
+                    # 修正兩輪仍不合格的重點／關係只移除該項並計入拒絕數，
+                    # 教材狀態因此標為部分內容，不讓單一項目使整份分析失敗。
+                    dropped = {}
+                    response = localize_block(
+                        response, context, job["bundle"], revise, dropped
+                    )
+                    block = project_block(
+                        context, job["bundle"], job["id"], response
+                    )
+                    block.rejected_claims += dropped.get("claims", 0)
+                    block.rejected_relations += dropped.get("relations", 0)
                     if archive is not None:
                         archive.complete_block(
                             job["id"], job["digest"], number, response
@@ -261,7 +256,6 @@ def analyze_blocks(
             raise ValueError("ANALYSIS_CHECKPOINT_INVALID")
         progress["cursor"] = size  # 結尾純非內容區塊也已完成分類。
         progress["semantic_calls"] = calls
-        return True
     finally:
         stopped.set()
         pool.shutdown(wait=True, cancel_futures=True)

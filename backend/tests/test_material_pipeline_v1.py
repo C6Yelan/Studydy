@@ -132,10 +132,10 @@ def test_ocr_lock_covers_child_lifetime_and_releases_before_semantics(tmp_path, 
                 pass
 
     class Ocr(FailedOcr):
-        def request(self, request, timeout, **kwargs):
+        def request(self, request, **kwargs):
             assert_locked()
             events.append('request')
-            return super().request(request, timeout)
+            return super().request(request)
 
         def close(self):
             assert_locked()
@@ -179,7 +179,7 @@ def test_failed_ocr_start_does_not_keep_lock_for_next_page(tmp_path, monkeypatch
 
 
 class FailedOcr:
-    def request(self, _request, _timeout, **kwargs):
+    def request(self, _request, **kwargs):
         raise pipeline.LocalAIError("CHILD_EXITED")
 
     def close(self):

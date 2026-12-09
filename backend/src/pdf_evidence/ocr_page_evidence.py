@@ -559,8 +559,6 @@ def _build_page_evidence(
     source: str,
     native_blocks: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
-    if route not in {"native_sufficient", "OCR_needed"}:
-        raise ValueError("PAGE_ROUTE_INVALID")
     if (route, source) not in {
         ("native_sufficient", "native_text"),
         ("OCR_needed", "unlimited_ocr"),

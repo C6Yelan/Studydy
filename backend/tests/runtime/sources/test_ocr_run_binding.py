@@ -29,7 +29,7 @@ def test_single_page_recovery_survives_publication_and_run_api(closed_loop, tmp_
     requests = []
 
     class OCR:
-        def request(self, request, timeout, **kwargs):
+        def request(self, request, **kwargs):
             requests.append(request)
             return {
                 "schema": "local-ocr-response/v1", "request_id": request["request_id"],

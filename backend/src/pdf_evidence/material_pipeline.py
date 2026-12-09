@@ -99,9 +99,7 @@ def _reason(error: Exception) -> str:
         "SEMANTIC_RESPONSE_INVALID",
         "SEMANTIC_OUTPUT_INVALID",
         "SEMANTIC_OUTPUT_TRUNCATED",
-        "SEMANTIC_OUTPUT_TOO_LARGE",
         "SEMANTIC_INPUT_TOO_LARGE",
-        "SEMANTIC_BUDGET_EXHAUSTED",
         "KNOWLEDGE_STRUCTURE_INVALID",
         "MATERIAL_IDENTITY_INVALID",
         "ANALYSIS_CHECKPOINT_INVALID",
@@ -212,7 +210,6 @@ def _page_evidence(
                                 ).decode("ascii"),
                             },
                         },
-                        None,
                         cancellation_check=wait_cancellation_check
                         or cancellation_check,
                     )

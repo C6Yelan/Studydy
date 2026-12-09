@@ -55,7 +55,7 @@ def test_pipeline_recovers_only_unused_block_and_keeps_completed_batches(tmp_pat
     original = deepcopy(saved)
     calls = []
     class OCR:
-        def request(self, request, timeout, **kwargs):
+        def request(self, request, **kwargs):
             calls.append(request)
             text = '復原的表格資料。' if outcome != 'still_oversized' else saved['context']['evidence'][1]['exact_text']
             return {'schema': 'local-ocr-response/v1', 'request_id': request['request_id'],

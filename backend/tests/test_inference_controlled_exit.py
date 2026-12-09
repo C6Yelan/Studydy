@@ -147,7 +147,7 @@ def test_ocr_wait_aborts_owned_child_only_on_cancellation(tmp_path, cancelled, p
         check(cancel)
     def run():
         try:
-            results.append(child.request({'data': 'x' * 1_000_000} if phase == 'write' else {}, None, cancellation_check=cancellation_check))
+            results.append(child.request({'data': 'x' * 1_000_000} if phase == 'write' else {}, cancellation_check=cancellation_check))
         except Cancelled:
             results.append('cancelled')
     thread = Thread(target=run, daemon=True)

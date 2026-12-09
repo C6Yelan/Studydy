@@ -61,7 +61,7 @@ def test_eight_calls_are_parallel_and_global_state_has_no_key_collisions():
         with mutex:active-=1
         return result
     state=SemanticState();progress={'cursor':0,'semantic_calls':0,'ranges':[]};archive=Archive();snapshots=[]
-    assert run(context(),state,progress,archive,call,snapshots=snapshots)
+    run(context(),state,progress,archive,call,snapshots=snapshots)
     assert peak==8 and active==0 and progress=={'cursor':8,'semantic_calls':8,'ranges':[]}
     assert len(state.concepts)==len(archive.responses)==8
     assert any(s['progress']['ranges'] for s in snapshots)
@@ -75,7 +75,7 @@ def test_small_material_that_fits_one_request_is_split_to_use_all_lanes():
             gate.wait(timeout=10);time.sleep(delay(rows[0][0]))
             return response(kwargs)
         state=SemanticState();progress={'cursor':0,'semantic_calls':0,'ranges':[]}
-        assert analyze_blocks(context(16),state,progress,lock=_runtime_lock(),fits=lambda r:True,
+        analyze_blocks(context(16),state,progress,lock=_runtime_lock(),fits=lambda r:True,
             semantic_call=call,archive=Archive(),checkpoint=lambda:None,report=lambda *_:None,check_cancel=lambda:None)
         assert calls==[2]*8 and progress['cursor']==16
         return state
@@ -96,7 +96,7 @@ def test_failed_gap_resume_does_not_repeat_completed_out_of_order_blocks():
     assert progress['cursor']==0 and len(progress['ranges'])==7 and len(state.concepts)==7
     before=deepcopy(state);calls=[]
     def resumed(client,**kwargs):calls.append(kwargs['request']['sections'][0]['evidence'][0][0]);return response(kwargs)
-    assert run(context(),state,progress,archive,resumed)
+    run(context(),state,progress,archive,resumed)
     assert calls==[0] and progress['cursor']==8 and progress['ranges']==[] and len(state.concepts)==8
     assert all(state.concepts[k]==v for k,v in before.concepts.items())
 
