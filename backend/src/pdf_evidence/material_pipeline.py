@@ -116,6 +116,34 @@ def _excluded(page: dict[str, Any], reason: str) -> dict[str, Any]:
     }
 
 
+def _request_page_ocr(
+    ocr, page, page_number, wait_cancellation_check, cancellation_check
+):
+    response = ocr.request(
+        {
+            "schema": "local-ocr-request/v1",
+            "request_id": f"page-{page_number}",
+            "render": {
+                "sha256": page["render"]["sha256"],
+                "width": page["render"]["width"],
+                "height": page["render"]["height"],
+                "png_base64": base64.b64encode(
+                    page["png_bytes"]
+                ).decode("ascii"),
+            },
+        },
+        cancellation_check=wait_cancellation_check
+        or cancellation_check,
+    )
+    if (
+        set(response) != {"schema", "request_id", "blocks"}
+        or response["schema"] != "local-ocr-response/v1"
+        or response["request_id"] != f"page-{page_number}"
+    ):
+        raise LocalAIError("CHILD_RESPONSE_INVALID")
+    return response["blocks"]
+
+
 def _page_evidence(
     source_path: Path,
     source_sha256: str,
@@ -198,31 +226,12 @@ def _page_evidence(
                             ocr_lock.close()
                             raise
                     ocr_calls += 1
-                    response = ocr.request(
-                        {
-                            "schema": "local-ocr-request/v1",
-                            "request_id": f"page-{page_number}",
-                            "render": {
-                                "sha256": page["render"]["sha256"],
-                                "width": page["render"]["width"],
-                                "height": page["render"]["height"],
-                                "png_base64": base64.b64encode(
-                                    page["png_bytes"]
-                                ).decode("ascii"),
-                            },
-                        },
-                        cancellation_check=wait_cancellation_check
-                        or cancellation_check,
+                    blocks = _request_page_ocr(
+                        ocr, page, page_number, wait_cancellation_check, cancellation_check
                     )
-                    if (
-                        set(response) != {"schema", "request_id", "blocks"}
-                        or response["schema"] != "local-ocr-response/v1"
-                        or response["request_id"] != f"page-{page_number}"
-                    ):
-                        raise LocalAIError("CHILD_RESPONSE_INVALID")
                     artifact = build_page_evidence(
                         page,
-                        response["blocks"],
+                        blocks,
                         input_binding=binding,
                         produced_at=produced_at,
                     )
@@ -263,6 +272,28 @@ def _initial_semantic_state(base_structure, context, input_binding):
     state.rejected_relations = base_structure["metrics"]["rejected_relations"]
     state.literal_repairs = base_structure["metrics"]["literal_repairs"]
     return state
+
+
+def _build_source_context(pages, page_count, excluded, input_binding):
+    try:
+        context = build_document_context(
+            pages,
+            page_count=page_count,
+            excluded_pages=excluded,
+            source_pages=input_binding["bundle"]["pages"],
+        )
+        if input_binding["bundle"].get("learning_scopes"):
+            context["learning_scopes"] = deepcopy(
+                input_binding["bundle"]["learning_scopes"]
+            )
+        context["spoken_sources"] = {
+            item["source_id"]: deepcopy(item["transcript"])
+            for item in input_binding["manifest"]["items"]
+            if "transcript" in item
+        }
+    except ValueError as error:
+        raise MaterialAnalysisError("DOCUMENT_EVIDENCE_INVALID") from error
+    return context
 
 
 def analyze_material(
@@ -323,24 +354,7 @@ def analyze_material(
             )
         evidence_duration_ms = round((time.monotonic() - evidence_started) * 1000)
         check_cancel()
-        try:
-            context = build_document_context(
-                pages,
-                page_count=len(page_numbers),
-                excluded_pages=excluded,
-                source_pages=input_binding["bundle"]["pages"],
-            )
-            if input_binding["bundle"].get("learning_scopes"):
-                context["learning_scopes"] = deepcopy(
-                    input_binding["bundle"]["learning_scopes"]
-                )
-            context["spoken_sources"] = {
-                item["source_id"]: deepcopy(item["transcript"])
-                for item in input_binding["manifest"]["items"]
-                if "transcript" in item
-            }
-        except ValueError as error:
-            raise MaterialAnalysisError("DOCUMENT_EVIDENCE_INVALID") from error
+        context = _build_source_context(pages, len(page_numbers), excluded, input_binding)
         state = _initial_semantic_state(base_structure, context, input_binding)
         cursor = semantic_calls = previous_semantic_ms = 0
     if restored is not None and restored.get("restart_semantics"):

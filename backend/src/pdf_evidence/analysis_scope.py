@@ -52,6 +52,53 @@ def requested_scope(data, quotes):
     }
 
 
+def _quote_block_indices(blocks, quotes):
+    position = 0
+    block_ends = []
+    for block in blocks:
+        position += len(block["text"])
+        block_ends.append(position)
+    fulltext = "".join(block["text"] for block in blocks)
+    chosen = set()
+    for quote in quotes:
+        needle = _compact(quote)
+        start = fulltext.find(needle) if needle else -1
+        if start < 0:
+            raise ValueError("SOURCE_SCOPE_UNRESOLVED")
+        # 相同短句若有多處出現，保留所有實際位置，不憑第一個命中猜頁碼。
+        while start >= 0:
+            end = start + len(needle)
+            first = bisect_right(block_ends, start)
+            last = bisect_left(block_ends, end)
+            for index in range(first, last + 1):
+                chosen.add(index)
+                # 同頁鄰接段落保留定義、否定條件與表格標題；不擴成整份文件。
+                for neighbor in (index - 1, index + 1):
+                    if (
+                        0 <= neighbor < len(blocks)
+                        and blocks[neighbor]["page"] == blocks[index]["page"]
+                    ):
+                        chosen.add(neighbor)
+            start = fulltext.find(needle, end)
+    if not chosen:
+        raise ValueError("SOURCE_SCOPE_EMPTY")
+    return chosen
+
+
+def _referenced_figure_pages(blocks, quotes):
+    references = set().union(*(_figure_refs(quote) for quote in quotes))
+    figure_pages = set()
+    if references:
+        for block in blocks:
+            # 圖說／表題對回同一份文件；圖表可能由多個向量／圖片區塊構成，保留該頁完整脈絡。
+            first_line = block["raw"].strip().split("\n", 1)[0]
+            if _FIGURE.match(first_line) and references.intersection(
+                _figure_refs(first_line)
+            ):
+                figure_pages.add(block["page"])
+    return figure_pages
+
+
 def locate_scope(pdf, selection):
     """原文定位不到就失敗；不能以全檔分析作為不明範圍的 fallback。"""
     if selection.get("schema") != SCHEMA or not selection.get("quotes"):
@@ -74,45 +121,8 @@ def locate_scope(pdf, selection):
                             "raw": block[4],
                         }
                     )
-    position = 0
-    block_ends = []
-    for block in blocks:
-        position += len(block["text"])
-        block_ends.append(position)
-    fulltext = "".join(block["text"] for block in blocks)
-    chosen = set()
-    for quote in selection["quotes"]:
-        needle = _compact(quote)
-        start = fulltext.find(needle) if needle else -1
-        if start < 0:
-            raise ValueError("SOURCE_SCOPE_UNRESOLVED")
-        # 相同短句若有多處出現，保留所有實際位置，不憑第一個命中猜頁碼。
-        while start >= 0:
-            end = start + len(needle)
-            first = bisect_right(block_ends, start)
-            last = bisect_left(block_ends, end)
-            for index in range(first, last + 1):
-                chosen.add(index)
-                # 同頁鄰接段落保留定義、否定條件與表格標題；不擴成整份文件。
-                for neighbor in (index - 1, index + 1):
-                    if (
-                        0 <= neighbor < len(blocks)
-                        and blocks[neighbor]["page"] == blocks[index]["page"]
-                    ):
-                        chosen.add(neighbor)
-            start = fulltext.find(needle, end)
-    if not chosen:
-        raise ValueError("SOURCE_SCOPE_EMPTY")
-    references = set().union(*(_figure_refs(quote) for quote in selection["quotes"]))
-    figure_pages = set()
-    if references:
-        for block in blocks:
-            # 圖說／表題對回同一份文件；圖表可能由多個向量／圖片區塊構成，保留該頁完整脈絡。
-            first_line = block["raw"].strip().split("\n", 1)[0]
-            if _FIGURE.match(first_line) and references.intersection(
-                _figure_refs(first_line)
-            ):
-                figure_pages.add(block["page"])
+    chosen = _quote_block_indices(blocks, selection["quotes"])
+    figure_pages = _referenced_figure_pages(blocks, selection["quotes"])
     pages = defaultdict(list)
     for index in sorted(chosen):
         block = blocks[index]

@@ -44,6 +44,23 @@ def rebase_page(page, digest, number):
     return result
 
 
+def _rebase_prior_page(prior_blocks, digest, number):
+    page = {
+        "schema": "page-evidence/v1",
+        "evidence_blocks": [
+            {
+                "kind": evidence["kind"],
+                "source": evidence["source"],
+                "text": evidence["exact_text"],
+                "reading_order": evidence["block_order"],
+                "locator": deepcopy(evidence["source_locator"]),
+            }
+            for evidence in prior_blocks
+        ],
+    }
+    return rebase_page(page, digest, number)
+
+
 def collect_source_set(
     inputs,
     binding,
@@ -88,20 +105,7 @@ def collect_source_set(
             for number in range(offset + 1, offset + page_count + 1):
                 prior_blocks = base_evidence.get(number, [])
                 if prior_blocks:
-                    page = {
-                        "schema": "page-evidence/v1",
-                        "evidence_blocks": [
-                            {
-                                "kind": evidence["kind"],
-                                "source": evidence["source"],
-                                "text": evidence["exact_text"],
-                                "reading_order": evidence["block_order"],
-                                "locator": deepcopy(evidence["source_locator"]),
-                            }
-                            for evidence in prior_blocks
-                        ],
-                    }
-                    pages.append(rebase_page(page, digest, number))
+                    pages.append(_rebase_prior_page(prior_blocks, digest, number))
                 else:
                     prior = base_excluded[number]
                     excluded.append(

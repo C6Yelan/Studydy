@@ -76,6 +76,15 @@ def snapshot_pdf_source(request: Any, snapshot_path: Path) -> dict[str, Any]:
             os.close(source_descriptor)
         if snapshot_descriptor is not None:
             os.close(snapshot_descriptor)
+    page_count = _snapshot_page_count(snapshot_path)
+    return {
+        **request,
+        "source_path": str(snapshot_path),
+        "page_count": page_count,
+    }
+
+
+def _snapshot_page_count(snapshot_path: Path) -> int:
     try:
         document = pymupdf.open(snapshot_path)
     except ValueError:
@@ -92,8 +101,4 @@ def snapshot_pdf_source(request: Any, snapshot_path: Path) -> dict[str, Any]:
         document.close()
     if page_count < 1:
         raise ValueError("PDF_INVALID")
-    return {
-        **request,
-        "source_path": str(snapshot_path),
-        "page_count": page_count,
-    }
+    return page_count

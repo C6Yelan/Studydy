@@ -18,6 +18,24 @@ from runtime.semantic_service import semantic_client, SemanticServiceError
 from content_identity import canonical_sha256
 
 
+def _checkpoint_ranges(progress, cursor, size):
+    if type(cursor) is not int or not 0 <= cursor <= size:
+        raise ValueError("ANALYSIS_CHECKPOINT_INVALID")
+    ranges = {start: end for start, end in progress.get("ranges", [])}
+    if len(ranges) != len(progress.get("ranges", [])):
+        raise ValueError("ANALYSIS_CHECKPOINT_INVALID")
+    previous = cursor
+    for start, end in sorted(ranges.items()):
+        if (
+            type(start) is not int
+            or type(end) is not int
+            or not previous <= start < end <= size
+        ):
+            raise ValueError("ANALYSIS_CHECKPOINT_INVALID")
+        previous = end
+    return ranges
+
+
 def analyze_blocks(
     context,
     state,
@@ -35,20 +53,7 @@ def analyze_blocks(
     """progress 的 cursor 是連續前綴；ranges 保存已合併但前面仍有缺口的範圍。"""
     size = len(context["evidence"])
     cursor = progress["cursor"]
-    if type(cursor) is not int or not 0 <= cursor <= size:
-        raise ValueError("ANALYSIS_CHECKPOINT_INVALID")
-    ranges = {start: end for start, end in progress.get("ranges", [])}
-    if len(ranges) != len(progress.get("ranges", [])):
-        raise ValueError("ANALYSIS_CHECKPOINT_INVALID")
-    previous = cursor
-    for start, end in sorted(ranges.items()):
-        if (
-            type(start) is not int
-            or type(end) is not int
-            or not previous <= start < end <= size
-        ):
-            raise ValueError("ANALYSIS_CHECKPOINT_INVALID")
-        previous = end
+    ranges = _checkpoint_ranges(progress, cursor, size)
     task = lock["material_semantics"]
     handles = {e["evidence_id"]: i for i, e in enumerate(context["evidence"])}
     excluded = set(context.get("non_content_evidence_ids", []))

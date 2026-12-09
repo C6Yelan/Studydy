@@ -242,9 +242,7 @@ def _body_font_size(blocks: list[dict[str, Any]]) -> float:
     return max(weights, key=lambda size: (weights[size], -size), default=0)
 
 
-def _native_text_blocks(page: dict[str, Any]) -> list[dict[str, Any]]:
-    """保留原生順序，依區塊、換行與版面合併連續文字，不跨欄猜讀序。"""
-
+def _native_lines(page: dict[str, Any]) -> list[dict[str, Any]]:
     native = page.get("native_evidence", {}).get("raw_text", {})
     blocks: list[dict[str, Any]] = []
     source_blocks = native.get("blocks", []) if isinstance(native, dict) else []
@@ -296,6 +294,13 @@ def _native_text_blocks(page: dict[str, Any]) -> list[dict[str, Any]]:
                         "source_index": source_index,
                     }
                 )
+    return blocks
+
+
+def _native_text_blocks(page: dict[str, Any]) -> list[dict[str, Any]]:
+    """保留原生順序，依區塊、換行與版面合併連續文字，不跨欄猜讀序。"""
+
+    blocks = _native_lines(page)
     boundary = pymupdf.Rect(page["geometry"]["unrotated_points"])
     content_blocks = [
         block
@@ -332,6 +337,10 @@ def _native_text_blocks(page: dict[str, Any]) -> list[dict[str, Any]]:
             )
         )
         block["type"] = "title" if is_centered_title_page or is_heading else "text"
+    return _group_native_lines(blocks)
+
+
+def _group_native_lines(blocks: list[dict[str, Any]]) -> list[dict[str, Any]]:
     grouped: list[dict[str, Any]] = []
     for block in blocks:
         previous = grouped[-1] if grouped else None
@@ -549,6 +558,48 @@ def build_native_page_evidence(
     )
 
 
+def _image_artifact(page, ordinal, image, evidence_blocks):
+    bbox = image.get("bbox") if isinstance(image, dict) else None
+    if not isinstance(bbox, list) or len(bbox) != 4:
+        return None
+    try:
+        region = [float(number) for number in bbox]
+    except (TypeError, ValueError):
+        return None
+    if any(not math.isfinite(number) for number in region) or not (
+        region[0] < region[2] and region[1] < region[3]
+    ):
+        return None
+    captions = [
+        block["evidence_id"]
+        for block in evidence_blocks
+        if block["kind"] == "caption"
+        and _distance(region, block["locator"]["region"]) <= CAPTION_DISTANCE_POINTS
+    ]
+    nearby = []
+    for block in evidence_blocks:
+        if block["kind"] == "caption":
+            continue
+        distance = _distance(region, block["locator"]["region"])
+        if distance <= NEARBY_EVIDENCE_DISTANCE_POINTS:
+            nearby.append((distance, block["reading_order"], block["evidence_id"]))
+    nearby.sort()
+    return {
+        "image_id": _ref(
+            "image",
+            {
+                "page_ref": page["page_ref"],
+                "ordinal": ordinal,
+                "region": region,
+            },
+        ),
+        "image_hash": image.get("digest"),
+        "region": region,
+        "caption_evidence_ids": sorted(set(captions)),
+        "nearby_evidence_ids": [item[2] for item in nearby],
+    }
+
+
 def _build_page_evidence(
     page: dict[str, Any],
     source_blocks: Any,
@@ -641,50 +692,11 @@ def _build_page_evidence(
     image_artifacts: list[dict[str, Any]] = []
     has_rejected_image = False
     for ordinal, image in enumerate(page["images"]):
-        bbox = image.get("bbox") if isinstance(image, dict) else None
-        if not isinstance(bbox, list) or len(bbox) != 4:
+        image_artifact = _image_artifact(page, ordinal, image, evidence_blocks)
+        if image_artifact is None:
             has_rejected_image = True
-            continue
-        try:
-            region = [float(number) for number in bbox]
-        except (TypeError, ValueError):
-            has_rejected_image = True
-            continue
-        if any(not math.isfinite(number) for number in region) or not (
-            region[0] < region[2] and region[1] < region[3]
-        ):
-            has_rejected_image = True
-            continue
-        captions = [
-            block["evidence_id"]
-            for block in evidence_blocks
-            if block["kind"] == "caption"
-            and _distance(region, block["locator"]["region"]) <= CAPTION_DISTANCE_POINTS
-        ]
-        nearby = []
-        for block in evidence_blocks:
-            if block["kind"] == "caption":
-                continue
-            distance = _distance(region, block["locator"]["region"])
-            if distance <= NEARBY_EVIDENCE_DISTANCE_POINTS:
-                nearby.append((distance, block["reading_order"], block["evidence_id"]))
-        nearby.sort()
-        image_artifacts.append(
-            {
-                "image_id": _ref(
-                    "image",
-                    {
-                        "page_ref": page["page_ref"],
-                        "ordinal": ordinal,
-                        "region": region,
-                    },
-                ),
-                "image_hash": image.get("digest"),
-                "region": region,
-                "caption_evidence_ids": sorted(set(captions)),
-                "nearby_evidence_ids": [item[2] for item in nearby],
-            }
-        )
+        else:
+            image_artifacts.append(image_artifact)
     reasons = ["PAGE_CONTENT_REVIEW_REQUIRED"]
     if native_blocks is not None and not any(
         block["source"] == "unlimited_ocr" for block in evidence_blocks
