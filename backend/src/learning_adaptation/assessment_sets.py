@@ -25,14 +25,16 @@ from runtime.storage.tables import (
 from runtime.storage.database import database_session
 from . import assessments
 from .assessment_state import (
-    ACTIVE,
-    MAX_ATTEMPTS,
     AssessmentSetError,
     _scope,
     _round,
     _items,
     has_active_set,
     _cycle,
+    _has_other_active_set,
+    _retryable_item,
+    _can_retry,
+    _can_publish_partial,
 )
 from .learning_states import plan_concept_content
 
@@ -419,36 +421,17 @@ def change_set(
             raise AssessmentSetError("ASSESSMENT_SET_CONFLICT")
         rows = _items(session, group)
         if action == "retry":
-            other = session.scalar(
-                select(AssessmentSet.set_id)
-                .where(
-                    AssessmentSet.study_session_id == sid,
-                    AssessmentSet.set_id != set_id,
-                    AssessmentSet.status.in_(ACTIVE),
-                    AssessmentSet.target_concept_id == group.target_concept_id,
-                )
-                .limit(1)
-            )
-            if (
-                other is not None
-                or study.status not in ("active", "no_safe")
-                or group.status not in ("partial_ready", "failed")
-                or not any(
-                    item.state == "failed" and item.attempts < MAX_ATTEMPTS
-                    for item in rows
-                )
-            ):
+            other_active = _has_other_active_set(session, group)
+            if not _can_retry(study, group, rows, other_active):
                 raise AssessmentSetError("ASSESSMENT_SET_CONFLICT")
             from .learning_goals import freeze_goal_day
             freeze_goal_day(session, study.learner_id, study.material_id)
             for item in rows:
-                if item.state == "failed" and item.attempts < MAX_ATTEMPTS:
+                if _retryable_item(item):
                     item.state, item.failure_reason = "pending", None
             group.status = "preparing"
         elif action == "publish-partial":
-            if group.status != "partial_ready" or not any(
-                item.state == "verified" for item in rows
-            ):
+            if not _can_publish_partial(group, rows):
                 raise AssessmentSetError("ASSESSMENT_SET_CONFLICT")
             _seal(session, study, group, rows)
         group.set_version += 1
@@ -688,7 +671,7 @@ def execute_set_work(work, *, dsn=None, semantic_call=request_semantics, shutdow
                     concept,
                     claim,
                     chosen,
-                    runtime_lock=lock,
+                    runtime_provenance=expected_provenance,
                 )
                 prepared = {
                     "public": public,

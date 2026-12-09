@@ -19,6 +19,7 @@ from .assessments import (
     _provenance,
     _provenance_for_row,
 )
+from .idempotency import key_digest
 
 
 class AnswerSubmissionError(RuntimeError):
@@ -65,9 +66,7 @@ class StoredAnswerEvent:
 
 
 def _key(value: str) -> bytes:
-    if not isinstance(value, str) or not 1 <= len(value.encode()) <= 256:
-        raise AnswerSubmissionError("ANSWER_SUBMISSION_INVALID")
-    return sha256(value.encode()).digest()
+    return key_digest(value, AnswerSubmissionError, "ANSWER_SUBMISSION_INVALID")
 
 
 def _fingerprint(

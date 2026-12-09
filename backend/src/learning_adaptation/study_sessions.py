@@ -14,6 +14,7 @@ from runtime.learner_session import TrustedLearner
 from runtime.storage.tables import StudySession
 from runtime.storage.database import database_session
 
+from .idempotency import key_digest
 from .map_context import MapContext, _context_from_validated_document
 from runtime.storage.knowledge_structures import (
     _read_verified_document,
@@ -55,9 +56,7 @@ def _learner(learner: TrustedLearner) -> UUID:
 
 
 def _key(value: str) -> bytes:
-    if not isinstance(value, str) or not 1 <= len(value.encode()) <= 256:
-        raise StudySessionError("STUDY_SESSION_REQUEST_INVALID")
-    return sha256(value.encode()).digest()
+    return key_digest(value, StudySessionError, "STUDY_SESSION_REQUEST_INVALID")
 
 
 def _fingerprint(material_id: UUID, revision: str, concept_id: str | None) -> bytes:

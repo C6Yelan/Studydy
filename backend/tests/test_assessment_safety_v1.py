@@ -6,7 +6,7 @@ from uuid import uuid4
 
 import pytest
 
-from learning_adaptation.assessments import AssessmentError, _candidate, _checked_candidate, _documents
+from learning_adaptation.assessments import AssessmentError, _candidate, _checked_candidate, _documents, _runtime_provenance
 from learning_adaptation.map_context import ClaimContext, ConceptContext, EvidenceContext
 from runtime.storage.tables import StudySession
 
@@ -118,7 +118,7 @@ def test_exact_duplicate_is_blocked_but_checked_item_does_not_require_novelty():
     concept = ConceptContext(study.current_concept_id, "Null character", (_claim(),), ())
     lock = json.loads((Path(__file__).parents[2] / "local_ai/runtime-lock.json").read_text())
     public, private, provenance = _documents(
-        study, concept, _claim(), projected, runtime_lock=lock
+        study, concept, _claim(), projected, runtime_provenance=_runtime_provenance(lock)
     )
     assert public["schema"] == "single-choice-assessment/v1"
     assert "correct_option_id" not in public
@@ -288,7 +288,9 @@ def test_saved_policy_keeps_generation_and_stored_answers_readable():
     )
     study = SimpleNamespace(study_session_id=uuid4(), knowledge_structure_revision="knowledge-structure:sha256:" + "4" * 64)
     concept = ConceptContext("concept:sha256:" + "5" * 64, "空字元", (_claim(),), ())
-    public, private, provenance = _documents(study, concept, _claim(), candidate, runtime_lock=lock)
+    public, private, provenance = _documents(
+        study, concept, _claim(), candidate, runtime_provenance=_runtime_provenance(lock)
+    )
     row = SimpleNamespace(
         public_document=public, private_answer_document=private, generation_provenance=provenance,
         study_session_id=study.study_session_id, knowledge_structure_revision=study.knowledge_structure_revision,

@@ -138,6 +138,36 @@ def has_active_set(session, study_session_id, concept_id=None):
     return session.scalar(query.limit(1)) is not None
 
 
+def _has_other_active_set(session, group):
+    return session.scalar(
+        select(AssessmentSet.set_id)
+        .where(
+            AssessmentSet.study_session_id == group.study_session_id,
+            AssessmentSet.set_id != group.set_id,
+            AssessmentSet.status.in_(ACTIVE),
+            AssessmentSet.target_concept_id == group.target_concept_id,
+        )
+        .limit(1)
+    ) is not None
+
+
+def _retryable_item(item):
+    return item.state == "failed" and item.attempts < MAX_ATTEMPTS
+
+
+def _can_retry(study, group, items, other_active):
+    return (
+        not other_active
+        and study.status in ("active", "no_safe")
+        and group.status in ("partial_ready", "failed")
+        and any(_retryable_item(item) for item in items)
+    )
+
+
+def _can_publish_partial(group, items):
+    return group.status == "partial_ready" and any(item.state == "verified" for item in items)
+
+
 def read_plan(learner, sid, concept_id, *, dsn=None):
     with database_session(dsn) as session:
         session.execute(
@@ -594,19 +624,7 @@ def _read_set(session, study, set_id, *, include_xp_award=False):
     summary = _summary(
         group, rows, [event for _, event in published.values() if event is not None]
     )
-    other_active = (
-        session.scalar(
-            select(AssessmentSet.set_id)
-            .where(
-                AssessmentSet.study_session_id == sid,
-                AssessmentSet.set_id != set_id,
-                AssessmentSet.status.in_(ACTIVE),
-                AssessmentSet.target_concept_id == group.target_concept_id,
-            )
-            .limit(1)
-        )
-        is not None
-    )
+    other_active = _has_other_active_set(session, group)
     cycle_root = (
         session.get(AssessmentSet, group.diagnostic_set_id)
         if group.diagnostic_set_id
@@ -623,18 +641,8 @@ def _read_set(session, study, set_id, *, include_xp_award=False):
         "point_count": group.target_plan["point_count"],
         "excluded_count": len(group.target_plan["excluded"]),
         "verified_count": sum(item.state in ("verified", "published") for item in rows),
-        "can_retry": (
-            group.status in ("partial_ready", "failed")
-            and not other_active
-            and study.status in ("active", "no_safe")
-            and any(
-                item.state == "failed" and item.attempts < MAX_ATTEMPTS for item in rows
-            )
-        ),
-        "can_publish_partial": (
-            group.status == "partial_ready"
-            and any(item.state == "verified" for item in rows)
-        ),
+        "can_retry": _can_retry(study, group, rows, other_active),
+        "can_publish_partial": _can_publish_partial(group, rows),
         "can_complete": group.status in ("ready", "in_progress"),
         "items": projected,
         "cycle": _cycle(session, study, cycle_root),

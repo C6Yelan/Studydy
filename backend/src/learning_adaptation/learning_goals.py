@@ -10,7 +10,7 @@ from runtime.learner_session import TrustedLearner
 from runtime.storage.database import database_session
 from runtime.storage.tables import LearningGoal, Material, KnowledgeStructure
 from .goal_metrics import load_goal_evidence, measure_targets, read_goal_metrics
-from .goal_planning import daily_quota, build_plan, _target
+from .goal_planning import DAILY_LIMIT, daily_quota, build_plan, _target
 
 TIMEZONE = ZoneInfo("Asia/Taipei")
 
@@ -166,17 +166,18 @@ def _project(db, material, goal, now, *, preview_offset=0, preview_days=7):
                         *(stage['scheduled_points'] for stage in plan['future_stages']),
                         *(stage['quota_points'] for stage in plan['future_stages'])])
         remaining = max(0, _target(before['assessable_points'], goal.target_percent) - before['completed_points'])
-        for days in range(max(1, _days_remaining(today, goal.target_date) + 1, (remaining + 19) // 20), remaining + 1):
+        minimum_days = (remaining + DAILY_LIMIT - 1) // DAILY_LIMIT
+        for days in range(max(1, _days_remaining(today, goal.target_date) + 1, minimum_days), remaining + 1):
             target = today + timedelta(days=days-1)
             daily = candidate(target, goal.target_percent)
-            if daily <= 20:
+            if daily <= DAILY_LIMIT:
                 value['suggestions'].append({'kind':'extend_date', 'target_date':target,
                     'target_percent':goal.target_percent, 'daily_points':daily})
                 break
         for percent in (80, 60):
             if percent < goal.target_percent:
                 daily = candidate(goal.target_date, percent)
-                if daily <= 20:
+                if daily <= DAILY_LIMIT:
                     value['suggestions'].append({'kind':'lower_target', 'target_date':goal.target_date,
                         'target_percent':percent, 'daily_points':daily})
     result["goal"] = value

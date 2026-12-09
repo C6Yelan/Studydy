@@ -22,6 +22,7 @@ from runtime.storage.tables import (
     AssessmentSetItem,
 )
 
+from .idempotency import key_digest
 from .map_context import ClaimContext, ConceptContext
 
 
@@ -154,9 +155,7 @@ def _normalized(value: str) -> str:
 
 
 def _key(value: str) -> bytes:
-    if not isinstance(value, str) or not 1 <= len(value.encode()) <= 256:
-        raise AssessmentError("ASSESSMENT_REQUEST_INVALID")
-    return sha256(value.encode()).digest()
+    return key_digest(value, AssessmentError, "ASSESSMENT_REQUEST_INVALID")
 
 
 def _fingerprint(study_session_id: UUID, revision: str, claim_id: str) -> bytes:
@@ -173,6 +172,41 @@ def _fingerprint(study_session_id: UUID, revision: str, claim_id: str) -> bytes:
     ).digest()
 
 
+def _question_id(study, concept_id, claim_id, prompt, options):
+    return "question:sha256:" + canonical_sha256({
+        "study_session_id": str(study.study_session_id),
+        "knowledge_structure_revision": study.knowledge_structure_revision,
+        "target_concept_id": concept_id,
+        "target_claim_id": claim_id,
+        "prompt": prompt,
+        "options": sorted(options),
+    })
+
+
+def _option_id(question_id, text):
+    return "option:sha256:" + canonical_sha256({"question_id": question_id, "text": text})
+
+
+def _assessment_revision(public, private, provenance):
+    return "assessment:sha256:" + canonical_sha256({
+        "public": public,
+        "private_sha256": canonical_sha256(private),
+        "provenance_sha256": canonical_sha256(provenance),
+    })
+
+
+def _runtime_provenance(lock):
+    service, settings = lock["semantic_service"], lock["assessment"]
+    return {
+        "model_id": service["model_id"],
+        "model_revision": service["revision"],
+        "runtime_lock_sha256": canonical_sha256(lock),
+        "policy": settings["policy"],
+        "prompt_sha256": sha256(settings["prompt"].encode()).hexdigest(),
+        "check_prompt_sha256": sha256(settings["check_prompt"].encode()).hexdigest(),
+    }
+
+
 def _provenance(group):
     """一個題組的保存設定只驗證一次，供同次交易的題目共用。"""
     lock = group.runtime_lock_document
@@ -187,16 +221,7 @@ def _provenance(group):
             for k in ("model_id", "revision")
         ):
             raise AssessmentError("ASSESSMENT_UNAVAILABLE")
-        return {
-            "model_id": service["model_id"],
-            "model_revision": service["revision"],
-            "runtime_lock_sha256": canonical_sha256(lock),
-            "policy": settings["policy"],
-            "prompt_sha256": sha256(settings["prompt"].encode()).hexdigest(),
-            "check_prompt_sha256": sha256(
-                settings["check_prompt"].encode()
-            ).hexdigest(),
-        }
+        return _runtime_provenance(lock)
     except (KeyError, TypeError, AttributeError):
         raise AssessmentError("ASSESSMENT_UNAVAILABLE") from None
 
@@ -278,15 +303,9 @@ def _stored(row: Assessment, expected_provenance: dict) -> StoredAssessment:
         options = public["options"]
         option_ids = [option["option_id"] for option in options]
         option_texts = [option["text"] for option in options]
-        question_identity = {
-            "study_session_id": str(row.study_session_id),
-            "knowledge_structure_revision": row.knowledge_structure_revision,
-            "target_concept_id": row.target_concept_id,
-            "target_claim_id": row.target_claim_id,
-            "prompt": public["prompt"],
-            "options": sorted(option_texts),
-        }
-        question_id = "question:sha256:" + canonical_sha256(question_identity)
+        question_id = _question_id(
+            row, row.target_concept_id, row.target_claim_id, public["prompt"], option_texts
+        )
         semantic_identity = "assessment-semantic:sha256:" + canonical_sha256(
             {
                 "prompt": _normalized(public["prompt"]),
@@ -304,13 +323,7 @@ def _stored(row: Assessment, expected_provenance: dict) -> StoredAssessment:
             for key, value in provenance.items()
             if key != "assessment_revision"
         }
-        revision = "assessment:sha256:" + canonical_sha256(
-            {
-                "public": public_core,
-                "private_sha256": canonical_sha256(private_core),
-                "provenance_sha256": canonical_sha256(provenance_core),
-            }
-        )
+        revision = _assessment_revision(public_core, private_core, provenance_core)
     except (KeyError, TypeError, ValueError):
         raise AssessmentError("ASSESSMENT_UNAVAILABLE") from None
     if (
@@ -348,9 +361,7 @@ def _stored(row: Assessment, expected_provenance: dict) -> StoredAssessment:
             or set(option) != {"option_id", "text"}
             or not isinstance(option["text"], str)
             or not option["text"].strip()
-            or option["option_id"]
-            != "option:sha256:"
-            + canonical_sha256({"question_id": question_id, "text": option["text"]})
+            or option["option_id"] != _option_id(question_id, option["text"])
             for option in options
         )
         or option_ids != sorted(option_ids)
@@ -805,29 +816,14 @@ def _documents(
     claim: ClaimContext,
     candidate: dict[str, Any],
     *,
-    runtime_lock: dict[str, Any],
+    runtime_provenance: dict[str, Any],
 ) -> tuple[dict[str, Any], dict[str, Any], dict[str, Any]]:
-    question_identity = {
-        "study_session_id": str(study.study_session_id),
-        "knowledge_structure_revision": study.knowledge_structure_revision,
-        "target_concept_id": concept.concept_id,
-        "target_claim_id": claim.claim_id,
-        "prompt": candidate["prompt"],
-        "options": sorted(candidate["options"]),
-    }
-    question_id = "question:sha256:" + canonical_sha256(question_identity)
+    question_id = _question_id(
+        study, concept.concept_id, claim.claim_id, candidate["prompt"], candidate["options"]
+    )
     option_documents = sorted(
         (
-            {
-                "option_id": "option:sha256:"
-                + canonical_sha256(
-                    {
-                        "question_id": question_id,
-                        "text": text,
-                    }
-                ),
-                "text": text,
-            }
+            {"option_id": _option_id(question_id, text), "text": text}
             for text in candidate["options"]
         ),
         key=lambda option: option["option_id"],
@@ -860,13 +856,12 @@ def _documents(
         "rationale": candidate["rationale"],
         "source_quote": candidate["source_quote"],
     }
-    service = runtime_lock["semantic_service"]
     provenance_core = {
         "schema": "assessment-generation-provenance/v1",
-        "runtime_lock_sha256": canonical_sha256(runtime_lock),
-        "model_id": service["model_id"],
-        "model_revision": service["revision"],
-        "policy": runtime_lock["assessment"]["policy"],
+        "runtime_lock_sha256": runtime_provenance["runtime_lock_sha256"],
+        "model_id": runtime_provenance["model_id"],
+        "model_revision": runtime_provenance["model_revision"],
+        "policy": runtime_provenance["policy"],
         "source_evidence_ids": candidate["supporting_evidence_ids"],
         "learning_angle": candidate["learning_angle"],
         "novelty": candidate["novelty"],
@@ -876,20 +871,10 @@ def _documents(
         "compared_assessment_revisions": list(
             candidate["compared_assessment_revisions"]
         ),
-        "prompt_sha256": sha256(
-            runtime_lock["assessment"]["prompt"].encode()
-        ).hexdigest(),
-        "check_prompt_sha256": sha256(
-            runtime_lock["assessment"]["check_prompt"].encode()
-        ).hexdigest(),
+        "prompt_sha256": runtime_provenance["prompt_sha256"],
+        "check_prompt_sha256": runtime_provenance["check_prompt_sha256"],
     }
-    revision = "assessment:sha256:" + canonical_sha256(
-        {
-            "public": public_core,
-            "private_sha256": canonical_sha256(private_core),
-            "provenance_sha256": canonical_sha256(provenance_core),
-        }
-    )
+    revision = _assessment_revision(public_core, private_core, provenance_core)
     public = {**public_core, "assessment_revision": revision}
     private = {**private_core, "assessment_revision": revision}
     provenance = {**provenance_core, "assessment_revision": revision}
