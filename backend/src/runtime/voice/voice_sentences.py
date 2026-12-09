@@ -1,4 +1,12 @@
-"""已核對回答的逐句音訊；句序與整份下載共用同一批結果。"""
+"""已核對回答的逐句音訊；句序與整份下載共用同一批結果。
+
+主要內容：
+- 按句序建立與領取配音工作，重試時沿用已就緒的句子。
+- 核對並保存單句音訊，所有句子就緒後提供整段音訊。
+關係：由 voice.py 在回合交易內讀寫 voice_sentences 資料表；音訊格式由 runtime/audio.py 驗證。
+流程位置：語音模式回答核對完成 → 切句、配音與保存（本模組）→ 小幫手逐句播放及整段下載。
+修改時要注意：多句合併的取樣率、聲道數和位元深度須與 validate_audio 一致。
+"""
 from datetime import UTC, datetime
 import io
 import re
@@ -14,8 +22,9 @@ TIMING_KEYS = ('retrieval_ms', 'answer_ms', 'verification_ms', 'tts_queue_ms', '
 
 
 def enqueue(db, turn):
-    # 不在小數點切句；保留句末標點與緊接的引號，不改畫面原文。
+    # 保留小數點及句末標點。這裡只切配音用的句子，畫面仍用原回答。
     sentences = [part.strip() for part in re.findall(r'.+?(?:[。！？!?；;]+[」』”’"]*|(?<!\d)\.(?!\d)|\n+|$)', turn.answer['text'], re.DOTALL) if part.strip()]
+    # 初次排隊時只替第一句記錄起點，後續句子在前一句完成時才開始計時。
     now=datetime.now(UTC)
     db.add_all([VoiceSentence(turn_id=turn.turn_id,index=i,text=text,status='pending',queued_at=now if i==0 else None)
                 for i,text in enumerate(sentences)])
@@ -35,6 +44,7 @@ def finish(db, turn, state, data):
     sentence.duration_seconds=validate_audio(data)
     sentence.audio=data
     sentence.status='ready'
+    # 先送出這句的更新，再查下一個未就緒的句子，避免重選剛完成的句子。
     db.flush()
     remaining=db.scalar(select(VoiceSentence).where(VoiceSentence.turn_id==turn.turn_id,VoiceSentence.status!='ready').order_by(VoiceSentence.index).limit(1))
     if remaining:
@@ -61,7 +71,7 @@ def stop(db, turn, status):
 
 
 def retry(db, turn):
-    # 部署前已核對但配音失敗的回答沒有句列；重試時才由原回答建立，不重做問答。
+    # 重試若找不到句列，就從已核對的回答重建配音工作，不再生成答案。
     if db.scalar(select(VoiceSentence.index).where(VoiceSentence.turn_id==turn.turn_id).limit(1)) is None:
         enqueue(db, turn)
         return

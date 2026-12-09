@@ -1,4 +1,12 @@
-"""有界的教材問答：檢索原文、必要時補查，逐段核對後保留能回答的部分。"""
+"""有界的教材問答：檢索原文、必要時補查，逐段核對後保留能回答的部分。
+
+主要內容：
+- 整理對話記憶、教材目錄與原文段落，控制送給模型的內容大小。
+- 規劃檢索、生成與核對回答，整理段落和引用。
+關係：由 voice.py 的背景工作呼叫，透過呼叫端提供的函式檢索教材及請求語意服務。
+流程位置：提問與對話歷史 → 檢索、生成與核對（本模組）→ voice.py 綁定來源並保存回答。
+修改時要注意：段落的 citation_ids 對應 citations 裡的 passage_id，VoicePanel.tsx 用此關係顯示各段的來源按鈕。
+"""
 
 from copy import deepcopy
 from ..infra.json_schema import obj
@@ -215,6 +223,7 @@ def _invalid_answer(reason):
 
 
 def _request(call, prompt, payload, schema, metrics):
+    # 模型輸入上限同時計入提示、請求資料與回應格式，超額時不送出請求。
     estimate = estimate_o200k_tokens(
         prompt + "\nINPUT:\n" + json.dumps(payload, ensure_ascii=False)
     ) + _count(schema)
@@ -232,6 +241,7 @@ def _request(call, prompt, payload, schema, metrics):
 
 
 def _sources(passages, budget):
+    # 只替放得下的段落編號，讓模型回傳的索引能對回實際送出的來源。
     sources, bound = [], []
     for passage in passages:
         value = {
@@ -374,7 +384,7 @@ def _review_segments(
         item.get("supported") is False and item.get("correction")
         for item in review.get("items", [])
     ):
-        # 實測出現「提供可用修正文卻標成不支持」；讓核對者修正矛盾，不擅自升格為支持。
+        # 若核對標成不支持卻仍給修正文，請模型重新核對，避免把修正文直接採為答案。
         review = _request(
             call,
             review_prompt,
@@ -394,6 +404,7 @@ def _review_segments(
 
 
 def _checked_segments(review, segments, bound, review_indices):
+    # 每個原段落都須恰好核對一次。教材依據只能引用本次核對送出的來源編號。
     items = review.get("items")
     if (
         not isinstance(items, list)
@@ -445,7 +456,7 @@ def _checked_segments(review, segments, bound, review_indices):
 
 
 def _recall_user_turns(question, history, user_history, metrics):
-    # 摘要可能混淆原始設定與中途話題；只回查使用者原句，不把舊助教答案当新證據。
+    # 摘要可能混淆原始設定與中途話題；只回查使用者原句，不把舊助教答案當新證據。
     seen = {question}
     prior = [
         turn
@@ -486,7 +497,7 @@ def _recall_user_turns(question, history, user_history, metrics):
 def _retrieve_initial(
     question, history, context, outline, spoken, recognition, retrieve, call, metrics
 ):
-    # 無前文指涉時先用原問題檢索；有段落不等於已答對，仍須生成、核對與必要補查。
+    # 未開語音模式、沒有前文或節目脈絡，且未偵測到多項需求時，先用原句檢索。
     contextual = bool(
         history["turns"]
         or history["summary"]
@@ -707,7 +718,7 @@ def answer(
                 generated_queries,
             )
             if checked:
-                # 後輪核對失敗仍保留前輪已通過的段落，不退回整題固定拒答。
+                # 只有本輪核對仍有可用段落時才替換答案，避免補查後沒有可用段落便丟掉前輪結果。
                 accepted = checked
                 accepted_terms = list(
                     dict.fromkeys(

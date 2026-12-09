@@ -1,4 +1,13 @@
-"""教材內的持久問答；錄音只是輸入，引用始終回到固定 KS。"""
+"""教材內的持久問答；錄音只是輸入，引用始終回到固定的知識地圖版本。
+
+主要內容：
+- 建立與讀取綁定知識地圖版本的對話，接收文字或錄音提問。
+- 領取與保存辨識、問答及配音工作，處理取消、重試與音訊讀取。
+- 回查 Podcast 指涉片段，供問答理解提問脈絡。
+關係：api/voice_routes.py 提供 HTTP 入口，workers.py 執行背景工作；教材檢索、回答及逐句音訊分別由 retrieval.py、material_qa.py、voice_sentences.py 處理。
+流程位置：小幫手提問 → 保存回合與領取工作（本模組）→ 辨識、問答或配音 → 回寫同一回合。
+修改時要注意：MAX_RECORDING_BYTES 也用於 HTTP 錄音串流。learning_activity.py 只計入未刪除對話中狀態為 ready 的回合。
+"""
 
 from ..storage.materials import require_material
 
@@ -32,7 +41,7 @@ from . import material_qa
 
 ACTIVE = ("transcribing", "pending", "answering", "speaking")
 MAX_RECORDING_BYTES = 12 * 1024 * 1024
-# 對話標題在第一個問題送出（或語音辨識完成）時取代預設名稱，之後不再改。
+# 標題仍等於預設名稱時，才由送出的問題文字或完成辨識的文字取代。
 NEW_CONVERSATION_TITLE = "新的教材問答"
 
 
@@ -41,6 +50,7 @@ def _conversation(db, owner, identity, *, read=False):
     if row is None or row.learner_id != owner:
         raise SourceError("RESOURCE_NOT_FOUND")
     material = require_material(db, owner, row.material_id, read=read)
+    # 取得教材鎖後重讀對話，讓刪除狀態以鎖定後的資料為準。
     db.refresh(row)
     if row.deleted_at is not None:
         raise SourceError("RESOURCE_NOT_FOUND")
@@ -76,6 +86,7 @@ def create(owner, material_id, key, *, revision=None, dsn=None):
             if revision is not None and row.knowledge_structure_revision != revision:
                 raise SourceError("IDEMPOTENCY_CONFLICT")
             return _summary(row)
+        # 建立時固定對話的知識地圖版本，教材之後發布新版時仍沿用原版本。
         selected_revision = material.head_revision if revision is None else revision
         if not selected_revision:
             raise SourceError("SOURCE_NOT_READY")
@@ -127,6 +138,7 @@ def read(owner, identity, *, dsn=None):
                 "duration_seconds":item.duration_seconds,
                 "audio_url":f"/v1/voice-conversations/{identity}/turns/{item.turn_id}/audio/{item.index}" if item.status=="ready" else None})
         from ..podcast.podcast_generation import live_progress
+        # 只查配音中的回合，並用回合與租約一起辨識供應端的即時進度。
         live = live_progress([(t.turn_id,t.lease_token) for t in turns if t.status=="speaking"])
         return {
             **_summary(row),
@@ -161,7 +173,7 @@ def read(owner, identity, *, dsn=None):
 
 
 def podcast_context(db, conversation, locator):
-    """每次使用都回查活著的 Podcast；locator 不延長 script retention。"""
+    """每次解析指涉片段時回查現存 Podcast；定位資料不會延長講稿的保存。"""
     from ..podcast import podcasts
     from ..podcast.podcast_script import digest, references
 
@@ -195,6 +207,7 @@ def podcast_context(db, conversation, locator):
         if type(index) is not int or not 0 <= index < len(podcast.episodes):
             raise ValueError()
         episode = podcast.episodes[index]
+        # 片段用講稿內的字元位置定位，只有講稿摘要相符時才能沿用這些位置。
         if (
             not episode["script"]
             or digest(episode["script"]) != locator["script_sha256"]
@@ -241,6 +254,7 @@ def podcast_context(db, conversation, locator):
 
 
 def require_question_allowed(owner, identity, browser_id, *, dsn=None):
+    """供 HTTP 文字提問、錄音與重試入口檢查作答中的提問限制。"""
     from ..learning.assessment_presence import require_allowed
     with database_session(dsn) as db:
         row, _ = _conversation(db, owner, identity, read=True)
@@ -286,6 +300,7 @@ def add_turn(
                 Turn.conversation_id == identity, Turn.request_key == key
             )
         )
+        # 同一請求的重送先比對原回合，讓仍在處理的原請求也能回傳同一回合。
         if old:
             if old.fingerprint != fingerprint:
                 raise SourceError("IDEMPOTENCY_CONFLICT")
@@ -347,6 +362,7 @@ def action(owner, identity, turn_id, action, *, dsn=None):
                 raise SourceError("VOICE_TURN_IN_PROGRESS")
             if not turn.question:
                 raise SourceError("REQUEST_INVALID")
+            # 已核對的回答可直接恢復文字或繼續配音；沒有回答才重新排入問答。
             turn.status = (
                 ("ready" if turn.mode == "text" else "speaking")
                 if turn.answer
@@ -503,6 +519,7 @@ def _load_answer_history(db, row, turn, state):
 def claim(*, dsn=None):
     with database_session(dsn) as db:
         now = datetime.now(UTC)
+        # 領取時略過其他工作程序鎖住的回合；未領取或租約到期的回合才能接手。
         turn = db.scalar(
             select(Turn)
             .join(Conversation, Conversation.conversation_id == Turn.conversation_id)
@@ -588,6 +605,7 @@ def _save_transcript(db, turn, result):
 def _save_answer(db, turn, state, result):
     """核對本輪引用並保存回答；舊問題不能覆寫較新的對話記憶。"""
     if turn.context:
+        # 有節目指涉的提問在保存前重查講稿，避免生成期間變更或刪除後仍發布。
         podcast_context(db, db.get(Conversation, turn.conversation_id), turn.context)
     text = result.get("text")
     citations = result.get("citations")
@@ -601,6 +619,7 @@ def _save_answer(db, turn, state, result):
     ):
         model_calls.rejected("answer_text_supported_or_citations_invalid")
         raise SourceError("VOICE_ANSWER_INVALID")
+    # 保存前將每條引用對回這輪實際取回的原文與 Evidence。
     for citation in citations:
         if not isinstance(citation, dict):
             model_calls.rejected("citation_not_object")
@@ -644,6 +663,7 @@ def finish(state, result=None, error=None, *, dsn=None):
         if not material or material.discard_requested_at:
             return
         turn = db.get(Turn, state["turn_id"])
+        # 取消、逾期或被其他工作程序接手後，舊結果不能再保存。
         if (
             not turn
             or not lease_is_current(turn, state["lease_token"])
@@ -770,6 +790,7 @@ def step(*, dsn=None):
                 _record_stage(state, None, dsn=dsn)
             model_calls.rejected(str(error))
             code = str(error) if isinstance(error, SourceError) else "VOICE_PROVIDER_FAILED"
+            # 只有首次問答出現 VOICE_ANSWER_INVALID 才可重試；仍須通過工作檢查，並清掉該次暫存結果。
             if state["status"] == "answering" and code == "VOICE_ANSWER_INVALID" and attempt == 0:
                 try:
                     check_job(Turn, state["turn_id"], state["lease_token"], dsn=dsn, statuses=("answering",))
