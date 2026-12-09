@@ -32,6 +32,7 @@ ul { margin: 0 0 6pt; padding-left: 14pt; } li { margin: 0 0 2pt; }
 '''
 PAGE = pymupdf.paper_rect('a4')
 CONTENT = PAGE + (51.024, 51.024, -51.024, -51.024)
+TIMED_SOURCE = re.compile(r'\.(mp3|m4a|wav|mp4|youtube)$', re.I)
 
 
 @lru_cache(maxsize=2)
@@ -120,7 +121,7 @@ def pdf(html, images=(), *, keep_headings=False, footnotes=None):
 
 
 def source_text(e):
-    unit = '段' if re.search(r'\.(mp3|m4a|wav|mp4|youtube)$', e.get('source_name') or '', re.I) else '頁'
+    unit = '段' if TIMED_SOURCE.search(e.get('source_name') or '') else '頁'
     position = f'第 {e.get("normalized_page") or e["page"]} {unit}'
     return f'{e.get("source_name") or (e.get("source_id") or "來源")[:8]} · {position}' + (
         f' · 區塊 {e["block_order"]}' if 'block_order' in e else '')
@@ -278,6 +279,13 @@ def note_markdown(view):
 def note_pdf(view):
     images, footnotes = [], {}
     parts = [f'<h1>{_note_title(view)}</h1>', '<p>' + escape('\n'.join(document_metadata(view))) + '</p>']
+
+    def add_source_footnote(evidence):
+        number = len(footnotes) + 1
+        marker = f'source-{number}'
+        footnotes[marker] = f'[{number}] ' + '；'.join(_note_sources(evidence))
+        parts.append(f'<p id="{marker}">[{number}]</p>')
+
     for section, paragraphs in _note_groups(view):
         level = section['level'] + 1
         parts.append(f'<h{level}>{note_marks.html(section["heading"])}</h{level}>')
@@ -291,10 +299,7 @@ def note_pdf(view):
                 parts.append(f'<p><b>{note_marks.html(p["heading"])}</b></p>')
             parts.append(blocks_html(p['blocks'], images))
             if p['evidence']:
-                number = len(footnotes) + 1
-                marker = f'source-{number}'
-                footnotes[marker] = f'[{number}] ' + '；'.join(_note_sources(p['evidence']))
-                parts.append(f'<p id="{marker}">[{number}]</p>')
+                add_source_footnote(p['evidence'])
             parts.extend(f'<p>個人註記：{escape(a["body"])}</p>{_pdf_quote(a)}' for a in view['annotations'] if a['paragraph_id'] == p['id'])
     if view.get('unorganized_concepts'):
         parts.append('<h2>以下概念暫未整理</h2><ul>' + ''.join(
@@ -306,10 +311,7 @@ def note_pdf(view):
             p = a['original_paragraph']
             parts.append(f'<p>原版本：{escape(a["original_revision"].rsplit(":", 1)[-1][:8])}</p>' + body_html([p], images))
             if p.get('evidence'):
-                number = len(footnotes) + 1
-                marker = f'source-{number}'
-                footnotes[marker] = f'[{number}] ' + '；'.join(_note_sources(p['evidence']))
-                parts.append(f'<p id="{marker}">[{number}]</p>')
+                add_source_footnote(p['evidence'])
             parts.append(f'<p>個人註記：{escape(a["body"])}</p>{_pdf_quote(a)}')
     return pdf(''.join(parts), images, keep_headings=True, footnotes=footnotes)
 

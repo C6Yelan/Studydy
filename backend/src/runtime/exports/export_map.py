@@ -1,14 +1,8 @@
 """依章節列出概念、完整重點、相關概念與來源頁碼的概念大綱；每章附 Mermaid 關係圖供預覽器顯示。"""
 from html import escape
-import re
-from .export_documents import document_metadata
+from .export_documents import TIMED_SOURCE, document_metadata, md_text
 
 RELATIONS = {'prerequisite': '先備', 'part_of': '組成', 'application': '應用', 'example': '例子', 'contrast': '對照'}
-TIMED = re.compile(r'\.(mp3|m4a|wav|mp4|youtube)$', re.I)
-
-
-def _text(value):
-    return re.sub(r'([\\`*\[\]<>|])', r'\\\1', str(value))
 
 
 def _sources(concept):
@@ -19,7 +13,7 @@ def _sources(concept):
             name = evidence.get('source_name') or (evidence.get('source_id') or '來源')[:8]
             pages.setdefault(name, set()).add(evidence.get('normalized_page') or evidence['page'])
     return '；'.join(
-        f'{_text(name)} 第 {"、".join(str(page) for page in sorted(found))} {"段" if TIMED.search(name) else "頁"}'
+        f'{md_text(name)} 第 {"、".join(str(page) for page in sorted(found))} {"段" if TIMED_SOURCE.search(name) else "頁"}'
         for name, found in pages.items())
 
 
@@ -29,10 +23,10 @@ def markdown(view, regions):
     related = {}
     for relation in view['relations']:
         related.setdefault(relation['source_concept_id'], []).append(
-            f'{RELATIONS[relation["type"]]} → {_text(concepts[relation["target_concept_id"]]["label"])}')
-    lines = ['# 知識地圖概念大綱', '', *(_text(line) for line in document_metadata(view)), '']
+            f'{RELATIONS[relation["type"]]} → {md_text(concepts[relation["target_concept_id"]]["label"])}')
+    lines = ['# 知識地圖概念大綱', '', *(md_text(line) for line in document_metadata(view)), '']
     for region in regions['regions']:
-        lines += [f'## {_text(region["label"])}', '', '```mermaid', 'flowchart LR']
+        lines += [f'## {md_text(region["label"])}', '', '```mermaid', 'flowchart LR']
         selected = set(region['concept_ids'])
         for identity in region['concept_ids']:
             label = escape(concepts[identity]['label'], quote=True).replace('\n', '<br/>')
@@ -44,7 +38,7 @@ def markdown(view, regions):
         lines += ['```', '']
         for identity in region['concept_ids']:
             concept = concepts[identity]
-            lines += [f'### {_text(concept["label"])}', '', *(f'- {claim["text"]}' for claim in concept['claims']), '']
+            lines += [f'### {md_text(concept["label"])}', '', *(f'- {claim["text"]}' for claim in concept['claims']), '']
             if identity in related:
                 lines += ['相關：' + '；'.join(related[identity]), '']
             if sources := _sources(concept):
