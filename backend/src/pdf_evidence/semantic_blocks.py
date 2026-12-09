@@ -165,6 +165,7 @@ def analyze_blocks(
 
     pending, exhausted, plan_error, failure = {}, False, None, None
     plan_cursor = cursor
+    excerpt_handles = spoken_handles(context)
     pool = ThreadPoolExecutor(
         max_workers=task["max_concurrency"], thread_name_prefix="material-block"
     )
@@ -199,7 +200,7 @@ def analyze_blocks(
                 request = block_request(context, bundle)
                 schema = block_schema(
                     [row[0] for s in request["sections"] for row in s["evidence"]],
-                    excerpt_handles=spoken_handles(context),
+                    excerpt_handles=excerpt_handles,
                 )
                 # 不把併行數放入輸入身分，調低併行上限不會作廢已完成批次。
                 signature = canonical_sha256(

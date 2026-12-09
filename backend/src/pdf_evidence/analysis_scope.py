@@ -1,5 +1,6 @@
 """將研究核對過的原文定位回完整 PDF；僅選段，不改原檔或捏造來源位置。"""
 
+from bisect import bisect_left, bisect_right
 from collections import defaultdict
 from copy import deepcopy
 from hashlib import sha256
@@ -74,9 +75,10 @@ def locate_scope(pdf, selection):
                         }
                     )
     position = 0
+    block_ends = []
     for block in blocks:
-        block["start"], block["end"] = position, position + len(block["text"])
-        position = block["end"]
+        position += len(block["text"])
+        block_ends.append(position)
     fulltext = "".join(block["text"] for block in blocks)
     chosen = set()
     for quote in selection["quotes"]:
@@ -87,12 +89,9 @@ def locate_scope(pdf, selection):
         # 相同短句若有多處出現，保留所有實際位置，不憑第一個命中猜頁碼。
         while start >= 0:
             end = start + len(needle)
-            matched = [
-                i
-                for i, block in enumerate(blocks)
-                if block["start"] < end and start < block["end"]
-            ]
-            for index in matched:
+            first = bisect_right(block_ends, start)
+            last = bisect_left(block_ends, end)
+            for index in range(first, last + 1):
                 chosen.add(index)
                 # 同頁鄰接段落保留定義、否定條件與表格標題；不擴成整份文件。
                 for neighbor in (index - 1, index + 1):

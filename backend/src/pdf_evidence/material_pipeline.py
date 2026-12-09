@@ -136,6 +136,7 @@ def _page_evidence(
     ocr_lock = ExitStack()
     document = pymupdf.open(source_path)
     try:
+        runtime_lock_sha256 = canonical_sha256(settings["runtime_lock"])
         for completed, page_number in enumerate(page_numbers, start=1):
             cancellation_check()
             cached = load_page(page_number) if load_page is not None else None
@@ -174,7 +175,7 @@ def _page_evidence(
                     "page": page_number,
                     "render_sha256": page["render"]["sha256"],
                     "route": route,
-                    "runtime_lock_sha256": canonical_sha256(settings["runtime_lock"]),
+                    "runtime_lock_sha256": runtime_lock_sha256,
                 }
                 if route == "native_sufficient":
                     artifact = build_native_page_evidence(

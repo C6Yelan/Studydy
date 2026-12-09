@@ -66,14 +66,16 @@ def collect_source_set(
     offset = 0
     # 追加大型教材時依頁重用原 Evidence，避免每一頁重掃整份既有地圖。
     base_evidence = {}
+    base_excluded = {}
     if base is not None:
         for evidence in base["evidence"]:
             base_evidence.setdefault(evidence["page"], []).append(evidence)
+        base_excluded = {entry["page"]: entry for entry in base["excluded_pages"]}
     for index, (source, item) in enumerate(zip(inputs, binding["manifest"]["items"])):
         check_cancel()
         snapshot = directory / f"source-{index}.pdf"
         checked = snapshot_pdf_source(source, snapshot)
-        source_page_count = len(checked["page_numbers"])
+        source_page_count = checked["page_count"]
         if (
             source_page_count != item["page_count"]
             or checked["expected_source_sha256"] != item["normalized_sha256"]
@@ -104,11 +106,7 @@ def collect_source_set(
                     }
                     pages.append(rebase_page(page, digest, number))
                 else:
-                    prior = next(
-                        entry
-                        for entry in base["excluded_pages"]
-                        if entry["page"] == number
-                    )
+                    prior = base_excluded[number]
                     excluded.append(
                         {
                             **deepcopy(prior),

@@ -95,5 +95,5 @@ def snapshot_pdf_source(request: Any, snapshot_path: Path) -> dict[str, Any]:
     return {
         **request,
         "source_path": str(snapshot_path),
-        "page_numbers": list(range(1, page_count + 1)),
+        "page_count": page_count,
     }

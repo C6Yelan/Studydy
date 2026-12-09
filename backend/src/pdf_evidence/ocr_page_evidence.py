@@ -668,19 +668,14 @@ def _build_page_evidence(
             if block["kind"] == "caption"
             and _distance(region, block["locator"]["region"]) <= CAPTION_DISTANCE_POINTS
         ]
-        nearby = sorted(
-            (
-                (
-                    _distance(region, block["locator"]["region"]),
-                    block["reading_order"],
-                    block["evidence_id"],
-                )
-                for block in evidence_blocks
-                if block["kind"] != "caption"
-                and _distance(region, block["locator"]["region"])
-                <= NEARBY_EVIDENCE_DISTANCE_POINTS
-            )
-        )
+        nearby = []
+        for block in evidence_blocks:
+            if block["kind"] == "caption":
+                continue
+            distance = _distance(region, block["locator"]["region"])
+            if distance <= NEARBY_EVIDENCE_DISTANCE_POINTS:
+                nearby.append((distance, block["reading_order"], block["evidence_id"]))
+        nearby.sort()
         image_artifacts.append(
             {
                 "image_id": _ref(
