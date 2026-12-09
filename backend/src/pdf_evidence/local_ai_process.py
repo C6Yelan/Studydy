@@ -1,3 +1,12 @@
+"""啟動本機 OCR 子程序，透過逐行 JSON 傳送請求與接收回應。
+
+- 啟動、正常關閉及終止 OCR 子程序。
+- 限制每行訊息的大小，驗證回應並在等待時檢查取消。
+關係：頁面擷取、OCR 區塊重辨識及本機環境檢查共用啟動方式。
+流程位置：PDF 頁面或裁切影像 → OCR 子程序 → 通過協定檢查的回應。
+修改時要注意：請求及回應大小上限與 local_ai 的 protocol.py 一致，修改時須同步核對兩端。
+"""
+
 from __future__ import annotations
 
 from concurrent.futures import ThreadPoolExecutor, TimeoutError as FutureTimeout
@@ -43,6 +52,8 @@ def _reject_constant(_: str) -> None:
 
 
 def _read_response(stream: Any, max_bytes: int) -> dict[str, Any]:
+    # 限量讀取單行，避免子程序送出過大的回應。
+    # 拒絕重複鍵和 JSON 以外的數值，讓回應有唯一解讀。
     encoded = stream.readline(max_bytes + 2)
     if not encoded or len(encoded) > max_bytes + 1 or not encoded.endswith(b"\n"):
         raise LocalAIError("CHILD_RESPONSE_INVALID")
@@ -62,7 +73,7 @@ def _read_response(stream: Any, max_bytes: int) -> dict[str, Any]:
 
 
 class LocalAIProcess:
-    """管理單一 child 的 request、timeout 與終止。"""
+    """管理單一 OCR 子程序的請求、取消與關閉。"""
 
     def __init__(
         self, command: list[str], *, request_limit: int, response_limit: int
@@ -122,6 +133,7 @@ class LocalAIProcess:
             raise LocalAIError("PROTOCOL_LIMIT_EXCEEDED")
         if self._process.poll() is not None:
             raise LocalAIError("CHILD_EXITED")
+        # 管線讀寫可能卡住，交給執行緒等待，呼叫端才能持續檢查取消。
         executor = ThreadPoolExecutor(max_workers=1)
         future = executor.submit(self._exchange, encoded)
         try:
@@ -130,6 +142,7 @@ class LocalAIProcess:
                     cancellation_check()
                 try:
                     response = future.result(timeout=0.1)
+                    # 回應就緒與取消可能同時發生，交回結果前再查一次。
                     if cancellation_check is not None:
                         cancellation_check()
                     return response
@@ -146,6 +159,7 @@ class LocalAIProcess:
             return
         self._is_closed = True
         try:
+            # 關閉輸入通知子程序讀到 EOF。程序正常結束後，輸出應已收完。
             if self._process.stdin is not None and not self._process.stdin.closed:
                 self._process.stdin.close()
             try:

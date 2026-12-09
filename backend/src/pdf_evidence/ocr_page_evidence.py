@@ -1,3 +1,13 @@
+"""將 PDF 頁面的原生文字或 OCR 結果整理成可回查的 Evidence。
+
+- 讀取 PDF 原生版面資料並轉成 RGB 影像。
+- 依文字品質與圖片覆蓋情形決定擷取方式。
+- 換算區塊座標，保存讀序及圖片與 Evidence 的關聯。
+關係：由 material_pipeline.py 逐頁呼叫，產物可用於續跑並交給來源集合重綁身分。
+流程位置：PDF 頁面 → 原生擷取或 OCR → 逐頁 Evidence。
+修改時要注意：頁面、區塊及 Evidence 的身分公式須與來源集合重綁和知識地圖讀取端相符，才能核對已保存的 ID。
+"""
+
 from __future__ import annotations
 
 from content_identity import canonical_bytes, canonical_sha256, evidence_block_id
@@ -72,6 +82,7 @@ def extract_page(
         or page.rotation not in (0, 90, 180, 270)
     ):
         raise ValueError("OCR_LOCATOR_INVALID")
+    # 先估算點陣尺寸與記憶體用量，在配置影像前就拒絕過大的頁面。
     estimated_width = math.ceil(visible.width * RENDER_DPI / PDF_POINTS_PER_INCH)
     estimated_height = math.ceil(visible.height * RENDER_DPI / PDF_POINTS_PER_INCH)
     estimated_rgb_bytes = estimated_width * estimated_height * RGB_CHANNELS
@@ -172,6 +183,7 @@ def _kind(ocr_type: str) -> str:
 def _locator(
     normalized_bbox: Any, page: dict[str, Any]
 ) -> tuple[list[float], list[float]]:
+    """將 OCR 座標換算為影像像素與未旋轉的 PDF 頁面區域，供顯示和來源回查。"""
     if (
         not isinstance(normalized_bbox, list)
         or len(normalized_bbox) != 4
@@ -460,6 +472,7 @@ def route_page(page: dict[str, Any]) -> str:
 
 
 def _native_region(bbox: Any, page: dict[str, Any]) -> tuple[list[float], list[float]]:
+    """保留原生區塊的未旋轉 PDF 位置，另算出顯示影像上的像素區域。"""
     if (
         not isinstance(bbox, list)
         or len(bbox) != 4
@@ -497,12 +510,13 @@ def build_page_evidence(
     input_binding: dict[str, Any],
     produced_at: str,
 ) -> dict[str, Any]:
-    """從 OCR block 建立同頁 Evidence；child contract 仍整體 fail closed。"""
+    """從 OCR 回應建立同頁 Evidence，混合頁會保留可讀的原生文字。"""
     if not isinstance(ocr_blocks, list):
         raise ValueError("OCR_OUTPUT_INVALID")
     native_blocks = None
     regions = _uncovered_image_regions(page) if _native_text_readable(page) else []
     if regions:
+        # 混合頁只補入主要落在缺漏圖片區域的 OCR 文字，並排除和原生文字重複的區塊。
         native_blocks = _native_text_blocks(page)
         selected = []
         native_texts = {" ".join(block["text"].split()) for block in native_blocks}
@@ -518,6 +532,7 @@ def build_page_evidence(
                 or _OCR_TYPE.fullmatch(block["type"]) is None
             ):
                 raise ValueError("OCR_OUTPUT_INVALID")
+            # 混合頁要先用有效的座標判定圖片覆蓋，這一步遇到無效座標會拒絕整頁。
             _, bbox = _locator(block["bbox"], page)
             box = pymupdf.Rect(bbox)
             if any(
@@ -643,6 +658,7 @@ def _build_page_evidence(
 
         entries.sort(key=position)
     for reading_order, (block, source) in enumerate(entries):
+        # 欄位格式錯誤會使整頁失敗。文字正規化或座標轉換失敗時，先捨棄該區塊，保留可用證據。
         if not isinstance(block, dict) or set(block) != {"type", "text", "bbox"}:
             raise ValueError("OCR_OUTPUT_INVALID")
         ocr_type = block["type"]

@@ -1,4 +1,10 @@
-"""將研究核對過的原文定位回完整 PDF；僅選段，不改原檔或捏造來源位置。"""
+"""將研究核對過的原文定位回完整 PDF；僅選段，不改原檔或捏造來源位置。
+
+- 保存原檔摘要與去重後的引文，定位對應的 PDF 頁面和區域。
+- 依頁面選讀區域挑出參與分析的 Evidence。
+關係：由 research.py 記下引文、source_normalization.py 定位，source_set.py 套用範圍。
+流程位置：研究引文 → 定位選讀範圍 → 來源集合擷取 Evidence。
+"""
 
 from bisect import bisect_left, bisect_right
 from collections import defaultdict
@@ -36,6 +42,7 @@ def _compact(text):
 
 
 def requested_scope(data, quotes):
+    # 以原檔摘要綁定引文，去重時保留第一次出現的順序。
     values = list(
         dict.fromkeys(
             item["quote"]
@@ -53,6 +60,7 @@ def requested_scope(data, quotes):
 
 
 def _quote_block_indices(blocks, quotes):
+    # PDF 可能把一段引文拆進不同文字區塊，先串接比對，再依累計位置找回區域。
     position = 0
     block_ends = []
     for block in blocks:
@@ -190,6 +198,7 @@ def scoped_page(page, scope):
             for box in boxes
         )
 
+    # 選讀區域和 Evidence 有面積重疊時保留整個區塊，讓引用仍能對回完整原文。
     blocks = [block for block in page["evidence_blocks"] if included(block)]
     if not blocks:
         raise ValueError("SOURCE_SCOPE_UNRESOLVED")

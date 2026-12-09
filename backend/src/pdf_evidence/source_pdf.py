@@ -1,3 +1,11 @@
+"""驗證來源 PDF 並複製快照，讓後續擷取穩定讀取同一份內容。
+
+- 驗證實際開啟的來源檔，同時複製內容並核對摘要。
+- 確認快照能以 PDF 開啟，並取得頁數。
+關係：由 source_set.py 與 ocr_recovery.py 呼叫，PDF 檢查使用 PyMuPDF。
+流程位置：正規化後的 PDF → 驗證與快照複製 → 頁面擷取或區塊重辨識。
+"""
+
 from __future__ import annotations
 
 import hashlib
@@ -44,6 +52,7 @@ def snapshot_pdf_source(request: Any, snapshot_path: Path) -> dict[str, Any]:
         raise ValueError("SOURCE_READ_FAILED") from None
     snapshot_descriptor: int | None = None
     try:
+        # 核對實際開啟的檔案，再用同一個檔案描述符複製並計算摘要，確保驗到的就是寫進快照的內容。
         source_status = os.fstat(source_descriptor)
         if not stat.S_ISREG(source_status.st_mode):
             raise ValueError("SOURCE_READ_FAILED")
@@ -85,6 +94,7 @@ def snapshot_pdf_source(request: Any, snapshot_path: Path) -> dict[str, Any]:
 
 
 def _snapshot_page_count(snapshot_path: Path) -> int:
+    """檔頭與摘要只能核對內容，仍須實際開啟快照來確認 PDF 可讀且有頁面。"""
     try:
         document = pymupdf.open(snapshot_path)
     except ValueError:

@@ -1,4 +1,12 @@
-"""有界並行子圖：各批獨立生成，單一協調者合併，保存亂序完成範圍。"""
+"""有界並行子圖：各批獨立生成，單一協調者合併，保存亂序完成範圍。
+
+- 依來源內容與模型容量規劃批次，沿用已保存的批次回應。
+- 並行生成、核對與修正每批子圖，按已完成範圍更新進度。
+關係：由 material_pipeline.py 呼叫，使用知識地圖的子圖投影與合併規則。
+流程位置：教材 Evidence → 獨立子圖批次 → 合併結果與保存進度。
+修改時要注意：續跑依批次簽章匹配先前回應。調整併行上限可能改變分批邊界，
+只有請求、回應 schema 和納入簽章的策略欄位相同時，才能沿用原批次。
+"""
 
 from contextvars import copy_context
 from concurrent.futures import ThreadPoolExecutor, wait, FIRST_COMPLETED
@@ -63,7 +71,7 @@ def analyze_blocks(
         if e["evidence_id"] not in excluded and e["page"] >= minimum_page
     )
     # 小教材整份放得進少數幾批時只剩幾條並行線；每批最多分到 1/max_concurrency 的區塊。
-    # 以全部內容區塊計算（不看 cursor），續跑時重新規劃的批次邊界與原本相同。
+    # 以全部內容區塊計算，讓同一份內容與設定在續跑時沿用相同的批次大小上限。
     share = -(-content // task["max_concurrency"])
     stream = iter(
         build_semantic_bundles(
@@ -148,6 +156,7 @@ def analyze_blocks(
 
     def saved():
         nonlocal cursor
+        # 只有補齊連續前段時才推進 cursor，前方仍有缺口的完成區間保留在快照裡。
         while cursor in ranges:
             cursor = ranges.pop(cursor)
         progress.update(
@@ -207,7 +216,7 @@ def analyze_blocks(
                     [row[0] for s in request["sections"] for row in s["evidence"]],
                     excerpt_handles=excerpt_handles,
                 )
-                # 不把併行數放入輸入身分，調低併行上限不會作廢已完成批次。
+                # 併行上限會影響分批。只要請求、回應格式及納入簽章的設定相同，該批回應就可沿用。
                 signature = canonical_sha256(
                     {
                         "request": request,

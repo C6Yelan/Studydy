@@ -1,3 +1,12 @@
+"""協調教材的頁面擷取、語意分析與續跑，產生待綁定來源的知識地圖草稿。
+
+- 按來源逐頁整理原生文字或 OCR Evidence，並保存可重用頁面。
+- 接續已保存的進度，必要時重辨識 OCR 區塊，再完成語意分析。
+關係：由 runtime/material_processing.py 呼叫，擷取交給來源集合與頁面模組，語意批次交給 semantic_blocks.py。
+流程位置：來源集合與分析設定 → 擷取、續跑及語意分析 → runtime 綁定來源並發布。
+修改時要注意：頁面 ID 的摘要涵蓋 input_binding（含執行設定摘要），續跑會依整份保存內容核對 ID。
+"""
+
 from __future__ import annotations
 
 from runtime.material_runtime import MaterialAnalysisError, validate_runtime_lock
@@ -169,7 +178,8 @@ def _page_evidence(
             cancellation_check()
             cached = load_page(page_number) if load_page is not None else None
             if cached is not None:
-                # 原來源頁碼、來源內容與完整 page artifact 都須一致，不能把另一頁的快照接上。
+                # 封存層先依來源和執行設定挑出可重用的工作。
+                # 這裡再核對快照是否屬於這個來源的同一頁，以及頁面內容是否完整。
                 cached_binding = (
                     cached.get("input_binding") if isinstance(cached, dict) else None
                 )
@@ -358,6 +368,7 @@ def analyze_material(
         state = _initial_semantic_state(base_structure, context, input_binding)
         cursor = semantic_calls = previous_semantic_ms = 0
     if restored is not None and restored.get("restart_semantics"):
+        # 從目前的 Evidence 重建語意狀態，已完成的頁面擷取仍可沿用。
         state = _initial_semantic_state(base_structure, context, input_binding)
         cursor = 0
     restored_ranges = deepcopy((restored or {}).get("completed_block_ranges", []))

@@ -1,4 +1,11 @@
-"""將各來源 PDF 的頁面接成集合閱讀順序，並保留原來源頁碼。"""
+"""將各來源 PDF 的頁面接成集合閱讀順序，並保留原來源頁碼。
+
+- 驗證來源快照，將每份 PDF 的選讀頁映射到來源集合頁碼。
+- 沿用追加教材前已保存的頁面，並為新集合重綁 Evidence 身分。
+關係：由 material_pipeline.py 呼叫，透過 source_pdf.py 準備快照，依 analysis_scope.py 取用選讀頁。
+流程位置：來源 PDF 與既有地圖 → 合成集合頁碼、擷取或沿用舊頁 → 教材脈絡。
+修改時要注意：頁面、區塊及 Evidence ID 綁定集合和位置，調整身分公式會使既有 ID 的驗證不符。
+"""
 
 from copy import deepcopy
 
@@ -16,6 +23,7 @@ def _collection_page_ref(digest, number):
 
 
 def rebase_page(page, digest, number):
+    """讓頁面及其 Evidence 改用集合身分，供脈絡和來源回查共用。"""
     result = deepcopy(page)
     page_ref = _collection_page_ref(digest, number)
     result.update(
@@ -97,11 +105,12 @@ def collect_source_set(
             raise ValueError("SOURCE_BINDING_INVALID")
         selected = selected_pages(item)
         page_count = len(selected)
+        # 擷取用正規化 PDF 的頁碼，續跑快照與教材脈絡則依來源集合頁碼索引。
         positions = {
             number: offset + index + 1 for index, number in enumerate(selected)
         }
         if base is not None and offset + page_count <= base["page_count"]:
-            # 重用頁面 Evidence，依本次來源集合重新綁定身分，不重跑 OCR。
+            # 追加教材時沿用既有前段的成功與排除頁，讓兩者在新集合裡各占原有的頁碼。
             for number in range(offset + 1, offset + page_count + 1):
                 prior_blocks = base_evidence.get(number, [])
                 if prior_blocks:
