@@ -2,6 +2,16 @@
 
 每日上限在合併基數後計算；永久徽章不因內容刪除或規則變更收回。
 沒有紀錄的過去活動不補算。規則見 docs/learning.md。
+
+主要內容：
+- read_xp_records、derive_xp：讀取學習紀錄並計算每日與各來源的經驗值。
+- learning_activity、learning_rhythm：提供活動總覽、徽章、今日任務及分日紀錄。
+- record_export：保存各種匯出首次備妥下載的時間，供徽章計量。
+關係：api/study_routes.py 讀取活動和節奏，api/export_routes.py 記錄匯出；
+learning_adaptation/assessment_sets.py 比較交卷前後的 XP，learning_retention.py 保存刪除前計量和已取得徽章。
+流程位置：現存及刪除前保留的紀錄 → 依台北日期彙總 → 學習介面或交卷經驗值。
+修改時要注意：計分或徽章規則改動時核對 docs/learning.md、AchievementsPage.tsx 的數值說明和 Badges.tsx 的徽章資料。
+若改規則版本字串，api/models.py 與前端 api/contracts.ts、response-validation.ts 也有對應的固定值。
 """
 
 from collections import OrderedDict
@@ -19,17 +29,17 @@ TIMEZONE = "Asia/Taipei"
 RULE_VERSION = "xp-rules/v5"
 XP_CORRECT, XP_WRONG = 10, 3
 XP_CONCEPT = 30
-# 概念卡標記：同一張卡每天第一次標記 +2，單日上限 40；距上一次標記不到 3 秒的不計（連續狂點不加分）。
+# 概念卡標記：同一張卡每天最多 +2，單日上限 40；距上一次標記不到 3 秒的那筆不計分。
 XP_CARD, XP_CARD_DAILY_CAP = 2, 40
 MARK_MIN_GAP = timedelta(seconds=3)
 # 每天實際收聽每滿 5 分鐘 +5，單日上限 60。
 XP_LISTEN_STEP, XP_LISTEN_SECONDS, XP_LISTEN_DAILY_CAP = 5, 300, 60
-# 分天關卡：每份教材每天第一次達到今日配額 +15，單日上限 45（3 關）；在目標日以前達成目標每份教材 +50。
+# 分天關卡：每份教材每天第一次達到今日配額 +15，單日上限 45（3 關）；最晚在目標日達標可得 +50。
 XP_STAGE, XP_STAGE_DAILY_CAP = 15, 45
 XP_GOAL_ON_TIME = 50
 # 克服難點：每份教材的每個概念只算一次。
 XP_DIFFICULTY = 20
-# 當天實際收聽滿 1 分鐘才算當天有學習活動。
+# 當天的實際收聽累計滿 1 分鐘，收聽才可單獨算作學習活動。
 ACTIVE_LISTEN_SECONDS = 60
 MARK_QUEST = 5
 # 升級曲線（原神式分段）：(起始等級, 該段第一級升級所需 XP, 段內每級增加)。
@@ -38,7 +48,7 @@ LEVEL_SEGMENTS = ((1, 100, 50), (5, 500, 100), (10, 1400, 150), (15, 2600, 200),
 
 BADGE_RULE_VERSION = "badge-rules/v8"
 # 徽章依顯示順序列出：(代號, 計量, 門檻)。同一計量的多個門檻是同一系列的不同層級（由低到高），
-# 計量見 derive_badges；修改時一併更新版本字串、API 模型、前端名稱與文件。
+# 計量見 derive_badges。
 BADGES = (
     ("first_answer", "answers", 1),
     ("answers_100", "answers", 100),
@@ -101,7 +111,7 @@ BADGES = (
     ("first_difficulty", "difficulties", 1),
     ("difficulties_5", "difficulties", 5),
     ("difficulties_20", "difficulties", 20),
-    # 筆記：第一份完整筆記；寫個人註記的段落數（同一段落多則註記只算一次）。
+    # 筆記：第一份完整筆記；個人註記依教材、註記種類與錨點去重。
     ("first_note", "notes", 1),
     ("first_annotation", "annotations", 1),
     ("annotations_10", "annotations", 10),
@@ -114,7 +124,7 @@ BADGES = (
     # 匯出：任一種第一次匯出；筆記、概念卡組、Podcast、知識地圖四種都匯出過。
     ("first_export", "exports", 1),
     ("export_kinds_4", "export_kinds", 4),
-    # Podcast 節目：聽完多集節目的每一集；聽完每一組主持人（建立節目時從 HOST_PAIRS 隨機指派）的節目。
+    # Podcast 節目：多集節目須全數聽完才算完成；各組主持人則以最早聽完任一集的日期計。
     ("podcast_series", "finished_series", 1),
     ("podcast_hosts_all", "host_pairs", len(HOST_PAIRS)),
     # 組合成就（公開條件）。
@@ -123,7 +133,7 @@ BADGES = (
     ("stage_streak_7", "stage_streak", 7),          # 連續 7 天都完成分天關卡
 )
 # 特殊成就（畫面上未取得前隱藏條件）：(代號, 門檻)。判定方式見 derive_special_badges。
-# 成就鏈（同一條件的更高門檻，例如 combo_10 → combo_25 → combo_50）由畫面依序揭曉；高門檻必然晚於低門檻取得。
+# 成就鏈（例如 combo_10 → combo_25 → combo_50）由畫面依序揭曉，同一天可達成多個層級。
 SPECIAL_BADGES = (
     ("combo_10", 10),        # 連續答對 10 題
     ("combo_25", 25),        # 連續答對 25 題
@@ -152,7 +162,7 @@ SPECIAL_BADGES = (
     ("binge_3", 3),          # 同一天聽完 3 集 Podcast
     ("three_islands", 3),    # 同一天在 3 份不同教材作答
     ("new_year", 1),         # 1 月 1 日有學習活動
-    ("goal_on_time", 1),     # 在目標日以前達成目標（設定目標那一刻尚未達標）
+    ("goal_on_time", 1),     # 最晚在目標日達成目標（設定或最近一次修改目標時尚未達標）
     ("all_media", 4),        # 圖片、音訊、影片、YouTube 四種來源都上傳過
     # 彩蛋：
     ("last_minute", 1),      # 在目標日當天才達成目標
@@ -160,9 +170,9 @@ SPECIAL_BADGES = (
     ("nemesis", 1),          # 克服一個錯誤率曾達 70%（至少 5 題）的難點
     ("same_day_learner", 1), # 建立教材的同一天就完成它的一個概念
 )
-# 新增的特殊成就只需要日期清單：{代號: 依序達成的日期}，見 derive_special_badges 的 features。
+# 這些特殊成就從 features 的日期清單計算進度，見 derive_special_badges。
 FEATURE_SPECIALS = ("goal_on_time", "all_media", "last_minute", "night_listener", "nemesis", "same_day_learner")
-# 「你的難點」與 learning_adaptation.learning_insights.is_personal_difficulty 相同：作答 ≥3 題且錯誤率 ≥50%。
+# 次數和錯誤率門檻與 learning_insights.is_personal_difficulty 相同，這裡按首次作答重播。
 DIFFICULTY_MIN_ANSWERS = 3
 # 彩蛋「宿敵」：錯誤率曾達 70% 且當時至少作答 5 題。
 NEMESIS_MIN_ANSWERS, NEMESIS_PERCENT = 5, 70
@@ -343,6 +353,7 @@ def _reached(dates, target):
 
 
 def _answer_event_badges(events):
+    """單次依序掃過作答，產生成就進度及取得日期。"""
     combos, run, best_run = {}, 0, 0
     comeback, previous = [], None
     explored, seen = [], set()
@@ -512,9 +523,8 @@ def first_completions(plan, events, unavailable):
     return completed
 
 
-# 學習計畫以內容雜湊驗證且版本不可變；每次首頁與頁首都重讀並驗證大型教材的完整計畫
-# 會拖慢學習活動。第一次完整讀取後，在本程序以「使用者、教材、版本、計畫雜湊」保留
-# 重播所需的概念與重點對應（不含作答），作答與無法出題的重點仍每次即時讀取。
+# 學習計畫的雜湊由 knowledge_publication.py 在發布時寫入，這裡作為快取鍵的一部分。
+# 快取只留重播需要的概念與重點對應，避免每次重新讀入完整計畫；作答與不可出題重點仍即時讀取。
 _PLAN_LIMIT = 16
 _plans = OrderedDict()
 _plans_lock = Lock()
@@ -595,7 +605,7 @@ def _concept_completions(session, owner):
 
 
 def record_export(owner, kind, *, dsn=None):
-    """匯出成功時記錄該種類第一次匯出的時間（成就「匯出與整理」）；只記種類與時間。
+    """下載備妥後記錄該種類的首次時間（成就「匯出與整理」）。
 
     紀錄寫入失敗不影響匯出：只記錄錯誤類型，不讓下載失敗。
     """
@@ -630,10 +640,7 @@ CURRENT_HOSTS = {host for host, _ in HOST_PAIRS}
 
 
 def _feature_records(session, owner, zone, today, *, overcome, concept_times, reviews, stages, achieved):
-    """目標、難點、診斷、筆記、上傳、匯出與 Podcast 節目的真實紀錄 → 徽章計量。
-
-    內容計量取未刪教材，晚於 today 的紀錄不列入。回傳 (系列計量, 特殊成就日期)。
-    """
+    """彙總目標、難點、筆記、上傳、匯出及 Podcast 的系列計量與特殊成就日期。"""
     values = {"owner": owner}
     alive = "JOIN materials m ON m.material_id = {0}.material_id AND m.learner_id = {0}.learner_id AND m.discard_requested_at IS NULL"
 
@@ -644,7 +651,7 @@ def _feature_records(session, owner, zone, today, *, overcome, concept_times, re
         return at.astimezone(zone)
 
     goals = [local(at).date() for (at,) in rows(f"SELECT g.created_at FROM learning_goals g {alive.format('g')} WHERE g.learner_id = :owner")]
-    # 完整筆記由使用者按下才生成（複習速覽是教材分析後自動生成），以請求生成的日期計。
+    # 已就緒的完整筆記以請求生成日計，教材分析自動生成的複習速覽不列入。
     notes = [local(at).date() for (at,) in rows(f"""
         SELECT n.created_at FROM material_notes n {alive.format('n')}
         WHERE n.learner_id = :owner AND n.kind = 'full' AND n.status = 'ready'
@@ -666,6 +673,7 @@ def _feature_records(session, owner, zone, today, *, overcome, concept_times, re
         media_materials.add(material)
         day = local(at).date()
         uploads[kind] = min(uploads.get(kind, day), day)
+    # 任一匯出徽章讀所有已記錄的種類，四種匯出徽章只計 EXPORT_KINDS。
     exported = {kind: local(at).date() for kind, at in rows(
         "SELECT kind, first_exported_at FROM learner_exports WHERE learner_id = :owner")}
     # Podcast：每集第一次聽完的時間與主持人（同一節目各集同一組主持人）。
@@ -851,6 +859,7 @@ def _daily_records(session, owner, zone, today):
     from ..storage.card_moves import card_origins
 
     values = {"owner": owner, "zone": zone.key}
+    # 已保存計量的來源改用保留紀錄，避免刪除流程中原始資料與保留紀錄一起算。
     answers = {
         day: (count, correct) for day, count, correct in session.execute(text(
             """
@@ -885,6 +894,7 @@ def _daily_records(session, owner, zone, today):
             answers[day] = (count + data['answers'], correct + data['correct'])
         for at, event_id, card, concept in data.get('marks', []):
             events.append((datetime.fromisoformat(at), event_id, card, concept))
+    # 先合併現存與已刪卡組的標記再排序，三秒的間隔規則才能跨來源計算。
     events.sort(key=lambda row: row[:2])
     cards = {day: value for day, value in credited_marks(
         [(at, card, concept) for at, _, card, concept in events], {}, zone
@@ -999,6 +1009,7 @@ def derive_xp(records, *, now):
 
 
 def _read_badge_learning_records(session, values, today):
+    """讀取題組、聽完分集、教材頁數及卡片複習日供徽章計量。"""
     # 零失誤題組：至少 3 題、每題第一次作答都答對的完成題組，依完成日期計數。
     perfect_sets = _per_day(day for (day,) in session.execute(text(
         """
@@ -1054,6 +1065,7 @@ def _read_badge_learning_records(session, values, today):
 
 
 def _read_badge_content_records(session, values):
+    """讀取教材提問、補充研究及卡組與 Podcast 的建立紀錄供成就計算。"""
     questions = dict(session.execute(text(
         """
         SELECT (t.created_at AT TIME ZONE :zone)::date AS day, count(*)

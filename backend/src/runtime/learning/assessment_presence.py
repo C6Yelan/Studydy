@@ -1,4 +1,12 @@
-"""作答頁的短期 presence；只限制同帳號、教材及瀏覽器的提問。"""
+"""作答頁的短期 presence；只限制同帳號、教材及瀏覽器的提問。
+
+主要內容：
+- update：核對題組仍可作答後，續展短效狀態或解除指定題組的狀態。
+- require_allowed：有未到期的狀態且題組仍可作答時，拒絕提問或重試。
+關係：api/voice_routes.py 接收 AssessmentSetPanel 與 useAssessmentPresence 的回報，
+並透過 voice.require_question_allowed 檢查文字提問、錄音提問與重試。
+流程位置：作答頁回報 → 儲存短效狀態 → 小幫手提問或重試前查詢。
+"""
 from datetime import UTC, datetime, timedelta
 
 from sqlalchemy import delete, select
@@ -17,6 +25,7 @@ def _active_set():
 def update(owner, material_id, browser_id, set_id, active, *, dsn=None):
     with database_session(dsn) as db:
         if not active:
+            # 同瀏覽器切換題組後，舊題組的解除回報不能清掉新題組的狀態。
             db.execute(delete(AssessmentPresence).where(
                 AssessmentPresence.learner_id == owner,
                 AssessmentPresence.material_id == material_id,
