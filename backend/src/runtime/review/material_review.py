@@ -111,17 +111,7 @@ def _uncertain_claim_ids(unit, assignments):
     }
 
 
-def _review_response_schema(unit):
-    """把每批概念、關係與來源 handle 綁進既有 wire schema。"""
-    schema = Proposal.model_json_schema()
-    schema["$defs"]["ClaimEdit"]["properties"]["meaning"]["description"] = (
-        "若此 claim 列在 language_corrections，沿用其 text 範本與保留代號，僅翻譯未保護的文字；不可展開代號。"
-    )
-    schema["$defs"]["AliasEdit"]["properties"]["remove"]["description"] = (
-        "Copy exact strings from this concept's input aliases, including case. "
-        "The concept label is not an alias unless it also appears in aliases. "
-        "Do not repeat strings; omit the edit when no existing alias should be removed."
-    )
+def _add_review_assignments(schema, unit):
     handles = [str(index) for index in range(len(unit.concepts))]
     schema["properties"]["assignments"] = {
         "type": "object",
@@ -176,21 +166,9 @@ def _review_response_schema(unit):
             schema["properties"]["assignments"]["properties"][str(concept["h"])]["properties"]["decision"] = {
                 "anyOf": [{"$ref": "#/$defs/Assignment"}, grouped],
             }
-    for collection, definition, field, count in (
-        ("alias_edits", "AliasEdit", "concept", len(unit.concepts)),
-        ("claim_edits", "ClaimEdit", "claim", len(unit.claims)),
-        ("relation_edits", "RelationEdit", "relation", len(unit.relations)),
-    ):
-        schema["properties"][collection]["description"] = (
-            f"Each {field} handle may appear at most once in this array. "
-            "Do not submit multiple operations for the same handle; retain it unchanged if uncertain."
-        )
-        if count:
-            schema["$defs"][definition]["properties"][field]["enum"] = list(
-                range(count)
-            )
-        else:
-            schema["properties"][collection]["maxItems"] = 0
+
+
+def _add_review_alias_edits(schema, unit):
     # 別名是輸入中的完整字串；schema 直接綁定概念與可移除項，避免把複合別名拆詞。
     alias_choices = []
     for concept in unit.payload["concepts"]:
@@ -215,6 +193,9 @@ def _review_response_schema(unit):
         del schema["$defs"]["AliasEdit"]
     else:
         schema["properties"]["alias_edits"]["maxItems"] = 0
+
+
+def _add_review_relation_edits(schema, unit):
     relation_choices = []
     support_sets = {}
     definitions = schema["$defs"]
@@ -267,6 +248,37 @@ def _review_response_schema(unit):
     if relation_choices:
         schema["properties"]["relation_edits"]["items"] = {"anyOf": relation_choices}
         del definitions["RelationEdit"]
+
+
+def _review_response_schema(unit):
+    """把每批概念、關係與來源 handle 綁進既有 wire schema。"""
+    schema = Proposal.model_json_schema()
+    schema["$defs"]["ClaimEdit"]["properties"]["meaning"]["description"] = (
+        "若此 claim 列在 language_corrections，沿用其 text 範本與保留代號，僅翻譯未保護的文字；不可展開代號。"
+    )
+    schema["$defs"]["AliasEdit"]["properties"]["remove"]["description"] = (
+        "Copy exact strings from this concept's input aliases, including case. "
+        "The concept label is not an alias unless it also appears in aliases. "
+        "Do not repeat strings; omit the edit when no existing alias should be removed."
+    )
+    _add_review_assignments(schema, unit)
+    for collection, definition, field, count in (
+        ("alias_edits", "AliasEdit", "concept", len(unit.concepts)),
+        ("claim_edits", "ClaimEdit", "claim", len(unit.claims)),
+        ("relation_edits", "RelationEdit", "relation", len(unit.relations)),
+    ):
+        schema["properties"][collection]["description"] = (
+            f"Each {field} handle may appear at most once in this array. "
+            "Do not submit multiple operations for the same handle; retain it unchanged if uncertain."
+        )
+        if count:
+            schema["$defs"][definition]["properties"][field]["enum"] = list(
+                range(count)
+            )
+        else:
+            schema["properties"][collection]["maxItems"] = 0
+    _add_review_alias_edits(schema, unit)
+    _add_review_relation_edits(schema, unit)
     return schema
 
 
@@ -317,6 +329,117 @@ def _decode_review_response(value):
             for edit in aliases
         ],
     }
+
+
+def _review_correction_request(unit, payload, rejected, rejection_code):
+    # 格式本身錯誤時不索引不可信欄位；仍把原回應交回模型，要求完整補正。
+    parsed = (
+        rejected
+        if rejection_code != "REVIEW_RESPONSE_INVALID"
+        else {
+            key: []
+            for key in (
+                "assignments",
+                "alias_edits",
+                "claim_edits",
+                "relation_edits",
+            )
+        }
+    )
+    counts = Counter(row["concept"] for row in parsed["assignments"])
+    expected = set(range(len(unit.concepts)))
+    request = deepcopy(payload)
+    edit_id_issues = {}
+    for collection, field, limit in (
+        ("alias_edits", "concept", len(unit.concepts)),
+        ("claim_edits", "claim", len(unit.claims)),
+        ("relation_edits", "relation", len(unit.relations)),
+    ):
+        handles = Counter(row[field] for row in parsed[collection])
+        edit_id_issues[collection] = {
+            "duplicates": sorted(h for h, count in handles.items() if count > 1),
+            "unexpected": sorted(h for h in handles if h not in range(limit)),
+        }
+    request["review_correction"] = {
+        "error": rejection_code,
+        "edit_id_issues": edit_id_issues,
+        "invalid_metadata_reasons": [
+            {"concept": a["concept"], "issue": a["issue"]}
+            for a in parsed["assignments"]
+            if a["action"] == "metadata"
+            and a["issue"] not in METADATA_ISSUES
+        ],
+        # 只指出輸入與提案的差異；不以大小寫折疊替模型選擇要刪除的別名。
+        "alias_edit_issues": [
+            {
+                "concept": edit["concept"],
+                "allowed_aliases": concept["aliases"],
+                "unknown_removals": [
+                    alias
+                    for alias in edit["remove"]
+                    if alias not in concept["aliases"]
+                ],
+                "duplicate_removals": [
+                    alias
+                    for alias, count in Counter(edit["remove"]).items()
+                    if count > 1
+                ],
+                "has_concept_support": bool(
+                    set(edit["evidence"]) & set(concept["evidence"])
+                ),
+            }
+            for edit in parsed["alias_edits"]
+            for concept in unit.payload["concepts"]
+            if concept["h"] == edit["concept"]
+        ],
+        "missing_concepts": sorted(expected - counts.keys()),
+        "duplicate_concepts": sorted(h for h, count in counts.items() if count > 1),
+        "unexpected_concepts": sorted(counts.keys() - expected),
+        "unsupported_concepts": sorted(
+            {
+                a["concept"]
+                for a in parsed["assignments"]
+                if a["concept"] in expected
+                and not set(a["evidence"])
+                & set(unit.payload["concepts"][a["concept"]]["evidence"])
+            }
+        ),
+        "concept_source_bindings": [
+            {"concept": c["h"], "evidence": c["evidence"]}
+            for c in unit.payload["concepts"]
+        ],
+        "relation_source_bindings": [
+            {
+                "relation": r["h"],
+                "type": r["type"],
+                "evidence": sorted(
+                    set(
+                        unit.payload["concepts"][r["source"]]["evidence"]
+                        + unit.payload["concepts"][r["target"]]["evidence"]
+                    )
+                ),
+            }
+            for r in unit.payload["relations"]
+        ],
+        "previous_response": rejected,
+        "instruction": "前次提案未通過檢核，不是標準答案。請依提供的教材重新確認衝突或缺漏，回傳完整提案；"
+        "concept 必須沿用輸入 h，絕不可依回應位置重新編號。每個 h 恰好一筆 assignment；"
+        "metadata 只限明確作者、版面資訊或表格格值，issue 分別為 author、layout、scale。"
+        "必須重新確認內容確屬這些範圍，不可只換成合法理由代碼；不確定時保留 needs_review。"
+        "keep、needs_review、metadata 的 target 必須為 null；group/example 指向本批另一個非 metadata 概念，歸屬不可成環。"
+        "evidence 必須是本批提供的編號，reason 與修正後的 meaning 不可空白。"
+        "每筆 evidence 必須至少引用該 h 的 concept_source_bindings 中一個來源。"
+        "不得直接取重複資料的第一筆或最後一筆，也不得只替換 evidence 掩蓋錯誤歸屬。"
+        "alias_edits.remove 必須逐字引用該 concept 的既有 aliases，大小寫也必須相同且不可重複；"
+        "label 不等於 aliases，不能把概念名稱當成可移除的別名。"
+        "請重新判斷是否確有錯誤別名；沒有來源支持移除時省略該 edit，不猜測或自行正規化。"
+        "relation_edits 的 evidence 只能引用對應關係兩端的來源；reverse/remove 的 relation_type 須為 null 或原型別。"
+        "反轉與改型別不可合成同一操作；若無充分依據可不修改這條關係，不猜測。"
+        "各 edit 陣列的同一 h 最多出現一次，反轉與改型別也不能拆成兩筆相同 h。"
+        "請重新核對來源，選擇一個有依據的操作；無法決定時保留原關係，不機械保留第一筆或最後一筆。"
+        "無法由來源確認時，使用 needs_review 保留該概念；仍須遵守來源與歸屬限制。",
+    }
+    return request
 
 
 def _checked_review(
@@ -483,113 +606,7 @@ def _checked_review(
             if str(error) not in repairable:
                 raise
     if rejection_code is not None:
-        # 格式本身錯誤時不索引不可信欄位；仍把原回應交回模型，要求完整補正。
-        parsed = (
-            rejected
-            if rejection_code != "REVIEW_RESPONSE_INVALID"
-            else {
-                key: []
-                for key in (
-                    "assignments",
-                    "alias_edits",
-                    "claim_edits",
-                    "relation_edits",
-                )
-            }
-        )
-        counts = Counter(row["concept"] for row in parsed["assignments"])
-        expected = set(range(len(unit.concepts)))
-        request = deepcopy(payload)
-        edit_id_issues = {}
-        for collection, field, limit in (
-            ("alias_edits", "concept", len(unit.concepts)),
-            ("claim_edits", "claim", len(unit.claims)),
-            ("relation_edits", "relation", len(unit.relations)),
-        ):
-            handles = Counter(row[field] for row in parsed[collection])
-            edit_id_issues[collection] = {
-                "duplicates": sorted(h for h, count in handles.items() if count > 1),
-                "unexpected": sorted(h for h in handles if h not in range(limit)),
-            }
-        request["review_correction"] = {
-            "error": rejection_code,
-            "edit_id_issues": edit_id_issues,
-            "invalid_metadata_reasons": [
-                {"concept": a["concept"], "issue": a["issue"]}
-                for a in parsed["assignments"]
-                if a["action"] == "metadata"
-                and a["issue"] not in METADATA_ISSUES
-            ],
-            # 只指出輸入與提案的差異；不以大小寫折疊替模型選擇要刪除的別名。
-            "alias_edit_issues": [
-                {
-                    "concept": edit["concept"],
-                    "allowed_aliases": concept["aliases"],
-                    "unknown_removals": [
-                        alias
-                        for alias in edit["remove"]
-                        if alias not in concept["aliases"]
-                    ],
-                    "duplicate_removals": [
-                        alias
-                        for alias, count in Counter(edit["remove"]).items()
-                        if count > 1
-                    ],
-                    "has_concept_support": bool(
-                        set(edit["evidence"]) & set(concept["evidence"])
-                    ),
-                }
-                for edit in parsed["alias_edits"]
-                for concept in unit.payload["concepts"]
-                if concept["h"] == edit["concept"]
-            ],
-            "missing_concepts": sorted(expected - counts.keys()),
-            "duplicate_concepts": sorted(h for h, count in counts.items() if count > 1),
-            "unexpected_concepts": sorted(counts.keys() - expected),
-            "unsupported_concepts": sorted(
-                {
-                    a["concept"]
-                    for a in parsed["assignments"]
-                    if a["concept"] in expected
-                    and not set(a["evidence"])
-                    & set(unit.payload["concepts"][a["concept"]]["evidence"])
-                }
-            ),
-            "concept_source_bindings": [
-                {"concept": c["h"], "evidence": c["evidence"]}
-                for c in unit.payload["concepts"]
-            ],
-            "relation_source_bindings": [
-                {
-                    "relation": r["h"],
-                    "type": r["type"],
-                    "evidence": sorted(
-                        set(
-                            unit.payload["concepts"][r["source"]]["evidence"]
-                            + unit.payload["concepts"][r["target"]]["evidence"]
-                        )
-                    ),
-                }
-                for r in unit.payload["relations"]
-            ],
-            "previous_response": rejected,
-            "instruction": "前次提案未通過檢核，不是標準答案。請依提供的教材重新確認衝突或缺漏，回傳完整提案；"
-            "concept 必須沿用輸入 h，絕不可依回應位置重新編號。每個 h 恰好一筆 assignment；"
-            "metadata 只限明確作者、版面資訊或表格格值，issue 分別為 author、layout、scale。"
-            "必須重新確認內容確屬這些範圍，不可只換成合法理由代碼；不確定時保留 needs_review。"
-            "keep、needs_review、metadata 的 target 必須為 null；group/example 指向本批另一個非 metadata 概念，歸屬不可成環。"
-            "evidence 必須是本批提供的編號，reason 與修正後的 meaning 不可空白。"
-            "每筆 evidence 必須至少引用該 h 的 concept_source_bindings 中一個來源。"
-            "不得直接取重複資料的第一筆或最後一筆，也不得只替換 evidence 掩蓋錯誤歸屬。"
-            "alias_edits.remove 必須逐字引用該 concept 的既有 aliases，大小寫也必須相同且不可重複；"
-            "label 不等於 aliases，不能把概念名稱當成可移除的別名。"
-            "請重新判斷是否確有錯誤別名；沒有來源支持移除時省略該 edit，不猜測或自行正規化。"
-            "relation_edits 的 evidence 只能引用對應關係兩端的來源；reverse/remove 的 relation_type 須為 null 或原型別。"
-            "反轉與改型別不可合成同一操作；若無充分依據可不修改這條關係，不猜測。"
-            "各 edit 陣列的同一 h 最多出現一次，反轉與改型別也不能拆成兩筆相同 h。"
-            "請重新核對來源，選擇一個有依據的操作；無法決定時保留原關係，不機械保留第一筆或最後一筆。"
-            "無法由來源確認時，使用 needs_review 保留該概念；仍須遵守來源與歸屬限制。",
-        }
+        request = _review_correction_request(unit, payload, rejected, rejection_code)
         response = request_review(request, 1)
         validate_saved(response)
     archive.save_review(f"cache-{key}", response)
@@ -764,20 +781,7 @@ def _review_units(
     return ordered, calls
 
 
-def review_structure(
-    document,
-    lock,
-    archive,
-    check_cancel,
-    progress,
-    *,
-    wait_cancellation_check=None,
-    base_structure=None,
-    semantic_call=None,
-):
-    """重用已保存的有效批次，檢核與發布仍由單一協調者完成。"""
-    from .material_consolidation import consolidate_structure
-
+def _prepare_structure_review(document, base_structure, archive):
     from knowledge_map.source_identity import unchanged_concepts
 
     preserved = (
@@ -798,6 +802,24 @@ def review_structure(
             ],
         },
     )
+    return view, units
+
+
+def review_structure(
+    document,
+    lock,
+    archive,
+    check_cancel,
+    progress,
+    *,
+    wait_cancellation_check=None,
+    base_structure=None,
+    semantic_call=None,
+):
+    """重用已保存的有效批次，檢核與發布仍由單一協調者完成。"""
+    from .material_consolidation import consolidate_structure
+
+    view, units = _prepare_structure_review(document, base_structure, archive)
     if not units:
         progress("review", 0, 0)
         archive.save_review(

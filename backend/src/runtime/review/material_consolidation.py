@@ -148,6 +148,78 @@ def _check_payload(payload, proposal, changed):
     }
 
 
+def _plan_consolidation_batches(document, preserved_claim_ids, request, progress):
+    # 全部 Claim 都受保護時不再請模型改寫；混合概念仍整理其中的一般文件 Claim。
+    fully_preserved = {
+        concept["concept_id"] for concept in document["concepts"]
+        if all(q["claim_id"] in preserved_claim_ids for q in concept["claims"])
+    }
+    catalog = [
+        row for row in _catalog(document)
+        if document["concepts"][row["h"]]["concept_id"] not in fully_preserved
+    ]
+    candidates = _same_name_candidates(catalog)
+
+    def plan(left, right=None):
+        rows = left + (right or [])
+        allowed = {row["h"] for row in rows}
+
+        def validate(parsed, _):
+            for group in parsed.groups:
+                if not set(group.concepts) <= allowed:
+                    raise ReviewError("CONSOLIDATION_CANDIDATE_INVALID")
+
+        try:
+            parsed, _ = request(
+                "consolidation_candidates",
+                {"catalog": rows},
+                merge.Candidates,
+                validate,
+            )
+            # schema 要求至少 2 項卻無法要求不重複（xgrammar 不支援 uniqueItems），模型會用 [n, n]
+            # 標出單一概念；候選只是合併提示，去重後不足 2 項就略過，不讓整份分析失敗。
+            for group in parsed.groups:
+                concepts = list(dict.fromkeys(group.concepts))
+                if len(concepts) >= 2:
+                    candidates.append(concepts)
+        except SemanticServiceError as error:
+            if error.reason_code != "SEMANTIC_INPUT_TOO_LARGE" or len(rows) < 3:
+                raise
+            # 容量不足時仍比較跨批候選，不讓批次／來源邊界漏掉等義概念。
+            if right is None:
+                middle = len(left) // 2
+                plan(left[:middle])
+                plan(left[middle:])
+                plan(left[:middle], left[middle:])
+            elif len(left) >= len(right):
+                middle = len(left) // 2
+                plan(left[:middle], right)
+                plan(left[middle:], right)
+            else:
+                middle = len(right) // 2
+                plan(left, right[:middle])
+                plan(left, right[middle:])
+
+    progress("review", 0, 1)
+    if len(catalog) > 1:
+        plan(catalog)
+    components = [
+        [h for h in component if document["concepts"][h]["concept_id"] not in fully_preserved]
+        for component in _candidate_components(len(document["concepts"]), candidates)
+    ]
+    components = [component for component in components if component]
+    # 候選等義群不能在一般分批時拆散；其餘概念也要檢查內部重複。
+    batches, current = [], []
+    for component in components:
+        if current and sum(map(len, current)) + len(component) > 12:
+            batches.append(current)
+            current = []
+        current.append(component)
+    if current:
+        batches.append(current)
+    return batches
+
+
 def consolidate_structure(
     document, lock, archive, check_cancel, progress, *, wait_cancellation_check=None,
     preserved_claim_ids=frozenset(), semantic_call=None,
@@ -226,74 +298,7 @@ def consolidate_structure(
         archive.save_review(f"cache-{key}", value)
         return parsed, value
 
-    # 全部 Claim 都受保護時不再請模型改寫；混合概念仍整理其中的一般文件 Claim。
-    fully_preserved = {
-        concept["concept_id"] for concept in document["concepts"]
-        if all(q["claim_id"] in preserved_claim_ids for q in concept["claims"])
-    }
-    catalog = [
-        row for row in _catalog(document)
-        if document["concepts"][row["h"]]["concept_id"] not in fully_preserved
-    ]
-    candidates = _same_name_candidates(catalog)
-
-    def plan(left, right=None):
-        rows = left + (right or [])
-        allowed = {row["h"] for row in rows}
-
-        def validate(parsed, _):
-            for group in parsed.groups:
-                if not set(group.concepts) <= allowed:
-                    raise ReviewError("CONSOLIDATION_CANDIDATE_INVALID")
-
-        try:
-            parsed, _ = request(
-                "consolidation_candidates",
-                {"catalog": rows},
-                merge.Candidates,
-                validate,
-            )
-            # schema 要求至少 2 項卻無法要求不重複（xgrammar 不支援 uniqueItems），模型會用 [n, n]
-            # 標出單一概念；候選只是合併提示，去重後不足 2 項就略過，不讓整份分析失敗。
-            for group in parsed.groups:
-                concepts = list(dict.fromkeys(group.concepts))
-                if len(concepts) >= 2:
-                    candidates.append(concepts)
-        except SemanticServiceError as error:
-            if error.reason_code != "SEMANTIC_INPUT_TOO_LARGE" or len(rows) < 3:
-                raise
-            # 容量不足時仍比較跨批候選，不讓批次／來源邊界漏掉等義概念。
-            if right is None:
-                middle = len(left) // 2
-                plan(left[:middle])
-                plan(left[middle:])
-                plan(left[:middle], left[middle:])
-            elif len(left) >= len(right):
-                middle = len(left) // 2
-                plan(left[:middle], right)
-                plan(left[middle:], right)
-            else:
-                middle = len(right) // 2
-                plan(left, right[:middle])
-                plan(left, right[middle:])
-
-    progress("review", 0, 1)
-    if len(catalog) > 1:
-        plan(catalog)
-    components = [
-        [h for h in component if document["concepts"][h]["concept_id"] not in fully_preserved]
-        for component in _candidate_components(len(document["concepts"]), candidates)
-    ]
-    components = [component for component in components if component]
-    # 候選等義群不能在一般分批時拆散；其餘概念也要檢查內部重複。
-    batches, current = [], []
-    for component in components:
-        if current and sum(map(len, current)) + len(component) > 12:
-            batches.append(current)
-            current = []
-        current.append(component)
-    if current:
-        batches.append(current)
+    batches = _plan_consolidation_batches(document, preserved_claim_ids, request, progress)
     accepted = []
     completed = 0
     progress("review", completed, len(batches))
