@@ -1,4 +1,11 @@
-"""獨立來源子圖：模型只使用本地索引，全域身分及來源關係由程式維護。"""
+"""讓模型逐批處理來源，並由程式維護跨批次的概念身分與引用。
+
+- 建立單批請求與回應格式。
+- 投影模型回應，必要時請模型重選逐字稿節錄。
+- 將完成的子圖合併到共用分析狀態。
+關係：pdf_evidence/semantic_blocks.py 呼叫本檔，單批投影沿用 semantic_projection。
+流程位置：Evidence 批次 → 各批模型回應 → 合併語意狀態。
+"""
 
 from copy import deepcopy
 from .structure_rules import (
@@ -37,6 +44,7 @@ def block_schema(handles, *, excerpt_handles=frozenset()):
     excerpt_handles = set(handles) & set(excerpt_handles)
     schema = semantic_response_schema(handles)
     concept = schema["properties"]["concepts"]["items"]
+    # 子圖的概念不要求 k，由程式按位置產生。c 至少含一筆 Claim，m 必須是文字，不能用 null 代替敘述。
     concept["required"].remove("k")
     concept["properties"].pop("k")
     concept["properties"]["l"]["maxLength"] = MAX_CONCEPT_NAME_LENGTH
@@ -74,6 +82,7 @@ def project_block(context, bundle, identity, response):
     ):
         raise ValueError("SEMANTIC_OUTPUT_INVALID")
 
+    # 批次身分加本地索引產生 64 位十六進位 SHA-256，正好符合全域 key 的長度上限。
     def key(index):
         return canonical_sha256({"block": identity, "index": index})
 
@@ -111,6 +120,7 @@ def repair_excerpt_quotes(response, context, bundle, call):
         for qi, claim in enumerate(concept["c"]):
             if not isinstance(claim, dict) or set(claim) != {"m", "s"} or not isinstance(claim["s"], list):
                 continue
+            # 只重選含口語索引或節錄物件的引用，一般全文引用不進這條補正路徑。
             if not any(isinstance(ref, dict) or (type(ref) is int and ref in handles) for ref in claim["s"]):
                 continue
             expanded = _expand_claim(claim, context["evidence"], excerpt_handles=handles)
@@ -152,6 +162,7 @@ def repair_excerpt_quotes(response, context, bundle, call):
 
 
 def merge_block(state, block):
+    # 同一批的本地索引會產生相同的全域 key。重複合併這批結果時視為 checkpoint 錯誤。
     if any(key in state.concepts for key in block.concepts):
         raise ValueError("ANALYSIS_CHECKPOINT_INVALID")
     state.concepts.update(block.concepts)

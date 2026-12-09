@@ -1,4 +1,11 @@
-"""合併等義概念與重複敘述；每筆原 Claim 的來源必須完整留下。"""
+"""合併等義概念與重複的敘述，保留每個原 Claim 的來源。
+
+- pack 準備候選概念與來源。
+- project 檢查合併提案是否涵蓋原概念與 Claim。
+- apply 套用提案，重建關係和學習路徑。
+關係：runtime/material_consolidation.py 負責請求模型並呼叫本檔。
+流程位置：教材審查後的知識地圖 → 概念去重與合併 → 發布。
+"""
 
 from copy import deepcopy
 from collections import Counter
@@ -173,6 +180,7 @@ def project(document, handles, response, *, preserved_claim_ids=frozenset()):
         claims, mapping = [], {}
         for edit in concept.claims:
             original_claims = [originals[h] for h in edit.claims]
+            # 受保護的 Claim 只能單獨保留。省略改寫文字或維持原文都可接受。
             if any(q["claim_id"] in preserved_claim_ids for q in original_claims) and (
                 len(original_claims) != 1
                 or edit.text not in (None, original_claims[0]["text"])
@@ -205,6 +213,7 @@ def project(document, handles, response, *, preserved_claim_ids=frozenset()):
                     excerpts=excerpts,
                     excerpt_evidence_ids=excerpt_evidence_ids,
                 )
+                # 合併文字須保住所引原文及原有 Claim 的字面值。靠回填原文才成立的 source_literal_repair 不算通過。
                 if (
                     projected is None
                     or projected["projection"] not in {LITERAL_PROJECTION, EXCERPT_PROJECTION}
@@ -216,6 +225,7 @@ def project(document, handles, response, *, preserved_claim_ids=frozenset()):
                         spans, evidence, excerpts=excerpts,
                         excerpt_evidence_ids=excerpt_evidence_ids,
                     ) or []
+                    # 缺漏要同時對照原 Claim 與來源，避免合併遺失舊內容。新增值只對照來源，避免沿用原 Claim 未獲支持的值。
                     original_texts = [q["text"] for q in original_claims] + [
                         source["exact_text"] for source in sources
                     ]
@@ -298,6 +308,7 @@ def apply(document, changes):
                 "concept_id"
             ]
     order = {e["evidence_id"]: i for i, e in enumerate(document["evidence"])}
+    # 沿用最早引用的位置排序，同位置再依概念 ID 排序。
     concepts.sort(key=lambda concept: concept_order_key(concept, order))
     relations, internalized = [], []
     for original in document["relations"]:
@@ -317,6 +328,7 @@ def apply(document, changes):
     except ValueError:
         raise ReviewError("CONSOLIDATION_PREREQUISITE_CYCLE") from None
     result.update(concepts=concepts, relations=relations, initial_learning_path=path)
+    # 跨章引用仍保留，每個概念只列在它的第一個章節。
     for section in result["document_tree"]["sections"]:
         section["concept_ids"] = primary_section_concept_ids(concepts, section["section_id"])
     result["revision"] = _revision(result)

@@ -1,4 +1,10 @@
-"""驗證知識地圖的來源、Evidence、概念與關係。"""
+"""核對知識地圖引用的來源、Evidence、概念與關係是否一致。
+
+- 分別檢查未綁定來源的草稿和已定案的正式文件。
+- 重建章節與學習路徑，核對內容身分、流程狀態和來源。
+關係：structure.py 的草稿建構與定案會呼叫本檔，runtime/knowledge_publication.py 發布前也會驗證正式文件。
+流程位置：草稿或正式文件 → 內容與來源驗證 → 讀取或發布。
+"""
 
 from __future__ import annotations
 
@@ -49,6 +55,7 @@ _DRAFT_FIELDS = {
 
 def _structure_fields(document, required):
     fields = set(required)
+    # 需要額外複核時才帶這個標記，因此有欄位就必須是 True。
     if "source_review_required" in document:
         if document["source_review_required"] is not True:
             return False
@@ -219,6 +226,7 @@ def _validate_evidence_and_pages(document, source_digest):
         ):
             return False
         excluded_page_numbers.add(excluded["page"])
+    # 每頁必須恰好出現在有 Evidence 或已排除的清單之一，兩份清單合計要涵蓋全書。
     if (
         included_page_numbers & excluded_page_numbers
         or included_page_numbers | excluded_page_numbers
@@ -388,6 +396,7 @@ def _validate_document_tree(document):
         or set(tree_concepts) != known_concepts
     ):
         return False
+    # 按 Evidence 順序重建章節，以各章第一筆 Evidence 驗證章節身分與標題。
     expected_sections = []
     for item in evidence:
         if (
@@ -484,7 +493,7 @@ def _validate_relations_and_path(document):
             or not set(evidence_refs) <= known_evidence
         ):
             return False
-        # Request scope 已在 semantic projection 檢查；保存結構回查關係自身的來源章節。
+        # 投影時已核對本批可用的來源。保存後，關係的章節引用只能指向自身 Evidence 所在的章節。
         evidence_sections = {evidence_by_id[ref]["section_id"] for ref in evidence_refs}
         context_refs = relation["context_refs"]
         if (
@@ -569,6 +578,7 @@ def _validate_structure_content(document, source_digest):
             or not isinstance(relations, list)
         ):
             return False
+        # 草稿與正式文件都須至少計入一份語意回應。重用已保存的回應也能計入，與新模型呼叫次數分開記。
         metrics = document["metrics"]
         if (
             not isinstance(metrics, dict)

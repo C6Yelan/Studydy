@@ -1,4 +1,12 @@
-"""Knowledge Structure 的 ID、字面值與關係排序規則。"""
+"""集中定義知識地圖的身分、文字與排序規則。
+
+- 計算概念、關係與文件身分。
+- 共用關係排序、合併及先備順序。
+- 推導建構結果的狀態，並標記需要來源複核的文件。
+關係：草稿建構、驗證、教材審查及概念合併共用本檔。
+流程位置：建構或修改知識地圖 → 按同一套規則計算並驗證結果。
+修改時要注意：_id、_revision、排序及概念身分規則決定已保存的 ID 與 revision。_revision 排除 run_id、produced_at、metrics，讓同樣內容能跨工作維持相同身分。
+"""
 
 from __future__ import annotations
 
@@ -23,9 +31,11 @@ RELATION_PRIORITY = {name: index for index, name in enumerate(RELATION_BASIS)}
 MAX_CONCEPT_NAME_LENGTH = 256
 MAX_RELATION_REASON_LENGTH = 1024
 MAX_CLAIM_TEXT_LENGTH = 4096
+# 模型臨時 key 最長 64 字，以英數開頭，後續可有底線、句點與連字號。
 _KEY = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,63}")
 # 括號、指數、指派等符號是程式或公式的線索，頁眉頁尾辨識會用到。
 _CODE_OR_FORMULA = re.compile(r"[;{}]|\[[^\]]*\]|\([^\n()]*\)|\^|(?<![<>=!])=(?!=)")
+# 這些理由只表示兩個概念有關，無法解釋關係本身。
 _GENERIC_REASONS = {
     "有關",
     "內容相似",
@@ -49,6 +59,7 @@ def structure_status(
     rejected_relations,
     source_review_required,
 ):
+    # 有原因便標為 needs_review。沒有概念時是 failed／reject，有概念且有原因時是 partial／review。
     reasons = []
     if excluded_pages:
         reasons.append("PAGES_EXCLUDED")
@@ -134,6 +145,7 @@ def _text(value: Any, *, maximum: int = MAX_CLAIM_TEXT_LENGTH) -> str:
 
 
 def _cycle(graph: dict[str, set[str]], candidate: tuple[str, str]) -> bool:
+    # 從新邊的目標往下做深度優先搜尋。能走回來源，就表示加上這條邊會形成環。
     pending = [candidate[1]]
     visited: set[str] = set()
     while pending:
@@ -158,6 +170,7 @@ def _coalesce_relations(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
             relations[key] = row
             continue
         other = relations[key]
+        # 只有對比關係是對稱的。其他同類關係若把兩端對調，視為方向衝突。
         if (
             row["type"] != "contrast"
             and row["source_concept_id"] != other["source_concept_id"]
@@ -169,6 +182,7 @@ def _coalesce_relations(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
         other["context_refs"] = list(
             dict.fromkeys(other["context_refs"] + row["context_refs"])
         )
+        # 合併時保留較低的信心分數。不同的理由以全形分號串接。
         other["confidence"] = min(other["confidence"], row["confidence"])
         if row["learner_reason"] != other["learner_reason"]:
             other["learner_reason"] += "；" + row["learner_reason"]
@@ -196,6 +210,7 @@ def _path(
             outgoing[source].add(target)
             incoming[target].add(source)
     prerequisites = {target for target, sources in incoming.items() if sources}
+    # 用 Kahn 拓撲排序。當下沒有前置項目的候選，優先選文件中排得較前的概念。
     ready_ids = {key for key, values in incoming.items() if not values}
     ready = [(baseline[key], key) for key in ready_ids]
     heapify(ready)
@@ -215,6 +230,7 @@ def _path(
             ):
                 ready_ids.add(target)
                 heappush(ready, (baseline[target], target))
+    # 若仍有概念排不進路徑，代表先備關係成環。已有前置概念的步驟標為 prerequisite，其餘為 document_order。
     if len(ordered) != len(concepts):
         raise ValueError("PREREQUISITE_CYCLE")
     return [
@@ -230,6 +246,7 @@ def _path(
 
 
 def _revision(document: dict[str, Any]) -> str:
+    # 除了 revision 自身，也略過執行編號、產出時間及用量，讓同樣的地圖內容重跑後仍有相同身分。
     identity = {
         key: value
         for key, value in document.items()

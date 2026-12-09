@@ -1,4 +1,12 @@
-"""準備語意請求，並把模型回應投影到已知 Evidence。"""
+"""準備語意模型的請求，並把回應中的 Claim 與關係對回原文。
+
+- 依容量切分 Evidence，每批獨立分析本批來源。
+- 定義模型回應格式並核對來源引用。
+- 將通過的結果寫入語意狀態，供草稿組裝。
+關係：pdf_evidence/material_pipeline.py 與 independent_blocks.py 使用本檔。
+流程位置：章節與 Evidence → 分批請求及模型回應 → 語意狀態。
+修改時要注意：請求欄位及插入順序會影響 token 估算與分批邊界。semantic_blocks 將回應 schema 納入請求簽章，改變它會使既有批次快取無法命中。
+"""
 
 from __future__ import annotations
 
@@ -34,7 +42,7 @@ def build_semantic_bundles(
     minimum_page: int = 1,
     minimum_evidence_index: int = 0,
 ) -> Iterator[dict[str, Any]]:
-    """封裝連續 Evidence；候選目錄可縮小，來源區塊與已保存概念不截斷。"""
+    """按容量封裝連續的 Evidence。不截斷來源區塊。"""
 
     excluded = set(context.get("non_content_evidence_ids", []))
     evidence = [
@@ -60,6 +68,7 @@ def build_semantic_bundles(
 
     start = 0
     while start < len(evidence):
+        # 從最多 8 個區塊開始倍增，找到放不下的上界後二分搜尋，再選不超過容量的最後一個章節邊界。
         low = start
         high = min(start + 8, len(evidence))
         candidate = bundle(start, high)
@@ -98,6 +107,8 @@ def build_semantic_bundles(
 def semantic_response_schema(
     evidence_handles: list[int]
 ) -> dict[str, Any]:
+    # 短鍵讓每筆模型回應少重複欄位名稱。Claim 的 m 是敘述、s 是引用索引。
+    # 概念的 k／l／a／c 是臨時 key、名稱、別名、Claims。關係的 s／t／k／r／e／c 是起點、終點、型別、理由、引用、信心。
     span = {"type": "integer", "enum": evidence_handles}
     claim = {
         "type": "object",
@@ -261,7 +272,7 @@ def spoken_handles_and_evidence_ids(context):
 def _expand_claim(
     claim: Any, sources: list[dict[str, Any]], *, excerpt_handles=frozenset()
 ) -> dict[str, Any] | None:
-    """一般來源選完整 Evidence；口語來源選逐字節錄，位置由程式核對。"""
+    """一般來源以整塊索引引用。口語來源須用 {e, q} 指定索引與原文節錄，兩種格式不能互換。"""
 
     if (
         not isinstance(claim, dict)
@@ -286,6 +297,7 @@ def _expand_claim(
             {"evidence_id": source["evidence_id"],
              "quote": reference["q"] if excerpt else source["exact_text"]}
         )
+    # m 為 null 時，直接把各段引文串成敘述。
     return {
         "meaning": " ".join(span["quote"] for span in spans)
         if claim["m"] is None
@@ -377,6 +389,7 @@ def _apply_semantic_concepts(
             expanded = _expand_claim(
                 proposed_claim, context["evidence"], excerpt_handles=excerpt_handles
             )
+            # 只要有一個引用使用 {e, q}，就用節錄投影規則核對整筆 Claim。
             claim = _project_claim(
                 expanded,
                 evidence,
@@ -429,6 +442,7 @@ def _validated_semantic_relation(
         "inference_basis": RELATION_BASIS.get(relation["k"]),
         "confidence": relation["c"],
     }
+    # 理由過長等文字格式錯誤會讓整份回應失敗，錯誤會向上傳遞。
     reason = _text(relation["learner_reason"], maximum=MAX_RELATION_REASON_LENGTH)
     relation_type = relation["type"]
     evidence_refs = relation["evidence_refs"]
@@ -479,7 +493,7 @@ def apply_semantic_response(
     bundle: dict[str, Any],
     state: SemanticState,
 ) -> None:
-    """只投影有效的 Claim/Relation；一筆錯誤不刪除 sibling Claims。"""
+    """將有效的 Claim 與關係套入狀態。投影拒收時只略過當筆，回應格式或關係理由不合法時會拋出錯誤。"""
 
     if not isinstance(response, dict) or set(response) != {"concepts", "relations"}:
         raise ValueError("SEMANTIC_OUTPUT_INVALID")

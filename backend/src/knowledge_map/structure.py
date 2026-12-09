@@ -1,4 +1,11 @@
-"""建構與驗證綁定來源的正式知識地圖。"""
+"""將語意分析結果組成知識地圖，綁定來源後建立可發布的正式文件。
+
+- 依來源組裝概念、關係、章節和學習路徑。
+- 定案時綁定來源集合、重算 revision 並驗證文件。
+- 將正式文件轉為呼叫端可讀的來源對照與概念檢視。
+關係：pdf_evidence/material_pipeline.py 建立草稿，runtime/source_resolver.py 定案。共用規則及驗證由同套件提供。
+流程位置：語意狀態與 Evidence → 草稿 → 綁定來源的正式文件。
+"""
 
 from __future__ import annotations
 
@@ -47,6 +54,7 @@ def _build_draft_concepts(context, state):
             claim["evidence_refs"] = claim_evidence_refs(claim["source_spans"])
             claim["claim_id"] = _id("claim", claim)
             claims.append(claim)
+        # 沒有存活的 Claim 就沒有可回查的學習內容，因此不發布這個概念。
         if not claims:
             continue
         references = list(
@@ -89,6 +97,7 @@ def _build_draft_relations(state, key_to_id):
     directed_relations: set[tuple[str, str, str]] = set()
     prerequisite_graph: dict[str, set[str]] = {}
     rejected_relations = 0
+    # 依提案順序保留第一筆可用關係。端點不存在、自環、同型雙向重複或讓先備關係成環的提案都略過。
     for proposal in state.relations:
         source = key_to_id.get(proposal["source_concept"])
         target = key_to_id.get(proposal["target_concept"])
@@ -157,6 +166,7 @@ def build_structure_draft(
     evidence_duration_ms: int = 0,
     semantic_duration_ms: int = 0,
 ) -> dict[str, Any]:
+    # 先核對教材及工作身分，讓不合法的輸入在組裝前以 MATERIAL_IDENTITY_INVALID 回報。
     try:
         parsed_time = datetime.fromisoformat(produced_at)
         UUID(run_id)
@@ -228,6 +238,7 @@ def finalize_knowledge_structure(
 ) -> dict[str, Any]:
     """完成來源集合綁定後，才建立唯一正式契約及其內容雜湊。"""
     document = deepcopy(draft)
+    # 草稿的 source_sha256 是整組來源的檢查碼。定案時以明確的欄名區分來源集合與單檔。
     document["source_set_sha256"] = document.pop("source_sha256")
     document["input_binding"] = deepcopy(input_binding)
     document["schema"] = STRUCTURE_SCHEMA
@@ -254,6 +265,7 @@ def _view_from_validated_document(document: dict[str, Any]) -> dict[str, Any]:
             if key != "evidence_refs"
         }
         for claim in public["claims"]:
+            # 同筆 Evidence 的多個節錄合成一段 quote。檢視提供回查資訊，內部投影欄位留在正式文件。
             claim["evidence"] = [
                 {
                     "evidence_id": reference,

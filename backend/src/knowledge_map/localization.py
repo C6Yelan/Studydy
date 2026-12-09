@@ -1,4 +1,10 @@
-"""只補正尚未可讀的學習文字，保留技術片段與來源；結果仍須通過教材審查。"""
+"""補譯仍含外文的學習文字，保留技術字面值與原始引用。
+
+- 找出需要補譯的概念名稱、Claim 和關係理由。
+- 分批翻譯及補正。兩輪後仍未通過的 Claim 或關係會移除，概念則保留原名。
+關係：pdf_evidence/semantic_blocks.py 呼叫 localize_block。代號與字面值檢查來自 claim_literals。
+流程位置：子圖回應 → 局部補譯 → 重新投影並交給後續教材審查。
+"""
 
 from copy import deepcopy
 import re
@@ -15,6 +21,7 @@ POLICY = "traditional-chinese-literals/v2"
 
 
 def _chinese(text):
+    # 以 U+3400–U+9FFF 判斷是否含漢字，這個檢查本身不區分繁體與簡體。
     return isinstance(text, str) and re.search(r"[\u3400-\u9fff]", text) is not None
 
 
@@ -22,6 +29,7 @@ def _needs_translation(text, sources=()):
     if not _chinese(text):
         return True
     prose, _ = mask_literals(text)
+    # 先遮住保留字面值。剩餘文字若含 U+0400–U+1CFF、假名或韓文字元，或連續至少四個希臘字母，便要求補譯。
     if re.search(
         r"[\u0400-\u1cff\u3040-\u30ff\uac00-\ud7af]|[\u0370-\u03ff]{4,}", prose
     ):
@@ -35,6 +43,7 @@ def _needs_translation(text, sources=()):
         for value in [source.get("exact_text", source.get("quote", "")).strip()]
         if re.fullmatch(r"[A-Za-z][A-Za-z0-9_-]*", value)
     }
+    # 遮罩後連續三個以上小寫英文字視為未譯敘述，除非全是這筆 Claim 所引用的單字圖解標籤。
     return any(
         not all(word in labels for word in match[0].split())
         for match in re.finditer(r"\b[a-z]+(?:[ -]+[a-z]+){2,}\b", prose)
@@ -42,7 +51,7 @@ def _needs_translation(text, sources=()):
 
 
 def localize_block(response, context, bundle, call, dropped):
-    """兩輪修正仍不合格的重點和關係會移除並計入 dropped，概念名稱則保留原文。"""
+    """兩輪翻譯仍不合格的重點和關係會移除並計入 dropped，概念名稱則保留原文。"""
     result = deepcopy(response)
     items, targets = {}, {}
     evidence = {e["evidence_id"]: e for e in bundle["evidence"]}
@@ -111,12 +120,14 @@ def localize_block(response, context, bundle, call, dropped):
                     projected["text"],
                     claim,
                     "m",
+                    # 文字與引用原文相同時，逐來源分開遮罩，以保留各區塊的字面值。
                     sources=sources if literal_source else None,
                 )
     for index, relation in enumerate(result["relations"]):
         if _needs_translation(relation["r"]):
             add(f"relation_{index}", relation["r"], relation, "r", maximum=MAX_RELATION_REASON_LENGTH)
     keys = list(items)
+    # 每批最多四項，第一次翻譯後只重送未通過的項目，再補正一次。
     for start in range(0, len(keys), 4):
         batch = keys[start : start + 4]
         pending = {key: items[key] for key in batch}
@@ -186,6 +197,7 @@ def localize_block(response, context, bundle, call, dropped):
                         "correction": reason,
                     }
                     continue
+                # 名稱翻譯成功時保留原名為別名，讓原稱呼仍能對到這個概念。
                 if field == "l" and target["l"] not in target["a"]:
                     target["a"].append(target["l"])
                 target[field] = value

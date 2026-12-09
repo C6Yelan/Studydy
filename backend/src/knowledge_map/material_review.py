@@ -1,4 +1,11 @@
-"""以已保存的來源檢核完整教學單元；產生可審查投影，不改正式 KS／作答。"""
+"""依已保存的來源檢查教材整理提案，並產生可審查的投影與新版候選。
+
+- 準備及合併審查批次，核對提案的範圍與引用。
+- 把教學分組、別名、Claim 和關係的變更整理成投影。
+- 套用通過的內容修正並重算身分，正式發布交給呼叫端。
+關係：runtime/material_review.py 分批呼叫模型並使用本檔的審查規則。
+流程位置：已定案的知識地圖 → 教材審查 → 概念合併或發布。
+"""
 
 from __future__ import annotations
 
@@ -222,6 +229,7 @@ def _pack_review(
                 "direction_rule": DIRECTION_RULES[relation["type"]],
                 "type": relation["type"],
                 "reason": relation["learner_reason"],
+                # 審查批次只帶附近頁面和概念引用的頁面。關係引用若在本批範圍外，就略過該筆引用。
                 "evidence": [
                     evidence_handles[reference]
                     for reference in relation["evidence_refs"]
@@ -301,6 +309,7 @@ def combine_reviews(
     }
     for unit, response, validated in validated_reviews:
         merged.blocked_changes.extend(deepcopy(unit.blocked_changes))
+        # 分組決定使用驗證後的 assignments，以保留降為 keep 的結果。其餘 edits 轉換索引後交給整批驗證，讓跨批衝突一起處理。
         for kind, rows in {**response, "assignments": [
             row.model_dump() for row in validated.assignments
         ]}.items():
@@ -374,7 +383,7 @@ def validate_proposal(unit: ReviewUnit, value: dict) -> Proposal:
     def support(edit):
         if not set(edit.evidence) <= evidence_handles or not edit.reason.strip():
             raise ReviewError("REVIEW_EVIDENCE_INVALID")
-        # 重複引用不增加來源語意；只在已解析提案中保序去重，保留原始模型回應供稽核。
+        # 就地去除已解析提案中的重複引用，後續核對與套用都能沿用這個順序。原始模型回應留供稽核。
         edit.evidence = list(dict.fromkeys(edit.evidence))
         return {unit.evidence[handle]["evidence_id"] for handle in edit.evidence}
 
@@ -382,6 +391,7 @@ def validate_proposal(unit: ReviewUnit, value: dict) -> Proposal:
         refs = support(a)
         if not refs & owned[a.concept]:
             raise ReviewError("REVIEW_CONCEPT_SUPPORT_INVALID")
+        # group 與 example 要指向同批另一個非 metadata 概念，其餘動作不應指定目標。不合法時保留原概念並留下診斷。
         invalid_target = (
             a.target not in assignments
             or a.target == a.concept
@@ -416,6 +426,7 @@ def validate_proposal(unit: ReviewUnit, value: dict) -> Proposal:
         seen = set()
         for edit in changes:
             handle = getattr(edit, key)
+            # 別名與 Claim 不得對同一索引提出多筆不同修改。關係可先接受多筆候選，再把互相衝突的提案整組捨棄。
             if handle not in range(limit) or (handle in seen and key != "relation"):
                 raise ReviewError("REVIEW_EDIT_ID_INVALID")
             seen.add(handle)
@@ -480,6 +491,7 @@ def _corrected_claim(edit: ClaimEdit, sources: list[dict]) -> str | None:
     text = " ".join(item["quote"] for item in sources)
     meaning = " ".join(edit.meaning.split())
     words = lambda value: set(re.findall(r"[A-Za-z][A-Za-z0-9_]*", value))
+    # 改寫使用的英文字詞須能在引用原文中找到，避免引入原文沒有的識別字。
     if not words(meaning) <= words(text):
         return None
     evidence = {
@@ -541,7 +553,7 @@ def _project_learning_units(view, unit, proposal, concepts):
         if relation["type"] == "prerequisite"
         for endpoint in ["source_concept_id", "target_concept_id"]
     }
-    # 檢核新提出的先備關係也必須保留兩端，不能同時把端點合併成同一個學習點。
+    # 既有或提案中新設的先備關係都須保留兩端。這些概念不能歸入別的概念，也不能標為 metadata。
     for edit in proposal.relation_edits:
         if edit.action == "retype" and edit.relation_type == "prerequisite":
             relation = unit.relations[edit.relation]
@@ -575,6 +587,7 @@ def _project_learning_units(view, unit, proposal, concepts):
         roles[key] = action
         if action in {"group", "example"}:
             teaching_root[key] = unit.concepts[a.target]["concept_id"]
+        # 記下需要複核的決定。標為 uncertain 的項目只有在含口語 Claim 時才另列入。
         if action == "needs_review" or (
             a.issue == "uncertain"
             and any(is_spoken_claim(claim) for claim in unit.concepts[a.concept]["claims"])
@@ -687,6 +700,7 @@ def _project_claim_changes(unit, proposal, blocked):
         if uncertain and restored is None:
             blocked.append({"claim_id": claim_id, "reason": "TRANSCRIPT_UNCERTAIN_PRESERVED_ORIGINAL"})
             continue
+        # 若改寫引入本批其他概念的名稱，但這筆 Claim 的引用沒有提及，就保留原敘述。
         introduced = [
             concept["label"]
             for concept in unit.concepts
@@ -732,6 +746,7 @@ def _project_relation_changes(view, unit, proposal, roles, teaching_root, blocke
         row = deepcopy(original)
         evidence_ids = []
         edit = relation_changes.get(row["relation_id"])
+        # 先備關係不能刪除或改成其他型別。兩種提案都留下 PREREQUISITE_REMOVAL_REQUIRES_REVIEW。
         if edit:
             applied = True
             if edit.action == "remove":
@@ -935,6 +950,7 @@ def apply_review(
         aliases = sorted(
             set(concept["aliases"]) - alias_removals.get(concept["concept_id"], set())
         )
+        # Claim 文字或來源一改就重算 Claim ID，概念也依內容重算 ID。兩層對照用來把投影和關係指回新的身分。
         key = concept_identity_id(concept["label"], aliases, list(claims), refs)
         remap[concept["concept_id"]] = key
         concepts.append(

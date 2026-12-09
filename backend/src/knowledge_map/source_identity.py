@@ -1,4 +1,12 @@
-"""以原檔與 normalized 來源辨識跨版本不變的 Evidence 與 Claim。"""
+"""比對教材不同版本中仍相同的來源、Claim 與概念。
+
+- 計算跨版本的 Evidence 身分與 Claim 簽章。
+- 依引用或名稱建立概念承接對照。
+- 重建增量分析所需的概念狀態，換回新版的 Evidence 引用。
+關係：runtime/knowledge_publication.py 保存 Claim 簽章，教材更新和增量分析使用本檔的比對結果。
+流程位置：新舊來源與分析結果 → 身分比對 → 新版承接或增量分析。
+修改時要注意：Evidence 與 Claim 的身分公式會影響資料庫的 claim_signatures。Evidence 雜湊輸入中的 normalized_sha256 實際上是原檔與轉檔 PDF 的組合檢查碼。欄位名或公式一變，既有簽章便可能對不上。
+"""
 
 from collections import defaultdict
 from copy import deepcopy
@@ -12,6 +20,7 @@ from .claim_literals import EXCERPT_PROJECTION
 
 def _evidence_identities(evidence, binding):
     """用來源檢查碼及來源內的頁碼辨識 Evidence。"""
+    # 同時核對原檔與轉檔 PDF，兩個檢查碼合起來才代表同一來源。
     source_digests = {
         source["source_id"]: canonical_sha256(
             {"original": source["original_sha256"], "normalized": source["normalized_sha256"]}
@@ -22,6 +31,7 @@ def _evidence_identities(evidence, binding):
     identities = {}
     for item in evidence:
         location = pages[item["page"] - 1]
+        # 追加來源會重建 Evidence ID 與集合頁碼。以來源內頁碼搭配文字和範圍辨識，讓承接仍能找到同一區塊。
         identities[item["evidence_id"]] = canonical_sha256(
             {
                 "normalized_sha256": source_digests[location["source_id"]],
@@ -40,6 +50,7 @@ def _claims(document):
     result = defaultdict(list)
     for concept in document["concepts"]:
         for claim in concept["claims"]:
+            # 只有節錄型 Claim 的身分包含實際引用的節錄文字，用來區分同一區塊內的不同摘錄。
             identity = canonical_sha256(
                 {
                     "text": claim["text"],
@@ -188,6 +199,7 @@ def unchanged_concepts(before, after):
             )
             for endpoint in ("source_concept_id", "target_concept_id"):
                 relations[relation[endpoint]].append(signature)
+        # 概念簽章包含相連關係。關係一改，即使 Claim 一樣也要重新審查。
         return {
             identity: canonical_sha256(
                 {"content": signature, "relations": sorted(relations[identity])}
@@ -202,6 +214,7 @@ def unchanged_concepts(before, after):
     counts = defaultdict(int)
     for signature in new.values():
         counts[signature] += 1
+    # 同一簽章在新舊版本都恰有一個概念才算未變，避免把多個概念誤認成同一個。
     return {
         identity
         for identity, signature in new.items()
@@ -228,6 +241,7 @@ def seed_incremental_state(before, context, binding):
 
     state = SemanticState()
     state.source_review_required = before.get("source_review_required", False)
+    # saved_{index} 只作為重建語意狀態時的暫時 key，正式概念 ID 仍由組裝時的內容算出。
     keys = {
         concept["concept_id"]: f"saved_{index}"
         for index, concept in enumerate(before["concepts"])
