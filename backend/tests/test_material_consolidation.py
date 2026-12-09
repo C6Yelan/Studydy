@@ -7,7 +7,7 @@ from knowledge_map.material_review import ReviewError
 from knowledge_map.structure import SemanticState, apply_semantic_response, build_document_context
 from knowledge_map.structure_rules import _revision
 from knowledge_map.structure_validation import validate_knowledge_structure
-from runtime.material_consolidation import consolidate_structure
+from runtime.review.material_consolidation import consolidate_structure
 from runtime.infra.semantic_service import SemanticServiceError
 from structure_fixtures import build_knowledge_structure
 from test_knowledge_structure_v1 import _block, _page
@@ -173,7 +173,7 @@ def test_runtime_cross_catalog_capacity_boundaries_still_merges_and_reuses_cache
             return proposal(doc)
         assert kw['response_schema']['$defs']['Check']['properties']['concept']['enum'] == [0, 1]
         return approved(request)
-    monkeypatch.setattr('runtime.material_consolidation.request_semantics', model)
+    monkeypatch.setattr('runtime.review.material_consolidation.request_semantics', model)
     result = consolidate_structure(doc, config(), archive, lambda: None, lambda *a: None)
     assert len(result['concepts']) == 2 and validate_knowledge_structure(result)
     assert any({r['h'] for r in c.get('catalog', [])} == {0, 1} for c in calls)
@@ -199,7 +199,7 @@ def test_semantic_rejection_keeps_distinct_definitions_and_records_failed_check(
         response = approved(request)
         response['checks'][0].update(duplicates_removed=False, reason='還有重複，不能當作完成。')
         return response
-    monkeypatch.setattr('runtime.material_consolidation.request_semantics', model)
+    monkeypatch.setattr('runtime.review.material_consolidation.request_semantics', model)
     result = consolidate_structure(doc, config(), archive, lambda: None, lambda *a: None)
     assert result['concepts'] == doc['concepts'] and result['status']['quality'] == 'needs_review'
     # 原批及兩個完整候選群各遇到同樣拒絕便停止，不耗滿四份稿或無限重試。
@@ -208,7 +208,7 @@ def test_semantic_rejection_keeps_distinct_definitions_and_records_failed_check(
 
 
 def test_incremental_unchanged_content_still_runs_global_consolidation(monkeypatch):
-    from runtime.material_review import review_structure
+    from runtime.review.material_review import review_structure
     doc = document()
     archive = Archive()
     def model(_client, **kw):
@@ -218,14 +218,14 @@ def test_incremental_unchanged_content_still_runs_global_consolidation(monkeypat
         if request['operation'] == 'consolidation_rewrite':
             return proposal(doc)
         return approved(request)
-    monkeypatch.setattr('runtime.material_review.request_semantics', lambda *a, **kw: pytest.fail('unchanged regular review'))
-    monkeypatch.setattr('runtime.material_consolidation.request_semantics', model)
+    monkeypatch.setattr('runtime.review.material_review.request_semantics', lambda *a, **kw: pytest.fail('unchanged regular review'))
+    monkeypatch.setattr('runtime.review.material_consolidation.request_semantics', model)
     result = review_structure(doc, config(), archive, lambda: None, lambda *a: None, base_structure=doc)
     assert len(result['concepts']) == 2
 
 
 def test_same_names_are_compared_even_if_catalog_model_misses_them():
-    from runtime.material_consolidation import _candidate_components, _same_name_candidates
+    from runtime.review.material_consolidation import _candidate_components, _same_name_candidates
     catalog = [
         {'h': 0, 'label': '停止條件', 'aliases': ['Stop Rule']},
         {'h': 1, 'label': '不同研究的停止政策', 'aliases': []},
@@ -267,7 +267,7 @@ def test_replaying_multiple_rejections_keeps_a_fresh_repair_opportunity(monkeypa
         if request.get('correction'):
             response['concepts'][0]['claims'][0]['claims'] = [99]
         return response
-    monkeypatch.setattr('runtime.material_consolidation.request_semantics', first)
+    monkeypatch.setattr('runtime.review.material_consolidation.request_semantics', first)
     with pytest.raises(SemanticServiceError, match='SEMANTIC_PROVIDER_UNAVAILABLE'):
         consolidate_structure(doc, config(), archive, lambda: None, lambda *a: None)
     operations = []
@@ -280,7 +280,7 @@ def test_replaying_multiple_rejections_keeps_a_fresh_repair_opportunity(monkeypa
             response['concepts'][0]['claims'][0]['text'] = '若任務失敗，應停止。'
             return response
         return approved(request)
-    monkeypatch.setattr('runtime.material_consolidation.request_semantics', fixed)
+    monkeypatch.setattr('runtime.review.material_consolidation.request_semantics', fixed)
     consolidate_structure(doc, config(), archive, lambda: None, lambda *a: None)
     assert operations == ['consolidation_rewrite', 'consolidation_check']
     assert not archive.values['consolidation/result']['blocked_changes']
@@ -305,7 +305,7 @@ def test_semantic_then_literal_rejection_can_both_be_repaired(monkeypatch):
             assert request['correction']['details']['claims'][0]['missing_literals'] == ['8']
             response['concepts'][0]['claims'][0]['text'] = '任務最多重試 8 次。'
         return response
-    monkeypatch.setattr('runtime.material_consolidation.request_semantics', model)
+    monkeypatch.setattr('runtime.review.material_consolidation.request_semantics', model)
     result = consolidate_structure(doc, config(), archive, lambda: None, lambda *a: None)
     assert len(drafts) == 3
     assert result['concepts'][0]['claims'][0]['text'] == '任務最多重試 8 次。'
@@ -332,7 +332,7 @@ def test_failed_large_batch_retries_complete_candidate_components(monkeypatch):
                 {'claims': [0, 1], 'text': request['claims'][0]['text']}])
             del response['concepts'][1]
         return response
-    monkeypatch.setattr('runtime.material_consolidation.request_semantics', model)
+    monkeypatch.setattr('runtime.review.material_consolidation.request_semantics', model)
     result = consolidate_structure(doc, config(), archive, lambda: None, lambda *a: None)
     assert [0, 1] in batches and [2] in batches
     assert [0] not in batches and [1] not in batches
@@ -353,7 +353,7 @@ def test_equivalence_check_only_applies_when_multiple_nodes_were_merged(monkeypa
         response = approved(request)
         response['checks'][0].update(equivalent_concepts=False, reason='本概念與其他概念不同，應獨立保留。')
         return response
-    monkeypatch.setattr('runtime.material_consolidation.request_semantics', model)
+    monkeypatch.setattr('runtime.review.material_consolidation.request_semantics', model)
     result = consolidate_structure(doc, config(), archive, lambda: None, lambda *a: None)
     assert result['concepts'] == doc['concepts']
     assert operations == ['consolidation_rewrite', 'consolidation_check']
@@ -369,7 +369,7 @@ def test_single_group_over_capacity_stays_unmerged_and_needs_review(monkeypatch)
             return {'groups': [{'concepts': [0, 1], 'reason': '同一重試上限。'}]}
         # 不論怎麼縮小，改寫請求都超過容量。
         raise SemanticServiceError('SEMANTIC_INPUT_TOO_LARGE')
-    monkeypatch.setattr('runtime.material_consolidation.request_semantics', model)
+    monkeypatch.setattr('runtime.review.material_consolidation.request_semantics', model)
     result = consolidate_structure(doc, config(), archive, lambda: None, lambda *a: None)
     # 不截內容、不合併，也不讓整份分析失敗；保留原概念並標示待確認。
     assert result['concepts'] == doc['concepts'] and result['status']['quality'] == 'needs_review'
@@ -378,7 +378,7 @@ def test_single_group_over_capacity_stays_unmerged_and_needs_review(monkeypatch)
 
 
 def test_consolidation_schema_bounds_checks_and_reasons():
-    from runtime.material_consolidation import _response_schema
+    from runtime.review.material_consolidation import _response_schema
     schema = _response_schema("consolidation_check", {"check_concepts": [0, 2]}, merge.Checks)
     assert schema["properties"]["checks"]["maxItems"] == 2
     assert schema["$defs"]["Check"]["properties"]["reason"]["maxLength"] == merge.REASON_MAX_LENGTH
@@ -399,6 +399,6 @@ def test_self_repeated_candidate_group_is_ignored(monkeypatch):
         if request['operation'] == 'consolidation_rewrite':
             return proposal(doc)
         return approved(request)
-    monkeypatch.setattr('runtime.material_consolidation.request_semantics', model)
+    monkeypatch.setattr('runtime.review.material_consolidation.request_semantics', model)
     result = consolidate_structure(doc, config(), Archive(), lambda: None, lambda *a: None)
     assert len(result['concepts']) == 2 and validate_knowledge_structure(result)

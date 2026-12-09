@@ -37,7 +37,7 @@ def test_polling_preserves_busy_idle_and_error_delays(drain, delays, caplog):
 @pytest.mark.parametrize("topic_progress", [False, True])
 @pytest.mark.parametrize("research_progress", [False, True])
 def test_research_runs_both_steps_in_order(monkeypatch, topic_progress, research_progress):
-    from runtime import research, topics
+    from runtime.research import research, topics
 
     calls = []
     results = []
@@ -97,7 +97,8 @@ def test_background_stop_reports_a_thread_still_running():
 
 def test_configured_worker_counts_start_and_stop_every_thread(monkeypatch):
     from threading import Event
-    from runtime import card_generation, podcast_videos, podcast_worker, research, topics
+    from runtime import card_generation, podcast_videos, podcast_worker
+    from runtime.research import research, topics
 
     release = Event()
     monkeypatch.setenv("STUDYDY_CARD_WORKERS", "3")

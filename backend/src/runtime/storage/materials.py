@@ -229,7 +229,7 @@ def read_material_library(
                 )
                 .order_by(MaterialSource.source_id)
             ).all()
-            from ..source_display import source_display
+            from ..sources.source_display import source_display
             presentation = {source.source_id: source_display(learner_id, source, job, session)
                             for source, job, _ in source_rows}
     except (DatabaseConfigurationError, SQLAlchemyError):

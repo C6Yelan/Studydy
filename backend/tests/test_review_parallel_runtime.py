@@ -3,7 +3,7 @@ from threading import Barrier, Event, Lock
 from copy import deepcopy
 import pytest
 
-from runtime.material_review import _review_units
+from runtime.review.material_review import _review_units
 from runtime.infra.semantic_service import SemanticServiceError
 from knowledge_map.material_review import combine_reviews, project_review
 from test_review_parallel_feasibility import inputs, Archive
@@ -39,7 +39,7 @@ def test_real_coordinator_parallelism_is_opt_in(tmp_path, monkeypatch, configure
             return wire_proposal(response(kwargs['request']))
         finally:
             with mutex: active -= 1
-    monkeypatch.setattr('runtime.material_review.request_semantics', model)
+    monkeypatch.setattr('runtime.review.material_review.request_semantics', model)
     archive = Archive(tmp_path / 'archive')
     progress = []
     reviews, calls = _review_units(view, units, config(), archive, lambda: None, lambda *p: progress.append(p))
@@ -48,7 +48,7 @@ def test_real_coordinator_parallelism_is_opt_in(tmp_path, monkeypatch, configure
     merged, proposal = combine_reviews(view, reviews)
     project_review(view, merged, proposal)
     assert view == before and progress[-1] == ('review', 4, 4)
-    monkeypatch.setattr('runtime.material_review.request_semantics', lambda *a, **k: pytest.fail('cache replayed'))
+    monkeypatch.setattr('runtime.review.material_review.request_semantics', lambda *a, **k: pytest.fail('cache replayed'))
     assert _review_units(view, units, config(), archive, lambda: None, lambda *p: None)[1] == 0
 
 
@@ -61,7 +61,7 @@ def test_parallel_capacity_splits_keep_full_evidence_and_unique_calls(tmp_path, 
         if len(request['concepts']) > 2:
             raise SemanticServiceError('SEMANTIC_INPUT_TOO_LARGE')
         return wire_proposal(response(request))
-    monkeypatch.setattr('runtime.material_review.request_semantics', model)
+    monkeypatch.setattr('runtime.review.material_review.request_semantics', model)
     archive = Archive(tmp_path / 'archive')
     progress = []
     reviews, calls = _review_units(view, units, config(), archive, lambda: None, lambda *p: progress.append(p))
@@ -85,7 +85,7 @@ def test_parallel_cancel_stops_both_requests_before_more_dispatch(tmp_path, monk
         cancelled.set()
         kwargs['cancellation_check']()
         pytest.fail('cancelled model returned')
-    monkeypatch.setattr('runtime.material_review.request_semantics', model)
+    monkeypatch.setattr('runtime.review.material_review.request_semantics', model)
     archive = Archive(tmp_path / 'archive')
     with pytest.raises(RuntimeError, match='synthetic cancellation'):
         _review_units(view, units, config(), archive, check, lambda *p: None)
@@ -109,7 +109,7 @@ def test_capacity_split_scopes_complete_pages_and_keeps_approved_scope(tmp_path,
         assert request['learning_scope'] == unit.payload['learning_scope']
         assert request['learning_scope_policy'] == unit.payload['learning_scope_policy']
         return wire_proposal(response(request))
-    monkeypatch.setattr('runtime.material_review.request_semantics', model)
+    monkeypatch.setattr('runtime.review.material_review.request_semantics', model)
     archive = Archive(tmp_path / 'archive')
     before = deepcopy(unit)
     reviews, calls = _review_units(view, [unit], config(), archive, lambda: None, lambda *p: None)
@@ -138,7 +138,7 @@ def test_oversized_single_concept_keeps_complete_cited_pages_and_cached_resume(t
         if len(request['evidence']) > 10:
             raise SemanticServiceError('SEMANTIC_INPUT_TOO_LARGE')
         return wire_proposal(response(request))
-    monkeypatch.setattr('runtime.material_review.request_semantics', model)
+    monkeypatch.setattr('runtime.review.material_review.request_semantics', model)
     archive = Archive(tmp_path / 'archive')
     before = deepcopy(unit)
     reviews, calls = _review_units(view, [unit], config(), archive, lambda: None, lambda *p: None)
@@ -153,12 +153,12 @@ def test_oversized_single_concept_keeps_complete_cited_pages_and_cached_resume(t
     def only_capacity(client, **kwargs):
         assert {k: v for k, v in kwargs['request'].items() if k != 'assignment_format'} == unit.payload
         raise SemanticServiceError('SEMANTIC_INPUT_TOO_LARGE')
-    monkeypatch.setattr('runtime.material_review.request_semantics', only_capacity)
+    monkeypatch.setattr('runtime.review.material_review.request_semantics', only_capacity)
     assert _review_units(view, [unit], config(), archive, lambda: None, lambda *p: None)[1] == 0
     # 原範圍若已有成功結果，優先重用，不因新分批策略作廢它。
     key = canonical_sha256({'source': canonical_sha256(unit.evidence), 'request': unit.payload, 'policy': config()['material_review']})
     archive.save_review(f'cache-{key}', response(unit.payload))
-    monkeypatch.setattr('runtime.material_review.request_semantics', lambda *a, **k: pytest.fail('valid old response replayed'))
+    monkeypatch.setattr('runtime.review.material_review.request_semantics', lambda *a, **k: pytest.fail('valid old response replayed'))
     restored, count = _review_units(view, [unit], config(), archive, lambda: None, lambda *p: None)
     assert count == 0 and restored[0][0].payload == unit.payload
 
@@ -171,7 +171,7 @@ def test_single_concept_that_still_exceeds_capacity_stops_without_truncation(tmp
     def model(client, **kwargs):
         calls.append(kwargs['request'])
         raise SemanticServiceError('SEMANTIC_INPUT_TOO_LARGE')
-    monkeypatch.setattr('runtime.material_review.request_semantics', model)
+    monkeypatch.setattr('runtime.review.material_review.request_semantics', model)
     archive = Archive(tmp_path / 'archive')
     with pytest.raises(SemanticServiceError, match='SEMANTIC_INPUT_TOO_LARGE'):
         _review_units(view, [unit], config(), archive, lambda: None, lambda *p: None)
@@ -186,7 +186,7 @@ def test_review_cache_reuses_same_input_across_run_revisions_but_not_source_chan
     def model(client, **kwargs):
         calls.append(deepcopy(kwargs['request']))
         return wire_proposal(response(kwargs['request']))
-    monkeypatch.setattr('runtime.material_review.request_semantics', model)
+    monkeypatch.setattr('runtime.review.material_review.request_semantics', model)
     archive = Archive(tmp_path / 'archive')
     assert _review_units(view, units, config(), archive, lambda: None, lambda *p: None)[1] == 1
     retry_view = deepcopy(view)
@@ -215,7 +215,7 @@ def test_single_concept_still_too_large_is_left_unreviewed_when_skipping_is_allo
         if request['title'].startswith('Always'):
             raise SemanticServiceError('SEMANTIC_INPUT_TOO_LARGE')
         return wire_proposal(response(request))
-    monkeypatch.setattr('runtime.material_review.request_semantics', model)
+    monkeypatch.setattr('runtime.review.material_review.request_semantics', model)
     archive = Archive(tmp_path / 'archive')
     skipped = []
     reviews, _ = _review_units(view, [oversized, normal], config(), archive, lambda: None, lambda *p: None, skipped=skipped)
@@ -229,7 +229,7 @@ def test_single_concept_still_too_large_is_left_unreviewed_when_skipping_is_allo
 
 @pytest.mark.parametrize('value', ['0', 'x'])
 def test_invalid_review_concurrency_is_rejected(monkeypatch, value):
-    from runtime.material_review import review_concurrency
+    from runtime.review.material_review import review_concurrency
     monkeypatch.setenv('STUDYDY_MATERIAL_REVIEW_CONCURRENCY', value)
     with pytest.raises(ValueError, match='MATERIAL_REVIEW_CONCURRENCY_INVALID'):
         review_concurrency()

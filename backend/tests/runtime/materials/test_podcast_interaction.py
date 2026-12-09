@@ -16,7 +16,7 @@ from runtime.scene_alignment import normalized
 from runtime.errors import SourceError
 from runtime.storage.tables import Podcast, PodcastScenes, VoiceTurn, AnswerEvent
 from runtime.storage.database import database_session
-from runtime.material_processing import claim_next_material_processing_run, _record_progress
+from runtime.materials.material_processing import claim_next_material_processing_run, _record_progress
 from learning_adaptation.study_sessions import set_current_study_concept
 
 MASTERING={'policy':'podcast-mastering/v1','integrated_lufs':-19,'true_peak_dbtp':-2,'loudness_range_lu':3}

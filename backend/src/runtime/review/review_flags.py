@@ -1,8 +1,8 @@
 """唯讀審查封存推導逐字稿疑義；旗標不寫入不可變知識結構。"""
 from sqlalchemy import select
 from knowledge_map.claim_literals import transcript_evidence_ids
-from .storage.tables import MaterialProcessingRun
-from .storage.analysis_archive import _material_directory, _checkpoint_input_digest, _read_envelope
+from ..storage.tables import MaterialProcessingRun
+from ..storage.analysis_archive import _material_directory, _checkpoint_input_digest, _read_envelope
 
 
 def uncertain_concepts(session, owner, material_id, revision):

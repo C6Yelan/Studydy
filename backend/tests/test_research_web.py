@@ -8,7 +8,7 @@ from urllib.parse import parse_qs
 import httpx
 import pytest
 
-from runtime import research_sources as sources, research_web as web
+from runtime.research import research_sources as sources, research_web as web
 from runtime.errors import SourceError
 
 
@@ -82,7 +82,7 @@ def test_acquisition_rechecks_identity_and_license(monkeypatch):
     doc=web.html_document(BODY.encode(),'https://example.org/lesson','text/html')
     row={**doc,'download_url':doc['url'],'id':'one','version':'web'}
     changed={**doc,'page_identity':'different'}
-    from runtime import research_reading
+    from runtime.research import research_reading
     monkeypatch.setattr(research_reading,'read_public_document',lambda url,**kwargs:changed)
     with pytest.raises(SourceError,match='RESEARCH_IDENTITY_UNCONFIRMED'):web.acquire_web(row)
     changed.update(page_identity=doc['page_identity'],license='CC-BY-4.0')

@@ -11,9 +11,9 @@ from sqlalchemy import func, select
 from product_fixtures import closed_loop
 from sources.test_source_revisions import revisions
 from research_fixtures import review_provider, search_to_selection
-from runtime import research
+from runtime.research import research
 from runtime.errors import SourceError
-from runtime.source_normalization import normalize_next, read_sources, upload_source
+from runtime.sources.source_normalization import normalize_next, read_sources, upload_source
 from runtime.storage.knowledge_structures import read_knowledge_structure
 from runtime.storage.knowledge_reads import resolve_evidence_source
 from runtime.storage.tables import Artifact, Material, MaterialResearch, MaterialRetrievalIndex, MaterialSource, MaterialSourceSet, SourceNormalization
@@ -74,7 +74,7 @@ def test_research_reuses_staged_bytes_only_with_the_same_scope(closed_loop, scop
 
 def test_source_set_preserves_nul_in_selected_quotes(revisions, monkeypatch):
     learner, material, _, dsn, add, start, _, _, old, _ = revisions
-    from runtime.source_revisions import _descriptor
+    from runtime.sources.source_revisions import _descriptor
     from content_identity import canonical_sha256
     identity = add('Selected.pdf', 'A queue removes the first inserted item first.')
     with database_session(dsn) as db:
@@ -83,7 +83,7 @@ def test_source_set_preserves_nul_in_selected_quotes(revisions, monkeypatch):
         scope = {'schema': 'source-analysis-scope/v1', 'source_sha256': original['original_sha256'],
                  'quotes': ['PDF text with \x00 and \ue000 retained'],
                  'pages': [{'page': 1, 'regions': [[0, 0, 400, 400]]}]}
-    monkeypatch.setattr("runtime.source_revisions._descriptor",
+    monkeypatch.setattr("runtime.sources.source_revisions._descriptor",
                         lambda db, job: {**_descriptor(db, job), "analysis_scope": scope})
     run = start([identity], 'nul-selected-source', old['revision'])
     with database_session(dsn) as db:
@@ -138,7 +138,7 @@ def test_index_failure_cannot_publish_new_head(revisions, monkeypatch):
     learner, material, _, dsn, add, start, execute, _, old, _ = revisions
     new = add('New.pdf', 'A queue removes the first inserted item first.')
     start([new], 'index-write-failure', old['revision'])
-    from runtime import retrieval
+    from runtime.materials import retrieval
     def failed(*args, **kwargs):
         raise OSError('synthetic index write failure')
     monkeypatch.setattr(retrieval, 'publish_index', failed)

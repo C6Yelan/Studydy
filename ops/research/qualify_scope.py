@@ -9,7 +9,7 @@ from urllib.parse import urlsplit
 from uuid import uuid4
 from hashlib import sha256
 
-from runtime import (
+from runtime.research import (
     research_workflow,
     research_documents,
     research_sources,

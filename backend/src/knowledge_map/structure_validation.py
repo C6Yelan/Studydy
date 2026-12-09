@@ -2,7 +2,7 @@
 
 - 分別檢查未綁定來源的草稿和已定案的正式文件。
 - 重建章節與學習路徑，核對內容身分、流程狀態和來源。
-關係：structure.py 的草稿建構與定案會呼叫本檔，runtime/knowledge_publication.py 發布前也會驗證正式文件。
+關係：structure.py 的草稿建構與定案會呼叫本檔，runtime/materials/knowledge_publication.py 發布前也會驗證正式文件。
 流程位置：草稿或正式文件 → 內容與來源驗證 → 讀取或發布。
 """
 

@@ -4,8 +4,8 @@ import json
 from uuid import UUID
 
 from document_normalization.converter import AUDIO_MIME, VIDEO_MIME, YOUTUBE_MIME
-from .errors import SourceError
-from .storage.artifacts import open_verified_artifact
+from ..errors import SourceError
+from ..storage.artifacts import open_verified_artifact
 
 
 def transcript_metadata(owner, item, session):
@@ -37,9 +37,9 @@ def transcript_metadata(owner, item, session):
 def read_transcript(owner, material_id, normalization_id, *, dsn=None):
     import pymupdf
     from sqlalchemy import select
-    from .storage.database import database_session
-    from .storage.materials import require_material
-    from .storage.tables import MaterialSource, SourceNormalization
+    from ..storage.database import database_session
+    from ..storage.materials import require_material
+    from ..storage.tables import MaterialSource, SourceNormalization
 
     with database_session(dsn) as session:
         require_material(session, owner, material_id, read=True)

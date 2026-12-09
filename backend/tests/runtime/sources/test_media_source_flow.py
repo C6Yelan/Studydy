@@ -18,15 +18,15 @@ from fastapi.testclient import TestClient
 from sqlalchemy import select
 
 import runtime.api.app as api
-from runtime import media_sources
-from runtime.source_normalization import create_draft, normalize_next, read_sources
-from runtime.source_revisions import create_revision
-from runtime.source_resolver import _input, bind_structure_input
+from runtime.sources import media_sources
+from runtime.sources.source_normalization import create_draft, normalize_next, read_sources
+from runtime.sources.source_revisions import create_revision
+from runtime.sources.source_resolver import _input, bind_structure_input
 from runtime.storage.artifacts import open_verified_artifact
 from runtime.storage.database import database_session
 from runtime.storage.knowledge_reads import resolve_evidence_source
 from runtime.storage.tables import Artifact
-from runtime.material_processing import claim_next_material_processing_run, _record_progress
+from runtime.materials.material_processing import claim_next_material_processing_run, _record_progress
 from product_fixtures import publish_fixture_structure, closed_loop  # noqa: F401
 
 HEADERS = {"Origin": "http://127.0.0.1:4173"}
@@ -423,7 +423,7 @@ def test_youtube_restrictions_are_rejected_before_creating_a_source(closed_loop,
 def test_stt_failure_is_recorded_and_retry_uses_the_saved_audio(closed_loop, monkeypatch):
     learner, _, _, _, dsn, _ = closed_loop
     owner = learner.learner_id
-    from runtime.source_normalization import retry_normalization, upload_source
+    from runtime.sources.source_normalization import retry_normalization, upload_source
 
     material = create_draft(owner, "retry", "retry-draft", dsn=dsn)
     upload_source(owner, material, _wave(10), "short.wav", "audio/wav", "retry-upload", dsn=dsn)

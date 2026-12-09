@@ -5,7 +5,7 @@ from uuid import UUID
 from learning_adaptation import assessment_state
 from learning_adaptation.learner_progress import progress_snapshot
 from .errors import SourceError
-from .material_processing import read_material_processing_run
+from .materials.material_processing import read_material_processing_run
 from .storage import knowledge_reads
 
 

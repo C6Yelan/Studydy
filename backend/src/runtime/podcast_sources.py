@@ -3,7 +3,7 @@
 from copy import deepcopy
 import json
 
-from . import retrieval
+from .materials import retrieval
 from .errors import PodcastError
 from .podcast_script import (
     MAX_EPISODE_CLAIMS,

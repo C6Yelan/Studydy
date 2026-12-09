@@ -10,9 +10,9 @@ from assessment_fixtures import concept_fixture, create, finish, answer, read, s
 from product_fixtures import closed_loop, publish_fixture_structure, ORIGIN, _app, seed_study_session
 from learning_adaptation import assessment_sets as sets
 from learning_adaptation.learner_progress import derive_learner_progress, apply_guidance
-from runtime.material_processing import claim_next_material_processing_run, _record_progress
-from runtime.source_normalization import upload_source, normalize_next, read_sources
-from runtime.source_revisions import create_revision
+from runtime.materials.material_processing import claim_next_material_processing_run, _record_progress
+from runtime.sources.source_normalization import upload_source, normalize_next, read_sources
+from runtime.sources.source_revisions import create_revision
 
 
 def append_revision(fixture, *, mutation=None):

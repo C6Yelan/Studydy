@@ -4,7 +4,7 @@ import pytest
 
 from knowledge_map.localization import POLICY
 from knowledge_map.material_review import ReviewError
-from runtime.material_review import _checked_review
+from runtime.review.material_review import _checked_review
 from test_material_review import view, prepare, proposal, wire_proposal
 from test_review_parallel_feasibility import Archive
 
@@ -26,7 +26,7 @@ def test_review_translation_hints_keep_literals_and_allow_retaining_original(tmp
             value['claim_edits'] = [{'claim': 4, 'meaning': meaning,
                                     'reason': '修正混入的外語詞。', 'evidence': [4]}]
         return wire_proposal(value)
-    monkeypatch.setattr('runtime.material_review.request_semantics', model)
+    monkeypatch.setattr('runtime.review.material_review.request_semantics', model)
     lock = {'material_semantics': {'localization_policy': POLICY}, 'material_review': {'prompt': 'synthetic'}}
     if edit == 'invalid_literal':
         # 補正一次後仍改動保留代號：只放棄這筆修改、保留原重點，不讓整份複核失敗。

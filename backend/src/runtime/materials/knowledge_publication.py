@@ -17,11 +17,11 @@ from knowledge_map.structure import validate_knowledge_structure
 
 from .material_run_summary import run_summary
 from .knowledge_chapters import enqueue as enqueue_chapters
-from .material_notes import enqueue as enqueue_notes
-from .source_resolver import verify_structure_input, verify_source_files
-from .storage.database import database_session
-from .storage.knowledge_reads import prepare_concept_index
-from .storage.knowledge_structures import (
+from ..material_notes import enqueue as enqueue_notes
+from ..sources.source_resolver import verify_structure_input, verify_source_files
+from ..storage.database import database_session
+from ..storage.knowledge_reads import prepare_concept_index
+from ..storage.knowledge_structures import (
     KnowledgeStructureStoreError,
     StoredKnowledgeStructure,
     _binding,
@@ -29,7 +29,7 @@ from .storage.knowledge_structures import (
     _prune_unreferenced_structures,
     _read_verified_document,
 )
-from .storage.tables import KnowledgeStructure, Material, MaterialProcessingRun, KnowledgeReadIndex, KnowledgeEvidenceRef
+from ..storage.tables import KnowledgeStructure, Material, MaterialProcessingRun, KnowledgeReadIndex, KnowledgeEvidenceRef
 
 
 def publish_knowledge_structure(

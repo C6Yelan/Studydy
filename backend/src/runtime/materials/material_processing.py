@@ -17,25 +17,25 @@ from pdf_evidence.material_pipeline import analyze_material
 from runtime.infra.material_runtime import MaterialAnalysisError
 from runtime.infra.semantic_service import SemanticServiceError
 
-from .infra import model_calls
-from .storage.knowledge_structures import KnowledgeStructureStoreError
+from ..infra import model_calls
+from ..storage.knowledge_structures import KnowledgeStructureStoreError
 from .knowledge_publication import publish_knowledge_structure
-from .storage.analysis_archive import (
+from ..storage.analysis_archive import (
     AnalysisArchive,
     AnalysisArchiveError,
     cleanup_published_checkpoints,
 )
-from .infra.material_runtime import (
+from ..infra.material_runtime import (
     MaterialRuntimeError,
     runtime_binding,
     runtime_preflight,
     same_material_runtime,
     runtime_binding_is_valid,
 )
-from .material_review import review_structure
+from ..review.material_review import review_structure
 from knowledge_map.material_review import ReviewError
-from .storage.tables import Material, MaterialProcessingRun as RunRow
-from .storage.database import database_session
+from ..storage.tables import Material, MaterialProcessingRun as RunRow
+from ..storage.database import database_session
 
 
 _LEASE_HEARTBEAT_SECONDS = 30
@@ -600,9 +600,9 @@ def _execute_claimed_material_processing_run(claim, local_config, *, dsn, check_
             "runtime_lock": deepcopy(run.runtime_lock_document),
         }
         check_cancel()
-        from .source_resolver import _input, bind_structure_input
-        from .storage.artifacts import open_verified_artifact
-        from .storage.knowledge_structures import read_knowledge_structure
+        from ..sources.source_resolver import _input, bind_structure_input
+        from ..storage.artifacts import open_verified_artifact
+        from ..storage.knowledge_structures import read_knowledge_structure
 
         binding = _input(run.learner_id, run.run_id, dsn=dsn)
         base = (

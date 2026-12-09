@@ -4,7 +4,7 @@ from uuid import uuid4
 from fastapi.testclient import TestClient
 
 from product_fixtures import closed_loop, HEADERS, ORIGIN, _app
-from runtime.source_normalization import create_draft
+from runtime.sources.source_normalization import create_draft
 from runtime.storage.database import database_session
 from runtime.storage.tables import Material
 

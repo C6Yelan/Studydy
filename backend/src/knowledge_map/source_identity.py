@@ -3,7 +3,7 @@
 - 計算跨版本的 Evidence 身分與 Claim 簽章。
 - 依引用或名稱建立概念承接對照。
 - 重建增量分析所需的概念狀態，換回新版的 Evidence 引用。
-關係：runtime/knowledge_publication.py 保存 Claim 簽章，教材更新和增量分析使用本檔的比對結果。
+關係：runtime/materials/knowledge_publication.py 保存 Claim 簽章，教材更新和增量分析使用本檔的比對結果。
 流程位置：新舊來源與分析結果 → 身分比對 → 新版承接或增量分析。
 修改時要注意：Evidence 與 Claim 的身分公式會影響資料庫的 claim_signatures。Evidence 雜湊輸入中的 normalized_sha256 實際上是原檔與轉檔 PDF 的組合檢查碼。欄位名或公式一變，既有簽章便可能對不上。
 """

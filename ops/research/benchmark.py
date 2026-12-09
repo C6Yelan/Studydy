@@ -15,7 +15,7 @@ import threading
 from egress import Gate
 from urllib.parse import urlsplit
 from xml.etree import ElementTree as ET
-from runtime import research_sources as sources
+from runtime.research import research_sources as sources
 from runtime.errors import SourceError
 
 ROOT = Path(__file__).resolve().parents[2]

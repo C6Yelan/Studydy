@@ -1,5 +1,5 @@
 """檢索式問答的受控回應；驗證流程，不代表真實模型品質。"""
-from runtime import retrieval
+from runtime.materials import retrieval
 from runtime.storage.database import database_session
 
 

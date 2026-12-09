@@ -8,7 +8,7 @@ import pytest
 
 from pdf_evidence import material_pipeline
 from pdf_evidence.local_ai_process import LocalAIProcess
-import runtime.material_processing as processing
+import runtime.materials.material_processing as processing
 import runtime.workers as workers
 from runtime.storage.tables import Material, MaterialProcessingRun
 from runtime.storage.database import database_session

@@ -16,7 +16,7 @@ from runtime.storage.migrations import (
 
 
 def test_draft_uses_source_collection_and_rejects_retired_artifact_kind(clean_database_dsn):
-    from runtime.source_normalization import create_draft
+    from runtime.sources.source_normalization import create_draft
     from runtime.storage.materials import read_material_library
 
     run_migrations(clean_database_dsn)

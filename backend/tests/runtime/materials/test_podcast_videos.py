@@ -12,7 +12,7 @@ from materials.test_podcasts import create,complete,script
 from runtime import podcasts,podcast_videos as videos
 from runtime.api.app import ApiSettings,create_app
 from runtime.accounts.learner_session import register_account
-from runtime.material_discard import request_material_discard
+from runtime.materials.material_discard import request_material_discard
 from runtime.podcast_video_plan import POLICY
 from runtime.scene_alignment import normalized
 from runtime.errors import SourceError

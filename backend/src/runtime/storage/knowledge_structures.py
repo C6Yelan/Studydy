@@ -19,7 +19,7 @@ from knowledge_map.structure import _view_from_validated_document
 
 from .tables import KnowledgeStructure, MaterialProcessingRun
 from .database import database_session
-from ..source_resolver import verify_structure_input
+from ..sources.source_resolver import verify_structure_input
 
 
 class KnowledgeStructureStoreError(RuntimeError):
@@ -271,7 +271,7 @@ def read_knowledge_structure(
                 run_id=run_id,
                 revision=revision,
             )
-            from ..review_flags import uncertain_concepts
+            from ..review.review_flags import uncertain_concepts
             flags = uncertain_concepts(session, learner_id, material_id, document["revision"])
         # 旗標只加公開投影，原 document 與 hash 不改寫。
         view = _view(document, material_id)

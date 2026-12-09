@@ -2,7 +2,7 @@
 from copy import deepcopy
 from hashlib import sha256
 import pytest
-from runtime import research_web as web, research_workflow as flow
+from runtime.research import research_web as web, research_workflow as flow
 
 
 @pytest.mark.parametrize('url,allowed',[

@@ -3,7 +3,7 @@
 - 依來源組裝概念、關係、章節和學習路徑。
 - 定案時綁定來源集合、重算 revision 並驗證文件。
 - 將正式文件轉為呼叫端可讀的來源對照與概念檢視。
-關係：pdf_evidence/material_pipeline.py 建立草稿，runtime/source_resolver.py 定案。共用規則及驗證由同套件提供。
+關係：pdf_evidence/material_pipeline.py 建立草稿，runtime/sources/source_resolver.py 定案。共用規則及驗證由同套件提供。
 流程位置：語意狀態與 Evidence → 草稿 → 綁定來源的正式文件。
 """
 

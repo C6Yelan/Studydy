@@ -251,7 +251,7 @@ def _read(session, owner, material_id, revision, name):
 
 
 def outline(session, owner, material_id, revision):
-    from ..review_flags import uncertain_concepts
+    from ..review.review_flags import uncertain_concepts
     view = _read(session, owner, material_id, revision, "outline")
     flags = uncertain_concepts(session, owner, material_id, revision)
     return {**view, "concepts": [{**c, "uncertain": c["concept_id"] in flags} for c in view["concepts"]]}
@@ -292,7 +292,7 @@ def concept_context(
         for row in selected
         for e in row.payload["relation_evidence"]
     }
-    from ..review_flags import uncertain_concepts
+    from ..review.review_flags import uncertain_concepts
     flags = uncertain_concepts(session, owner, material_id, revision)
     return {
         "schema": "knowledge-concepts/v1",
@@ -755,7 +755,7 @@ def resolve_evidence_source(owner, material_id, revision, evidence_id, *, dsn=No
                 "start_seconds": start,
                 "end_seconds": end,
             }
-    from ..source_display import display_metadata
+    from ..sources.source_display import display_metadata
     return {
         **display_metadata(source["original_name"], source["media_type"], mapping["page_count"], mapping),
         **({"playback": playback} if playback else {}),

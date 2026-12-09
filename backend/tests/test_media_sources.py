@@ -12,7 +12,7 @@ import pytest
 
 from document_normalization import converter
 from runtime.errors import SourceError
-from runtime.media_sources import (
+from runtime.sources.media_sources import (
     check_youtube_info,
     parse_vtt,
     pick_subtitle,

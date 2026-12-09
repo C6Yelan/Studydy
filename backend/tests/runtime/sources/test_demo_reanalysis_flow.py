@@ -9,9 +9,9 @@ from product_fixtures import closed_loop
 from test_source_revisions import revisions
 from test_material_review_flow import keep_response
 from test_material_consolidation import keep_consolidation_response
-from runtime import maintenance_reanalysis as maintenance
+from runtime.materials import maintenance_reanalysis as maintenance
 from model_fixtures import model_transport
-from runtime.source_revisions import retry_revision, SourceError
+from runtime.sources.source_revisions import retry_revision, SourceError
 from runtime.storage.database import database_session
 from runtime.storage.knowledge_structures import read_knowledge_structure, _prune_unreferenced_structures
 from runtime.storage.tables import MaterialProcessingRun, Material, MaterialNotes, KnowledgeChapters
@@ -28,7 +28,7 @@ def maintained(revisions, monkeypatch, request):
         assert prior.status == "succeeded"
         original = read_knowledge_structure(owner.learner_id, material, run_id=prior.run_id, dsn=dsn).document
     monkeypatch.setattr(maintenance, "MATERIAL_ID", material)
-    monkeypatch.setattr("runtime.material_processing.analyze_material", analyze_material)
+    monkeypatch.setattr("runtime.materials.material_processing.analyze_material", analyze_material)
     sent = []
 
     def provider(path, body):
@@ -129,7 +129,8 @@ def test_exhaustion_preserves_head_and_cannot_reset_through_retry(maintained):
 
 @pytest.mark.parametrize("maintained", [2], indirect=True)
 def test_automatic_chapters_and_summary_share_actual_call_reservations(maintained):
-    from runtime import knowledge_chapters, material_notes
+    from runtime.materials import knowledge_chapters
+    from runtime import material_notes
     _owner, _material, settings, dsn, execute, original, sent = maintained
     maintenance.enqueue(settings, dsn=dsn)
     assert execute().status == "succeeded"

@@ -65,7 +65,7 @@ def test_title_request_uses_the_gemma_text_channel(closed_loop, monkeypatch):
     import json
     from pathlib import Path
 
-    from runtime import knowledge_chapters
+    from runtime.materials import knowledge_chapters
     from runtime.infra import provider_http
     from model_fixtures import model_transport
 
@@ -91,7 +91,7 @@ def test_title_keeps_512_and_length_schema_and_saves_truncation(tmp_path, monkey
     from copy import deepcopy
     import json
     from runtime.infra import semantic_service
-    from runtime import knowledge_chapters
+    from runtime.materials import knowledge_chapters
     from runtime.infra import model_calls
     from test_semantic_service_v1 import _chat, _lock
     original = _lock()

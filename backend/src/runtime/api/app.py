@@ -71,13 +71,13 @@ from ..accounts.learner_session import (
     revoke_own_session,
     revoke_session,
 )
-from ..material_discard import MaterialDiscardError, request_material_discard
-from ..material_processing import (
+from ..materials.material_discard import MaterialDiscardError, request_material_discard
+from ..materials.material_processing import (
     MaterialProcessingError,
     read_material_processing_run,
 )
 from ..infra.material_runtime import MaterialRuntimeError, runtime_binding
-from ..media_sources import (
+from ..sources.media_sources import (
     add_youtube_source,
     accept_reference,
     accept_upload,
@@ -85,7 +85,7 @@ from ..media_sources import (
     receive_chunk,
     store_upload_bytes,
 )
-from ..source_normalization import (
+from ..sources.source_normalization import (
     create_draft,
     read_sources,
     remove_staged_source,
@@ -104,7 +104,7 @@ from .media import artifact_response
 from .study_routes import install as install_study_routes
 from .card_routes import install as install_card_routes
 from .podcast_routes import install as install_podcast_routes
-from ..source_revisions import create_revision
+from ..sources.source_revisions import create_revision
 from ..storage.artifacts import (
     open_verified_artifact,
 )
@@ -1149,7 +1149,7 @@ def _install_material_source_routes(app: FastAPI, settings: ApiSettings) -> None
         response_model=SourceTranscriptView,
     )
     def get_source_transcript(request: Request, material_id: UUID, normalization_id: UUID):
-        from ..source_transcript import read_transcript
+        from ..sources.source_transcript import read_transcript
 
         owner = request_context.owner_id(request, settings)
         return read_transcript(owner, material_id, normalization_id, dsn=settings.dsn)
@@ -1199,7 +1199,7 @@ def _install_revision_routes(app: FastAPI, settings: ApiSettings) -> None:
         response_model=MaterialProcessingRunView,
     )
     def cancel_material_revision(request: Request, run_id: UUID, body: RevisionCancel):
-        from ..material_processing import request_material_processing_cancellation
+        from ..materials.material_processing import request_material_processing_cancellation
 
         owner = request_context.owner_id(request, settings)
         run = read_material_processing_run(owner, run_id, dsn=settings.dsn)
@@ -1222,7 +1222,7 @@ def _install_revision_routes(app: FastAPI, settings: ApiSettings) -> None:
         tags=["materials"],
     )
     def preview_version_move_route(request: Request, material_id: UUID):
-        from ..version_moves import preview_version_move
+        from ..materials.version_moves import preview_version_move
 
         request_context.require_query(request, set())
         learner = request_context.trusted_learner(request, settings)
@@ -1230,13 +1230,13 @@ def _install_revision_routes(app: FastAPI, settings: ApiSettings) -> None:
 
     @app.put("/v1/materials/{material_id}/version-move/notice", response_model=VersionMoveNotice)
     def version_move_notice(request: Request, material_id: UUID, body: VersionMoveNotice):
-        from ..version_moves import set_notice
+        from ..materials.version_moves import set_notice
         request_context.require_query(request, set())
         return set_notice(request_context.trusted_learner(request, settings), material_id, body.dismissed, dsn=settings.dsn)
 
     @app.post("/v1/materials/{material_id}/version-move/return", response_model=VersionMoveReturnView)
     def version_move_return(request: Request, material_id: UUID, body: VersionMoveReturn):
-        from ..version_moves import return_previous
+        from ..materials.version_moves import return_previous
         request_context.require_query(request, set())
         return return_previous(request_context.trusted_learner(request, settings), material_id, body.expected_move_id, dsn=settings.dsn)
 
@@ -1250,7 +1250,7 @@ def _install_revision_routes(app: FastAPI, settings: ApiSettings) -> None:
     def execute_version_move_route(
         request: Request, material_id: UUID, body: VersionMoveCreate
     ):
-        from ..version_moves import execute_version_move
+        from ..materials.version_moves import execute_version_move
 
         request_context.require_query(request, set())
         learner = request_context.trusted_learner(request, settings)
@@ -1272,7 +1272,7 @@ def _install_revision_routes(app: FastAPI, settings: ApiSettings) -> None:
         dependencies=[Depends(request_context.require_empty_body)],
     )
     def retry_material_revision(request: Request, run_id: UUID):
-        from ..source_revisions import retry_revision
+        from ..sources.source_revisions import retry_revision
 
         owner = request_context.owner_id(request, settings)
         return project_material_run(

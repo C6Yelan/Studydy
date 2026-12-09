@@ -6,7 +6,7 @@ from pathlib import Path
 import pytest
 
 from pdf_evidence import material_pipeline
-import runtime.material_processing as processing
+import runtime.materials.material_processing as processing
 from runtime.api.models import project_material_run
 from runtime.storage.analysis_archive import (
     AnalysisArchiveError,

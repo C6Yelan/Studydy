@@ -8,11 +8,11 @@ from sqlalchemy import select, update
 
 from content_identity import canonical_sha256
 from pdf_evidence.analysis_scope import selected_pages
-from .storage.materials import require_source_material
-from .errors import SourceError
-from .infra.material_runtime import runtime_binding
-from .storage.artifacts import _key_digest
-from .storage.tables import (
+from ..storage.materials import require_source_material
+from ..errors import SourceError
+from ..infra.material_runtime import runtime_binding
+from ..storage.artifacts import _key_digest
+from ..storage.tables import (
     Artifact,
     KnowledgeStructure,
     MaterialProcessingRun,
@@ -23,8 +23,8 @@ from .storage.tables import (
     SourceNormalization,
     TopicScope,
 )
-from .infra.generation_jobs import lease_is_current
-from .storage.database import database_session
+from ..infra.generation_jobs import lease_is_current
+from ..storage.database import database_session
 from .source_transcript import transcript_metadata
 
 
@@ -169,7 +169,7 @@ def create_revision(
     research_token=None,
     full_reanalysis=False,
 ):
-    from .material_processing import _row
+    from ..materials.material_processing import _row
 
     if full_reanalysis and (normalization_ids or base_revision is None):
         raise SourceError("REQUEST_INVALID")
@@ -188,7 +188,7 @@ def create_revision(
                 .values(run_id=result.run_id)
             )
         if result.display_summary is None:
-            from .material_run_summary import run_summary
+            from ..materials.material_run_summary import run_summary
             result.display_summary = run_summary(session, result)
         return _row(result)
 

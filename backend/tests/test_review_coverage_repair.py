@@ -5,7 +5,7 @@ from copy import deepcopy
 import pytest
 
 from knowledge_map.material_review import ReviewError, validate_proposal
-from runtime.material_review import _checked_review, _review_response_schema
+from runtime.review.material_review import _checked_review, _review_response_schema
 from test_material_review import prepare, proposal, wire_proposal, view
 
 
@@ -74,7 +74,7 @@ def run(archive, monkeypatch, responses, cancel=lambda: None):
         calls.append(deepcopy(kwargs))
         return wire_proposal(responses[len(calls) - 1])
 
-    monkeypatch.setattr("runtime.material_review.request_semantics", model)
+    monkeypatch.setattr("runtime.review.material_review.request_semantics", model)
     result = _checked_review(
         prepare(), 1, {"material_review": {"prompt": "fixture"}}, archive, None, cancel,
     )
@@ -151,7 +151,7 @@ def test_invalid_wire_identity_is_rejected_without_relabelling(tmp_path, monkeyp
     def model(*args, **kwargs):
         calls.append(kwargs)
         return deepcopy(wire)
-    monkeypatch.setattr('runtime.material_review.request_semantics', model)
+    monkeypatch.setattr('runtime.review.material_review.request_semantics', model)
     archive = Archive(tmp_path)
     with pytest.raises(ReviewError, match='REVIEW_RESPONSE_INVALID'):
         _checked_review(prepare(), 1, {'material_review': {'prompt': 'fixture'}}, archive, None, lambda: None)
@@ -369,7 +369,7 @@ def test_oversized_correction_reports_only_prior_model_call(tmp_path, monkeypatc
         if len(calls) == 1:
             return wire_proposal(invalid)
         raise SemanticServiceError('SEMANTIC_INPUT_TOO_LARGE')
-    monkeypatch.setattr('runtime.material_review.request_semantics', model)
+    monkeypatch.setattr('runtime.review.material_review.request_semantics', model)
     with pytest.raises(SemanticServiceError) as failure:
         _checked_review(prepare(), 1, {'material_review': {'prompt': 'fixture'}}, archive, None, lambda: None)
     assert failure.value.request_metadata['review_model_calls'] == 1
@@ -427,7 +427,7 @@ def test_alias_schema_binds_whole_alias_strings_to_their_concept(tmp_path, monke
     def model(client, **kwargs):
         calls.append(kwargs)
         return wire_proposal(result)
-    monkeypatch.setattr('runtime.material_review.request_semantics', model)
+    monkeypatch.setattr('runtime.review.material_review.request_semantics', model)
     actual, count = _checked_review(unit, 1, {'material_review': {'prompt': 'fixture'}}, Archive(tmp_path), None, lambda: None)
     assert actual == result and count == 1
     choices = calls[0]['response_schema']['properties']['alias_edits']['items']['anyOf']

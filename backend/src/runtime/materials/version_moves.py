@@ -18,16 +18,16 @@ from content_identity import canonical_sha256
 from knowledge_map.source_identity import map_concepts
 from learning_adaptation.learner_progress import LearnerProgressError, derive_learner_progress
 from learning_adaptation.study_sessions import _fingerprint as study_fingerprint
-from . import card_design as design
-from . import card_generation
-from .card_sets import CardSetError, discard_card_contents
-from .storage import card_sources, knowledge_reads
-from .storage.artifacts import _key_digest
-from .storage.database import database_session
-from .errors import SourceError
-from .storage.knowledge_structures import KnowledgeStructureStoreError, _read_verified_document
-from .storage.materials import require_material
-from .storage.tables import (
+from .. import card_design as design
+from .. import card_generation
+from ..card_sets import CardSetError, discard_card_contents
+from ..storage import card_sources, knowledge_reads
+from ..storage.artifacts import _key_digest
+from ..storage.database import database_session
+from ..errors import SourceError
+from ..storage.knowledge_structures import KnowledgeStructureStoreError, _read_verified_document
+from ..storage.materials import require_material
+from ..storage.tables import (
     CardReviewState,
     CardReviewEvent,
     AssessmentSet,
@@ -645,7 +645,7 @@ def execute_version_move(
 
 def _clean_unreferenced_copies(session, owner, material_id, head, previous):
     """只清較早且沒有原始事件／移版鏈引用的副本，原始入口與事件保留。"""
-    from .storage.knowledge_structures import _prune_unreferenced_structures
+    from ..storage.knowledge_structures import _prune_unreferenced_structures
     previous_cards = set(previous['card_set_ids'])
     card_ids = list(session.scalars(select(CardSet.card_set_id).join(
         CardSetMove,CardSetMove.target_card_set_id==CardSet.card_set_id).where(
@@ -710,7 +710,7 @@ def enqueue_automatic(session, material, revision):
 
 
 def run_next(*, dsn=None):
-    from .accounts.learner_session import TrustedLearner
+    from ..accounts.learner_session import TrustedLearner
     with database_session(dsn) as session:
         row=session.execute(select(MaterialVersionState.learner_id,MaterialVersionState.material_id,
             MaterialVersionState.target_revision).join(Material,

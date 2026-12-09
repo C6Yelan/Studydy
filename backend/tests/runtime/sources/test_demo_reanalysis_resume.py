@@ -8,9 +8,9 @@ from uuid import uuid4
 import pytest
 
 from test_demo_reanalysis_flow import maintained, revisions, closed_loop
-from runtime import maintenance_reanalysis as maintenance
-from runtime.material_processing import claim_next_material_processing_run, execute_claimed_material_processing_run
-from runtime.source_revisions import create_revision
+from runtime.materials import maintenance_reanalysis as maintenance
+from runtime.materials.material_processing import claim_next_material_processing_run, execute_claimed_material_processing_run
+from runtime.sources.source_revisions import create_revision
 from runtime.storage.database import database_session
 from runtime.storage.tables import MaterialProcessingRun, Material
 

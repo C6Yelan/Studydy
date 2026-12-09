@@ -1,4 +1,4 @@
-from runtime import research_reading as reading, research_sources as sources
+from runtime.research import research_reading as reading, research_sources as sources
 from runtime.errors import SourceError
 from test_research_web import BODY
 

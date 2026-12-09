@@ -3,7 +3,7 @@
 - pack 準備候選概念與來源。
 - project 檢查合併提案是否涵蓋原概念與 Claim。
 - apply 套用提案，重建關係和學習路徑。
-關係：runtime/material_consolidation.py 負責請求模型並呼叫本檔。
+關係：runtime/review/material_consolidation.py 負責請求模型並呼叫本檔。
 流程位置：教材審查後的知識地圖 → 概念去重與合併 → 發布。
 """
 

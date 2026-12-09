@@ -10,7 +10,7 @@ from product_fixtures import closed_loop, ORIGIN, _app
 from assessment_fixtures import concept_fixture, create, finish, answer
 from test_learning_rewards import activity, rhythm, ready_cards, ready_podcast, TAIPEI
 from runtime import card_reviews, card_sets, podcasts, podcast_progress
-from runtime.material_discard import request_material_discard
+from runtime.materials.material_discard import request_material_discard
 from runtime.learning_retention import claim_celebrations
 from runtime.storage.database import database_session
 
@@ -103,7 +103,7 @@ def test_celebrations_are_claimed_atomically_and_initial_baseline_is_seen(closed
 
 
 def test_card_and_stage_caps_are_applied_after_combining_deleted_sources(closed_loop):
-    from runtime.source_normalization import create_draft
+    from runtime.sources.source_normalization import create_draft
     f = concept_fixture(closed_loop, 2)
     owner, dsn = f['learner'].learner_id, f['dsn']
     now = datetime.now(TAIPEI) - timedelta(minutes=3)

@@ -9,9 +9,9 @@ from browser_e2e_runner import PORT, local_api, main as run_browser
 from runtime.workers import RuntimeWorkers
 from product_fixtures import closed_loop
 from test_source_revisions import pdf, revisions
-from runtime import material_processing as processing
-from runtime.source_normalization import create_draft, upload_source, normalize_next, read_sources
-from runtime.source_revisions import create_revision
+from runtime.materials import material_processing as processing
+from runtime.sources.source_normalization import create_draft, upload_source, normalize_next, read_sources
+from runtime.sources.source_revisions import create_revision
 from runtime.infra.material_runtime import MaterialAnalysisError
 
 
@@ -60,7 +60,7 @@ def test_real_initial_multiple_sources_browser(revisions, monkeypatch, tmp_path)
 
     monkeypatch.setattr(httpx.HTTPTransport, "handle_request", reject)
     # 發布後自動排入的複習速覽另由筆記測試驗證；這裡只驗教材分析不外呼模型。
-    from runtime import knowledge_publication
+    from runtime.materials import knowledge_publication
     monkeypatch.setattr(knowledge_publication, "enqueue_notes", lambda *args: None)
     with psycopg.connect(dsn) as connection:
         connection.execute("DELETE FROM material_notes")

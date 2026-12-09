@@ -12,7 +12,7 @@ from datetime import date
 from uuid import UUID
 from fastapi import Request
 from pydantic import BaseModel, ConfigDict, Field
-from .. import topics
+from ..research import topics
 
 
 class PendingGoal(BaseModel):

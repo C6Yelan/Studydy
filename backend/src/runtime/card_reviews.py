@@ -85,7 +85,7 @@ _CARDS = """
         CROSS JOIN LATERAL unnest(s.concept_ids) WITH ORDINALITY AS c(concept_id, position)
         WHERE s.learner_id = :owner AND s.deleted_at IS NULL AND s.status = 'ready'
           AND m.discard_requested_at IS NULL
-          -- 已移到新版的舊卡組不再列出，改由新版卡組沿用標記（runtime.version_moves）。
+          -- 已移到新版的舊卡組不再列出，改由新版卡組沿用標記（runtime.materials.version_moves）。
           AND NOT EXISTS (
               SELECT 1 FROM card_set_moves v
               JOIN card_sets t ON t.card_set_id = v.target_card_set_id

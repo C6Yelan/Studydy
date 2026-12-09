@@ -3,9 +3,9 @@
 - conversion_policy、media_policy 依目前的環境計算轉換政策。建立工作時保存政策，轉檔時重新計算並比對。
 - convert 核對文件格式，呼叫 renderer.py 轉檔，再檢查輸出大小。
 - media_step 執行 media.py，供圖片轉檔、音訊處理與逐字稿排版使用。
-關係：runtime/source_normalization.py、runtime/media_sources.py 與 api/app.py 使用這個主程式端入口。
+關係：runtime/sources/source_normalization.py、runtime/sources/media_sources.py 與 api/app.py 使用這個主程式端入口。
 轉檔常數來自 contract.py。
-流程位置：使用者上傳教材 → runtime/source_normalization.py 排入背景工作 → 正規化（本模組）→ pdf_evidence 擷取 PDF 原生文字或執行 OCR，建立 Evidence → 語意分析。
+流程位置：使用者上傳教材 → runtime/sources/source_normalization.py 排入背景工作 → 正規化（本模組）→ pdf_evidence 擷取 PDF 原生文字或執行 OCR，建立 Evidence → 語意分析。
 修改時要注意：若變更參與比對的轉換政策欄位或規則，已排隊的工作會以 NORMALIZER_VERSION_MISMATCH 失敗。
 """
 

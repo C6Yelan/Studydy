@@ -1,6 +1,6 @@
 """補充研究的逐項取得與既有來源／revision 交接。"""
 
-from .storage.materials import require_material
+from ..storage.materials import require_material
 from copy import deepcopy
 from datetime import UTC, datetime, timedelta
 from uuid import UUID, uuid4
@@ -8,11 +8,11 @@ import re
 from sqlalchemy import and_, or_, select, func, case
 from sqlalchemy.orm import object_session
 from . import research_sources
-from .infra import model_calls
-from .source_normalization import upload_source
-from .errors import SourceError
-from .source_revisions import create_revision
-from .storage.tables import (
+from ..infra import model_calls
+from ..sources.source_normalization import upload_source
+from ..errors import SourceError
+from ..sources.source_revisions import create_revision
+from ..storage.tables import (
     Material,
     MaterialResearch as Research,
     SourceNormalization,
@@ -20,9 +20,9 @@ from .storage.tables import (
     TopicScope,
     KnowledgeStructure,
 )
-from .storage.database import database_session
-from .infra.provider_http import provider
-from .infra.generation_jobs import cancellable_job, lease_is_current
+from ..storage.database import database_session
+from ..infra.provider_http import provider
+from ..infra.generation_jobs import cancellable_job, lease_is_current
 from . import research_workflow
 from . import research_documents
 
@@ -504,7 +504,7 @@ def _advance_search(state, job, *, dsn):
         state["material_id"]
         and (state["search_state"] or {}).get("stage", "planning") == "planning"
     ):
-        from .retrieval import search
+        from ..materials.retrieval import search
 
         with database_session(dsn) as db:
             passages = search(
@@ -521,7 +521,7 @@ def _advance_search(state, job, *, dsn):
             )[:80]
 
     def existing(queries):
-        from .retrieval import search
+        from ..materials.retrieval import search
 
         with database_session(dsn) as db:
             return search(

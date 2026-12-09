@@ -18,7 +18,7 @@ from knowledge_map.structure_rules import _revision
 from knowledge_map.structure_validation import validate_knowledge_structure
 from knowledge_map.material_review import apply_review
 from knowledge_map import consolidation
-from runtime.material_review import review_inputs, review_structure
+from runtime.review.material_review import review_inputs, review_structure
 from runtime.infra.material_runtime import validate_runtime_lock, runtime_binding, same_material_runtime
 from runtime.infra.local_ai_config import _runtime_lock
 from structure_fixtures import build_knowledge_structure
@@ -143,10 +143,10 @@ def test_uncertain_transcript_cannot_be_corrected_by_review_or_consolidation(tmp
     assert result['concepts'][0]['claims'] == doc['concepts'][0]['claims']
     assert result['status']['quality'] == 'needs_review'
     assert any(c['reason'] == 'TRANSCRIPT_UNCERTAIN_PRESERVED_ORIGINAL' for c in projection['blocked_changes'])
-    monkeypatch.setattr('runtime.material_review.request_semantics', lambda *a, **k: wire_proposal(response))
+    monkeypatch.setattr('runtime.review.material_review.request_semantics', lambda *a, **k: wire_proposal(response))
     def forbidden(*a, **k):
         raise AssertionError('待核對概念不得交給去重改字')
-    monkeypatch.setattr('runtime.material_consolidation.request_semantics', forbidden)
+    monkeypatch.setattr('runtime.review.material_consolidation.request_semantics', forbidden)
     archive = Archive(tmp_path/'review')
     archive.review_reuses = []
     reviewed = review_structure(doc, _runtime_lock(), archive, lambda: None, lambda *a: None)
@@ -171,7 +171,7 @@ def test_new_contract_rejects_old_checkpoint_without_changing_old_hashes(tmp_pat
 
 
 def test_transcript_metadata_is_bound_to_verified_mapping(monkeypatch):
-    from runtime.source_transcript import transcript_metadata
+    from runtime.sources.source_transcript import transcript_metadata
     from runtime.errors import SourceError
     item = {'media_type': 'audio/mpeg', 'mapping_artifact_id': SOURCE,
             'mapping_sha256': 'a'*64, 'original_sha256': 'b'*64, 'normalized_sha256': 'c'*64}
@@ -180,7 +180,7 @@ def test_transcript_metadata_is_bound_to_verified_mapping(monkeypatch):
     @contextmanager
     def opened(owner, identity, *, session):
         yield SimpleNamespace(sha256='a'*64, file=BytesIO(json.dumps(mapping).encode()))
-    monkeypatch.setattr('runtime.source_transcript.open_verified_artifact', opened)
+    monkeypatch.setattr('runtime.sources.source_transcript.open_verified_artifact', opened)
     assert transcript_metadata(SOURCE, item, None) == TRANSCRIPT
     mapping['normalized_sha256'] = 'd'*64
     with pytest.raises(SourceError, match='SOURCE_BINDING_INVALID'):
@@ -281,7 +281,7 @@ def test_uncertain_foreign_quote_restore_is_not_dropped_as_a_translation_failure
     doc = document(source, [(meaning, source)])
     _, units = review_inputs(doc)
     response = proposal(units[0], issue='uncertain', meaning=source)
-    monkeypatch.setattr('runtime.material_review.request_semantics', lambda *a, **k: wire_proposal(response))
+    monkeypatch.setattr('runtime.review.material_review.request_semantics', lambda *a, **k: wire_proposal(response))
     archive = Archive(tmp_path/'review')
     archive.review_reuses = []
     result = review_structure(doc, _runtime_lock(), archive, lambda: None, lambda *a: None)
@@ -334,7 +334,7 @@ def mixed_claim_document(*, english_pdf=False):
 
 def test_same_concept_keeps_pdf_and_mixed_source_claim_edits_on_general_rules():
     from knowledge_map.material_review import is_spoken_claim
-    from runtime.material_review import _uncertain_claim_ids
+    from runtime.review.material_review import _uncertain_claim_ids
     doc = mixed_claim_document()
     view, units = review_inputs(doc)
     unit = units[0]
@@ -355,7 +355,7 @@ def test_same_concept_keeps_pdf_and_mixed_source_claim_edits_on_general_rules():
 
 
 def test_same_concept_pdf_translation_cannot_use_the_transcript_restore_exception(tmp_path, monkeypatch):
-    from runtime.material_review import _checked_review
+    from runtime.review.material_review import _checked_review
     doc = mixed_claim_document(english_pdf=True)
     _, units = review_inputs(doc)
     unit = units[0]
@@ -367,14 +367,14 @@ def test_same_concept_pdf_translation_cannot_use_the_transcript_restore_exceptio
         calls.append(kw['request'])
         assert any(c['claim'] == 1 and c['literals'] for c in kw['request']['language_corrections'])
         return wire_proposal(response)
-    monkeypatch.setattr('runtime.material_review.request_semantics', model)
+    monkeypatch.setattr('runtime.review.material_review.request_semantics', model)
     archive = Archive(tmp_path/'review')
     result, count = _checked_review(unit, 1, _runtime_lock(), archive, None, archive.check)
     assert result['claim_edits'] == [] and count == len(calls) == 2
 
 
 def test_consolidation_keeps_only_uncertain_transcript_claim_fixed_in_mixed_concept(monkeypatch):
-    from runtime.material_consolidation import consolidate_structure
+    from runtime.review.material_consolidation import consolidate_structure
     from test_material_consolidation import Archive as MergeArchive, approved
     from knowledge_map.material_review import ReviewError
     doc = mixed_claim_document()
@@ -397,7 +397,7 @@ def test_consolidation_keeps_only_uncertain_transcript_claim_fixed_in_mixed_conc
             {'claims':[3], 'text':None},
         ]
         return value
-    monkeypatch.setattr('runtime.material_consolidation.request_semantics', model)
+    monkeypatch.setattr('runtime.review.material_consolidation.request_semantics', model)
     result = consolidate_structure(doc, _runtime_lock(), MergeArchive(), lambda:None, lambda *a:None,
                                    preserved_claim_ids=preserved)
     assert calls == ['consolidation_rewrite', 'consolidation_check']

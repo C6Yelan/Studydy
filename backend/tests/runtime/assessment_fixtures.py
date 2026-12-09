@@ -14,7 +14,7 @@ from learning_adaptation import assessment_state
 from learning_adaptation import assessment_sets as sets
 from content_identity import canonical_sha256
 from product_fixtures import closed_loop, library_materials, publish_fixture_structure, seed_pdf, seed_run, seed_study_session
-from runtime.material_processing import _record_progress, claim_next_material_processing_run
+from runtime.materials.material_processing import _record_progress, claim_next_material_processing_run
 from runtime.infra.semantic_service import SemanticServiceError
 from runtime.storage.tables import Assessment
 from runtime.storage.database import database_session

@@ -6,12 +6,12 @@ from uuid import UUID
 from content_identity import canonical_sha256
 from product_fixtures import closed_loop
 from test_source_revisions import revisions
-from runtime.material_processing import read_material_processing_run
+from runtime.materials.material_processing import read_material_processing_run
 from runtime.storage.database import database_session
 from runtime.storage.tables import MaterialProcessingRun, KnowledgeStructure
 from runtime.storage.knowledge_structures import read_knowledge_structure
 from runtime.storage import knowledge_reads
-from runtime.source_display import display_metadata
+from runtime.sources.source_display import display_metadata
 
 
 def test_single_image_uses_existing_display_name_without_changing_stored_name():
@@ -38,9 +38,9 @@ def test_run_additions_and_published_counts_survive_old_structure_cleanup(revisi
 
 def test_existing_spoken_review_is_projected_without_rewriting_structure(closed_loop, monkeypatch, tmp_path):
     from test_media_source_flow import _client, _draft, _youtube, _add_youtube, _publish, TRANSCRIPT
-    from runtime import media_sources
-    from runtime.source_normalization import normalize_next, read_sources
-    from runtime.review_flags import uncertain_concepts
+    from runtime.sources import media_sources
+    from runtime.sources.source_normalization import normalize_next, read_sources
+    from runtime.review.review_flags import uncertain_concepts
     from runtime.storage.analysis_archive import _material_directory, _checkpoint_input_digest
     owner, _, _, _, dsn, _ = closed_loop
     client = _client(closed_loop)

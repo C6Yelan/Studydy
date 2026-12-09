@@ -5,8 +5,10 @@ from sqlalchemy import select
 
 from product_fixtures import closed_loop
 from assessment_fixtures import concept_fixture
-from runtime import topics, material_notes, research
-from runtime.source_normalization import create_draft, upload_source, normalize_next, read_sources
+from runtime.research import topics
+from runtime import material_notes
+from runtime.research import research
+from runtime.sources.source_normalization import create_draft, upload_source, normalize_next, read_sources
 from runtime.storage.database import database_session
 from runtime.storage.tables import Material, LearningGoal
 from learning_adaptation import learning_goals

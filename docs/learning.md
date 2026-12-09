@@ -199,7 +199,7 @@ migration 0010 新增 `podcast_episode_progress`（每集播放位置與首次�
 
 ### 章節分區（0012）
 
-`knowledge_chapters` 是知識結構版本的衍生資料（主鍵 learner／material／structure_revision，隨版本刪除），不產生新版本，也不改卡片、進度、XP 或徽章。新版本發布時在同一交易排入 `pending`；背景 `studydy-chapters` worker 一次處理一份，有教材分析排隊或進行中時先等待。程式依學習順序送出概念名稱、引用頁碼與主要來源檔（`runtime/knowledge_chapters.py` 的固定提示，hash 存於 `prompt_sha256`），模型只回各章起點與名稱；每次請求的輸入估算＋輸出上限 ≤ 32K tokens，概念超過 600 個時依學習順序切窗並盡量在來源檔改變處切開。程式驗證每個概念剛好一章、章數在合理範圍、每章至少 3 個概念、名稱非空不重複不空泛且 ≤ 24 字；不合格帶原因補正一次，仍不合格只有該窗退回來源檔分區。全部窗合格為 `ready`、部分退回為 `fallback`、全部不合格或工作失敗為 `failed`，不無限重試；服務關閉時進行中的工作放回佇列，租約過期中斷兩次判定失敗。
+`knowledge_chapters` 是知識結構版本的衍生資料（主鍵 learner／material／structure_revision，隨版本刪除），不產生新版本，也不改卡片、進度、XP 或徽章。新版本發布時在同一交易排入 `pending`；背景 `studydy-chapters` worker 一次處理一份，有教材分析排隊或進行中時先等待。程式依學習順序送出概念名稱、引用頁碼與主要來源檔（`runtime/materials/knowledge_chapters.py` 的固定提示，hash 存於 `prompt_sha256`），模型只回各章起點與名稱；每次請求的輸入估算＋輸出上限 ≤ 32K tokens，概念超過 600 個時依學習順序切窗並盡量在來源檔改變處切開。程式驗證每個概念剛好一章、章數在合理範圍、每章至少 3 個概念、名稱非空不重複不空泛且 ≤ 24 字；不合格帶原因補正一次，仍不合格只有該窗退回來源檔分區。全部窗合格為 `ready`、部分退回為 `fallback`、全部不合格或工作失敗為 `failed`，不無限重試；服務關閉時進行中的工作放回佇列，租約過期中斷兩次判定失敗。
 
 regions API 有 `ready`／`fallback` 章節時回 `basis: "chapters"`，`partial` 標示部分退回；多來源教材另回 `groups`（來源檔分區），每章以 `group_id` 歸入成員最多的來源檔。前端在章節超過 24 個且有兩個以上島群時兩層呈現（來源檔＝島群、章節＝島，提供「跳到章節」選單），否則一層。沒有可用章節時沿用上述來源檔／學習順序分區。
 

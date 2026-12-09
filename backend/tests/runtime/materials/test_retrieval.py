@@ -5,7 +5,7 @@ import pytest
 from sqlalchemy import select, literal_column
 
 from product_fixtures import closed_loop
-from runtime import retrieval
+from runtime.materials import retrieval
 from runtime.errors import SourceError
 from runtime.storage.tables import MaterialPassage, MaterialRetrievalIndex
 from runtime.storage.database import database_session

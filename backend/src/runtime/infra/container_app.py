@@ -88,13 +88,13 @@ def main() -> None:
         if command == "migrate":
             return
         if command == "prepare-read-indexes":
-            from ..knowledge_publication import backfill
+            from ..materials.knowledge_publication import backfill
 
             stage = "read_indexes"
             print(f"Prepared read indexes: {backfill()}", flush=True)
             return
         if command == "queue-chapters":
-            from ..knowledge_chapters import queue_existing
+            from ..materials.knowledge_chapters import queue_existing
 
             stage = "chapter_queue"
             for material_id, action in queue_existing(

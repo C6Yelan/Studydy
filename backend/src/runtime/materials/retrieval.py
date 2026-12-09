@@ -9,8 +9,8 @@ from sqlalchemy.dialects.postgresql import insert
 
 from knowledge_map.retrieval import POLICY, distinct_passages, rank_texts, terms
 from content_identity import canonical_sha256
-from .errors import SourceError
-from .storage.tables import Material, MaterialPassage, MaterialRetrievalIndex
+from ..errors import SourceError
+from ..storage.tables import Material, MaterialPassage, MaterialRetrievalIndex
 
 
 def publish_index(db, owner, material_id, document, passages):

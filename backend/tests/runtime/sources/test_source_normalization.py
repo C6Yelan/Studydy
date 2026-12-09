@@ -10,17 +10,17 @@ import psycopg
 import pytest
 from sqlalchemy import select
 from document_normalization.converter import convert,conversion_policy,MIME
-from runtime.source_normalization import create_draft, upload_source, read_sources, normalize_next
+from runtime.sources.source_normalization import create_draft, upload_source, read_sources, normalize_next
 from runtime.errors import SourceError
-from runtime.source_revisions import create_revision
-from runtime.source_resolver import bind_structure_input
+from runtime.sources.source_revisions import create_revision
+from runtime.sources.source_resolver import bind_structure_input
 from runtime.storage.knowledge_reads import resolve_evidence_source
 from runtime.storage.knowledge_structures import read_knowledge_structure
 from runtime.storage.artifacts import open_verified_artifact
 from runtime.storage.tables import MaterialSourceSet, SourceNormalization, Artifact
 from runtime.storage.database import database_session
-from runtime.material_processing import claim_next_material_processing_run, _record_progress
-from runtime.material_discard import request_material_discard
+from runtime.materials.material_processing import claim_next_material_processing_run, _record_progress
+from runtime.materials.material_discard import request_material_discard
 from product_fixtures import publish_fixture_structure, closed_loop
 
 ROOT=Path(__file__).resolve().parents[4]
@@ -59,7 +59,7 @@ def test_source_round_trip_freeze_resume_and_owned_delete(closed_loop,tmp_path,m
     def semantics(_client,**request):
         handle=request['request']['sections'][0]['evidence'][0][0]
         return {'concepts':[{'l':'堆疊','a':['Stack'],'c':[{'m':'堆疊','s':[handle]}]}],'relations':[]}
-    from runtime.source_resolver import _input
+    from runtime.sources.source_resolver import _input
     source_request={'media_type':'application/pdf','source_path':str(source_path),'expected_source_sha256':source_sha}
     document=material_pipeline.analyze_material(
         [source_request], _input(owner,run.run_id,dsn=dsn), settings,
@@ -197,7 +197,7 @@ def test_expired_normalization_lease_recovers_and_ready_is_immutable(closed_loop
 
 def test_bundle_tampering_and_cross_owner_normalization_are_rejected(closed_loop):
     from runtime.storage.tables import MaterialProcessingRun
-    from runtime.source_resolver import _input
+    from runtime.sources.source_resolver import _input
     owner=closed_loop[0].learner_id;settings=closed_loop[2];dsn=closed_loop[4]
     material=create_draft(owner,'tamper.txt','tamper-draft',dsn=dsn)
     upload_source(owner,material,TEXT,'tamper.txt','text/plain','tamper-upload',dsn=dsn);normalize_next(dsn=dsn)
@@ -219,13 +219,13 @@ def test_replay_does_not_require_converter_or_current_model_config(closed_loop,m
     run=create_revision(owner,material,[job['normalization_id']],'replay-run',settings,dsn=dsn)
     def unavailable():
         raise AssertionError('replay must not invoke conversion policy')
-    monkeypatch.setattr('runtime.source_normalization.conversion_policy', unavailable)
+    monkeypatch.setattr('runtime.sources.source_normalization.conversion_policy', unavailable)
     assert upload_source(owner,material,TEXT,'replay.txt','text/plain','replay-upload',dsn=dsn)==source
     assert create_revision(owner,material,[job['normalization_id']],'replay-run',{},dsn=dsn).run_id==run.run_id
 
 
 def test_failed_conversion_retry_reuses_one_job_with_current_policy(closed_loop):
-    from runtime.source_normalization import retry_normalization
+    from runtime.sources.source_normalization import retry_normalization
     owner=closed_loop[0].learner_id;dsn=closed_loop[4]
     material=create_draft(owner,'policy.txt','policy-draft',dsn=dsn)
     upload_source(owner,material,TEXT,'policy.txt','text/plain','policy-upload',dsn=dsn)
@@ -269,7 +269,7 @@ def test_embedded_active_office_parts_are_rejected_in_sandbox(part):
 
 def test_discard_waits_for_source_lease_then_cleans_all_artifacts(closed_loop):
     from datetime import UTC,datetime,timedelta
-    from runtime.material_discard import purge_discarded_material
+    from runtime.materials.material_discard import purge_discarded_material
     owner=closed_loop[0].learner_id;dsn=closed_loop[4]
     material=create_draft(owner,'discard.txt','discard-source-draft',dsn=dsn)
     upload_source(owner,material,TEXT,'discard.txt','text/plain','discard-source-upload',dsn=dsn)

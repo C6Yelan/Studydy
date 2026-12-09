@@ -2,7 +2,7 @@
 
 - 按來源逐頁整理原生文字或 OCR Evidence，並保存可重用頁面。
 - 接續已保存的進度，必要時重辨識 OCR 區塊，再完成語意分析。
-關係：由 runtime/material_processing.py 呼叫，擷取交給來源集合與頁面模組，語意批次交給 semantic_blocks.py。
+關係：由 runtime/materials/material_processing.py 呼叫，擷取交給來源集合與頁面模組，語意批次交給 semantic_blocks.py。
 流程位置：來源集合與分析設定 → 擷取、續跑及語意分析 → runtime 綁定來源並發布。
 修改時要注意：頁面 ID 的摘要涵蓋 input_binding（含執行設定摘要），封存層會核對續跑檔案內容。
 """

@@ -28,7 +28,7 @@ from .storage.database import database_session
 from .podcast_script import digest, validate_script
 from .podcast_access import _locked
 from .podcast_sources import plan_episodes, source_context, _context_pages
-from . import retrieval
+from .materials import retrieval
 from .infra import model_calls
 from .errors import SourceError, PodcastError
 from .audio import FLAC_MEDIA_TYPE, validate_audio, wav_to_flac

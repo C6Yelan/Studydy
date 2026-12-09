@@ -9,20 +9,22 @@ import os
 from threading import Event, Thread
 from time import monotonic
 
-from .material_processing import (
+from .materials.material_processing import (
     claim_next_material_processing_run,
     execute_claimed_material_processing_run,
     recover_interrupted_material_runs,
 )
-from . import knowledge_chapters
+from .materials import knowledge_chapters
 from .infra import model_calls
-from .material_discard import finish_material_discards
-from .media_sources import cleanup_stale_uploads
+from .materials.material_discard import finish_material_discards
+from .sources.media_sources import cleanup_stale_uploads
 from .accounts.storage_usage import release_stale_upload_reservations
 from .export_cards import cleanup_stale_uploads as cleanup_exports
 
-from . import material_notes, material_review, version_moves
-from .source_normalization import normalize_next
+from . import material_notes
+from .review import material_review
+from .materials import version_moves
+from .sources.source_normalization import normalize_next
 from .storage.artifacts import reconcile_new_artifacts
 from .storage.analysis_archive import (
     reconcile_removed_material_analysis,
@@ -75,7 +77,9 @@ class BackgroundWorker:
 def run_workers(dsn, local_config):
     """集中管理啟停順序；部分啟動或關閉失敗仍須清理其他工作。"""
     from . import card_generation, podcast_scenes, podcast_videos, podcast_worker
-    from . import knowledge_chapters, research, topics, voice
+    from .materials import knowledge_chapters
+    from .research import research, topics
+    from . import voice
 
     counts = {}
     for key in ("research", "card", "podcast", "video"):

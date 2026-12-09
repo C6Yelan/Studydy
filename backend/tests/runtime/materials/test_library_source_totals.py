@@ -6,8 +6,8 @@ from sqlalchemy import event
 
 from product_fixtures import closed_loop
 from sources.test_media_source_flow import _client, _draft, _png, _wave, _fake_stt, _youtube, _add_youtube, TRANSCRIPT
-from runtime import media_sources
-from runtime.source_normalization import upload_source, normalize_next, remove_staged_source
+from runtime.sources import media_sources
+from runtime.sources.source_normalization import upload_source, normalize_next, remove_staged_source
 from runtime.storage.database import _database_engine
 from runtime.storage.materials import read_material_library
 

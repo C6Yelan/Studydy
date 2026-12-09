@@ -143,7 +143,7 @@ def test_applied_groups_preserve_canonical_owners_and_literal_guard():
     from knowledge_map.structure import (SemanticState, build_document_context, apply_semantic_response,
                                          validate_knowledge_structure)
     from knowledge_map.material_review import apply_review
-    from runtime.material_review import review_inputs
+    from runtime.review.material_review import review_inputs
     context = build_document_context([_page(1, [_block(1, 0, 'paragraph', '管理角色包含資訊傳播與對外聯絡。'),
         _block(1, 1, 'paragraph', '資訊傳播角色负责傳遞資訊。'),
         _block(1, 2, 'paragraph', '對外聯絡(Liaison)負責外部溝通。')])], page_count=1)
@@ -176,7 +176,7 @@ def test_applied_groups_preserve_canonical_owners_and_literal_guard():
 def test_review_context_keeps_the_whole_page_of_a_cross_page_citation():
     from test_knowledge_structure_v1 import _block, _page
     from knowledge_map.structure import SemanticState, build_document_context, apply_semantic_response
-    from runtime.material_review import review_inputs
+    from runtime.review.material_review import review_inputs
     context = build_document_context([
         _page(1, [_block(1, 0, 'paragraph', '停止條件由下一頁定義。')]),
         _page(2, [_block(2, 0, 'paragraph', '資源不足時停止。'),
@@ -197,7 +197,7 @@ def test_local_translation_issue_preserves_original_without_blocking_other_revie
     from test_knowledge_structure_v1 import _block, _page
     from test_review_parallel_feasibility import Archive
     from knowledge_map.structure import SemanticState, build_document_context, apply_semantic_response, validate_knowledge_structure
-    from runtime.material_review import review_structure
+    from runtime.review.material_review import review_structure
     context = build_document_context([_page(1, [
         _block(1, 0, 'paragraph', 'The system may stop or handoff.'),
         _block(1, 1, 'paragraph', 'The limit is 5.'),
@@ -221,9 +221,9 @@ def test_local_translation_issue_preserves_original_without_blocking_other_revie
                 {'claim': 0, 'meaning': '系統可 stop or handoff。', 'evidence': [0], 'reason': '整理說明。'},
                 {'claim': 1, 'meaning': '上限為5。', 'evidence': [1], 'reason': '整理說明。'},
             ]})
-    monkeypatch.setattr('runtime.material_review.request_semantics', model)
+    monkeypatch.setattr('runtime.review.material_review.request_semantics', model)
     from test_material_consolidation import keep_consolidation_response
-    monkeypatch.setattr('runtime.material_consolidation.request_semantics',
+    monkeypatch.setattr('runtime.review.material_consolidation.request_semantics',
                         lambda _client, **kwargs: keep_consolidation_response(kwargs['request']))
     archive = Archive(tmp_path / 'archive'); archive.review_reuses = []
     lock = {'material_review': {'prompt': 'synthetic'},
@@ -438,7 +438,7 @@ def test_applied_relation_keeps_original_and_new_review_evidence(action):
     from test_knowledge_structure_v1 import _block, _page
     from knowledge_map.structure import SemanticState, build_document_context, apply_semantic_response, validate_knowledge_structure
     from knowledge_map.material_review import apply_review
-    from runtime.material_review import review_inputs
+    from runtime.review.material_review import review_inputs
     context = build_document_context([
         _page(page, [_block(page, 0, 'heading', title), _block(page, 1, 'paragraph', text)])
         for page, title, text in [(1, '組成', '元件屬於系統的一部分。'), (2, '用途', '系統使用元件完成資料處理。'), (3, '其他', '天氣觀測記錄溫度。')]
@@ -563,7 +563,7 @@ def test_cross_unit_shared_claim_edits_are_coordinated_without_overwriting_sourc
     from test_knowledge_structure_v1 import _block, _page
     from knowledge_map.structure import SemanticState, build_document_context, apply_semantic_response, validate_knowledge_structure
     from knowledge_map.material_review import apply_review
-    from runtime.material_review import review_inputs
+    from runtime.review.material_review import review_inputs
     text = '介面甲與介面乙共用同一份資訊。'
     context = build_document_context([_page(1, [_block(1, 0, 'paragraph', text)])], page_count=1)
     state = SemanticState()
@@ -620,7 +620,7 @@ def test_retyped_relation_collision_preserves_all_support_or_rejects_direction_c
     from test_material_consolidation import document
     from knowledge_map.material_review import apply_review
     from knowledge_map.structure_validation import validate_knowledge_structure
-    from runtime.material_review import review_inputs
+    from runtime.review.material_review import review_inputs
 
     original = document(relations=[
         {'s': '0', 't': '1', 'k': 'part_of', 'r': '第一頁的關係說明。', 'e': [0], 'c': .8},

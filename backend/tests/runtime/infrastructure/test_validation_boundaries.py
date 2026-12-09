@@ -9,7 +9,7 @@ import pytest
 from learning_adaptation import assessment_sets as sets, assessments
 from learning_adaptation.learner_progress import derive_learner_progress
 from content_identity import canonical_sha256
-from runtime import material_processing
+from runtime.materials import material_processing
 from runtime.storage import artifacts
 from runtime.storage.knowledge_structures import read_knowledge_structure, KnowledgeStructureStoreError
 from runtime.storage.knowledge_reads import resolve_evidence_source
@@ -103,7 +103,7 @@ def test_evidence_locator_hashes_only_the_mapping_it_uses(closed_loop, monkeypat
 
 @pytest.mark.parametrize('role', ['original', 'normalized', 'mapping'])
 def test_artifact_verification_reuses_publication_transaction_and_keeps_pdf_boundary(closed_loop, monkeypatch, role):
-    from runtime.source_resolver import verify_source_files
+    from runtime.sources.source_resolver import verify_source_files
     from runtime.storage.database import database_session
 
     learner, _, _, document, dsn, _ = closed_loop

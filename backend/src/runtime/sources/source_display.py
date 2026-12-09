@@ -2,9 +2,9 @@
 import json
 
 from document_normalization.converter import AUDIO_MIME, VIDEO_MIME, YOUTUBE_MIME
-from .errors import SourceError
-from .storage.artifacts import open_verified_artifact
-from .storage.tables import Artifact
+from ..errors import SourceError
+from ..storage.artifacts import open_verified_artifact
+from ..storage.tables import Artifact
 
 
 def display_metadata(name, media_type, page_count, mapping=None):

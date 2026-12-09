@@ -4,7 +4,7 @@ import psycopg
 import pytest
 from fastapi.testclient import TestClient
 
-import runtime.material_discard as material_discard
+import runtime.materials.material_discard as material_discard
 import runtime.storage.materials as material_storage
 from runtime.storage.materials import MaterialLibraryError, read_material_library, rename_material
 from product_fixtures import HEADERS, ORIGIN, _app, closed_loop, library_materials, product_snapshot

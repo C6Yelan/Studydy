@@ -5,7 +5,7 @@ import pytest
 
 from knowledge_map.material_review import ReviewError, _pack_review, apply_review, combine_reviews, validate_proposal
 from knowledge_map.structure import SemanticState, apply_semantic_response, build_document_context, validate_knowledge_structure
-from runtime.material_review import review_inputs
+from runtime.review.material_review import review_inputs
 from structure_fixtures import build_knowledge_structure
 from test_knowledge_structure_v1 import _block, _page, RUN_ID, PRODUCED_AT, MODEL_REVISION
 

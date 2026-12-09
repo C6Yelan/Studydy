@@ -26,7 +26,8 @@ from .storage.tables import (
 from .storage.database import database_session
 from .audio import validate_audio
 from .infra.generation_jobs import cancellable_job, lease_is_current, check_job, JobCancelled
-from . import retrieval, material_qa
+from .materials import retrieval
+from . import material_qa
 
 
 ACTIVE = ("transcribing", "pending", "answering", "speaking")

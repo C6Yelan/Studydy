@@ -1,7 +1,7 @@
 """章節分區：驗證器、切窗、補正一次與逐窗退回；不呼叫模型或資料庫。"""
 import pytest
 
-from runtime import knowledge_chapters as kc
+from runtime.materials import knowledge_chapters as kc
 from runtime.storage.knowledge_reads import chapter_regions
 from runtime.infra.text_budget import estimate_prompt_tokens
 

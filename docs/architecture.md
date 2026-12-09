@@ -50,11 +50,11 @@ Podcast 由單一協調 worker 持有整份租約；`STUDYDY_PODCAST_WORKERS`（
 | --- | --- |
 | [runtime/api](../backend/src/runtime/api/) | HTTP 契約、認證、Origin、錯誤與公開投影 |
 | [document_normalization](../backend/src/document_normalization/) | 沙箱轉檔、格式檢查與來源 mapping；`media.py` 處理圖片組、音軌與逐字稿頁面 |
-| [media_sources.py](../backend/src/runtime/media_sources.py) | 分段上傳、影片抽音軌、YouTube 讀取與限制、送本機辨識及媒體來源轉換 |
+| [media_sources.py](../backend/src/runtime/sources/media_sources.py) | 分段上傳、影片抽音軌、YouTube 讀取與限制、送本機辨識及媒體來源轉換 |
 | [pdf_evidence](../backend/src/pdf_evidence/) | 擷取、Evidence 與分析流程 |
 | [knowledge_map](../backend/src/knowledge_map/) | 概念、Claim、Relation、檢核與確定性建構 |
 | [learning_adaptation](../backend/src/learning_adaptation/) | 題組、私密答案、評分、進度與導覽 |
-| [knowledge_publication.py](../backend/src/runtime/knowledge_publication.py) | 協調知識結構發布、版本與工作驗證、索引建立／補建及章節排程 |
+| [knowledge_publication.py](../backend/src/runtime/materials/knowledge_publication.py) | 協調知識結構發布、版本與工作驗證、索引建立／補建及章節排程 |
 | [learning_retention.py](../backend/src/runtime/learning_retention.py) | 刪除前每日計量、永久徽章與跨裝置原子慶祝領取 |
 | [learning_activity.py](../backend/src/runtime/learning_activity.py) | 學習活動彙總、XP、等級、連續天數、徽章與今日任務 |
 | [local_ai_config.py](../backend/src/runtime/infra/local_ai_config.py) | 讀取環境設定與 runtime lock，提供共用 AI 設定入口 |

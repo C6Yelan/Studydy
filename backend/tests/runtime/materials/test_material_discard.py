@@ -14,9 +14,9 @@ from fastapi.testclient import TestClient
 from sqlalchemy import select
 
 import runtime.api.app as api_app
-import runtime.material_discard as discard
-import runtime.material_processing as processing
-import runtime.source_revisions as revisions
+import runtime.materials.material_discard as discard
+import runtime.materials.material_processing as processing
+import runtime.sources.source_revisions as revisions
 import runtime.storage.artifacts as artifacts
 import runtime.workers as workers
 from product_fixtures import _pdf, _structure, closed_loop, publish_fixture_structure, seed_pdf, seed_run

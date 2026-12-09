@@ -9,7 +9,7 @@ from sqlalchemy import delete, select, text
 from product_fixtures import ORIGIN, _app, closed_loop
 from assessment_fixtures import answer, concept_fixture, create, finish
 from runtime.storage import knowledge_reads
-from runtime.knowledge_publication import backfill
+from runtime.materials.knowledge_publication import backfill
 from runtime.storage.tables import CardSet, CardSourceConcept, CardSourceIndex, KnowledgeReadIndex, KnowledgeStructure
 from runtime.storage.database import database_session
 from runtime.api.models import project_knowledge_structure
@@ -111,7 +111,7 @@ def test_relation_only_evidence_survives_read_projection_and_existing_index_repa
     from knowledge_map.structure import SemanticState, apply_semantic_response, build_document_context
     from product_fixtures import seed_pdf, seed_run, publish_fixture_structure
     from runtime import card_sets
-    from runtime.material_processing import claim_next_material_processing_run, _record_progress
+    from runtime.materials.material_processing import claim_next_material_processing_run, _record_progress
     from runtime.storage.knowledge_structures import KnowledgeStructureStoreError
     from structure_fixtures import build_knowledge_structure
     from test_knowledge_structure_v1 import _block, _page

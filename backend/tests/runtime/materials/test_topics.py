@@ -5,13 +5,13 @@ import pytest
 from sqlalchemy import select,func
 from product_fixtures import closed_loop
 from sources.test_source_revisions import revisions,pdf
-from runtime import topics,research
+from runtime.research import topics,research
 from runtime.storage.materials import MaterialLibraryError
 from research_fixtures import review_provider,search_to_selection
-from runtime.source_normalization import normalize_next
+from runtime.sources.source_normalization import normalize_next
 from runtime.infra.local_ai_config import configured_lock
 from runtime.errors import SourceError
-from runtime.material_discard import request_material_discard
+from runtime.materials.material_discard import request_material_discard
 from runtime.storage.tables import TopicScope, MaterialResearch, Material
 from runtime.storage.database import database_session
 

@@ -458,7 +458,7 @@ def completed_concepts(session, study):
             AssessmentSet.status == "completed",
         )
     )
-    # 學生確認「移到新版」時依概念對應承接的完成（runtime.version_moves）；不產生作答事件。
+    # 學生確認「移到新版」時依概念對應承接的完成（runtime.materials.version_moves）；不產生作答事件。
     moved = session.scalar(
         select(StudySessionMove.completed_concept_ids).where(
             StudySessionMove.target_study_session_id == study.study_session_id

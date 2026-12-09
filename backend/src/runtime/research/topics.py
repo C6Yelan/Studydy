@@ -7,15 +7,15 @@ from sqlalchemy import or_, select
 from content_identity import canonical_sha256
 from . import research, research_workflow
 from . import research_documents
-from .source_normalization import create_draft
-from .errors import SourceError
-from .storage.materials import require_material
-from .storage.artifacts import _key_digest
-from .storage.tables import TopicScope, MaterialResearch, Learner, Material
-from .storage.database import database_session
-from .infra.provider_http import provider
-from .infra import model_calls
-from .infra.generation_jobs import cancellable_job, lease_is_current
+from ..sources.source_normalization import create_draft
+from ..errors import SourceError
+from ..storage.materials import require_material
+from ..storage.artifacts import _key_digest
+from ..storage.tables import TopicScope, MaterialResearch, Learner, Material
+from ..storage.database import database_session
+from ..infra.provider_http import provider
+from ..infra import model_calls
+from ..infra.generation_jobs import cancellable_job, lease_is_current
 
 
 SCOPE_SCHEMA = {
@@ -130,7 +130,7 @@ def create(owner, request, key, *, material_id=None, learning_goal=None, dsn=Non
         if material:
             if not material.head_revision:
                 raise SourceError("SOURCE_NOT_READY")
-            from .retrieval import _scope
+            from ..materials.retrieval import _scope
 
             _scope(db, owner, material_id, material.head_revision)
         db.scalar(select(Learner).where(Learner.learner_id == owner).with_for_update())
@@ -370,7 +370,7 @@ def step(*, dsn=None):
             ) as job:
                 context = {}
                 if material_id:
-                    from .retrieval import search
+                    from ..materials.retrieval import search
 
                     with database_session(dsn) as db:
                         material = require_material(db, owner, material_id, read=True)
@@ -401,7 +401,7 @@ def step(*, dsn=None):
                     },
                 )
             result = proposal(generated, 180 if material_id else 40)
-            from .infra.semantic_service import text_model_label
+            from ..infra.semantic_service import text_model_label
 
             producer = f"{text_model_label()};scope/v6"
             error = None

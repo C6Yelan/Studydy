@@ -1,5 +1,5 @@
 import pytest
-from runtime import research_sources as sources
+from runtime.research import research_sources as sources
 from runtime.errors import SourceError
 
 @pytest.mark.parametrize('url',['http://example.org/x','https://127.0.0.1/x','https://[::1]/x','https://user:password@example.org/x','https://example.org:8443/x','file:///tmp/a'])
@@ -60,7 +60,7 @@ def test_pagination_continues_each_provider_and_failure_keeps_other_results(monk
 
 @pytest.mark.parametrize('query',['Python generators','JavaScript DOM events','LLM tokenization'])
 def test_wikipedia_channel_only_uses_wikipedia_search(monkeypatch,query):
-    from runtime import research_web
+    from runtime.research import research_web
     called=[]
     monkeypatch.setenv('STUDYDY_SEARXNG_URL','http://search.test')
     monkeypatch.setattr(research_web,'search_wikipedia',lambda queries,page:(called.append((queries,page)) or [],None,[]))
@@ -250,5 +250,5 @@ def test_openalex_language_survives_merging_a_previously_discovered_paper(monkey
     merged = sources.merge_candidates([paper()], incoming)
     assert len(merged) == 1 and merged[0]['id'] == 'one'
     assert merged[0]['language'] == 'ru'
-    from runtime.research_workflow import _language_allowed
+    from runtime.research.research_workflow import _language_allowed
     assert not _language_allowed(merged[0])

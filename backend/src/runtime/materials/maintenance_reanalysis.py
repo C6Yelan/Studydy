@@ -4,9 +4,9 @@ from functools import partial
 from uuid import UUID
 from sqlalchemy import select, text, func
 
-from .infra.semantic_service import SemanticServiceError, request_semantics
-from .storage.database import database_session
-from .storage.tables import KnowledgeStructure, MaterialProcessingRun, Material, MaterialNotes, KnowledgeChapters
+from ..infra.semantic_service import SemanticServiceError, request_semantics
+from ..storage.database import database_session
+from ..storage.tables import KnowledgeStructure, MaterialProcessingRun, Material, MaterialNotes, KnowledgeChapters
 
 # CONTRACT-demo-fixes.md 線3.1明定唯一教材；不是任意教材的公開重分析入口。
 MATERIAL_ID = UUID("4003f055-12f1-462e-83a1-015daffdfdce")
@@ -48,8 +48,8 @@ def semantic_call_for_revision(owner, material_id, revision, *, dsn=None):
 
 
 def enqueue(config, *, dsn=None):
-    from .source_revisions import create_revision
-    from .storage.artifacts import _key_digest
+    from ..sources.source_revisions import create_revision
+    from ..storage.artifacts import _key_digest
 
     with database_session(dsn) as session:
         material = session.get(Material, MATERIAL_ID)
@@ -68,7 +68,7 @@ def enqueue(config, *, dsn=None):
 
 def resume_once(config, *, dsn=None):
     """只恢復這次獲授權的失敗工作一次；原額度、來源與封存身分全部沿用。"""
-    from .storage.artifacts import _key_digest
+    from ..storage.artifacts import _key_digest
 
     with database_session(dsn) as session:
         # 與來源更新／發布相同，先鎖教材，再鎖工作。
@@ -113,7 +113,7 @@ def resume_once(config, *, dsn=None):
 
 
 def status(*, dsn=None):
-    from .storage.artifacts import _key_digest
+    from ..storage.artifacts import _key_digest
 
     with database_session(dsn) as session:
         run = session.scalar(select(MaterialProcessingRun).where(
@@ -144,10 +144,10 @@ def main():
     action.add_argument("--resume-once", action="store_true", help="只恢復指定失敗工作一次；沿用原300次額度")
     args = parser.parse_args()
     # docker compose exec 是新程序，不繼承 API 啟動程序組出的 DSN。
-    from .storage.database import configure_database
+    from ..storage.database import configure_database
     configure_database(os.environ)
     if args.enqueue or args.resume_once:
-        from .infra.local_ai_config import read_local_ai_config_from_environment
+        from ..infra.local_ai_config import read_local_ai_config_from_environment
         operation = resume_once if args.resume_once else enqueue
         operation(read_local_ai_config_from_environment(os.environ))
     print(json.dumps(status(), ensure_ascii=False))

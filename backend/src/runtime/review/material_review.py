@@ -24,8 +24,8 @@ from knowledge_map.claim_literals import language_correction_template, restore_l
 from knowledge_map.structure import build_knowledge_structure_view, _revision
 from knowledge_map.structure_rules import RELATION_TYPES, mark_source_review_required
 from content_identity import canonical_sha256
-from .infra import model_calls
-from .infra.semantic_service import SemanticServiceError, request_semantics, semantic_client
+from ..infra import model_calls
+from ..infra.semantic_service import SemanticServiceError, request_semantics, semantic_client
 
 
 def review_inputs(document, *, preserved_concept_ids=frozenset()):

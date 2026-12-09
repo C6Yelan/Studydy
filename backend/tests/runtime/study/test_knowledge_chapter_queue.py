@@ -8,7 +8,7 @@ from sqlalchemy import func, select, text
 
 from assessment_fixtures import concept_fixture
 from product_fixtures import ORIGIN, _app, closed_loop, seed_run
-from runtime import knowledge_chapters as kc
+from runtime.materials import knowledge_chapters as kc
 from runtime.storage.database import database_session
 from runtime.storage.tables import KnowledgeChapters, KnowledgeStructure
 

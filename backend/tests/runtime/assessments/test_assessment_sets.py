@@ -19,7 +19,7 @@ from learning_adaptation import assessment_state
 from learning_adaptation import assessment_sets as sets
 from product_fixtures import read_answer_events
 from runtime.accounts.learner_session import TrustedLearner
-from runtime.material_discard import request_material_discard
+from runtime.materials.material_discard import request_material_discard
 from runtime.storage.tables import Assessment, AssessmentSet, AssessmentSetItem, Material, StudySession
 from runtime.storage.database import database_session
 

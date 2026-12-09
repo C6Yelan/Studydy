@@ -5,7 +5,7 @@ from uuid import UUID, uuid4
 
 import pytest
 
-import runtime.material_processing as processing
+import runtime.materials.material_processing as processing
 from product_fixtures import seed_run, closed_loop
 
 

@@ -15,8 +15,8 @@ from product_fixtures import closed_loop, seed_run, _structure, publish_fixture_
 from runtime import card_sets
 from runtime.storage.materials import MaterialLibraryError
 from runtime.accounts.learner_session import register_account
-from runtime.material_discard import request_material_discard
-from runtime.material_processing import claim_next_material_processing_run, _record_progress
+from runtime.materials.material_discard import request_material_discard
+from runtime.materials.material_processing import claim_next_material_processing_run, _record_progress
 from runtime.storage.knowledge_structures import _prune_unreferenced_structures, read_knowledge_structure, KnowledgeStructureStoreError
 from runtime.storage.tables import CardSet, Material
 from runtime.storage.database import database_session

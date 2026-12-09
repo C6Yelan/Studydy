@@ -6,9 +6,9 @@ from hashlib import sha256
 
 from sqlalchemy import delete, select
 
-from .errors import SourceError
-from .storage.tables import ResearchDocument
-from .storage.database import database_session
+from ..errors import SourceError
+from ..storage.tables import ResearchDocument
+from ..storage.database import database_session
 
 
 def snapshot(data, metadata):

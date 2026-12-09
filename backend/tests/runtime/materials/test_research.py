@@ -6,10 +6,11 @@ import pytest
 from sqlalchemy import select
 from product_fixtures import closed_loop
 from sources.test_source_revisions import revisions,pdf
-from runtime import research,voice
+from runtime.research import research
+from runtime import voice
 from research_fixtures import review_provider,search_to_selection,continue_provider
 from runtime.storage.materials import MaterialLibraryError
-from runtime.source_normalization import normalize_next
+from runtime.sources.source_normalization import normalize_next
 from runtime.errors import SourceError
 from runtime.storage.tables import MaterialResearch, MaterialSource, Material
 from runtime.storage.database import database_session
@@ -31,7 +32,7 @@ def saved_candidates(dsn,identity):
 def mock_search(monkeypatch):
     monkeypatch.setattr(research,'provider',review_provider)
     monkeypatch.setattr(research.research_sources,'search',lambda *a,**kwargs:([candidate()],None,[]))
-    from runtime import research_reading
+    from runtime.research import research_reading
     def unavailable(*a,**kw):raise SourceError('RESEARCH_DOWNLOAD_FAILED')
     monkeypatch.setattr(research_reading,'read_public_document',unavailable)
     payload=pdf('A queue removes the first inserted item first.')
@@ -56,7 +57,7 @@ def test_research_full_append_preserves_voice_and_idempotence(revisions,monkeypa
     owner=learner.learner_id
     conversation=voice.create(owner,material,'voice',dsn=dsn)
     identity=ready(owner,material,dsn,monkeypatch)
-    from runtime.source_normalization import read_sources
+    from runtime.sources.source_normalization import read_sources
     sources = read_sources(owner, material, dsn=dsn)["sources"]
     with database_session(dsn) as db:
         row = db.get(MaterialResearch, identity)
@@ -168,8 +169,8 @@ def test_waiting_normalization_does_not_starve_new_search(closed_loop,monkeypatc
 
 
 def test_analysis_retry_updates_research_entry_atomically(revisions,monkeypatch):
-    from runtime import material_processing as processing
-    from runtime.source_revisions import retry_revision
+    from runtime.materials import material_processing as processing
+    from runtime.sources.source_revisions import retry_revision
     from runtime.infra.material_runtime import MaterialAnalysisError
     learner,material,settings,dsn,_,_,execute,_,_,_=revisions;owner=learner.learner_id
     identity=ready(owner,material,dsn,monkeypatch)
@@ -220,7 +221,7 @@ def test_deleted_research_cannot_publish_late_results_or_replay_creation(closed_
 def test_deleted_research_keeps_source_files_and_research_origin(revisions,monkeypatch):
     learner,material,_,dsn,*_=revisions;owner=learner.learner_id
     identity=ready(owner,material,dsn,monkeypatch)
-    from runtime.source_normalization import read_sources
+    from runtime.sources.source_normalization import read_sources
     before=read_sources(owner,material,dsn=dsn)["sources"]
     assert any(source['origin']=='research' for source in before)
     research.delete(owner,identity,dsn=dsn)
@@ -251,7 +252,7 @@ def test_cross_provider_next_page_deduplicates_without_replacing_candidate_or_ex
 
 
 def test_wikipedia_source_uses_existing_normalization_and_records_acquisition(revisions,monkeypatch):
-    from runtime import research_web
+    from runtime.research import research_web
     from test_research_web import BODY
     learner,material,settings,dsn,*_=revisions
     owner=learner.learner_id

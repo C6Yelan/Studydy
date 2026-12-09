@@ -10,7 +10,7 @@ from qa_fixtures import grounded_answer, qa_model
 from runtime.errors import SourceError
 from runtime.storage.tables import VoiceConversation, VoiceTurn
 from runtime.storage.database import database_session
-from runtime.material_discard import request_material_discard
+from runtime.materials.material_discard import request_material_discard
 import runtime.api.app as api
 
 

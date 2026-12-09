@@ -1,7 +1,7 @@
 """以固定輸入與前後結構建立執行摘要，發布後不依賴舊結構繼續存在。"""
 from sqlalchemy import select
-from .source_display import display_metadata
-from .storage.tables import MaterialSourceSet, MaterialProcessingRun, KnowledgeStructure
+from ..sources.source_display import display_metadata
+from ..storage.tables import MaterialSourceSet, MaterialProcessingRun, KnowledgeStructure
 
 
 def run_summary(session, run, document=None):

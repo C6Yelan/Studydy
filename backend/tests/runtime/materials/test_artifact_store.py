@@ -56,7 +56,7 @@ def _publish_source(learner_id: UUID, content: bytes, dsn: str):
 def test_reconciliation_skips_active_writer_then_obeys_commit(
     artifact_database_dsn, artifact_root, commit,
 ):
-    from runtime.source_normalization import create_draft
+    from runtime.sources.source_normalization import create_draft
     from runtime.storage.artifacts import write_blob, reconcile_new_artifacts
     from runtime.storage.database import database_session
     dsn = artifact_database_dsn
@@ -84,7 +84,7 @@ def test_reconciliation_skips_active_writer_then_obeys_commit(
 
 
 def test_reconciliation_skips_active_discard_then_restores_rollback(artifact_database_dsn, artifact_root):
-    from runtime.source_normalization import create_draft
+    from runtime.sources.source_normalization import create_draft
     from runtime.storage.artifacts import write_blob
     from runtime.storage.database import database_session
     dsn = artifact_database_dsn
@@ -112,7 +112,7 @@ def test_reconciliation_skips_active_discard_then_restores_rollback(artifact_dat
 
 def test_database_lock_timeout_rolls_back_and_next_transaction_can_write(artifact_database_dsn):
     from sqlalchemy.exc import OperationalError
-    from runtime.source_normalization import create_draft
+    from runtime.sources.source_normalization import create_draft
     from runtime.storage.tables import Material
     from runtime.storage.database import database_session
     dsn = artifact_database_dsn
@@ -201,7 +201,7 @@ def test_root_must_be_absolute_private_directory(
 
 
 def test_concurrent_source_upload_replays_one_receipt(artifact_database_dsn, artifact_root, monkeypatch):
-    from runtime import source_normalization as sources
+    from runtime.sources import source_normalization as sources
     owner=_learner(artifact_database_dsn)
     material=sources.create_draft(owner,'Synthetic.pdf','draft',dsn=artifact_database_dsn)
     monkeypatch.setattr(sources,'conversion_policy',lambda:{'schema':'normalization-policy/v1','renderer':'fixture'})
@@ -221,7 +221,7 @@ def test_concurrent_source_upload_replays_one_receipt(artifact_database_dsn, art
 
 
 def test_failed_normalization_retains_private_source_and_no_public_pdf(artifact_database_dsn,artifact_root,monkeypatch):
-    from runtime import source_normalization as sources
+    from runtime.sources import source_normalization as sources
     from document_normalization.converter import NormalizationError
     owner=_learner(artifact_database_dsn)
     material=sources.create_draft(owner,'Invalid.pdf','draft',dsn=artifact_database_dsn)

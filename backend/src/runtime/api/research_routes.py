@@ -12,7 +12,7 @@ from typing import Literal
 from uuid import UUID
 from fastapi import Request
 from pydantic import BaseModel, ConfigDict
-from .. import research
+from ..research import research
 
 
 class Action(BaseModel):

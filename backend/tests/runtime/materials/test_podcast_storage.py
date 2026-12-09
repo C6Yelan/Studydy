@@ -16,8 +16,8 @@ import runtime.api.app as api
 from product_fixtures import closed_loop  # noqa: F401
 from materials.test_podcasts import create, complete, script
 from materials.test_podcast_videos import bundle
+from runtime.sources import media_sources
 from runtime import (
-    media_sources,
     podcast_audio_flac,
     podcast_progress,
     podcast_scenes as scenes,

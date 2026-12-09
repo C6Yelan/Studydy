@@ -8,7 +8,7 @@ import psycopg
 import pytest
 from fastapi.testclient import TestClient
 
-from runtime.material_processing import MaterialProcessingError, read_material_processing_run
+from runtime.materials.material_processing import MaterialProcessingError, read_material_processing_run
 from product_fixtures import closed_loop
 
 

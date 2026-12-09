@@ -7,7 +7,7 @@ import psycopg
 import pytest
 from fastapi.testclient import TestClient
 
-import runtime.material_discard as discard
+import runtime.materials.material_discard as discard
 from runtime.storage.artifacts import _root
 from runtime.storage.database import database_session
 from product_fixtures import HEADERS, ORIGIN, _app, library_materials, product_snapshot, closed_loop

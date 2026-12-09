@@ -5,9 +5,9 @@ from uuid import UUID
 from sqlalchemy import delete, func, or_, select, update
 
 from .material_processing import _request_cancellation_locked
-from .storage.analysis_archive import remove_material_analysis
-from .storage.artifacts import quarantine_artifact, reconcile_discarded_artifacts
-from .storage.tables import (
+from ..storage.analysis_archive import remove_material_analysis
+from ..storage.artifacts import quarantine_artifact, reconcile_discarded_artifacts
+from ..storage.tables import (
     AnswerEvent,
     Artifact,
     Assessment,
@@ -27,7 +27,7 @@ from .storage.tables import (
     SourceNormalization,
     StudySession,
 )
-from .storage.database import database_session
+from ..storage.database import database_session
 
 
 class MaterialDiscardError(RuntimeError):
@@ -63,7 +63,7 @@ def request_material_discard(
                 raise MaterialDiscardError("RESOURCE_NOT_FOUND")
             runs = _locked_runs(session, material)
             if material.discard_requested_at is None:
-                from .learning_retention import preserve_learning
+                from ..learning_retention import preserve_learning
                 preserve_learning(session, learner_id, "material", material_id)
                 material.discard_requested_at = session.scalar(
                     select(func.clock_timestamp())

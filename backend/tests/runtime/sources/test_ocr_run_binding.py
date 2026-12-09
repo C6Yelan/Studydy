@@ -10,7 +10,7 @@ from fastapi.testclient import TestClient
 from product_fixtures import (
     ORIGIN, _app, closed_loop, publish_fixture_structure, seed_pdf, seed_run,
 )
-from runtime import material_processing as processing
+from runtime.materials import material_processing as processing
 from runtime.storage.database import database_session
 from runtime.storage.tables import MaterialProcessingRun
 from test_ocr_recovery import Archive, fixture_data

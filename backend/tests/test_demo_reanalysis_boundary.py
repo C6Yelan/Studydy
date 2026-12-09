@@ -26,7 +26,7 @@ def test_exhausted_budget_never_reaches_provider(monkeypatch):
 def test_cli_bootstraps_container_database_before_status(monkeypatch, capsys):
     from psycopg.conninfo import conninfo_to_dict
     import os
-    import runtime.maintenance_reanalysis as maintenance
+    import runtime.materials.maintenance_reanalysis as maintenance
     monkeypatch.setenv("POSTGRES_DB", "studydy_test")
     monkeypatch.setenv("POSTGRES_USER", "synthetic_user")
     monkeypatch.setenv("POSTGRES_PASSWORD", "synthetic_test_only")
@@ -46,7 +46,7 @@ def test_cli_bootstraps_container_database_before_status(monkeypatch, capsys):
 
 
 def test_cli_resume_flag_does_not_enqueue(monkeypatch, capsys):
-    import runtime.maintenance_reanalysis as maintenance
+    import runtime.materials.maintenance_reanalysis as maintenance
     monkeypatch.setattr('sys.argv', ['reanalyze-demo-material', '--resume-once'])
     monkeypatch.setattr('runtime.storage.database.configure_database', lambda _: None)
     config = {'runtime_lock': {}}

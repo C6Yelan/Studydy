@@ -8,7 +8,8 @@ from sqlalchemy import select
 from product_fixtures import closed_loop, ORIGIN, HEADERS, _app
 from assessment_fixtures import create_other
 from study.test_version_moves import learned, new_revision, activity, snapshot, finish_cards
-from runtime import version_moves, card_reviews
+from runtime.materials import version_moves
+from runtime import card_reviews
 from runtime.accounts.learner_session import TrustedLearner
 from runtime.storage.database import database_session
 from runtime.storage.tables import CardSet, CardSetMove, Material, MaterialVersionMove, MaterialVersionState

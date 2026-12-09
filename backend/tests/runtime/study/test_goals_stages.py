@@ -16,7 +16,7 @@ from learning_adaptation.learner_progress import derive_learner_progress
 from runtime.storage.database import database_session
 from runtime.storage.tables import AnswerEvent, LearningGoal, StudySession
 from runtime.accounts.learner_session import register_account
-from runtime.version_moves import execute_version_move, preview_version_move
+from runtime.materials.version_moves import execute_version_move, preview_version_move
 
 
 def test_goal_counts_exact_inherited_points_without_creating_a_study(closed_loop, monkeypatch):

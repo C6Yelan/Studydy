@@ -7,7 +7,7 @@ from pathlib import Path
 import pytest
 
 from knowledge_map.structure import validate_knowledge_structure
-from runtime.source_revisions import SourceError, create_revision, retry_revision
+from runtime.sources.source_revisions import SourceError, create_revision, retry_revision
 from runtime.storage.knowledge_structures import read_knowledge_structure
 from product_fixtures import closed_loop
 from backend.tests.runtime.sources.test_source_revisions import revisions
@@ -22,7 +22,7 @@ def test_consolidation_review_only_preserves_source_locations_and_old_revision(r
     prior = execute()
     old = read_knowledge_structure(owner.learner_id, material, run_id=prior.run_id, dsn=dsn).document
     assert len(old['concepts']) == 2
-    monkeypatch.setattr('runtime.material_review.request_semantics', lambda _client, **kw: keep_response(kw['request']))
+    monkeypatch.setattr('runtime.review.material_review.request_semantics', lambda _client, **kw: keep_response(kw['request']))
     operations = []
     def model(_client, **kw):
         request = kw['request']
@@ -33,9 +33,9 @@ def test_consolidation_review_only_preserves_source_locations_and_old_revision(r
             return {'concepts': [{'concepts': [0, 1], 'title_from': 0,
                 'claims': [{'claims': [0, 1], 'text': request['claims'][0]['text']}], 'reason': '相同定義只呈現一次。'}]}
         return approved(request)
-    monkeypatch.setattr('runtime.material_consolidation.request_semantics', model)
-    monkeypatch.setattr('runtime.material_processing.analyze_material', lambda *a, **kw: pytest.fail('analysis rerun'))
-    monkeypatch.setattr('runtime.material_processing.runtime_preflight', lambda *a, **kw: pytest.fail('OCR/POD preflight'))
+    monkeypatch.setattr('runtime.review.material_consolidation.request_semantics', model)
+    monkeypatch.setattr('runtime.materials.material_processing.analyze_material', lambda *a, **kw: pytest.fail('analysis rerun'))
+    monkeypatch.setattr('runtime.materials.material_processing.runtime_preflight', lambda *a, **kw: pytest.fail('OCR/POD preflight'))
     before_requests = len(requests)
     new = create_revision(owner.learner_id, material, [], 'consolidate', settings, base_revision=old['revision'], dsn=dsn)
     completed = execute()
@@ -56,7 +56,7 @@ def test_failed_consolidation_reuses_rejected_draft_only_as_repair_input(revisio
     from runtime.infra.semantic_service import SemanticServiceError
     from test_material_consolidation import approved, keep
     owner, material, settings, dsn, add, start, execute, first, original, requests = revisions
-    monkeypatch.setattr('runtime.material_review.request_semantics', lambda _client, **kw: keep_response(kw['request']))
+    monkeypatch.setattr('runtime.review.material_review.request_semantics', lambda _client, **kw: keep_response(kw['request']))
     def fail(_client, **kw):
         request = kw['request']
         assert request['operation'] == 'consolidation_rewrite'
@@ -65,7 +65,7 @@ def test_failed_consolidation_reuses_rejected_draft_only_as_repair_input(revisio
         result = keep(request)
         result['concepts'][0]['claims'][0]['claims'] = [99]
         return result
-    monkeypatch.setattr('runtime.material_consolidation.request_semantics', fail)
+    monkeypatch.setattr('runtime.review.material_consolidation.request_semantics', fail)
     start([], 'failed-consolidation', original['revision'])
     # 暫時性失敗先自動接續一次，第二次失敗才停下。
     assert execute().status == 'pending'
@@ -80,8 +80,8 @@ def test_failed_consolidation_reuses_rejected_draft_only_as_repair_input(revisio
             assert request['correction']['details']['concepts'] == [0]
             return keep(request)
         return approved(request)
-    monkeypatch.setattr('runtime.material_consolidation.request_semantics', repaired)
-    monkeypatch.setattr('runtime.material_review.request_semantics', lambda *a, **kw: pytest.fail('regular review replayed'))
+    monkeypatch.setattr('runtime.review.material_consolidation.request_semantics', repaired)
+    monkeypatch.setattr('runtime.review.material_review.request_semantics', lambda *a, **kw: pytest.fail('regular review replayed'))
     retry_revision(owner.learner_id, failed.run_id, 'repair-consolidation', settings, dsn=dsn)
     completed = execute()
     assert completed.status == 'succeeded', completed.error_code
@@ -118,7 +118,7 @@ def test_incremental_review_only_sends_changed_concepts_and_keeps_old_sources(re
     def model(client, **kw):
         calls.append(kw['request'])
         return keep_response(kw['request'])
-    monkeypatch.setattr('runtime.material_review.request_semantics', model)
+    monkeypatch.setattr('runtime.review.material_review.request_semantics', model)
     addition = add('new.pdf', 'A queue removes the earliest inserted value first.')
     start([addition], 'incremental-review', original['revision'])
     completed = execute()
@@ -140,9 +140,9 @@ def test_review_publishes_new_revision_without_ocr_or_analysis_and_preserves_old
         assert kw['task'] == 'material_review'
         calls.append(kw['request'])
         return keep_response(kw['request'])
-    monkeypatch.setattr('runtime.material_review.request_semantics', model)
-    monkeypatch.setattr('runtime.material_processing.runtime_preflight', lambda *_: pytest.fail('OCR/POD preflight'))
-    monkeypatch.setattr('runtime.material_processing.analyze_material', lambda *a, **kw: pytest.fail('analysis rerun'))
+    monkeypatch.setattr('runtime.review.material_review.request_semantics', model)
+    monkeypatch.setattr('runtime.materials.material_processing.runtime_preflight', lambda *_: pytest.fail('OCR/POD preflight'))
+    monkeypatch.setattr('runtime.materials.material_processing.analyze_material', lambda *a, **kw: pytest.fail('analysis rerun'))
     new = create_revision(owner.learner_id, material, [], 'review', settings, base_revision=original['revision'], dsn=dsn)
     completed = execute()
     assert completed.status == 'succeeded', completed.error_code
@@ -166,7 +166,7 @@ def test_new_analysis_runs_review_and_failed_review_keeps_head(revisions, monkey
     def model(client, **kw):
         calls.append(kw['request'])
         return keep_response(kw['request']) if len(calls) == 1 else {'bad': True}
-    monkeypatch.setattr('runtime.material_review.request_semantics', model)
+    monkeypatch.setattr('runtime.review.material_review.request_semantics', model)
     second = add('B.pdf', 'A queue removes the first inserted element first.')
     third = add('C.pdf', 'An array stores values at indexed positions.')
     start([second, third], 'append-review', original['revision'])
@@ -182,7 +182,7 @@ def test_new_analysis_runs_review_and_failed_review_keeps_head(revisions, monkey
         calls.append(request)
         return keep_response(request)
 
-    monkeypatch.setattr('runtime.material_review.request_semantics', corrected)
+    monkeypatch.setattr('runtime.review.material_review.request_semantics', corrected)
     if raise_budget:
         settings['runtime_lock']['material_semantics']['max_tokens'] = 32768
         settings['runtime_lock']['material_review']['max_tokens'] = 32768
@@ -195,7 +195,7 @@ def test_new_analysis_runs_review_and_failed_review_keeps_head(revisions, monkey
 
 
 def test_explicit_review_after_cancellation_reuses_saved_responses(revisions, monkeypatch):
-    from runtime.material_processing import request_material_processing_cancellation
+    from runtime.materials.material_processing import request_material_processing_cancellation
     from runtime.storage.analysis_archive import AnalysisArchive
     owner, material, settings, dsn, add, start, execute, first, original, requests = revisions
     run = create_revision(owner.learner_id, material, [], 'cancel-review', settings, base_revision=original['revision'], dsn=dsn)
@@ -206,9 +206,9 @@ def test_explicit_review_after_cancellation_reuses_saved_responses(revisions, mo
             # 已落盤才取消；取消後才回來的模型結果不得寫入或被重用。
             request_material_processing_cancellation(owner.learner_id, run.run_id, update_only=True, dsn=dsn)
     monkeypatch.setattr(AnalysisArchive, 'save_review', save_then_cancel)
-    monkeypatch.setattr('runtime.material_review.request_semantics', lambda client, **kw: keep_response(kw['request']))
+    monkeypatch.setattr('runtime.review.material_review.request_semantics', lambda client, **kw: keep_response(kw['request']))
     assert execute().status == 'cancelled'
-    monkeypatch.setattr('runtime.material_review.request_semantics', lambda *a, **kw: pytest.fail('model replay'))
+    monkeypatch.setattr('runtime.review.material_review.request_semantics', lambda *a, **kw: pytest.fail('model replay'))
     create_revision(owner.learner_id, material, [], 'resume-reviewed', settings, base_revision=original['revision'], dsn=dsn)
     completed = execute()
     assert completed.status == 'succeeded', completed.error_code
@@ -236,8 +236,8 @@ def test_contract_failure_retry_repairs_saved_response_without_analysis(revision
                     'concept_source': concept['evidence'][0], 'evidence': [], 'reason': '合成不合法別名'}]
         return response
 
-    monkeypatch.setattr('runtime.material_review.request_semantics', model)
-    monkeypatch.setattr('runtime.material_processing.analyze_material', lambda *a, **kw: pytest.fail('analysis replay'))
+    monkeypatch.setattr('runtime.review.material_review.request_semantics', model)
+    monkeypatch.setattr('runtime.materials.material_processing.analyze_material', lambda *a, **kw: pytest.fail('analysis replay'))
     create_revision(owner.learner_id, material, [], 'coverage-review', settings,
                     base_revision=original['revision'], dsn=dsn)
     failed = execute()
@@ -270,7 +270,7 @@ def test_retry_corrects_latest_repair_instead_of_repeating_original_error(revisi
             assert request['review_correction']['error'] == 'REVIEW_ALIAS_EDIT_INVALID'
             assert request['review_correction']['missing_concepts'] == []
         return response
-    monkeypatch.setattr('runtime.material_review.request_semantics', model)
+    monkeypatch.setattr('runtime.review.material_review.request_semantics', model)
     create_revision(owner.learner_id, material, [], 'latest-repair-review', settings,
                     base_revision=original['revision'], dsn=dsn)
     failed = execute()
@@ -284,7 +284,7 @@ def test_retry_corrects_latest_repair_instead_of_repeating_original_error(revisi
 
 @pytest.mark.parametrize('single_fits', [True, False])
 def test_review_capacity_splits_concepts_without_truncating_sources(revisions, monkeypatch, single_fits):
-    from runtime import material_review as review
+    from runtime.review import material_review as review
     from runtime.infra.semantic_service import SemanticServiceError
     from runtime.storage.analysis_archive import _material_directory
     owner, material, settings, dsn, add, start, execute, first, original, requests = revisions
@@ -296,7 +296,7 @@ def test_review_capacity_splits_concepts_without_truncating_sources(revisions, m
         return view, [review._pack_review(view, view['concepts'], evidence, 'Synthetic full context')]
     monkeypatch.setattr(review, 'review_inputs', inputs)
     all_requests, model_calls, observed = [], [], []
-    from runtime import material_processing as processing
+    from runtime.materials import material_processing as processing
     original_progress = processing._record_progress
     def progress(run_id, stage, done, total, **kwargs):
         original_progress(run_id, stage, done, total, **kwargs)
@@ -345,7 +345,7 @@ def test_review_capacity_splits_concepts_without_truncating_sources(revisions, m
 def test_parallel_database_archive_keeps_successes_across_failed_batch(revisions, monkeypatch):
     from threading import Barrier, Lock
     from collections import Counter
-    from runtime import material_review as review
+    from runtime.review import material_review as review
     from runtime.storage.analysis_archive import _material_directory
     from product_fixtures import seed_study_session
     owner, material, settings, dsn, add, start, execute, first, original, requests = revisions

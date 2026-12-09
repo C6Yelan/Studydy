@@ -6,7 +6,7 @@ import json
 
 import pytest
 
-import runtime.material_processing as processing
+import runtime.materials.material_processing as processing
 from runtime.infra.material_runtime import lock_matches_binding, runtime_binding, same_material_runtime
 from runtime.storage.analysis_archive import _material_directory
 from runtime.storage.tables import MaterialProcessingRun

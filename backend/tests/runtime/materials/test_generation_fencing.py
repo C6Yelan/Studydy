@@ -11,7 +11,8 @@ from product_fixtures import closed_loop
 from research_fixtures import create_confirmed_research
 from materials.test_podcast_scenes import ready, alignment
 from materials.test_topics import PLAN
-from runtime import research, topics, podcast_scenes as scenes
+from runtime.research import research, topics
+from runtime import podcast_scenes as scenes
 from runtime.storage.database import database_session
 from runtime.storage.tables import MaterialResearch, TopicScope, PodcastScenes
 from runtime.errors import SourceError
@@ -104,7 +105,7 @@ def test_scene_saves_fence_every_checkpoint_and_completion(closed_loop, conditio
 @pytest.mark.parametrize("condition", ["current", "expired", "replaced"])
 def test_research_upload_fences_artifact_creation(closed_loop, condition):
     from sources.test_source_revisions import pdf
-    from runtime.source_normalization import upload_source
+    from runtime.sources.source_normalization import upload_source
     from runtime.storage.tables import Artifact
 
     learner, source, _, _, dsn, _ = closed_loop

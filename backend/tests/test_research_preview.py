@@ -1,4 +1,4 @@
-from runtime import research_preview as preview
+from runtime.research import research_preview as preview
 
 
 def test_crossref_abstract_is_used_before_fetching_full_document(monkeypatch):

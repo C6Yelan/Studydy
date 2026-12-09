@@ -9,13 +9,13 @@ from sqlalchemy import select
 
 from product_fixtures import closed_loop, seed_study_session
 from runtime.infra.material_runtime import runtime_binding
-from runtime.material_processing import (
+from runtime.materials.material_processing import (
     claim_next_material_processing_run, execute_claimed_material_processing_run,
     request_material_processing_cancellation,
 )
-from runtime.source_normalization import create_draft, normalize_next, read_sources, upload_source
+from runtime.sources.source_normalization import create_draft, normalize_next, read_sources, upload_source
 from runtime.errors import SourceError
-from runtime.source_revisions import create_revision
+from runtime.sources.source_revisions import create_revision
 from runtime.storage.knowledge_structures import read_knowledge_structure
 from runtime.storage.knowledge_reads import resolve_evidence_source
 from runtime.storage.tables import KnowledgeStructure, Material, MaterialSourceSet
@@ -34,16 +34,16 @@ def revisions(closed_loop, monkeypatch):
     learner, _, settings, _, dsn, _ = closed_loop
     settings['runtime_lock']['material_semantics']['max_concurrency'] = 1
     from pdf_evidence import material_pipeline
-    import runtime.material_processing as processing
+    import runtime.materials.material_processing as processing
     monkeypatch.setattr(processing, "runtime_preflight", lambda config: runtime_binding(config))
     monkeypatch.setattr(material_pipeline, "material_request_fits", lambda *_, **kwargs: True)
     actual = material_pipeline.analyze_material
     from backend.tests.runtime.sources.test_material_review_flow import keep_response
     from test_material_consolidation import keep_consolidation_response
 
-    monkeypatch.setattr('runtime.material_review.request_semantics',
+    monkeypatch.setattr('runtime.review.material_review.request_semantics',
                         lambda _client, **kw: keep_response(kw['request']))
-    monkeypatch.setattr('runtime.material_consolidation.request_semantics',
+    monkeypatch.setattr('runtime.review.material_consolidation.request_semantics',
                         lambda _client, **kw: keep_consolidation_response(kw['request']))
     requests = []
 
@@ -196,7 +196,7 @@ def test_run_only_cancel_retains_head_and_unreferenced_old_map_is_pruned_on_succ
 
 def test_research_base_revision_is_retained_after_append(revisions):
     from research_fixtures import create_confirmed_research
-    from runtime import research
+    from runtime.research import research
     from runtime.storage.knowledge_structures import _prune_unreferenced_structures
     learner,material,settings,dsn,add,start,execute,_,old,_=revisions
     work=create_confirmed_research(learner.learner_id,material,'補充佇列','keep-base',dsn=dsn)
@@ -234,7 +234,7 @@ def test_late_upload_does_not_change_frozen_input_and_duplicate_bytes_are_reject
 
 def test_cancel_during_publishing_rejects_late_result(revisions,monkeypatch):
     learner,material,settings,dsn,add,start,execute,r1,old,_=revisions
-    import runtime.material_processing as processing
+    import runtime.materials.material_processing as processing
     actual=processing.publish_knowledge_structure
     second=add('B.pdf','Queue content.')
     run=start([second],'cancel-publication',old['revision'])
@@ -251,7 +251,7 @@ def test_retry_after_completed_analysis_reuses_saved_results_without_model_or_oc
     import json
     from runtime.storage.analysis_archive import _material_directory
     from pdf_evidence import material_pipeline
-    import runtime.material_processing as processing
+    import runtime.materials.material_processing as processing
     learner,material,settings,dsn,add,start,execute,_,old,requests=revisions
     second=add('B.pdf','A queue removes the first inserted element first.')
     run=start([second],'finish-failure',old['revision'])
@@ -308,7 +308,7 @@ def test_checkpoint_write_failure_stops_before_model_and_corrupt_checkpoint_neve
 
 def test_retry_without_usable_added_claims_reuses_evidence_but_retries_semantics(revisions,monkeypatch):
     from pdf_evidence import material_pipeline
-    import runtime.material_processing as processing
+    import runtime.materials.material_processing as processing
     learner,material,settings,dsn,add,start,execute,_,old,requests=revisions
     with pymupdf.open() as document:
         document.new_page().insert_text((72,72),'A queue removes the first inserted element first.')
@@ -374,8 +374,8 @@ def test_retry_continues_at_failed_block_then_cleans_checkpoints_and_keeps_call_
     from pdf_evidence import material_pipeline
     from runtime.infra.semantic_service import SemanticServiceError
     from runtime.storage.analysis_archive import _material_directory
-    from runtime.material_discard import request_material_discard
-    import runtime.material_processing as processing
+    from runtime.materials.material_discard import request_material_discard
+    import runtime.materials.material_processing as processing
     learner,material,settings,dsn,_,start,execute,_,old,_=revisions
     with pymupdf.open() as doc:
         page=doc.new_page()
@@ -420,7 +420,7 @@ def test_retry_continues_at_failed_block_then_cleans_checkpoints_and_keeps_call_
 
 def test_empty_update_never_replaces_head(revisions,monkeypatch):
     from pdf_evidence import material_pipeline
-    import runtime.material_processing as processing
+    import runtime.materials.material_processing as processing
     learner,material,settings,dsn,add,start,execute,r1,old,_=revisions
     # 失敗的追加不能清掉已發布來源集合的 head。
     second=add('B.pdf','A new source requiring review.')
@@ -441,7 +441,7 @@ def test_empty_update_never_replaces_head(revisions,monkeypatch):
 
 def test_quality_notices_promote_new_content_and_do_not_block_the_next_append(revisions,monkeypatch):
     from pdf_evidence import material_pipeline
-    import runtime.material_processing as processing
+    import runtime.materials.material_processing as processing
     learner,material,settings,dsn,add,start,execute,r1,old,_=revisions
     seed_study_session(learner,material,old['revision'],'saved-study',dsn=dsn)
     usual_analysis=processing.analyze_material
@@ -516,7 +516,7 @@ def test_worker_renews_lease_while_semantic_call_is_waiting(revisions,monkeypatc
     from datetime import datetime,UTC,timedelta
     from threading import Event,current_thread
     from runtime.storage.tables import MaterialProcessingRun
-    import runtime.material_processing as processing
+    import runtime.materials.material_processing as processing
     learner,material,settings,dsn,add,start,execute,_,old,_=revisions
     second=add('B.pdf','A queue removes the first inserted element first.')
     run=start([second],'long-analysis',old['revision'])
@@ -550,8 +550,8 @@ def test_worker_renews_lease_while_semantic_call_is_waiting(revisions,monkeypatc
 def test_failed_initial_source_can_be_removed_and_reuploaded_without_rewriting_history(revisions, monkeypatch):
     import psycopg
     from runtime.infra.material_runtime import MaterialAnalysisError
-    import runtime.material_processing as processing
-    from runtime.source_normalization import remove_staged_source, retry_normalization
+    import runtime.materials.material_processing as processing
+    from runtime.sources.source_normalization import remove_staged_source, retry_normalization
     from runtime.storage.database import connect_database
     from runtime.storage.materials import read_material_library
     from runtime.storage.artifacts import open_verified_artifact
@@ -606,7 +606,7 @@ def test_failed_initial_source_can_be_removed_and_reuploaded_without_rewriting_h
 
 
 def test_staged_source_removal_is_owned_and_keeps_published_sources(revisions):
-    from runtime.source_normalization import remove_staged_source
+    from runtime.sources.source_normalization import remove_staged_source
     from runtime.storage.artifacts import open_verified_artifact
     from runtime.storage.artifacts import ArtifactError
     learner,material,settings,dsn,add,start,execute,r1,old,_=revisions

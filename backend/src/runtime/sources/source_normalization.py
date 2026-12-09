@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from .errors import SourceError
+from ..errors import SourceError
 
 from datetime import UTC, datetime, timedelta
 from hashlib import sha256
@@ -23,13 +23,13 @@ from document_normalization.converter import (
     media_policy,
 )
 from content_identity import canonical_bytes, canonical_sha256
-from .storage.artifacts import (
+from ..storage.artifacts import (
     _key_digest,
     open_verified_artifact,
     reconcile_new_artifacts,
     write_blob,
 )
-from .storage.tables import (
+from ..storage.tables import (
     Artifact,
     Learner,
     Material,
@@ -38,9 +38,9 @@ from .storage.tables import (
     MaterialSourceSetItem,
     SourceNormalization,
 )
-from .infra.generation_jobs import lease_is_current
-from .storage.database import database_session
-from .storage.materials import require_source_material
+from ..infra.generation_jobs import lease_is_current
+from ..storage.database import database_session
+from ..storage.materials import require_source_material
 
 
 def _name(value, limit=200):
@@ -139,11 +139,11 @@ def upload_source(
         with database_session(dsn) as session:
             material = require_source_material(session, owner, material_id)
             if upload_lease is not None:
-                from .accounts.storage_usage import require_upload_lease
+                from ..accounts.storage_usage import require_upload_lease
 
                 require_upload_lease(session, upload_lease)
             if research_attempt is not None:
-                from .storage.tables import MaterialResearch
+                from ..storage.tables import MaterialResearch
 
                 research = session.scalar(
                     select(MaterialResearch)
@@ -173,7 +173,7 @@ def upload_source(
                 if bytes(existing.request_fingerprint) != fingerprint:
                     raise SourceError("IDEMPOTENCY_CONFLICT")
                 if upload_lease is not None:
-                    from .accounts.storage_usage import settle_upload
+                    from ..accounts.storage_usage import settle_upload
 
                     settle_upload(session, upload_lease)
                 return existing.source_id
@@ -191,7 +191,7 @@ def upload_source(
             )
             if duplicate is not None:
                 if research_attempt is not None:
-                    from .storage.tables import KnowledgeStructure
+                    from ..storage.tables import KnowledgeStructure
 
                     head = (
                         session.get(
@@ -259,7 +259,7 @@ def upload_source(
                 )
             )
             if upload_lease is not None:
-                from .accounts.storage_usage import settle_upload
+                from ..accounts.storage_usage import settle_upload
 
                 settle_upload(session, upload_lease)
             session.flush()
@@ -278,7 +278,7 @@ def read_sources(owner, material_id, *, dsn=None):
         )
         if material is None:
             raise SourceError("RESOURCE_NOT_FOUND")
-        from .storage.tables import KnowledgeStructure, MaterialResearch
+        from ..storage.tables import KnowledgeStructure, MaterialResearch
 
         revision = material.head_revision
         structure = (
@@ -406,7 +406,7 @@ def normalize_next(*, dsn=None):
         claim
     )
     try:
-        from .infra.generation_jobs import check_job
+        from ..infra.generation_jobs import check_job
 
         if is_media(media):
             from .media_sources import normalize_media
@@ -524,7 +524,7 @@ def retry_normalization(owner, material_id, identity, *, dsn=None):
 
 
 def remove_staged_source(owner, material_id, source_id, *, dsn=None):
-    from .storage.artifacts import quarantine_artifact, reconcile_discarded_artifacts
+    from ..storage.artifacts import quarantine_artifact, reconcile_discarded_artifacts
 
     artifacts = []
     try:

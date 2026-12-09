@@ -6,7 +6,7 @@ import httpx
 
 import runtime.api.app as api
 from browser_e2e_runner import PORT, local_api, main as run_browser
-from runtime.source_normalization import normalize_next
+from runtime.sources.source_normalization import normalize_next
 from product_fixtures import closed_loop
 
 

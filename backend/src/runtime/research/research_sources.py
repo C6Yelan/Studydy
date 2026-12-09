@@ -17,7 +17,7 @@ import socket
 import ssl
 import unicodedata
 from urllib.parse import urlencode, urljoin, urlsplit, quote
-from .errors import SourceError
+from ..errors import SourceError
 
 MAX_BYTES = 90 * 1024 * 1024
 LICENSES = {
