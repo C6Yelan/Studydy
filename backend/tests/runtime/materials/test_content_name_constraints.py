@@ -4,7 +4,7 @@ import psycopg
 import pytest
 
 from product_fixtures import closed_loop
-from runtime import card_sets
+from runtime.cards import card_sets
 
 
 def test_card_name_length_constraint_and_deleted_receipt(closed_loop):

@@ -10,7 +10,7 @@ from product_fixtures import closed_loop, seed_run
 from runtime.materials import material_processing as processing
 from runtime import workers
 from runtime.sources import source_normalization as sources
-from runtime import material_notes
+from runtime.notes import material_notes
 from runtime.storage.database import database_session
 from runtime.storage.tables import MaterialProcessingRun, SourceNormalization
 from backend.tests.runtime.study.test_note_queue import setup as notes_setup, answer

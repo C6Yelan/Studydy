@@ -7,7 +7,7 @@ import pytest
 
 from product_fixtures import closed_loop
 from qa_fixtures import qa_model
-from runtime import voice
+from runtime.voice import voice
 from test_podcast_process import provider_server
 from model_fixtures import model_transport
 from test_voice import setup

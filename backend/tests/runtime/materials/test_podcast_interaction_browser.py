@@ -3,7 +3,8 @@ import json
 from threading import Event, Thread
 from sqlalchemy import select, func
 import runtime.api.app as api
-from runtime import voice, podcast_scenes as scenes, podcast_videos as videos
+from runtime.voice import voice
+from runtime import podcast_scenes as scenes, podcast_videos as videos
 from runtime.scene_alignment import normalized
 from runtime.storage.tables import VoiceConversation, VoiceTurn, StudySession, AnswerEvent
 from runtime.storage.database import database_session

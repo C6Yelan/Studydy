@@ -1,7 +1,7 @@
 """原教材章節順序、來源歸屬與發布大綱的純函式回歸。"""
 from copy import deepcopy
 
-from runtime import note_sections
+from runtime.notes import note_sections
 
 
 def document(sources, headings):

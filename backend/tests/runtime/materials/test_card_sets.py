@@ -12,7 +12,7 @@ from sqlalchemy import select
 
 import runtime.api.app as api
 from product_fixtures import closed_loop, seed_run, _structure, publish_fixture_structure
-from runtime import card_sets
+from runtime.cards import card_sets
 from runtime.storage.materials import MaterialLibraryError
 from runtime.accounts.learner_session import register_account
 from runtime.materials.material_discard import request_material_discard

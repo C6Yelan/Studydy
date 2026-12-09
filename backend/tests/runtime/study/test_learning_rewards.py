@@ -11,11 +11,12 @@ from assessment_fixtures import answer, concept_fixture, create, finish
 from product_fixtures import ORIGIN, _app, closed_loop
 from learning_adaptation import answer_events, assessment_sets
 from learning_adaptation.learner_progress import derive_learner_progress
-from runtime import card_reviews, card_sets, podcast_progress, podcasts
-from runtime import learning_activity as activity_service
+from runtime.cards import card_reviews, card_sets
+from runtime import podcast_progress, podcasts
+from runtime.learning import learning_activity as activity_service
 from runtime.accounts.learner_session import register_account
 from runtime.storage.database import database_session
-from runtime.learning_activity import learning_activity, learning_rhythm, level_for
+from runtime.learning.learning_activity import learning_activity, learning_rhythm, level_for
 from runtime.storage.tables import CardSet, Podcast
 
 TAIPEI = ZoneInfo("Asia/Taipei")

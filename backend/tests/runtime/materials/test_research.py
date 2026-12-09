@@ -7,7 +7,7 @@ from sqlalchemy import select
 from product_fixtures import closed_loop
 from sources.test_source_revisions import revisions,pdf
 from runtime.research import research
-from runtime import voice
+from runtime.voice import voice
 from research_fixtures import review_provider,search_to_selection,continue_provider
 from runtime.storage.materials import MaterialLibraryError
 from runtime.sources.source_normalization import normalize_next

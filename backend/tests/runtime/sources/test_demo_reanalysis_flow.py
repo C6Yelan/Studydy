@@ -130,7 +130,7 @@ def test_exhaustion_preserves_head_and_cannot_reset_through_retry(maintained):
 @pytest.mark.parametrize("maintained", [2], indirect=True)
 def test_automatic_chapters_and_summary_share_actual_call_reservations(maintained):
     from runtime.materials import knowledge_chapters
-    from runtime import material_notes
+    from runtime.notes import material_notes
     _owner, _material, settings, dsn, execute, original, sent = maintained
     maintenance.enqueue(settings, dsn=dsn)
     assert execute().status == "succeeded"
@@ -150,7 +150,7 @@ def test_automatic_chapters_and_summary_share_actual_call_reservations(maintaine
 
 
 def test_completed_summary_manual_regeneration_is_outside_maintenance_budget(maintained):
-    from runtime import material_notes
+    from runtime.notes import material_notes
     owner, material, settings, dsn, execute, _original, sent = maintained
     maintenance.enqueue(settings, dsn=dsn)
     assert execute().status == "succeeded"
@@ -170,7 +170,7 @@ def test_completed_summary_manual_regeneration_is_outside_maintenance_budget(mai
 
 
 def test_unpublished_summary_retry_keeps_exhausted_budget(maintained):
-    from runtime import material_notes
+    from runtime.notes import material_notes
     owner, material, settings, dsn, execute, _original, sent = maintained
     run_id = maintenance.enqueue(settings, dsn=dsn)
     assert execute().status == "succeeded"

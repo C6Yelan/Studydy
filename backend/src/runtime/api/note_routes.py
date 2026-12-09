@@ -13,7 +13,7 @@ from fastapi import Response
 from pydantic import Field, StrictInt, StrictStr, model_validator
 from .models import _Closed, MaterialNotesView, NoteHighlightListView, NoteHighlightView
 from . import request_context
-from .. import material_notes, note_highlights
+from ..notes import material_notes, note_highlights
 
 Kind = Literal["summary", "full"]
 

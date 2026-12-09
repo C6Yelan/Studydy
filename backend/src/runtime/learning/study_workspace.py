@@ -4,9 +4,9 @@ from uuid import UUID
 
 from learning_adaptation import assessment_state
 from learning_adaptation.learner_progress import progress_snapshot
-from .errors import SourceError
-from .materials.material_processing import read_material_processing_run
-from .storage import knowledge_reads
+from ..errors import SourceError
+from ..materials.material_processing import read_material_processing_run
+from ..storage import knowledge_reads
 
 
 def _check_scope(study, plan, material_id, revision, run_id):

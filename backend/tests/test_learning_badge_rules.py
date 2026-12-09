@@ -3,7 +3,7 @@ from datetime import date, datetime, timedelta
 
 import pytest
 
-from runtime.learning_activity import (
+from runtime.learning.learning_activity import (
     BADGES, SPECIAL_BADGES, derive_badges, derive_special_badges, level_for, overcome_difficulties, reached_on,
     run_reached_on, stage_xp, xp_threshold,
 )

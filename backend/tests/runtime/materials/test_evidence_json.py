@@ -5,7 +5,8 @@ from product_fixtures import closed_loop
 from runtime.storage.tables import KnowledgeStructure, Podcast, VoiceConversation, VoiceTurn
 from runtime.storage.database import database_session
 from runtime.storage.evidence_json import EvidenceJSONB
-from runtime import podcasts,voice
+from runtime import podcasts
+from runtime.voice import voice
 from content_identity import canonical_sha256
 
 

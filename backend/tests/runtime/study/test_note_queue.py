@@ -8,7 +8,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy import select, func
 from assessment_fixtures import concept_fixture
 from product_fixtures import ORIGIN, _app, closed_loop
-from runtime import material_notes as mn
+from runtime.notes import material_notes as mn
 from runtime.accounts.learner_session import register_account
 from runtime.storage.database import database_session
 from runtime.storage.tables import MaterialNotes, NoteAnnotation, KnowledgeStructure

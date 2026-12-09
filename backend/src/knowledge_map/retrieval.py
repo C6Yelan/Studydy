@@ -2,7 +2,7 @@
 
 - 切分原文並產生帶來源及字元範圍的索引段落。
 - 共用斷詞規則，並以 BM25 為候選文字排序。
-關係：runtime/materials/knowledge_publication.py 建立索引段落，runtime/material_qa.py 使用段落身分整理引用。
+關係：runtime/materials/knowledge_publication.py 建立索引段落，runtime/voice/material_qa.py 使用段落身分整理引用。
 流程位置：知識地圖 Evidence → 檢索段落 → 教材問答引用。
 修改時要注意：CHUNK_CHARACTERS 與 passage_id 的組法會改變已保存的段落索引及其檢查碼。
 """

@@ -97,7 +97,8 @@ def test_background_stop_reports_a_thread_still_running():
 
 def test_configured_worker_counts_start_and_stop_every_thread(monkeypatch):
     from threading import Event
-    from runtime import card_generation, podcast_videos, podcast_worker
+    from runtime.cards import card_generation
+    from runtime import podcast_videos, podcast_worker
     from runtime.research import research, topics
 
     release = Event()

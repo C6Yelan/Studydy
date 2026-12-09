@@ -55,8 +55,8 @@ Podcast 由單一協調 worker 持有整份租約；`STUDYDY_PODCAST_WORKERS`（
 | [knowledge_map](../backend/src/knowledge_map/) | 概念、Claim、Relation、檢核與確定性建構 |
 | [learning_adaptation](../backend/src/learning_adaptation/) | 題組、私密答案、評分、進度與導覽 |
 | [knowledge_publication.py](../backend/src/runtime/materials/knowledge_publication.py) | 協調知識結構發布、版本與工作驗證、索引建立／補建及章節排程 |
-| [learning_retention.py](../backend/src/runtime/learning_retention.py) | 刪除前每日計量、永久徽章與跨裝置原子慶祝領取 |
-| [learning_activity.py](../backend/src/runtime/learning_activity.py) | 學習活動彙總、XP、等級、連續天數、徽章與今日任務 |
+| [learning_retention.py](../backend/src/runtime/learning/learning_retention.py) | 刪除前每日計量、永久徽章與跨裝置原子慶祝領取 |
+| [learning_activity.py](../backend/src/runtime/learning/learning_activity.py) | 學習活動彙總、XP、等級、連續天數、徽章與今日任務 |
 | [local_ai_config.py](../backend/src/runtime/infra/local_ai_config.py) | 讀取環境設定與 runtime lock，提供共用 AI 設定入口 |
 | [runtime/storage](../backend/src/runtime/storage/) | 資料存取、migration、完整性檢查與檔案恢復 |
 | [storage/card_moves.py](../backend/src/runtime/storage/card_moves.py) | 查詢卡組承接目標及原始卡片身分 |
@@ -71,7 +71,7 @@ HTTP 層處理請求邊界，runtime 用例協調流程，learning_adaptation／
 - `podcast_cues`、`podcast_video_motion`、`podcast_video_plan` 保留字幕、時間窗與分鏡驗證的功能內部共用關係，拆分時須一併維持這些契約。
 - `research_reading`、`research_sources`、`research_web` 共用 HTTP 節流、快取與正文取得狀態，拆分會改變測試替身的攔截位置，須連同狀態所有權與呼叫路徑一併處理，暫時保留。
 
-功能路由直接共用 [request_context.py](../backend/src/runtime/api/request_context.py) 的 session、query 與冪等鍵檢查；[study_workspace.py](../backend/src/runtime/study_workspace.py) 組合學習查詢，HTTP 層只投影公開資料。題組的查詢與完成判定位於 [assessment_state.py](../backend/src/learning_adaptation/assessment_state.py)，建立、交卷及生成工作由 `assessment_sets.py` 負責。
+功能路由直接共用 [request_context.py](../backend/src/runtime/api/request_context.py) 的 session、query 與冪等鍵檢查；[study_workspace.py](../backend/src/runtime/learning/study_workspace.py) 組合學習查詢，HTTP 層只投影公開資料。題組的查詢與完成判定位於 [assessment_state.py](../backend/src/learning_adaptation/assessment_state.py)，建立、交卷及生成工作由 `assessment_sets.py` 負責。
 
 [database.py](../backend/src/runtime/storage/database.py) 管理連線池與每次交易，`tables.py` 只做 ORM 映射。[artifacts.py](../backend/src/runtime/storage/artifacts.py) 統一原檔、轉檔及媒體的保存、完整性檢查與清理；PDF 預覽仍保留自己的型別限制。一般讀取每次整檔核對 DB 雜湊；媒體 Range 串流（Podcast 音訊／影片、來源原音、MP4 匯出）在同一程序內，對裝置／inode／大小／mtime／ctime 與 DB 雜湊皆未變、且已整檔核對過的檔案只核對身分與大小，不每次重讀；物件寫入後為 0400 且只整檔替換，任何改寫都會使快取失效。交給 provider 的音訊（影片、對齊）與下載仍每次整檔核對。帳號空間由 [storage_usage.py](../backend/src/runtime/accounts/storage_usage.py) 計算：該帳號全部 artifacts 的 `size_bytes`、`analysis/<learner>/` 目錄與尚未收齊的分段上傳；會新增檔案的入口在接受請求時檢查一次。發布流程由 `knowledge_publication.py` 協調，`knowledge_structures.py` 保留讀取與清理。讀取索引的建立與補建由 `knowledge_publication.py` 負責；`knowledge_reads.py` 保留概念索引建立與讀取投影，`card_sources.py` 處理卡組導覽與分批顯示。
 

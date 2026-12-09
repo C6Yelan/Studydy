@@ -4,7 +4,7 @@ from datetime import UTC, datetime, timedelta
 from uuid import uuid4
 import pytest
 from product_fixtures import closed_loop
-from runtime import voice
+from runtime.voice import voice
 from runtime.research import topics, research
 from runtime import podcast_process
 from runtime.infra.generation_jobs import cancellable_job

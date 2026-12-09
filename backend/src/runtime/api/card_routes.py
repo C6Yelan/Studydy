@@ -11,7 +11,7 @@ from __future__ import annotations
 from uuid import UUID
 from fastapi import Request, Query
 from starlette.concurrency import run_in_threadpool
-from .. import card_reviews, card_sets
+from ..cards import card_reviews, card_sets
 from . import request_context
 from .models import (
     CardSetCreate,

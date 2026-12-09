@@ -14,7 +14,7 @@ def retained_days(db, owner):
 
 def preserve_learning(db, owner, kind, identity):
     from . import learning_activity as activity
-    from .storage.card_moves import card_origins
+    from ..storage.card_moves import card_origins
     zone = ZoneInfo(activity.TIMEZONE)
     # 先記下仍可從內容判定的已取得徽章；之後只保存無內容的計分資料。
     activity.learning_activity(db, owner)

@@ -16,8 +16,9 @@ import asyncio
 from pydantic import Field
 from .models import _Closed
 from . import request_context
-from .. import material_notes, note_highlights, note_marks, export_documents, export_cards
-from ..learning_activity import record_export
+from ..notes import material_notes, note_highlights, note_marks
+from ..exports import export_documents, export_cards
+from ..learning.learning_activity import record_export
 
 async def export_slot(request: Request):
     # MP4 只傳既有檔案，不進產檔佇列。
@@ -83,7 +84,7 @@ def install(app, settings):
         if view['content_generation'] is None:
             raise request_context.ApiFailure('RESOURCE_NOT_FOUND')
         view['knowledge_structure_revision'] = view['content_revision']
-        from .. import note_anchors
+        from ..notes import note_anchors
         highlights = note_highlights.listing(learner, material_id, revision, kind, dsn=settings.dsn, view=view)
         marked = note_marks.apply(note_anchors.targets(view['paragraphs'], view['sections']), highlights)
         view['paragraphs'] = [p for p in marked if p.get('target_type') != 'section']
@@ -127,7 +128,7 @@ def install(app, settings):
     def knowledge_map(request: Request, material_id: UUID, revision: str):
         from ..storage.database import database_session
         from ..storage import knowledge_reads
-        from .. import export_map
+        from ..exports import export_map
         from sqlalchemy import text
         learner = request_context.owner_id(request, settings)
         # 大綱、重點和分區用同一份讀取快照組合，避免匯出混入不同時點的資料。
@@ -160,7 +161,8 @@ def install(app, settings):
 
     @app.get('/v1/podcasts/{identity}/episodes/{index}/export/{format}', tags=['exports'], dependencies=[Depends(export_slot, scope="function")])
     def podcast(request: Request, identity: UUID, index: int, format: Literal['md', 'mp3', 'mp4']):
-        from .. import podcasts, podcast_videos, export_podcast
+        from .. import podcasts, podcast_videos
+        from ..exports import export_podcast
         from .scene_routes import load_timeline
         from ..storage.artifacts import open_verified_artifact
         from .media import artifact_response

@@ -9,7 +9,10 @@ from fastapi.testclient import TestClient
 
 from assessment_fixtures import concept_fixture
 from product_fixtures import ORIGIN, _app, closed_loop
-from runtime import material_notes, podcasts, card_sets, export_cards
+from runtime.notes import material_notes
+from runtime import podcasts
+from runtime.cards import card_sets
+from runtime.exports import export_cards
 from runtime.accounts.learner_session import register_account
 from test_note_queue import answer as note_answer
 from test_card_generation import create as create_cards, finish as finish_cards, response as card_response

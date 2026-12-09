@@ -6,10 +6,10 @@ from uuid import uuid4
 from sqlalchemy import select
 
 from . import material_notes, note_anchors
-from .errors import SourceError
-from .storage import knowledge_reads
-from .storage.database import database_session
-from .storage.tables import MaterialNotes, NoteHighlight
+from ..errors import SourceError
+from ..storage import knowledge_reads
+from ..storage.database import database_session
+from ..storage.tables import MaterialNotes, NoteHighlight
 
 
 

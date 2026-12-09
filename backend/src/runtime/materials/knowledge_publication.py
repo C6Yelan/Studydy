@@ -17,7 +17,7 @@ from knowledge_map.structure import validate_knowledge_structure
 
 from .material_run_summary import run_summary
 from .knowledge_chapters import enqueue as enqueue_chapters
-from ..material_notes import enqueue as enqueue_notes
+from ..notes.material_notes import enqueue as enqueue_notes
 from ..sources.source_resolver import verify_structure_input, verify_source_files
 from ..storage.database import database_session
 from ..storage.knowledge_reads import prepare_concept_index

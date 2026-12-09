@@ -6,7 +6,7 @@ from sqlalchemy import select
 from product_fixtures import closed_loop
 from assessment_fixtures import concept_fixture
 from runtime.research import topics
-from runtime import material_notes
+from runtime.notes import material_notes
 from runtime.research import research
 from runtime.sources.source_normalization import create_draft, upload_source, normalize_next, read_sources
 from runtime.storage.database import database_session

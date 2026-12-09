@@ -11,14 +11,14 @@ from assessment_fixtures import answer, concept_fixture, create, finish, create_
 from learning_adaptation import assessment_sets as sets
 from product_fixtures import HEADERS, ORIGIN, _app, closed_loop, publish_fixture_structure, seed_study_session
 from learning_adaptation.learner_progress import derive_learner_progress
-from runtime import card_generation, card_reviews, card_sets
+from runtime.cards import card_generation, card_reviews, card_sets
 from runtime.materials import version_moves
 from runtime.accounts.learner_session import TrustedLearner, register_account
 from runtime.materials.material_processing import _record_progress, claim_next_material_processing_run
 from runtime.sources.source_normalization import normalize_next, read_sources, upload_source
 from runtime.sources.source_revisions import create_revision
 from runtime.storage.database import database_session
-from runtime.learning_activity import learning_activity, learning_rhythm
+from runtime.learning.learning_activity import learning_activity, learning_rhythm
 from runtime.storage.materials import MaterialLibraryError
 
 

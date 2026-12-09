@@ -6,9 +6,9 @@ import wave
 
 from sqlalchemy import select, update
 
-from .audio import validate_audio
-from .errors import SourceError
-from .storage.tables import VoiceSentence
+from ..audio import validate_audio
+from ..errors import SourceError
+from ..storage.tables import VoiceSentence
 
 TIMING_KEYS = ('retrieval_ms', 'answer_ms', 'verification_ms', 'tts_queue_ms', 'tts_synthesis_ms')
 

@@ -4,7 +4,7 @@
 - 在同一讀取快照整理本版進度與承接結果。
 - 計算弱點、可前往的概念與下一步。
 - 更新學習焦點或完成狀態，讓重送同一導覽可沿用結果。
-關係：由學習路由及 runtime.study_workspace 呼叫；依賴 study_sessions、assessment_state 及 learning_states。
+關係：由學習路由及 runtime.learning.study_workspace 呼叫；依賴 study_sessions、assessment_state 及 learning_states。
 流程位置：學習紀錄、題組與作答 → 進度和導覽版本（本模組） → 學習介面與導覽套用。
 修改時要注意：導覽版本綁定會影響下一步的輸入。變更公式會影響尚未套用的版本核對，重播仍以保存的已套用版本為準。
 """

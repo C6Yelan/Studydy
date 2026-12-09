@@ -13,7 +13,7 @@ import pymupdf
 import pytest
 from docx import Document
 
-from runtime import export_documents as documents, export_map, export_podcast, export_cards
+from runtime.exports import export_documents as documents, export_map, export_podcast, export_cards
 from runtime.api.export_routes import CardImage
 
 

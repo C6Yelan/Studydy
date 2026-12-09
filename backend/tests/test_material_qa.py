@@ -2,7 +2,7 @@ from copy import deepcopy
 
 import pytest
 
-from runtime import material_qa as qa
+from runtime.voice import material_qa as qa
 from runtime.errors import SourceError
 
 

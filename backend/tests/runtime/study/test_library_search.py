@@ -68,7 +68,8 @@ def test_library_search_ranks_concepts_and_stays_owner_scoped(closed_loop, tmp_p
 def test_library_search_pages_all_categories_with_exact_totals(closed_loop, tmp_path, monkeypatch):
     from copy import deepcopy
     from hashlib import sha256
-    from runtime import card_sets, podcasts
+    from runtime.cards import card_sets
+    from runtime import podcasts
 
     fixture = concept_fixture(closed_loop, 3)
     owner, source, document, dsn = fixture["learner"], fixture["source"], fixture["document"], fixture["dsn"]

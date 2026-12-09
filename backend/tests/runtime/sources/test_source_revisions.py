@@ -629,7 +629,7 @@ def test_staged_source_removal_is_owned_and_keeps_published_sources(revisions):
 def test_card_set_multisource_references_remain_exact_after_new_head(revisions):
     """圖卡經正式發布的合成雙來源，分別回查檔案、原始頁與 Evidence 區塊。"""
     from materials.test_card_generation import finish as finish_cards, response as card_response
-    from runtime.card_sets import create_card_set, read_card_study
+    from runtime.cards.card_sets import create_card_set, read_card_study
     from product_fixtures import product_snapshot
 
     learner, material, _, dsn, add, start, execute, _, original, _ = revisions

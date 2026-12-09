@@ -1,16 +1,16 @@
 """有界的教材問答：檢索原文、必要時補查，逐段核對後保留能回答的部分。"""
 
 from copy import deepcopy
-from .infra.json_schema import obj
+from ..infra.json_schema import obj
 from collections import Counter
 import json
 import re
 
 from knowledge_map.retrieval import rank_texts
-from .infra.text_budget import estimate_o200k_tokens
-from .errors import SourceError
-from .infra import model_calls
-from .infra.semantic_service import text_model_label
+from ..infra.text_budget import estimate_o200k_tokens
+from ..errors import SourceError
+from ..infra import model_calls
+from ..infra.semantic_service import text_model_label
 
 
 INPUT_TOKENS = 12000

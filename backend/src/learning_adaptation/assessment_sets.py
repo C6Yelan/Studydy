@@ -346,7 +346,7 @@ def submit_set_answers(
         ):
             raise AssessmentSetError("ASSESSMENT_SET_CONFLICT")
         validated = _validate_set_submission(session, study, group, sid, by_revision)
-        from runtime.learning_activity import derive_xp, read_xp_records
+        from runtime.learning.learning_activity import derive_xp, read_xp_records
 
         # 以交卷前後的累計差額算這次獲得的 XP。計量失敗時仍可完成交卷。
         before_time = _now()

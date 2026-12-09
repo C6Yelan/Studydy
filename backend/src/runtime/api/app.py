@@ -48,7 +48,7 @@ from document_normalization.converter import (
     normalizer_available,
 )
 from learning_adaptation import assessment_state
-from .. import card_sets
+from ..cards import card_sets
 from ..accounts import learner_profile
 from .research_routes import install as install_research
 from .topic_routes import install as install_topics

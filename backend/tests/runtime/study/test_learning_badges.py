@@ -12,7 +12,7 @@ from assessment_fixtures import answer, concept_fixture, create, create_other, f
 from learning_adaptation import assessment_sets, learning_goals
 from product_fixtures import closed_loop
 from runtime import podcasts
-from runtime.learning_activity import learning_activity, record_export
+from runtime.learning.learning_activity import learning_activity, record_export
 from runtime.sources.source_normalization import upload_source
 from runtime.storage.database import database_session
 from runtime.storage.tables import Podcast

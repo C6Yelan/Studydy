@@ -8,7 +8,8 @@ from fastapi.testclient import TestClient
 from sqlalchemy import select, func
 from product_fixtures import closed_loop, seed_run, _structure, publish_fixture_structure, seed_study_session
 from materials.test_podcasts import create, wav
-from runtime import podcasts, podcast_scenes as scenes, podcast_videos as videos, voice
+from runtime import podcasts, podcast_scenes as scenes, podcast_videos as videos
+from runtime.voice import voice
 from runtime.api.app import create_app, ApiSettings
 from runtime.podcast_script import SCHEMA, digest
 from runtime.podcast_timeline import build_timeline, webvtt

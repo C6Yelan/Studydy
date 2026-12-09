@@ -227,7 +227,7 @@ def test_submission_awards_sources_and_keeps_them_for_replay_and_get(
         "answers": answer_xp, "concepts": concept_xp, "cards": 0, "podcast": 0, "goals": 0, "difficulties": 0,
     }
     from backend.tests.runtime.study.test_learning_rewards import ready_cards
-    from runtime.card_reviews import submit_review
+    from runtime.cards.card_reviews import submit_review
 
     card_set, concepts = ready_cards(fixture)
     submit_review(fixture["learner"].learner_id, card_set, concepts[0], "remembered", 0, "later-card", dsn=fixture["dsn"])
@@ -273,7 +273,7 @@ def test_repeated_question_awards_no_answer_xp(closed_loop, tmp_path, monkeypatc
 @pytest.mark.parametrize("fail_at", [1, 2])
 def test_xp_database_error_does_not_rollback_submission(closed_loop, tmp_path, monkeypatch, fail_at):
     from sqlalchemy import text
-    from runtime import learning_activity as activity
+    from runtime.learning import learning_activity as activity
 
     fixture = concept_fixture(closed_loop, 3)
     identity = create(fixture)

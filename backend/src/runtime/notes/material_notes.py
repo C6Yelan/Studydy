@@ -17,15 +17,15 @@ from sqlalchemy.dialects.postgresql import insert
 from content_identity import canonical_sha256
 
 from . import note_anchors, note_content, note_sections
-from .infra import model_calls
-from .errors import SourceError
-from .infra.generation_jobs import JobCancelled, WORKER_LEASE_TTL, lease_is_current
-from .infra.local_ai_config import configured_lock
-from .infra.semantic_service import request_semantics, semantic_client, SemanticServiceError
-from .storage.database import database_session
-from .storage import knowledge_reads, knowledge_structures
-from .storage.tables import Material, MaterialNotes, NoteAnnotation, KnowledgeStructure
-from .infra.text_budget import estimate_o200k_tokens, estimate_prompt_tokens
+from ..infra import model_calls
+from ..errors import SourceError
+from ..infra.generation_jobs import JobCancelled, WORKER_LEASE_TTL, lease_is_current
+from ..infra.local_ai_config import configured_lock
+from ..infra.semantic_service import request_semantics, semantic_client, SemanticServiceError
+from ..storage.database import database_session
+from ..storage import knowledge_reads, knowledge_structures
+from ..storage.tables import Material, MaterialNotes, NoteAnnotation, KnowledgeStructure
+from ..infra.text_budget import estimate_o200k_tokens, estimate_prompt_tokens
 
 BATCH_TOKENS = 12000
 
@@ -944,7 +944,7 @@ def step(*, dsn=None, call=None, stop=None):
             raise ValueError("NOTE_CONTRACT_INVALID")
         # 沿現有文字 provider 通道，使用工作建立時封存的獨立筆記契約。
         lock["material_review"] = {**lock["material_review"], "prompt": policy["prompt"], "max_tokens": policy["max_tokens"]}
-        from .materials.maintenance_reanalysis import semantic_call_for_revision
+        from ..materials.maintenance_reanalysis import semantic_call_for_revision
         maintenance_call = (
             semantic_call_for_revision(*claim["key"][:3], dsn=dsn)
             if claim["key"][3] == "summary" and claim["generation"] == 0 else None

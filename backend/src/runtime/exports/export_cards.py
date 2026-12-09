@@ -16,10 +16,10 @@ from zoneinfo import ZoneInfo
 
 import genanki
 import pymupdf
-from . import card_sets
-from .errors import SourceError
+from ..cards import card_sets
+from ..errors import SourceError
 from .export_documents import source_text, decode_png
-from .storage.artifacts import _root
+from ..storage.artifacts import _root
 
 UPLOAD_TTL = 30 * 60
 MAX_UPLOAD_BYTES = 512 * 1024 * 1024

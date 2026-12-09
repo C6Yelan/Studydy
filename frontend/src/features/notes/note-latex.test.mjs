@@ -4,7 +4,7 @@ import test from "node:test";
 import katex from "katex";
 
 // 後端只接受這份指令清單；網頁的 KaTeX 必須能排版其中每一個指令。
-const source = readFileSync(new URL("../../../../backend/src/runtime/note_latex.py", import.meta.url), "utf8");
+const source = readFileSync(new URL("../../../../backend/src/runtime/notes/note_latex.py", import.meta.url), "utf8");
 const commands = source.match(/COMMANDS = frozenset\("""([\s\S]*?)"""/)[1].trim().split(/\s+/);
 const oneArgument = new Set(["sqrt", "text", "mathrm", "mathbf", "mathit", "mathsf", "mathcal", "boldsymbol", "hat", "bar",
   "tilde", "vec", "dot", "ddot", "overline", "underline", "widehat", "widetilde", "operatorname"]);

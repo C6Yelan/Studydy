@@ -16,7 +16,7 @@ from fastapi import FastAPI, Request
 from fastapi.testclient import TestClient
 from PIL import Image
 
-from runtime import export_cards
+from runtime.exports import export_cards
 from runtime.api import export_routes
 from runtime.errors import SourceError
 

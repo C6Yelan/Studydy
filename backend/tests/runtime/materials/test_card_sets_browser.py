@@ -5,7 +5,7 @@ import psycopg
 from threading import Event, Thread
 
 import runtime.api.app as api
-from runtime import card_generation
+from runtime.cards import card_generation
 from browser_e2e_runner import PORT, local_api, main as run_browser
 from product_fixtures import closed_loop
 from materials.test_card_generation import response

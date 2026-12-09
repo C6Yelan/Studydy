@@ -110,7 +110,7 @@ def test_relation_only_evidence_survives_read_projection_and_existing_index_repa
     from content_identity import canonical_sha256
     from knowledge_map.structure import SemanticState, apply_semantic_response, build_document_context
     from product_fixtures import seed_pdf, seed_run, publish_fixture_structure
-    from runtime import card_sets
+    from runtime.cards import card_sets
     from runtime.materials.material_processing import claim_next_material_processing_run, _record_progress
     from runtime.storage.knowledge_structures import KnowledgeStructureStoreError
     from structure_fixtures import build_knowledge_structure

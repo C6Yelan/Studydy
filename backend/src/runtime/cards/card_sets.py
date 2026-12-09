@@ -1,6 +1,6 @@
 """保存卡組選材；固定版本的 KS 仍是概念及重點的唯一來源。"""
 
-from .storage.materials import (
+from ..storage.materials import (
     require_material,
     validate_concept_selection,
     MaterialLibraryError,
@@ -13,17 +13,17 @@ from uuid import uuid4
 from sqlalchemy import select
 
 from content_identity import canonical_sha256
-from .storage.artifacts import _key_digest
-from .storage.card_moves import moved_to
-from .storage.knowledge_structures import (
+from ..storage.artifacts import _key_digest
+from ..storage.card_moves import moved_to
+from ..storage.knowledge_structures import (
     _prune_unreferenced_structures,
     _read_verified_document,
 )
-from .storage.tables import CardSet, Material
-from .storage.database import database_session
-from .storage import card_sources, knowledge_reads
+from ..storage.tables import CardSet, Material
+from ..storage.database import database_session
+from ..storage import card_sources, knowledge_reads
 from . import card_generation
-from .infra import model_calls
+from ..infra import model_calls
 
 
 class CardSetError(MaterialLibraryError):
@@ -215,7 +215,7 @@ def delete_card_set(owner, card_set_id, *, dsn=None):
         row, material = _owned_card(session, owner, card_set_id, allow_deleted=True)
         material_id = material.material_id
         if row.deleted_at is None:
-            from .learning_retention import preserve_learning
+            from ..learning.learning_retention import preserve_learning
             preserve_learning(session, owner, "cards", card_set_id)
             # 留下最小重送收據，舊建立請求不能在刪除後復活卡組；同時釋放版本引用。
             discard_card_contents(row)

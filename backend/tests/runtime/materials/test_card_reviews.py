@@ -10,7 +10,7 @@ from fastapi.testclient import TestClient
 
 from assessment_fixtures import concept_fixture
 from product_fixtures import HEADERS, ORIGIN, _app, closed_loop
-from runtime import card_reviews, card_sets
+from runtime.cards import card_reviews, card_sets
 from runtime.accounts.learner_session import register_account
 from runtime.materials.material_discard import request_material_discard
 from runtime.storage.database import database_session

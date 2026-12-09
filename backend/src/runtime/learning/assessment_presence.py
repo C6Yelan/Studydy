@@ -4,9 +4,9 @@ from datetime import UTC, datetime, timedelta
 from sqlalchemy import delete, select
 from sqlalchemy.dialects.postgresql import insert
 
-from .errors import SourceError
-from .storage.database import database_session
-from .storage.tables import AssessmentPresence, AssessmentSet
+from ..errors import SourceError
+from ..storage.database import database_session
+from ..storage.tables import AssessmentPresence, AssessmentSet
 
 
 def _active_set():

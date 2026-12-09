@@ -3,7 +3,7 @@ from copy import deepcopy
 
 from assessment_fixtures import concept_fixture
 from product_fixtures import closed_loop
-from runtime import material_notes as notes
+from runtime.notes import material_notes as notes
 from runtime.storage.database import database_session
 from runtime.storage.tables import MaterialNotes
 

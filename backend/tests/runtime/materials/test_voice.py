@@ -5,7 +5,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy import select
 from product_fixtures import closed_loop
 from sources.test_source_revisions import revisions
-from runtime import voice
+from runtime.voice import voice
 from qa_fixtures import grounded_answer, qa_model
 from runtime.errors import SourceError
 from runtime.storage.tables import VoiceConversation, VoiceTurn

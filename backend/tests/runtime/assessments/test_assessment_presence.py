@@ -7,7 +7,8 @@ from sqlalchemy import select
 
 from assessment_fixtures import concept_fixture, create, finish_set, answers_for, send
 from product_fixtures import closed_loop, ORIGIN, _app
-from runtime import assessment_presence, voice
+from runtime.learning import assessment_presence
+from runtime.voice import voice
 from runtime.errors import SourceError
 from runtime.storage.database import database_session
 from runtime.storage.tables import AssessmentPresence, VoiceTurn

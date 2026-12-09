@@ -10,8 +10,8 @@ import zipfile
 
 import pymupdf
 
-from . import note_latex, note_marks
-from .note_content import CALLOUT_LABELS, blocks_html, body_html
+from ..notes import note_latex, note_marks
+from ..notes.note_content import CALLOUT_LABELS, blocks_html, body_html
 
 FONT_DIR = Path('/usr/share/fonts/opentype/noto')
 CSS = '''
@@ -587,7 +587,7 @@ def diagnosis_pdf(view):
 def decode_png(value):
     from base64 import b64decode
     from struct import unpack
-    from .errors import SourceError
+    from ..errors import SourceError
     try:
         data = b64decode(value, validate=True)
         if not data.startswith(b'\x89PNG\r\n\x1a\n'):

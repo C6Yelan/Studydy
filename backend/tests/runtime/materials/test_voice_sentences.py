@@ -7,7 +7,7 @@ from fastapi.testclient import TestClient
 from product_fixtures import closed_loop, ORIGIN, _app
 from materials.test_voice import setup, audio_fixture
 from qa_fixtures import grounded_answer, qa_model
-from runtime import voice
+from runtime.voice import voice
 from runtime.errors import SourceError
 
 

@@ -27,9 +27,9 @@ from learning_adaptation.study_sessions import (
 from ..accounts.learner_session import TrustedLearner
 from ..storage.knowledge_structures import read_knowledge_structure
 from ..storage import knowledge_reads
-from ..learning_activity import RHYTHM_MAX_OFFSET, learning_activity, learning_rhythm
+from ..learning.learning_activity import RHYTHM_MAX_OFFSET, learning_activity, learning_rhythm
 from ..storage.database import database_session
-from ..study_workspace import read_workspace
+from ..learning.study_workspace import read_workspace
 from . import request_context
 from .models import (
     LearningGoalView, LearningGoalUpdate, LearningGoalAck, LearningGoalListView,
@@ -196,7 +196,7 @@ def install(app, settings):
 
     @app.post("/v1/learning-activity/celebrations/claim", response_model=CelebrationClaimView, tags=["learning"])
     def claim_learning_celebrations(request: Request, body: CelebrationClaim):
-        from ..learning_retention import claim_celebrations
+        from ..learning.learning_retention import claim_celebrations
         request_context.require_query(request, set())
         learner = request_context.trusted_learner(request, settings)
         with database_session(settings.dsn) as db:

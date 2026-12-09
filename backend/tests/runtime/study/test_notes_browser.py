@@ -6,7 +6,7 @@ from sqlalchemy import select
 from assessment_fixtures import concept_fixture
 from product_fixtures import closed_loop
 from browser_e2e_runner import PORT, local_api, main as run_browser
-from runtime import material_notes as mn
+from runtime.notes import material_notes as mn
 from runtime.api import app as api
 from runtime.storage.database import database_session
 from runtime.storage.tables import NoteAnnotation

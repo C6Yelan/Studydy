@@ -1,7 +1,7 @@
 """整個概念的卡面設計；模型安排重點與圖解，原文與 Evidence 保留不動。"""
 
 from copy import deepcopy
-from .infra.json_schema import obj
+from ..infra.json_schema import obj
 
 from content_identity import canonical_sha256
 

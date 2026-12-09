@@ -1,7 +1,7 @@
 """來源核對、完整筆記有限補寫、章級速覽與續接的回歸。"""
 from copy import deepcopy
 import pytest
-from runtime import note_content as nc, material_notes as mn
+from runtime.notes import note_content as nc, material_notes as mn
 
 
 
@@ -280,7 +280,7 @@ def test_same_evidence_distinct_quotes_stay_complete_and_anchor_survives_order_i
     new_raw=deepcopy(raw)
     new_raw['paragraphs'][0].update(claim_ids=['new-q0','new-q1'],evidence_ids=['rebased-shared'])
     assert nc.validate(new_raw,rebased,'full')[0]['anchor']==original['anchor']
-    script='import json,sys; from runtime.note_content import validate; v=json.load(sys.stdin); print(validate(v["raw"],v["concepts"],"full")[0]["anchor"])'
+    script='import json,sys; from runtime.notes.note_content import validate; v=json.load(sys.stdin); print(validate(v["raw"],v["concepts"],"full")[0]["anchor"])'
     for seed in ('1','3'):
         result=subprocess.check_output([sys.executable,'-c',script],input=json.dumps({'raw':raw,'concepts':values}).encode(),env={**os.environ,'PYTHONHASHSEED':seed})
         assert result.decode().strip()==original['anchor']

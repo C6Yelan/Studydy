@@ -13,7 +13,8 @@ from uuid import UUID
 from fastapi import Request
 from pydantic import BaseModel, ConfigDict, Field
 from starlette.concurrency import run_in_threadpool
-from .. import voice, assessment_presence
+from ..voice import voice
+from ..learning import assessment_presence
 from ..errors import SourceError
 from .media import bytes_response
 

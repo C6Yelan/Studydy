@@ -1,9 +1,9 @@
 """教材內的持久問答；錄音只是輸入，引用始終回到固定 KS。"""
 
-from .storage.materials import require_material
+from ..storage.materials import require_material
 
-from .infra.provider_http import provider
-from .infra import model_calls
+from ..infra.provider_http import provider
+from ..infra import model_calls
 from . import voice_sentences
 from copy import deepcopy
 from datetime import UTC, datetime, timedelta
@@ -14,19 +14,19 @@ import time
 from itertools import zip_longest
 from uuid import UUID, uuid4
 from sqlalchemy import delete, or_, select, tuple_
-from .errors import SourceError
-from .storage.artifacts import _key_digest
-from .storage.knowledge_structures import _prune_unreferenced_structures
-from .storage.tables import (
+from ..errors import SourceError
+from ..storage.artifacts import _key_digest
+from ..storage.knowledge_structures import _prune_unreferenced_structures
+from ..storage.tables import (
     VoiceConversation as Conversation,
     VoiceTurn as Turn,
     VoiceSentence,
     Material,
 )
-from .storage.database import database_session
-from .audio import validate_audio
-from .infra.generation_jobs import cancellable_job, lease_is_current, check_job, JobCancelled
-from .materials import retrieval
+from ..storage.database import database_session
+from ..audio import validate_audio
+from ..infra.generation_jobs import cancellable_job, lease_is_current, check_job, JobCancelled
+from ..materials import retrieval
 from . import material_qa
 
 
@@ -125,7 +125,7 @@ def read(owner, identity, *, dsn=None):
             sentences[item.turn_id].append({"index":item.index,"text":item.text,"status":item.status,
                 "duration_seconds":item.duration_seconds,
                 "audio_url":f"/v1/voice-conversations/{identity}/turns/{item.turn_id}/audio/{item.index}" if item.status=="ready" else None})
-        from .podcast_generation import live_progress
+        from ..podcast_generation import live_progress
         live = live_progress([(t.turn_id,t.lease_token) for t in turns if t.status=="speaking"])
         answers = {}
         for turn in turns:
@@ -170,8 +170,8 @@ def read(owner, identity, *, dsn=None):
 
 def podcast_context(db, conversation, locator):
     """每次使用都回查活著的 Podcast；locator 不延長 script retention。"""
-    from . import podcasts
-    from .podcast_script import digest, references
+    from .. import podcasts
+    from ..podcast_script import digest, references
 
     try:
         if set(locator) not in (
@@ -249,7 +249,7 @@ def podcast_context(db, conversation, locator):
 
 
 def require_question_allowed(owner, identity, browser_id, *, dsn=None):
-    from .assessment_presence import require_allowed
+    from ..learning.assessment_presence import require_allowed
     with database_session(dsn) as db:
         row, _ = _conversation(db, owner, identity, read=True)
         require_allowed(db, owner, row.material_id, browser_id)

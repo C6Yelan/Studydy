@@ -18,9 +18,9 @@ from content_identity import canonical_sha256
 from knowledge_map.source_identity import map_concepts
 from learning_adaptation.learner_progress import LearnerProgressError, derive_learner_progress
 from learning_adaptation.study_sessions import _fingerprint as study_fingerprint
-from .. import card_design as design
-from .. import card_generation
-from ..card_sets import CardSetError, discard_card_contents
+from ..cards import card_design as design
+from ..cards import card_generation
+from ..cards.card_sets import CardSetError, discard_card_contents
 from ..storage import card_sources, knowledge_reads
 from ..storage.artifacts import _key_digest
 from ..storage.database import database_session

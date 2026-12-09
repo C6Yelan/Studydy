@@ -260,7 +260,7 @@ def remove_unsupported(paragraph, issues):
 def previous_content(paragraphs, query, *, include_ids=False, budget=PREVIOUS_CONTENT_TOKENS):
     """按相近內容選完整前文小節；限制規劃脈絡容量，不裁切已保存正文。"""
     from knowledge_map.retrieval import rank_texts
-    from .infra.text_budget import estimate_o200k_tokens
+    from ..infra.text_budget import estimate_o200k_tokens
 
     views = [{**located(p), "sources": [evidence_location(e) for e in p["evidence"]],
         **({"paragraph_id": f"P{i+1}"} if include_ids else {})}

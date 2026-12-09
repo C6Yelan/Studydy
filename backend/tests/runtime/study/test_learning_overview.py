@@ -9,7 +9,7 @@ from assessment_fixtures import answer, concept_fixture, create, finish
 from product_fixtures import ORIGIN, _app, closed_loop
 from runtime.accounts.learner_session import register_account
 from runtime.storage.database import database_session
-from runtime.learning_activity import learning_activity, learning_rhythm
+from runtime.learning.learning_activity import learning_activity, learning_rhythm
 
 
 def _client(fixture, tmp_path, monkeypatch, token=None):
@@ -124,7 +124,7 @@ def test_regions_cover_every_concept_once_and_stay_owner_scoped(closed_loop, tmp
 
 def test_daily_rhythm_xp_matches_activity_for_answers_and_two_cards(closed_loop, tmp_path, monkeypatch):
     from datetime import timedelta
-    from runtime import card_reviews
+    from runtime.cards import card_reviews
     from backend.tests.runtime.study.test_learning_rewards import ready_cards
 
     fixture = concept_fixture(closed_loop, 2)
