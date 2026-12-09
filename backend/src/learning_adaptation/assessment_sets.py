@@ -275,24 +275,6 @@ def submit_set_answers(
     """整組驗證、評分與結束在同一交易內；回應遺失可用同一意圖查回／重送。"""
     from . import answer_events
 
-    if (
-        type(expected_version) is not int
-        or expected_version < 1
-        or not isinstance(answers, list)
-        or not answers
-        or any(
-            not isinstance(answer, dict)
-            or set(answer)
-            != {
-                "assessment_revision",
-                "question_id",
-                "selected_option_id",
-            }
-            or not all(isinstance(value, str) for value in answer.values())
-            for answer in answers
-        )
-    ):
-        raise AssessmentSetError("ASSESSMENT_SET_REQUEST_INVALID")
     by_revision = {answer["assessment_revision"]: answer for answer in answers}
     if len(by_revision) != len(answers):
         raise AssessmentSetError("ASSESSMENT_SET_REQUEST_INVALID")
@@ -405,7 +387,7 @@ def submit_set_answers(
 def change_set(
     learner, sid, set_id, action, expected_version, idempotency_key, *, dsn=None
 ):
-    if action not in ("retry", "publish-partial") or type(expected_version) is not int:
+    if action not in ("retry", "publish-partial"):
         raise AssessmentSetError("ASSESSMENT_SET_REQUEST_INVALID")
     key = assessments._key(idempotency_key).hex()
     fingerprint = canonical_sha256({"action": action, "version": expected_version})

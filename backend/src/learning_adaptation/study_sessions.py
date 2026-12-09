@@ -137,10 +137,6 @@ def _validate_ids(row, concept_ids, claim_ids):
 
 
 def _stored(row: StudySession) -> StoredStudySession:
-    if row.status not in {"active", "no_safe", "completed"} or (
-        row.status == "completed"
-    ) != (row.completed_at is not None):
-        raise StudySessionError("STUDY_SESSION_LIFECYCLE_CONFLICT")
     return StoredStudySession(
         row.study_session_id,
         row.learner_id,

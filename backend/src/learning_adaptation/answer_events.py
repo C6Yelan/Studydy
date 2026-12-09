@@ -95,11 +95,7 @@ def _assessment(session, study, revision: str, provenance_by_set) -> Assessment:
             Assessment.assessment_revision == revision,
         )
     )
-    if (
-        row is None
-        or not isinstance(row.public_document, dict)
-        or not isinstance(row.private_answer_document, dict)
-    ):
+    if row is None:
         raise AnswerSubmissionError("ANSWER_ASSESSMENT_UNAVAILABLE")
     try:
         validate_stored_assessment(
@@ -132,10 +128,6 @@ def _event(
             row.selected_option_id
             == assessment.private_answer_document["correct_option_id"]
         )
-        or type(row.event_number) is not int
-        or row.event_number < 1
-        or len(bytes(row.idempotency_key_sha256)) != 32
-        or len(bytes(row.request_fingerprint)) != 32
         or bytes(row.request_fingerprint)
         != _fingerprint(
             row.study_session_id,
