@@ -474,6 +474,12 @@ def _install_openapi(app: FastAPI) -> None:
         "/v1/material-processing-runs/{run_id}/retry",
         "/v1/card-sets/{card_set_id}/reviews",
         "/v1/materials/{material_id}/version-move",
+        "/v1/materials/{material_id}/study-start",
+        "/v1/topics",
+        "/v1/topics/{identity}/approve",
+        "/v1/materials/{material_id}/voice-conversations",
+        "/v1/voice-conversations/{identity}/turns",
+        "/v1/voice-conversations/{identity}/recordings",
         "/v1/study-sessions/{study_session_id}/assessment-sets",
         "/v1/study-sessions/{study_session_id}/assessment-sets/{set_id}/retry",
         "/v1/study-sessions/{study_session_id}/assessment-sets/{set_id}/publish-partial",
@@ -510,10 +516,7 @@ def _install_openapi(app: FastAPI) -> None:
         }
         for path, path_item in schema["paths"].items():
             for method, operation in path_item.items():
-                if method not in {"get", "post", "delete"}:
-                    continue
-                operation.get("responses", {}).pop("422", None)
-                if method in {"post", "delete"}:
+                if method in {"post", "put", "delete"}:
                     operation.setdefault("parameters", []).append(
                         {
                             "name": "Origin",
@@ -522,6 +525,9 @@ def _install_openapi(app: FastAPI) -> None:
                             "schema": {"type": "string"},
                         }
                     )
+                if method not in {"get", "post", "delete"}:
+                    continue
+                operation.get("responses", {}).pop("422", None)
                 if path in idempotent_paths and method == "post":
                     operation.setdefault("parameters", []).append(
                         {
