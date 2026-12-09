@@ -52,7 +52,7 @@ from .models import (
 )
 
 
-def install(app, settings):
+def _install_learning_goal_routes(app, settings):
     from learning_adaptation import learning_goals
 
     @app.get("/v1/materials/{material_id}/goal", response_model=LearningGoalView, tags=["learning"])
@@ -94,6 +94,9 @@ def install(app, settings):
             db.info["read_snapshot"] = {"documents": {}, "inherited": {}, "cycles": {}}
             return learning_goals.list_goals(db, learner.learner_id)
 
+
+def install(app, settings):
+    _install_learning_goal_routes(app, settings)
 
     @app.post("/v1/materials/{material_id}/study-start", response_model=StudyStartView, tags=["learning"])
     def start_material_study(request: Request, material_id: UUID, body: StudyStartCreate):
