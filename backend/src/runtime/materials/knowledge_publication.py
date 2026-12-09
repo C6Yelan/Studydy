@@ -1,3 +1,15 @@
+"""驗證並發布一份知識結構，在同一交易更新教材目前版本與工作結果。
+
+主要內容：
+- 核對分析工作、來源綁定與來源檔案，保存版本與檢索索引。
+- 保存工作摘要及讀取投影，排入章節、筆記與新版承接。
+- 為既有版本補建讀取與卡片來源索引。
+關係：material_processing.py 呼叫發布，infra/container_app.py 啟動補建。
+verify_structure_input 與 verify_source_files 來自 sources/source_resolver.py，讀取投影由 storage/knowledge_reads.py 等讀取端使用。
+流程位置：完成而待發布的分析工作 → 發布版本與更新工作（本模組）→ 知識地圖讀取及衍生工作。
+修改時要注意：發布、取消與教材刪除都先鎖教材再鎖工作，調整鎖順序時須核對 material_processing.py 與 material_discard.py。
+"""
+
 from __future__ import annotations
 
 from copy import deepcopy
@@ -66,6 +78,7 @@ def _lock_publication_rows(session, learner_id, material_id, run_id, worker_toke
 
 
 def _store_structure(session, learner_id, material_id, run_id, document):
+    """同一版本已存在時，核對原工作與完整文件，避免把版本衝突當作成功發布。"""
     session.execute(
         pg_insert(KnowledgeStructure)
         .values(
@@ -194,7 +207,7 @@ def publish_knowledge_structure(
             session.flush()
             from learning_adaptation.learning_goals import rebase_goal_for_revision
             rebase_goal_for_revision(session, learner_id, material_id, document["revision"])
-            # 章節分區是此版本的衍生資料，由背景佇列依序計算；失敗時地圖沿用來源檔分區。
+            # 章節分區是此版本的衍生資料，由背景佇列依序計算；失敗時地圖沿用既有分區。
             enqueue_chapters(session, learner_id, material_id, document["revision"])
             enqueue_notes(session, learner_id, material_id, document["revision"])
             if locked_run.base_revision is not None and not review_only and not full_reanalysis:
@@ -211,7 +224,7 @@ def publish_knowledge_structure(
 
 
 def prepare(session, owner, material_id, document):
-    """由 publisher 或既有資料升級呼叫；不在一般 GET 交易中重新建索引。"""
+    """發布或明確補建時準備讀取投影；一般 GET 交易只讀已保存的索引。"""
     revision = document["revision"]
     prepare_concept_index(session, owner, material_id, revision, document=document)
     if session.get(KnowledgeReadIndex, (owner, material_id, revision)) is not None:

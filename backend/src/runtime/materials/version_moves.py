@@ -2,6 +2,15 @@
 
 只保留最近一次移動前的入口快照，原始作答／標記及必要引用不改寫。
 Podcast 維持建立時的內容，不承接。
+
+主要內容：
+- 預覽卡組與學習進度的承接明細，記錄缺少對應或阻擋自動承接的原因。
+- 執行手動或自動承接，沿用符合條件的卡面與複習狀態。
+- 保存提示狀態及上一批舊版入口。
+關係：knowledge_publication.py 排入新版承接，workers.py 執行自動承接，api/app.py 提供預覽、確認、提示與返回入口。
+概念對應由 knowledge_map/source_identity.py 提供，卡面沿用依 cards/card_design.py 與 cards/card_generation.py 的契約。
+流程位置：發布新版 → 預覽與承接（本模組）→ 新版卡組、學習進度與上一批入口。
+修改時要注意：knowledge_publication.py 在更新教材目前版本前呼叫 enqueue_automatic，讓它保存更新前的版本。
 """
 
 from collections import OrderedDict, defaultdict

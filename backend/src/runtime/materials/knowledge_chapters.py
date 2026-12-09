@@ -5,7 +5,16 @@
 進行中時先等待，模型請求經共用語意邊界送出。
 
 每次請求的「輸入估算＋輸出上限」≤ 32K tokens；概念太多時依學習順序切窗。
-每窗不合格時帶具體原因補正一次，仍不合格只有該窗退回來源檔分區，不無限重試。
+每窗回應不合格時最多補正一次，仍不合格就讓該窗沿用原有分區。
+
+主要內容：
+- 依學習順序分批送出概念，驗證章節名稱、分界與概念覆蓋。
+- 排入、補排及領取章節工作，依租約保存結果。
+關係：knowledge_publication.py 在發布時排入，workers.py 執行，infra/container_app.py 提供補排入口。
+storage/knowledge_reads.py 讀取分區，maintenance_reanalysis.py 查詢指定教材的章節狀態。
+podcast/podcast_titles.py 從本模組匯入 configured_lock 取得模型設定。
+流程位置：發布知識結構 → 生成與保存章節（本模組）→ 地圖讀取章節分區。
+修改時要注意：調整章節與分析的排程時，要一起核對本模組與 workers.py 使用 request_gate 的位置。
 """
 
 from __future__ import annotations
@@ -42,8 +51,8 @@ MIN_CHAPTER_SIZE = 3
 MAX_TITLE_LENGTH = 24
 MAX_JOB_ATTEMPTS = 2
 _MATERIAL_WAIT_SECONDS = 5
-# 章節請求與教材分析不並行：章節在持有此鎖時確認沒有分析才送出請求，
-# 教材分析領取前也取得此鎖，因此最多只等目前這一筆章節請求結束。
+# 在同一程序內，章節持鎖確認沒有待處理或執行中的分析後才送出請求。
+# 教材 worker 領取分析前須取得同一把鎖，章節會持鎖直到該次請求結束。
 request_gate = Lock()
 
 PROMPT = (
@@ -270,6 +279,7 @@ def compute(rows, sources, fallback_label, call):
     flat = Counter(c for chapter in chapters for c in chapter["concept_ids"])
     if set(flat) != {row["concept_id"] for row in rows} or max(flat.values(), default=0) > 1:
         raise RuntimeError("CHAPTER_COVERAGE_INVALID")
+    # 所有窗都失敗時不保存章節；讀取端會沿用既有分區。
     if not rows or len(failed) == len(parts):
         status, chapters = "failed", None
     else:
@@ -371,7 +381,7 @@ def _claim(dsn):
         if row is None:
             return None
         if row.attempts >= MAX_JOB_ATTEMPTS:
-            # 工作中斷後已重來過一次，不再重試；地圖沿用來源檔分區。
+            # 中斷工作已用完領取次數；章節標為失敗，地圖沿用既有分區。
             row.status, row.error_code = "failed", "CHAPTER_JOB_INTERRUPTED"
             row.lease_token = row.lease_expires_at = None
             row.updated_at = now

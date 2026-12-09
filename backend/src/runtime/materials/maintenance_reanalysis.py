@@ -1,4 +1,16 @@
-"""指定教材重分析、章節與摘要的持久共同額度；不修改分析輸入 hash。"""
+"""指定教材重分析、章節與摘要的持久共同額度；不修改分析輸入 hash。
+
+主要內容：
+- 排入指定教材的完整重分析，查詢工作、章節與摘要狀態。
+- 讓指定的失敗工作接續一次，沿用原工作與額度。
+- 在送出模型請求前，先從該分析工作的共用額度保留一次呼叫。
+關係：ops/reanalyze-demo-material 進入本模組，sources/source_revisions.py 建立帶額度的工作。
+material_processing.py、knowledge_chapters.py，以及 notes/material_notes.py 的初次摘要生成會取得對應的模型呼叫入口。
+用法：ops/reanalyze-demo-material 預設查狀態；--enqueue 建立工作，--resume-once 接續指定的失敗工作。
+流程位置：維運指令 → 排入、續跑或保留呼叫額度（本模組）→ 分析、章節與初次摘要生成。
+修改時要注意：維護模式由 sources/source_revisions.py 寫入，本模組拿它核對額度，
+storage/analysis_archive.py 也將同一模式字串納入維護工作的續跑輸入摘要。
+"""
 
 from functools import partial
 from uuid import UUID
@@ -8,7 +20,7 @@ from ..infra.semantic_service import SemanticServiceError, request_semantics
 from ..storage.database import database_session
 from ..storage.tables import KnowledgeStructure, MaterialProcessingRun, Material, MaterialNotes, KnowledgeChapters
 
-# CONTRACT-demo-fixes.md 線3.1明定唯一教材；不是任意教材的公開重分析入口。
+# 維運入口固定使用這份教材，RESUME_RUN_ID 另限定可續跑的既有工作。
 MATERIAL_ID = UUID("4003f055-12f1-462e-83a1-015daffdfdce")
 KEY = "demo-post03-full-reanalysis-v1"
 RESUME_RUN_ID = UUID("257bef38-6c08-4baf-aedc-641d53a26795")

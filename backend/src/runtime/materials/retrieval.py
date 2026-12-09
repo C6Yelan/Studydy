@@ -1,4 +1,14 @@
-"""持久教材檢索；每次查詢只取候選原文，所有入口都核對 owner 與固定版本。"""
+"""持久教材檢索；讀取時核對擁有者與固定版本，只取查詢所需的原文片段。
+
+主要內容：
+- 隨知識結構發布寫入依版本固定的檢索索引和來源目錄。
+- 依查詢排名選出原文，視需要補入同頁或同概念的脈絡。
+- 依 Evidence ID 取得確切引用和同頁相鄰原文。
+關係：knowledge_publication.py 建立索引，讀取端有 voice/voice.py、research/research.py、research/topics.py、
+podcast/podcasts.py 與 podcast/podcast_sources.py。索引及查詢共用 knowledge_map/retrieval.py 的斷詞規則。
+流程位置：已核對的知識結構 → 建立與查詢檢索索引（本模組）→ 問答、研究及 Podcast 使用來源。
+修改時要注意：查詢會核對已保存索引的 POLICY，修改索引格式或斷詞規則時須同時考量既有索引。
+"""
 
 from datetime import UTC, datetime
 import re
@@ -14,7 +24,7 @@ from ..storage.tables import Material, MaterialPassage, MaterialRetrievalIndex
 
 
 def publish_index(db, owner, material_id, document, passages):
-    """與知識結構同一交易发布；索引不完整時不能更新教材 head。"""
+    """與知識結構同一交易發布，保存失敗就不更新教材目前版本。"""
     revision = document["revision"]
     checksum = canonical_sha256(passages)
     old = db.get(MaterialRetrievalIndex, (owner, material_id, revision))
@@ -266,7 +276,7 @@ def catalog(db, owner, material_id, revision):
 
 
 def evidence_context(db, owner, material_id, revision, evidence_ids):
-    """Podcast 的確切引用加局部原文；不再為少數引用載入整份教材。"""
+    """提供 Podcast 與問答的確切引用及局部原文，避免為少數引用載入整份教材。"""
     scope = _scope(db, owner, material_id, revision)
     found = list(
         db.scalars(

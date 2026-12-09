@@ -1,4 +1,13 @@
-"""依教材擁有者範圍刪除原檔、分析產物及學習紀錄。"""
+"""依教材擁有者範圍刪除原檔、分析產物及學習紀錄。
+
+主要內容：
+- 保存刪除意圖，要求取消分析工作並終止未結束的題組。
+- 分析不再排隊或執行，且沒有租約仍有效的執行中轉檔時，才清理資料列與檔案。
+- 補做先前未完成的清理與隔離檔核對。
+關係：api/app.py 受理刪除，workers.py 補做清理，material_processing.py 處理分析取消。
+learning/learning_retention.py 先保存保留的學習計量，storage/artifacts.py 負責檔案隔離及交易後處理。
+流程位置：教材刪除請求 → 保存取消意圖並清理（本模組）→ 依資料庫結果處理隔離檔。
+"""
 
 from uuid import UUID
 
@@ -99,6 +108,7 @@ def request_material_discard(
 
 
 def _delete_material_records(session, learner_id, material_id, study_ids):
+    """在原清理交易內依關聯順序移除教材資料，最後刪除教材本身。"""
     session.execute(
         delete(AnswerEvent).where(
             AnswerEvent.study_session_id.in_(study_ids),
@@ -238,6 +248,7 @@ def purge_discarded_material(
                 .order_by(Artifact.artifact_id)
                 .with_for_update()
             ).all()
+            # 檔案隔離後資料庫交易仍可能回滾，因此先保留可還原的檔案。
             for artifact in artifacts:
                 artifact_ids.append(artifact.artifact_id)
                 quarantine_artifact(session, artifact.artifact_id)

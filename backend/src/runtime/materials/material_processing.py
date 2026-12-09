@@ -1,3 +1,15 @@
+"""執行來源已封存的教材分析工作，管理進度、取消、續跑與發布。
+
+主要內容：
+- 領取、續租及接續分析工作，保存進度與失敗原因。
+- 依固定來源分析或複核既有結果，交給 knowledge_publication.py 發布。
+- 依教材擁有者讀取工作狀態，或要求取消工作。
+關係：workers.py 執行背景工作，api/app.py 與 learning/study_workspace.py 讀取狀態，API 也可要求取消。
+sources/source_revisions.py 排入工作並使用本模組組裝回傳值，material_discard.py 共用取消規則。
+分析與續跑分別使用 pdf_evidence/material_pipeline.py 和 storage/analysis_archive.py。
+流程位置：封存來源與設定 → 分析、複核或續跑（本模組）→ 發布知識結構及回報工作狀態。
+"""
+
 from __future__ import annotations
 
 from copy import deepcopy
@@ -131,6 +143,7 @@ def _row(row: RunRow) -> MaterialProcessingRun:
             and row.cancel_requested_at is None
         )
     else:
+        # 終態輸出由發布端寫入；讀取時仍須核對設定摘要、工作狀態與已完成頁數是否一致。
         valid_lifecycle = (
             row.status in {"succeeded", "partial"}
             and output["runtime_lock_sha256"] == runtime["runtime_lock_sha256"]
