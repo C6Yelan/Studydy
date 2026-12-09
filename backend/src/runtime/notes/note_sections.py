@@ -1,4 +1,11 @@
-"""由已保存的原教材標題規劃筆記；導覽結構不冒充正文或來源。"""
+"""由已保存的原教材標題規劃筆記；導覽結構不冒充正文或來源。
+
+主要內容：
+- 依原教材標題規劃章節，以最早的直接 Evidence 決定各重點的章節。
+- 從通過核對的段落整理章節大綱、段落連結與缺漏概念。
+關係：material_notes 使用章節規劃切分批次，並將發布章節及缺漏清單與正文一同保存。
+流程位置：知識地圖、來源順序與原教材標題 → 筆記章節及批次歸屬 → 發布時整理導覽與缺漏。
+"""
 import re
 
 
@@ -38,6 +45,7 @@ def plan(document, concepts, regions):
     for section in sections:
         source_sections[section_sources[section["section_id"]]].append(section)
     claims = {claim["claim_id"]: claim for concept in concepts for claim in concept["claims"]}
+    # 單一來源的章節都沒有標題 Evidence 時，沿用知識地圖的分區作為導覽。
     if len(sources) == 1 and not any(section["heading_evidence_id"] for section in sections):
         by_concept = {concept["concept_id"]: concept for concept in concepts}
         assigned, result = set(), []
@@ -91,6 +99,7 @@ def plan(document, concepts, regions):
         page = pages[item["page"] - 1]
         return source_order[page["source_id"]], page["normalized_page"], item["block_order"]
 
+    # 用同一份最早引用決定重點的順序與歸屬，其他引用留在原重點。
     first_by_claim = {identity: min(claim["evidence"], key=position) for identity, claim in claims.items()}
     for identity, first in sorted(first_by_claim.items(), key=lambda item: position(item[1])):
         section_id = evidence[first["evidence_id"]]["section_id"]

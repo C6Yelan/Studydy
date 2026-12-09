@@ -1,6 +1,15 @@
 """標記與註記的選取範圍：可選取的文字位置、整條公式，以及重新生成後依 quote 對回。
 
-位置為 Unicode code point（Python str 索引），start 含、end 不含。"""
+位置為 Unicode code point（Python str 索引），start 含、end 不含。
+
+主要內容：
+- 將正文區塊與原教材章節標題轉成可定位目標，核對選取文字與公式邊界。
+- 優先使用同稿有效位置，否則在可讀稿中尋找唯一的有效選取範圍。
+關係：material_notes 和 note_highlights 核對新選取，note_content 和 note_highlights 讀取時對回位置。
+api/export_routes.py 使用同一組正文與章節目標套用匯出樣式。
+流程位置：已發布正文與章節、使用者選取或原稿位置 → 驗證或重新定位 → 保存、顯示或匯出。
+修改時要注意：章節目標 ID 與區塊路徑須對上 frontend/src/features/notes/Notes.tsx，字元位置須對上同目錄的 NoteMarkup.tsx。
+"""
 import re
 
 # 與 frontend/src/ui/math-text.ts 的 mathParts 同一套規則：程式碼先匹配，公式以整條為單位。
@@ -65,7 +74,7 @@ def valid_range(paragraph, path, start, end, quote):
 
 
 def locate(paragraphs, item, content_revision, content_generation):
-    """回傳 (paragraph_id, 路徑, start, end)；同版（revision 與 generation 相同）原位置仍符合直接用，否則 quote 全篇唯一才對回，其餘 None。"""
+    """同稿的目標錨點與原選取範圍仍相符時沿用原位置，否則只接受全稿唯一的有效 quote 範圍。"""
     quote = item["quote"]
     same = next((p for p in paragraphs if p["id"] == item["paragraph_id"]), None)
     if ((item["original_revision"], item["original_generation"]) == (content_revision, content_generation) and same is not None and same["anchor"] == item["anchor"]

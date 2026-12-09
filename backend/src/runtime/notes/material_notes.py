@@ -1,4 +1,13 @@
-"""每教材版本的兩種筆記、持久生成與不隨重生消失的個人註記。"""
+"""每教材版本的兩種筆記、持久生成與不隨重生消失的個人註記。
+
+主要內容：
+- 排入複習速覽與完整筆記的生成工作，保存通過核對的批次供續跑。
+- 讀取發布稿、生成狀態與進度，保存個人註記並對回可讀稿。
+關係：materials/knowledge_publication.py 排入速覽，workers.py 領取工作。
+api/note_routes.py 讀取筆記、要求生成、寫入註記。api/export_routes.py 與 note_highlights 也會讀取筆記。
+流程位置：已發布的知識地圖 → 規劃章節、分批寫作與核對 → 發布筆記供閱讀、標記及匯出。
+修改時要注意：step 會比對排隊時保存的筆記版本與提示，修改時須核對 local_ai/runtime-lock.json 的 material_notes 設定。
+"""
 from copy import deepcopy
 from datetime import UTC, datetime
 from uuid import uuid4
@@ -58,6 +67,7 @@ def read(owner, material_id, revision, kind, *, dsn=None):
         meta = knowledge_reads.metadata(db, owner, material_id, revision)
         row = db.get(MaterialNotes, (owner, material_id, revision, kind))
         structure = db.get(KnowledgeStructure, (owner, material_id, revision))
+        # 請求版本提供工作狀態。若尚無發布稿，正文、章節及來源入口一併沿用最近的同種類舊稿。
         content = row if row and row.generation > 0 and row.paragraphs is not None else None
         if content is None:
             content = db.scalar(select(MaterialNotes).join(KnowledgeStructure,
@@ -73,6 +83,7 @@ def read(owner, material_id, revision, kind, *, dsn=None):
         paragraphs = deepcopy(content.paragraphs) if content else []
         published = content.published_metadata if content else {"sections": [], "unorganized_concepts": []}
         unorganized = published["unorganized_concepts"]
+        # 速覽的缺漏只顯示同一可讀版本的完整筆記也未整理的概念，避免把速覽取捨當成教材缺漏。
         if kind == "summary":
             full = db.get(MaterialNotes, (owner, material_id, content_revision, "full")) if content else None
             full_missing = (full.published_metadata["unorganized_concepts"]
@@ -113,7 +124,7 @@ def generate(owner, material_id, revision, kind, expected_generation, *, dsn=Non
             raise SourceError("REVISION_CONFLICT")
         if row is None:
             enqueue(db, owner, material_id, revision, kind)
-        # 同一生成按鈕／網路重送不排第二份工作。
+        # 已有 pending 或 running 工作時，版本相符的請求不會另排工作。
         elif row.status not in ("pending", "running"):
             current_lock = configured_lock()
             contract_changed = (
@@ -232,6 +243,7 @@ def _save(claim, dsn, *, paragraphs=None, metadata=None, error=None, stopping=Fa
         row = db.get(MaterialNotes, claim["key"], with_for_update=True)
         if material is None or material.discard_requested_at is not None or row is None or row.status != "running" or not lease_is_current(row, claim["token"], now=datetime.now(UTC)):
             return
+        # 本次沒有可發布正文、但同種類已有正文時，保留先前的可讀稿並回報生成失敗。
         if paragraphs == []:
             old_content = db.scalar(select(MaterialNotes.material_id).where(
                 MaterialNotes.learner_id == row.learner_id, MaterialNotes.material_id == row.material_id,

@@ -1,4 +1,11 @@
-"""匯出用的標記：把重新對應後的標記套到段落文字，讓各格式的段落輸出函式依 run 加上樣式。"""
+"""匯出用的標記：把重新對應後的標記套到段落文字，讓各格式的段落輸出函式依 run 加上樣式。
+
+主要內容：
+- 將重疊選取分成文字區段，決定各區段的螢光色與字樣。
+- 依 PDF、Markdown 與 Word 可用的樣式輸出，為 PDF 與 Word 公式圖保留整條底色。
+關係：api/export_routes.py 將 note_highlights 對回的位置套到筆記副本，note_content 和 exports/export_documents.py 使用各格式的樣式輸出。
+流程位置：目前筆記與已對回的標記 → 帶樣式的文字區段 → 檔案匯出。
+"""
 from copy import deepcopy
 from html import escape
 
@@ -36,6 +43,7 @@ def apply(paragraphs, highlights):
             parent = p
             for key in path[:-1]:
                 parent = parent[key]
+            # 醒目區塊的類型標籤由樣式名稱衍生，先填入顯示文字才能套用該路徑的標記。
             if path[-1] == "label":
                 from .note_content import CALLOUT_LABELS
                 parent["label"] = CALLOUT_LABELS[parent["style"]]

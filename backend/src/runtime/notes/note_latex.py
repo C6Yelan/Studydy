@@ -1,7 +1,14 @@
 """筆記公式的 LaTeX 驗證與匯出排版。
 
-只接受網頁（KaTeX）與匯出（matplotlib mathtext）都能排版的指令子集；
-解析不了的公式視為格式錯誤，不在任何一端以原文或錯誤訊息代替公式。
+生成時使用網頁（KaTeX）與匯出（matplotlib mathtext）共同支援的指令清單。
+公式區塊若無法通過 mathtext 解析，會在發布前回報格式錯誤。
+
+主要內容：
+- 用指令清單和 mathtext 檢查筆記公式。
+- 擷取公式數字供來源核對，並將公式排成附顯示尺寸的 PNG。
+關係：note_content 呼叫公式驗證、數字核對與 PDF 排版。exports/export_documents.py 呼叫 Word 公式排版，material_notes 使用公式錯誤的區塊位置補正。
+流程位置：模型寫出的 LaTeX → 驗證及來源核對 → 發布公式供網頁顯示或匯出排版。
+修改時要注意：frontend/src/features/notes/note-latex.test.mjs 直接讀取本檔的 COMMANDS 檢查 KaTeX 支援，前端 Dockerfile 也會複製本檔供測試使用。
 """
 from contextlib import contextmanager
 from functools import lru_cache
@@ -92,7 +99,7 @@ def _parser():
 
 @contextmanager
 def _style():
-    # 筆記驗證與兩個匯出執行緒會共用 mathtext parser／rcParams，必須一起鎖住排版及還原。
+    # 驗證與匯出的 mathtext 排版都會改用暫時的全域字型設定。鎖要涵蓋整次排版及設定還原。
     with _LAYOUT_LOCK:
         import matplotlib
         font = "Noto Sans CJK TC"

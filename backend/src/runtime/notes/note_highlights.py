@@ -1,4 +1,11 @@
-"""個人標記：列出、新增、刪除；位置隨目前筆記內容重新對應，原位置與段落快照保留在資料庫。"""
+"""個人標記：列出、新增、刪除；位置隨目前筆記內容重新對應，原位置與段落快照保留在資料庫。
+
+主要內容：
+- 讀取帳號在指定教材及筆記種類的標記，對回目前可讀的正文和章節。
+- 核對新增標記的筆記版次、原文範圍與公式邊界，依標記 ID 刪除本人標記。
+關係：api/note_routes.py 呼叫讀寫入口，api/export_routes.py 傳入匯出所用的筆記稿。位置核對與搜尋由 note_anchors 處理。
+流程位置：可讀筆記及個人選取 → 保存原位置與快照 → 讀取時對回筆記頁或匯出稿。
+"""
 from copy import deepcopy
 from datetime import UTC, datetime
 from uuid import uuid4
@@ -50,6 +57,7 @@ def add(owner, material_id, revision, kind, expected_generation, paragraph_id, b
         material_notes._material(db, owner, material_id, lock=True)
         knowledge_reads.metadata(db, owner, material_id, revision)
         row = db.get(MaterialNotes, (owner, material_id, revision, kind))
+        # 圈選範圍屬於前端看到的稿。即使教材版本相同，稿件重生後也不能把舊位置當成新標記保存。
         if row is None or row.generation != expected_generation:
             raise SourceError("REVISION_CONFLICT")
         targets = note_anchors.targets(row.paragraphs, row.published_metadata["sections"]) if row.paragraphs is not None else []

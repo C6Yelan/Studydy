@@ -1,4 +1,13 @@
-"""筆記引用／涵蓋驗證與匯出共用的正文 HTML。"""
+"""筆記引用／涵蓋驗證與匯出共用的正文 HTML。
+
+主要內容：
+- 定義寫作、選材及核對的模型回應結構，核對引用、公式與解說位置。
+- 依核對結果刪除不受支持的內容，並產生段落錨點及大綱。
+- 重新定位個人註記，提供 PDF 使用的正文 HTML。
+關係：material_notes 使用提示、回應結構、內容核對與註記定位。exports/export_documents.py 使用正文 HTML 和醒目區塊標籤，note_anchors 與 note_marks 也使用該標籤。
+流程位置：知識地圖與模型回應 → 核對及整理正文 → 發布後供閱讀、註記定位和匯出。
+修改時要注意：生成契約版本與提示須對上 local_ai/runtime-lock.json。醒目區塊標籤文字須對上 frontend/src/features/notes/Notes.tsx 的顯示與選取。
+"""
 from collections import Counter
 import json
 import re
@@ -201,7 +210,7 @@ def content_parts(paragraph, prefix=""):
 
 
 def located(paragraph, prefix=""):
-    """送給核對與局部修正的小節：依位置展開，模型不必自己數索引。"""
+    """按位置展開段落，供內容核對、涵蓋定位及挑選前文使用。"""
     return {"heading": paragraph["heading"], "level": paragraph["level"],
             "content": content_parts(paragraph, prefix)}
 
@@ -280,7 +289,7 @@ def _explains(part):
 
 
 def formula_literal_issues(paragraph):
-    """公式中的數字須逐字出現在本節引用的原文；不呼叫模型，不符就交給局部重寫。"""
+    """以引用原文核對公式數字。比較前會統一數字字形，不符的位置交由內容刪減處理。"""
     quoted = set().union(*(note_latex.numbers(e["quote"]) for e in paragraph["evidence"]))
     issues = []
     for item in content_parts(paragraph):
@@ -432,6 +441,7 @@ def review_paragraph(paragraph, call, *, claims, kind, coverage_claim_ids=None, 
         review = ContentReview.model_validate(response)
     except ValidationError:
         raise ReviewInvalid() from None
+    # 格式合格仍可能漏判、重複判定，或引用未提供的位置。用本次請求的編號核對每個判定。
     context_refs = {source["ref"]: eid for eid, source in context.items()}
     if (len(review.checks) != len(parts) or {c.part for c in review.checks} != set(parts)
         or any(not c.supported and not c.reason.strip()
