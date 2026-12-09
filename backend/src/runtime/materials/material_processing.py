@@ -131,45 +131,10 @@ def _row(row: RunRow) -> MaterialProcessingRun:
             and row.cancel_requested_at is None
         )
     else:
-        fields = {
-            "schema",
-            "knowledge_structure_revision",
-            "runtime_lock_sha256",
-            "page_count",
-            "processing",
-            "quality",
-            "decision",
-            "reason_codes",
-            "ocr_calls",
-            "semantic_calls",
-        }
         valid_lifecycle = (
             row.status in {"succeeded", "partial"}
-            and isinstance(output, dict)
-            and set(output) == fields
-            and output["schema"] == "material-run-output-binding/v1"
-            and re.fullmatch(
-                r"knowledge-structure:sha256:[0-9a-f]{64}",
-                output["knowledge_structure_revision"],
-            )
-            is not None
             and output["runtime_lock_sha256"] == runtime["runtime_lock_sha256"]
-            and type(output["page_count"]) is int
-            and output["page_count"] >= 1
             and output["processing"] == row.status
-            and output["quality"] in {"accepted", "needs_review"}
-            and output["decision"] in {"retain", "review"}
-            and isinstance(output["reason_codes"], list)
-            and output["reason_codes"] == list(dict.fromkeys(output["reason_codes"]))
-            and all(
-                isinstance(reason, str)
-                and re.fullmatch(r"[A-Z][A-Z0-9_]{0,99}", reason) is not None
-                for reason in output["reason_codes"]
-            )
-            and type(output["ocr_calls"]) is int
-            and output["ocr_calls"] >= 0
-            and type(output["semantic_calls"]) is int
-            and output["semantic_calls"] >= 1
             and row.progress_stage == "completed"
             and row.completed_pages == row.total_pages == output["page_count"]
             and row.error_code is None

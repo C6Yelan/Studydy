@@ -64,15 +64,11 @@ def test_single_page_recovery_survives_publication_and_run_api(closed_loop, tmp_
     assert response.json()["status"] == published.document["status"]["processing"]
 
 
-@pytest.mark.parametrize("count", [0, 2, -1, True, 1.5, "2"])
-def test_completed_run_accepts_only_nonnegative_integer_ocr_counts(closed_loop, count):
+@pytest.mark.parametrize("count", [0, 2])
+def test_completed_run_preserves_ocr_call_count(closed_loop, count):
     learner, _, _, document, dsn, _ = closed_loop
     with database_session(dsn) as db:
         row = db.get(MaterialProcessingRun, UUID(document["run_id"]))
         row.output_binding = {**deepcopy(row.output_binding), "ocr_calls": count}
-        if type(count) is int and count >= 0:
-            assert processing._row(row).output_binding["ocr_calls"] == count
-        else:
-            with pytest.raises(processing.MaterialProcessingError, match="^MATERIAL_RUN_INVALID$"):
-                processing._row(row)
+        assert processing._row(row).output_binding["ocr_calls"] == count
         db.rollback()

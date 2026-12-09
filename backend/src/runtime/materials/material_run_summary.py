@@ -7,7 +7,6 @@ from ..storage.tables import MaterialSourceSet, MaterialProcessingRun, Knowledge
 def run_summary(session, run, document=None):
     source_set = session.get(MaterialSourceSet, run.input_source_set_id)
     items = source_set.manifest['items']
-    previous = None
     old_ids = set()
     if run.base_revision:
         previous = session.scalar(select(MaterialProcessingRun).where(

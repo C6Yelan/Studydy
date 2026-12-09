@@ -222,35 +222,17 @@ def purge_discarded_material(
                     VoiceConversation.material_id == material_id
                 )
             )
-            session.execute(
-                delete(Podcast).where(
-                    Podcast.learner_id == learner_id,
-                    Podcast.material_id == material_id,
-                )
-            )
-            session.execute(
-                delete(CardSet).where(
-                    CardSet.learner_id == learner_id,
-                    CardSet.material_id == material_id,
-                )
-            )
-            session.execute(
-                delete(KnowledgeStructure).where(
-                    KnowledgeStructure.learner_id == learner_id,
-                    KnowledgeStructure.material_id == material_id,
-                )
-            )
-            session.execute(
-                delete(MaterialProcessingRun).where(
-                    MaterialProcessingRun.learner_id == learner_id,
-                    MaterialProcessingRun.material_id == material_id,
-                )
-            )
             for table in (
+                Podcast,
+                CardSet,
+                KnowledgeStructure,
+                MaterialProcessingRun,
                 MaterialSourceSetItem,
                 MaterialSourceSet,
                 SourceNormalization,
                 MaterialSource,
+                Artifact,
+                Material,
             ):
                 session.execute(
                     delete(table).where(
@@ -258,18 +240,6 @@ def purge_discarded_material(
                         table.material_id == material_id,
                     )
                 )
-            session.execute(
-                delete(Artifact).where(
-                    Artifact.learner_id == learner_id,
-                    Artifact.material_id == material_id,
-                )
-            )
-            session.execute(
-                delete(Material).where(
-                    Material.learner_id == learner_id,
-                    Material.material_id == material_id,
-                )
-            )
         for artifact_id in artifact_ids:
             reconcile_discarded_artifacts(dsn=dsn, artifact_id=artifact_id)
         remove_material_analysis(learner_id, material_id)

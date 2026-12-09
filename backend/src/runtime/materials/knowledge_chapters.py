@@ -216,10 +216,10 @@ def compute(rows, sources, fallback_label, call):
     parts = windows(rows)
     for number, window in enumerate(parts):
         count = len(window)
-        low, high = chapter_range(count)
         request = build_request(rows, window, sources)
+        bounds = request["chapter_count"]
+        low, high = bounds["min"], bounds["max"]
         schema = response_schema(count, low, high)
-        parsed, errors = None, ["NOT_REQUESTED"]
         for attempt in range(2):  # 不合格時帶具體原因補正一次
             tokens = estimate_prompt_tokens(PROMPT, request)
             budget = CONTEXT_LIMIT - tokens

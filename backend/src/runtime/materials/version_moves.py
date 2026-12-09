@@ -11,7 +11,7 @@ from threading import Lock
 from types import SimpleNamespace
 from uuid import uuid4
 
-from sqlalchemy import select, update, delete
+from sqlalchemy import select, update
 from sqlalchemy.dialects.postgresql import insert
 
 from content_identity import canonical_sha256
@@ -115,9 +115,9 @@ def _reusable_designs(session, row, revision, concept_map):
         new_payload, new_bindings = _card_payload(
             session, row.learner_id, row.material_id, revision, new_concept, new_meta,
         )
-        if canonical_sha256(old_payload) != canonical_sha256(new_payload) or len(
-            old_bindings
-        ) != len(new_bindings):
+        old_digest = canonical_sha256(old_payload)
+        new_digest = canonical_sha256(new_payload)
+        if old_digest != new_digest or len(old_bindings) != len(new_bindings):
             continue
         maps = {key: {} for key in ("claim_ids", "relation_ids", "evidence_ids")}
         consistent = True
@@ -160,7 +160,7 @@ def _reusable_designs(session, row, revision, concept_map):
         reused[new_concept] = {
             **{key: value for key, value in result.items() if key != "edits"},
             "design": moved,
-            "source_digest": canonical_sha256(new_payload),
+            "source_digest": new_digest,
             "cached": True,
         }
     return reused
