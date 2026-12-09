@@ -88,12 +88,12 @@ def _first_incomplete_claim(
 
 
 def _next_action(
-    context, session: StoredStudySession, states: list[ConceptLearningState], cycles, *, learning_path=None
+    context, session: StoredStudySession, states: list[ConceptLearningState] | dict[str, ConceptLearningState],
+    cycles, *, learning_path=None
 ) -> NextAction:
-    by_id = {state.concept_id: state for state in states}
+    by_id = states if isinstance(states, dict) else {state.concept_id: state for state in states}
     current = _concept(context, session.current_concept_id)
     by_cycle = {cycle["concept_id"]: cycle for cycle in cycles}
-    path = context["initial_learning_path"] if learning_path is None else learning_path
 
     def remaining(identity):
         state = by_id[identity]
@@ -128,13 +128,10 @@ def _next_action(
                 if unmet
                 else "current_concept",
             )
-    target = next(
-        (
-            identity
-            for identity in path
-            if remaining(identity)
-        ),
-        None,
+    target = (
+        next((identity for identity in context["initial_learning_path"] if remaining(identity)), None)
+        if learning_path is None
+        else next(iter(learning_path), None)
     )
     return NextAction(
         action="advance" if target else "complete",
@@ -165,7 +162,7 @@ def _snapshot(
     by_id = {state.concept_id: state for state in states}
     path = [identity for identity in context["initial_learning_path"]
             if by_id[identity].status != "completed" and by_id[identity].assessable_claim_ids]
-    action = _next_action(context, session, list(states), cycles, learning_path=path)
+    action = _next_action(context, session, by_id, cycles, learning_path=path)
     identity = {
         "study_session_id": str(session.study_session_id),
         "knowledge_structure_revision": session.knowledge_structure_revision,
@@ -199,7 +196,7 @@ def _snapshot(
 def progress_snapshot(learner: TrustedLearner, study_session_id: UUID, *, dsn=None):
     """同次讀取共用已驗證教材與一致 DB snapshot，不以重讀全部資料來偵測競態。"""
     from runtime.storage.knowledge_reads import learning
-    from .assessment_state import _read_cycles, unavailable_claims, completed_concepts
+    from .assessment_state import _latest_diagnostic_roots, _read_cycles, unavailable_claims, completed_concepts
     from .inherited_progress import inherited_progress
 
     with database_session(dsn) as db:
@@ -232,7 +229,8 @@ def progress_snapshot(learner: TrustedLearner, study_session_id: UUID, *, dsn=No
             inherited, inherited_cycles = inherited_progress(
                 db, learner, study.material_id, study.knowledge_structure_revision, context
             )
-            cycles = _read_cycles(db, row)
+            roots = _latest_diagnostic_roots(db, row)
+            cycles = _read_cycles(db, row, roots=roots)
             evidence = (
                 tuple(
                     sorted(
@@ -249,7 +247,7 @@ def progress_snapshot(learner: TrustedLearner, study_session_id: UUID, *, dsn=No
             states = derive_learning_states(
                 context,
                 evidence,
-                unavailable_claim_ids=unavailable_claims(db, row, context),
+                unavailable_claim_ids=unavailable_claims(db, row, roots=roots),
                 completed_concept_ids=completed_concepts(db, row)
                 | {cycle["concept_id"] for cycle in inherited_cycles},
             )

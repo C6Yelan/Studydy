@@ -97,9 +97,9 @@ def _material_states(db, study, plan):
         plan, include_cycles=True)
     combined = tuple(sorted((*inherited, *events), key=lambda e: (e.created_at, str(e.answer_event_id))))
     states = derive_learning_states(plan, combined,
-        unavailable_claim_ids=unavailable_claims(db, study, plan),
+        unavailable_claim_ids=unavailable_claims(db, study),
         completed_concept_ids=completed_concepts(db, study) | {c["concept_id"] for c in inherited_cycles})
-    return events, states, combined
+    return states, combined
 
 
 def read_diagnosis(db, owner, material_id, revision):
@@ -108,7 +108,7 @@ def read_diagnosis(db, owner, material_id, revision):
         StudySession.material_id == material_id, StudySession.knowledge_structure_revision == revision))
     result = {"strengths": [], "weaknesses": [], "recommendations": []}
     if study is not None:
-        _, states, events = _material_states(db, study, plan)
+        states, events = _material_states(db, study, plan)
         if any(state.attempts for state in states):
             rows = knowledge_reads.read_concepts(db, owner, material_id, revision,
                                                 [state.concept_id for state in states if state.attempts])
@@ -147,7 +147,7 @@ def read_difficulty(db, owner, material_id, revision):
     plan = knowledge_reads.learning(db, owner, material_id, revision)
     study = db.scalar(select(StudySession).where(StudySession.learner_id == owner,
         StudySession.material_id == material_id, StudySession.knowledge_structure_revision == revision))
-    states = {state.concept_id: state for state in _material_states(db, study, plan)[1]} if study else {}
+    states = {state.concept_id: state for state in _material_states(db, study, plan)[0]} if study else {}
     concepts = []
     for item in structural_difficulty(plan):
         state = states.get(item["concept_id"])

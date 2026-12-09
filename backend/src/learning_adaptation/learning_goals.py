@@ -150,7 +150,7 @@ def _project(db, material, goal, now, *, preview_offset=0, preview_days=7):
         "previous_points": goal.notice_points, "current_points": current["assessable_points"]}
         if goal.notice_revision != revision else None)
     value['suggestions'] = []
-    if value['quota_over_limit'] or value['scheduled_over_limit']:
+    if preview_days != 0 and (value['quota_over_limit'] or value['scheduled_over_limit']):
         before = read_goal_metrics(db, TrustedLearner(material.learner_id), material.material_id,
                                    revision, through=_day_before(today))
         def candidate(target_date, percent):

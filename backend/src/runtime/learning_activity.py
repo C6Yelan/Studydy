@@ -585,7 +585,7 @@ def _concept_completions(session, owner):
         except Exception:
             # 版本無法通過驗證時不推測完成狀態。
             continue
-        unavailable = unavailable_claims(session, study, plan)
+        unavailable = unavailable_claims(session, study)
         for concept, at in first_completions(plan, events_by_material[study.material_id], unavailable).items():
             key = (study.material_id, concept)
             if key not in earliest or at < earliest[key]:

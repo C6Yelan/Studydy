@@ -116,7 +116,8 @@ def create_set_in_transaction(session, study, context, concept_id, idempotency_k
         from runtime.storage import knowledge_reads
         from .learning_insights import _material_states
         indexed = knowledge_reads.learning(session, study.learner_id, study.material_id, study.knowledge_structure_revision)
-        state = next(item for item in _material_states(session, study, indexed)[1] if item.concept_id == concept_id)
+        states, _ = _material_states(session, study, indexed)
+        state = next(item for item in states if item.concept_id == concept_id)
     # 未完成概念只補剩餘重點；已完成概念的「再次練習」仍建立整組。
     if state.status != "completed":
         completed = set(state.completed_claim_ids)

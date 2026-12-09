@@ -260,11 +260,13 @@ def _cycle(session, study, root):
     initial = {
         item.target_claim_id: item for item in items if item.set_id == root.set_id
     }
+    items_by_set = {}
+    for item in items:
+        items_by_set.setdefault(item.set_id, []).append(item)
     latest_items = {}
     for group in family:
-        for candidate in items:
-            if candidate.set_id == group.set_id:
-                latest_items[candidate.target_claim_id] = candidate
+        for candidate in items_by_set.get(group.set_id, ()):
+            latest_items[candidate.target_claim_id] = candidate
     active = next((group for group in family if group.status in ACTIVE), None)
     other_active = (
         session.scalar(
@@ -310,10 +312,8 @@ def _cycle(session, study, root):
             result = "unavailable"
         elif initial_answer is None:
             result = "unanswered" if item.assessment_revision else "unavailable"
-        elif initial_answer.is_correct and claim_completion(completion_history)[0]:
-            result = "diagnostic_pass"
         elif claim_completion(completion_history)[0]:
-            result = "remediation_pass"
+            result = "diagnostic_pass" if initial_answer.is_correct else "remediation_pass"
         else:
             result = "needs_review"
         points.append(
@@ -376,46 +376,39 @@ def _cycle(session, study, root):
     return result
 
 
-def _read_cycles(session, study):
-    roots = list(
-        session.scalars(
-            select(AssessmentSet)
-            .where(
-                AssessmentSet.study_session_id == study.study_session_id,
-                AssessmentSet.kind == "diagnostic",
-            )
-            .order_by(AssessmentSet.created_at.desc(), AssessmentSet.set_id)
+def _latest_diagnostic_roots(session, study):
+    roots = session.scalars(
+        select(AssessmentSet)
+        .where(
+            AssessmentSet.study_session_id == study.study_session_id,
+            AssessmentSet.kind == "diagnostic",
         )
+        .order_by(AssessmentSet.created_at.desc(), AssessmentSet.set_id)
     )
     latest = {}
     for root in roots:
-        if root.target_concept_id not in latest:
-            cycle = _cycle(session, study, root)
-            latest[root.target_concept_id] = {
-                key: value
-                for key, value in cycle.items()
-                if key not in ("points", "can_create_remediation")
-            }
-    return list(latest.values())
+        latest.setdefault(root.target_concept_id, root)
+    return tuple(latest.values())
 
 
-def unavailable_claims(session, study, context):
+def _read_cycles(session, study, *, roots=None):
+    if roots is None:
+        roots = _latest_diagnostic_roots(session, study)
+    return [
+        {
+            key: value
+            for key, value in _cycle(session, study, root).items()
+            if key not in ("points", "can_create_remediation")
+        }
+        for root in roots
+    ]
+
+
+def unavailable_claims(session, study, *, roots=None):
     unavailable = set(study.no_safe_claim_ids)
-    roots = list(
-        session.scalars(
-            select(AssessmentSet)
-            .where(
-                AssessmentSet.study_session_id == study.study_session_id,
-                AssessmentSet.kind == "diagnostic",
-            )
-            .order_by(AssessmentSet.created_at.desc(), AssessmentSet.set_id)
-        )
-    )
-    seen = set()
+    if roots is None:
+        roots = _latest_diagnostic_roots(session, study)
     for root in roots:
-        if root.target_concept_id in seen:
-            continue
-        seen.add(root.target_concept_id)
         latest = {}
         for item, sealed_at in session.execute(
             select(AssessmentSetItem, AssessmentSet.sealed_at)
@@ -537,17 +530,10 @@ def read_set(learner, sid, set_id, *, dsn=None):
         )
         session.info["read_snapshot"] = {"documents": {}, "inherited": {}, "cycles": {}}
         study, _ = _read_scope(session, learner, sid)
-        view = _read_set(session, study, set_id)
-        view["xp_award"] = None
-        if view["status"] == "completed":
-            view["xp_award"] = session.scalar(text("""
-                SELECT action_receipts -> 'xp_award' FROM assessment_sets
-                WHERE learner_id = :owner AND study_session_id = :sid AND set_id = :set_id
-            """), {"owner": learner.learner_id, "sid": sid, "set_id": set_id})
-        return view
+        return _read_set(session, study, set_id, include_xp_award=True)
 
 
-def _read_set(session, study, set_id):
+def _read_set(session, study, set_id, *, include_xp_award=False):
     """由已驗證教材的同一 snapshot 投影題組；仍只輸出公開題目及本人作答回饋。"""
     from .answer_events import _event, _feedback
 
@@ -626,7 +612,7 @@ def _read_set(session, study, set_id):
         if group.diagnostic_set_id
         else group
     )
-    return {
+    view = {
         "schema": "assessment-set/v2",
         "study_session_id": str(sid),
         "material_id": str(study.material_id),
@@ -653,3 +639,11 @@ def _read_set(session, study, set_id):
         "items": projected,
         "cycle": _cycle(session, study, cycle_root),
     }
+    if include_xp_award:
+        receipts = group.action_receipts
+        view["xp_award"] = (
+            receipts.get("xp_award")
+            if group.status == "completed" and isinstance(receipts, dict)
+            else None
+        )
+    return view

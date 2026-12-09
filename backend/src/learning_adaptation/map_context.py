@@ -51,14 +51,9 @@ def _context_from_validated_document(
     for concept in document["concepts"]:
         claims = []
         for claim in concept["claims"]:
-            quotes = {
-                reference: " ".join(
-                    span["quote"]
-                    for span in claim["source_spans"]
-                    if span["evidence_id"] == reference
-                )
-                for reference in claim["evidence_refs"]
-            }
+            quotes: dict[str, list[str]] = {}
+            for span in claim["source_spans"]:
+                quotes.setdefault(span["evidence_id"], []).append(span["quote"])
             claims.append(
                 ClaimContext(
                     claim["claim_id"],
@@ -67,7 +62,7 @@ def _context_from_validated_document(
                         EvidenceContext(
                             reference,
                             evidence_by_id[reference]["page"],
-                            quotes[reference],
+                            " ".join(quotes.get(reference, ())),
                             evidence_by_id[reference]["source_locator"],
                         )
                         for reference in claim["evidence_refs"]

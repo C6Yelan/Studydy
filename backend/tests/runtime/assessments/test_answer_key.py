@@ -51,8 +51,10 @@ def test_unsubmitted_answer_keeps_existing_feedback_without_answer_key(closed_lo
     with database_session(fixture['dsn']) as db:
         study,_,_=assessment_state._scope(db,fixture['learner'],sid,lock=True)
         assessment=db.get(Assessment,answer['assessment_revision'])
-        saved=answer_events.record_answer(db,study,assessment,answer['selected_option_id'],'historic-single-answer')
-        expected_feedback=saved.feedback.model_dump(mode='json',by_alias=True)
+        answer_events.record_answer(db,study,assessment,answer['selected_option_id'],'historic-single-answer')
+        events = answer_events._read_events(db, study)
+        saved = next(event for event in events if event.assessment_revision == assessment.assessment_revision)
+        expected_feedback = answer_events._feedback(saved, assessment).model_dump(mode='json', by_alias=True)
     partial=client.get(url).json()
     assert partial['status']=='in_progress' and partial['answered_count']==1
     answered=next(item for item in partial['items'] if item['assessment']['assessment_revision']==answer['assessment_revision'])

@@ -64,12 +64,6 @@ class StoredAnswerEvent:
     assisted: bool = False
 
 
-@dataclass(frozen=True)
-class AnswerSubmission:
-    event: StoredAnswerEvent
-    feedback: AnswerFeedback
-
-
 def _key(value: str) -> bytes:
     if not isinstance(value, str) or not 1 <= len(value.encode()) <= 256:
         raise AnswerSubmissionError("ANSWER_SUBMISSION_INVALID")
@@ -115,20 +109,6 @@ def _assessment(session, study, revision: str, provenance_by_set) -> Assessment:
     except AssessmentError:
         raise AnswerSubmissionError("ANSWER_ASSESSMENT_UNAVAILABLE")
     return row
-
-
-def _assisted_revisions(session, sid):
-    return set(
-        session.scalars(
-            select(AssessmentSetItem.assessment_revision)
-            .join(AssessmentSet, AssessmentSet.set_id == AssessmentSetItem.set_id)
-            .where(
-                AssessmentSet.study_session_id == sid,
-                AssessmentSet.kind == "remediation",
-                AssessmentSetItem.assessment_revision.is_not(None),
-            )
-        )
-    )
 
 
 def _event(
@@ -245,13 +225,6 @@ def record_answer(session, study, assessment, selected_option_id, idempotency_ke
     )
     session.add(created)
     session.flush()
-    event = _event(
-        created,
-        assessment,
-        study,
-        assisted=assessment_revision in _assisted_revisions(session, study_session_id),
-    )
-    return AnswerSubmission(event, _feedback(event, assessment))
 
 
 def _read_events(session, study):

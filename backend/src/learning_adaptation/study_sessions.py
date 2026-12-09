@@ -124,13 +124,15 @@ def _validate_plan(row, plan):
 
 
 def _validate_ids(row, concept_ids, claim_ids):
+    no_safe = set(row.no_safe_claim_ids)
+    deferred = set(row.deferred_concept_ids)
     if (
         row.current_concept_id is not None
         and row.current_concept_id not in concept_ids
-        or not set(row.no_safe_claim_ids) <= claim_ids
-        or not set(row.deferred_concept_ids) <= concept_ids
-        or len(row.no_safe_claim_ids) != len(set(row.no_safe_claim_ids))
-        or len(row.deferred_concept_ids) != len(set(row.deferred_concept_ids))
+        or not no_safe <= claim_ids
+        or not deferred <= concept_ids
+        or len(row.no_safe_claim_ids) != len(no_safe)
+        or len(row.deferred_concept_ids) != len(deferred)
     ):
         raise StudySessionError("STUDY_SESSION_UNAVAILABLE")
 
@@ -345,7 +347,7 @@ def start_learning(learner, material_id, revision, idempotency_key, local_config
             plan = knowledge_reads.learning(db, learner.learner_id, material_id, revision)
             if current_concept_id is not None and current_concept_id not in {c["concept_id"] for c in plan["concepts"]}:
                 raise SourceError("REQUEST_INVALID")
-            _, states, _ = _material_states(db, study, plan)
+            states, _ = _material_states(db, study, plan)
             by_id = {state.concept_id: state for state in states}
             target = current_concept_id or next((identity for identity in plan["initial_learning_path"]
                 if by_id[identity].status != "completed" and by_id[identity].assessable_claim_ids), None)
@@ -355,7 +357,7 @@ def start_learning(learner, material_id, revision, idempotency_key, local_config
                 .order_by(AssessmentSet.created_at, AssessmentSet.set_id).limit(1)) if target else None
             if selected is None:
                 if target is not None:
-                    state = next(state for state in states if state.concept_id == target)
+                    state = by_id[target]
                     cycle = next((cycle for cycle in _read_cycles(db, study) if cycle["concept_id"] == target), None)
                     if cycle and state.status != "completed" and state.assessable_claim_ids:
                         previous = db.get(AssessmentSet, UUID(cycle["diagnostic_set_id"]))

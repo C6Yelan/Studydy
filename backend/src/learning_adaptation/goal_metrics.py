@@ -46,7 +46,6 @@ def measure_targets(plan, events, unavailable=(), *, through=None, completed_con
 @dataclass(frozen=True)
 class GoalEvidence:
     plan: dict
-    study: StudySession | None
     events: tuple
     unavailable: frozenset[str]
     completed_concept_ids: frozenset[str]
@@ -65,12 +64,12 @@ def load_goal_evidence(db, learner, material_id, revision, *, include_cycles=Tru
     # 承接只映射原事件，不複製事件；相同證據身分在此計一次。
     events = tuple(sorted({event.answer_event_id: event for event in (*inherited, *current)}.values(),
                           key=lambda event: (event.created_at, str(event.answer_event_id))))
-    unavailable = unavailable_claims(db, study, plan) if study is not None else set()
+    unavailable = unavailable_claims(db, study) if study is not None else set()
     historical_completed = ({cycle["concept_id"] for cycle in cycles}
                             | (completed_concepts(db, study) if study is not None and include_cycles else set()))
     states = derive_learning_states(plan, events, unavailable_claim_ids=unavailable,
                                      completed_concept_ids=historical_completed)
-    return GoalEvidence(plan, study, events, frozenset(unavailable), frozenset(historical_completed), states)
+    return GoalEvidence(plan, events, frozenset(unavailable), frozenset(historical_completed), states)
 
 
 def read_goal_metrics(db, learner, material_id, revision, *, through=None):

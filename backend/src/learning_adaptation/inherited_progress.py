@@ -175,7 +175,6 @@ def inherited_progress(session, learner, material_id, revision, plan, *, include
             # 只有整個觀念的重點完整且唯一匹配，才能承接通過結果。
             if {target[1] for target in targets} != current_claims[target_id]:
                 continue
-            root = session.get(AssessmentSet, UUID(cycle["diagnostic_set_id"]))
             order = (root.created_at, str(root.set_id))
             if target_id in latest_cycles and latest_cycles[target_id][0] >= order:
                 continue
@@ -209,11 +208,7 @@ def inherited_progress(session, learner, material_id, revision, plan, *, include
                 )
     result = (
         tuple(inherited),
-        [
-            latest_cycles[key][1]
-            for key in sorted(latest_cycles)
-            if latest_cycles[key][1] is not None
-        ],
+        [latest_cycles[key][1] for key in sorted(latest_cycles)],
     )
     if cache is not None:
         cache[key] = result

@@ -175,13 +175,15 @@ def test_previously_saved_individual_answer_is_preserved_when_finishing_set(clos
             session, fixture["learner"], fixture["study"].study_session_id, lock=True,
         )
         assessment = session.get(Assessment, answers[0]["assessment_revision"])
-        saved = answer_events.record_answer(
+        answer_events.record_answer(
             session, study, assessment, answers[0]["selected_option_id"],
             "pre-existing-answer",
         )
 
+    saved = read(fixture, set_id)["items"][0]
+    saved_event_id = saved["feedback"]["answer_event_id"]
     conflicting_answers = deepcopy(answers)
-    public = read(fixture, set_id)["items"][0]["assessment"]
+    public = saved["assessment"]
     conflicting_answers[0]["selected_option_id"] = next(
         option["option_id"] for option in public["options"]
         if option["option_id"] != answers[0]["selected_option_id"]
@@ -193,7 +195,7 @@ def test_previously_saved_individual_answer_is_preserved_when_finishing_set(clos
     send(fixture, set_id, answers)
     result = read(fixture, set_id)
     assert result["answered_count"] == 3
-    assert result["items"][0]["feedback"]["answer_event_id"] == saved.event.answer_event_id
+    assert result["items"][0]["feedback"]["answer_event_id"] == saved_event_id
     assert result["status"] == "completed"
 
 
