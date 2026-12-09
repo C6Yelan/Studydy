@@ -5,7 +5,7 @@ test.skip(
   "Requires isolated assessment set API/DB fixture",
 );
 const data = JSON.parse(process.env.STUDYDY_E2E_SET_DATA ?? "{}");
-const origin = process.env.STUDYDY_E2E_BASE_URL ?? "http://127.0.0.1:4173";
+const origin = process.env.STUDYDY_E2E_BASE_URL ?? "http://127.0.0.1:4390";
 const studyPath = `/materials/${data.material}/runs/${data.run}/knowledge-structures/${encodeURIComponent(data.revision)}/study-sessions/${data.session}`;
 const viewport = { width: 1536, height: 900 };
 

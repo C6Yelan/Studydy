@@ -5,7 +5,7 @@ test.skip(
   "Requires isolated concept navigation fixture",
 );
 const navigationData = JSON.parse(process.env.STUDYDY_E2E_NAVIGATION_DATA ?? "{}");
-const origin = process.env.STUDYDY_E2E_BASE_URL ?? "http://127.0.0.1:4173";
+const origin = process.env.STUDYDY_E2E_BASE_URL ?? "http://127.0.0.1:4390";
 const mapPath = `/materials/${navigationData.material}/runs/${navigationData.run}/knowledge-structures/${encodeURIComponent(navigationData.revision)}`;
 const studyPath = `${mapPath}/study-sessions/${navigationData.session}`;
 

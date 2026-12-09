@@ -1,7 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import type { MaterialLibraryView } from "../../src/api/contracts";
 
-const browserOrigin = process.env.STUDYDY_E2E_BASE_URL ?? "http://127.0.0.1:4173";
+const browserOrigin = process.env.STUDYDY_E2E_BASE_URL ?? "http://127.0.0.1:4390";
 
 test.skip(process.env.STUDYDY_E2E_LIBRARY !== "true", "Requires the local library API/DB fixture");
 

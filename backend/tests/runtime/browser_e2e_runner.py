@@ -20,8 +20,8 @@ ROOT = Path(__file__).resolve().parents[3]
 FRONTEND = ROOT / "frontend"
 VITE = FRONTEND / "node_modules/.bin/vite"
 PLAYWRIGHT = FRONTEND / "node_modules/.bin/playwright"
-PORT = int(os.environ.get("STUDYDY_E2E_FRONTEND_PORT", "4173"))
-API_PORT = int(os.environ.get("STUDYDY_E2E_API_PORT", "8001"))
+PORT = int(os.environ.get("STUDYDY_E2E_FRONTEND_PORT", "4390"))
+API_PORT = int(os.environ.get("STUDYDY_E2E_API_PORT", "8209"))
 
 
 def _port_is_free() -> bool:

@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 
-const origin = process.env.STUDYDY_E2E_BASE_URL ?? "http://127.0.0.1:4173";
+const origin = process.env.STUDYDY_E2E_BASE_URL ?? "http://127.0.0.1:4390";
 const password = "Synthetic test password 42";
 const learnerId = process.env.STUDYDY_E2E_ACCOUNT_LEARNER!;
 const materialId = process.env.STUDYDY_E2E_ACCOUNT_MATERIAL!;

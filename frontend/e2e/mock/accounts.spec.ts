@@ -1,7 +1,7 @@
 import { emptyCelebrationClaim, emptyLearningActivity } from "../fixtures/learning-activity";
 import { expect, test, type Page, type Route } from "@playwright/test";
 
-const origin = process.env.STUDYDY_E2E_BASE_URL ?? "http://127.0.0.1:4173";
+const origin = process.env.STUDYDY_E2E_BASE_URL ?? "http://127.0.0.1:4390";
 const password = "Synthetic test password 42";
 const learnerId = "11111111-1111-4111-8111-111111111111";
 const identity = { schema: "learner-identity/v1", learner_id: learnerId };

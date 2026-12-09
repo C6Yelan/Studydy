@@ -119,7 +119,6 @@ CI 使用 Python 3.12.14、Node 24 與 lock file；uv、npm、Docker build cache
 
 ~~~bash
 export STUDYDY_E2E_FRONTEND_DIST="$PWD/.studydy-runtime/test-frontend"
-export STUDYDY_E2E_FRONTEND_PORT=4183 STUDYDY_E2E_API_PORT=8002
 npm --prefix frontend run build -- --outDir "$STUDYDY_E2E_FRONTEND_DIST" --emptyOutDir
 
 env -u STUDYDY_TEST_POSTGRES_DSN -u STUDYDY_DATABASE_DSN \

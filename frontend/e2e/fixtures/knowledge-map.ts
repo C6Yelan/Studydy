@@ -13,7 +13,7 @@ export function emptyVersionMovePreview(id: string, revision: string | null): Ve
     previous: null, automatic_move: null };
 }
 
-export const browserOrigin = process.env.STUDYDY_E2E_BASE_URL ?? "http://127.0.0.1:4173";
+export const browserOrigin = process.env.STUDYDY_E2E_BASE_URL ?? "http://127.0.0.1:4390";
 
 export const materialId = "11111111-1111-4111-8111-111111111111";
 

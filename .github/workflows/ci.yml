@@ -154,8 +154,6 @@ jobs:
       PYTHONPATH: backend/src:backend/tests:backend/tests/runtime/materials:local_ai/src
       PYTHONDONTWRITEBYTECODE: '1'
       STUDYDY_E2E_FRONTEND_DIST: ${{ github.workspace }}/.studydy-runtime/test-frontend
-      STUDYDY_E2E_FRONTEND_PORT: '4390'
-      STUDYDY_E2E_API_PORT: '8209'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -248,8 +246,6 @@ jobs:
     env:
       PYTHONDONTWRITEBYTECODE: '1'
       STUDYDY_E2E_FRONTEND_DIST: ${{ github.workspace }}/.studydy-runtime/test-frontend
-      STUDYDY_E2E_FRONTEND_PORT: '4390'
-      STUDYDY_E2E_API_PORT: '8209'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

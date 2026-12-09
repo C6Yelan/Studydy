@@ -22,7 +22,7 @@ export default defineConfig({
   outputDir: "test-results",
   reporter: [["line"], ["html", { outputFolder: "playwright-report", open: "never" }]],
   use: {
-    baseURL: process.env.STUDYDY_E2E_BASE_URL ?? "http://127.0.0.1:4173",
+    baseURL: process.env.STUDYDY_E2E_BASE_URL ?? "http://127.0.0.1:4390",
     headless: true,
     launchOptions: { env: browserEnvironment },
     screenshot: "only-on-failure",

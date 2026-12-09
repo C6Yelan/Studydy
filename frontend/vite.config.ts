@@ -45,7 +45,7 @@ export default defineConfig(({ mode }) => {
     server: {
       proxy: {
         "/v1": {
-          target: environment.STUDYDY_E2E_API_ORIGIN ?? "http://127.0.0.1:8001",
+          target: environment.STUDYDY_E2E_API_ORIGIN ?? "http://127.0.0.1:8209",
           changeOrigin: false,
         },
       },
