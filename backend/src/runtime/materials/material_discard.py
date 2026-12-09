@@ -98,6 +98,82 @@ def request_material_discard(
         raise MaterialDiscardError("MATERIAL_DISCARD_STORAGE_FAILED") from None
 
 
+def _delete_material_records(session, learner_id, material_id, study_ids):
+    session.execute(
+        delete(AnswerEvent).where(
+            AnswerEvent.study_session_id.in_(study_ids),
+            AnswerEvent.material_id == material_id,
+        )
+    )
+    session.execute(
+        delete(AssessmentSetItem).where(
+            AssessmentSetItem.study_session_id.in_(study_ids)
+        )
+    )
+    session.execute(
+        delete(AssessmentSet).where(
+            AssessmentSet.study_session_id.in_(study_ids)
+        )
+    )
+    session.execute(
+        delete(Assessment).where(Assessment.study_session_id.in_(study_ids))
+    )
+    session.execute(
+        delete(StudySession).where(
+            StudySession.learner_id == learner_id,
+            StudySession.material_id == material_id,
+        )
+    )
+    session.execute(
+        update(TopicScope)
+        .where(
+            or_(
+                TopicScope.material_id == material_id,
+                TopicScope.research_id.in_(
+                    select(MaterialResearch.research_id).where(
+                        MaterialResearch.material_id == material_id
+                    )
+                ),
+            )
+        )
+        .values(
+            status="cancelled",
+            material_id=None,
+            base_revision=None,
+            lease_token=None,
+            lease_expires_at=None,
+        )
+    )
+    session.execute(
+        delete(MaterialResearch).where(
+            MaterialResearch.material_id == material_id
+        )
+    )
+    session.execute(
+        delete(VoiceConversation).where(
+            VoiceConversation.material_id == material_id
+        )
+    )
+    for table in (
+        Podcast,
+        CardSet,
+        KnowledgeStructure,
+        MaterialProcessingRun,
+        MaterialSourceSetItem,
+        MaterialSourceSet,
+        SourceNormalization,
+        MaterialSource,
+        Artifact,
+        Material,
+    ):
+        session.execute(
+            delete(table).where(
+                table.learner_id == learner_id,
+                table.material_id == material_id,
+            )
+        )
+
+
 def purge_discarded_material(
     learner_id: UUID, material_id: UUID, *, dsn: str | None = None
 ) -> bool:
@@ -167,79 +243,7 @@ def purge_discarded_material(
                 quarantine_artifact(session, artifact.artifact_id)
             material.head_revision = None
             session.flush()
-            session.execute(
-                delete(AnswerEvent).where(
-                    AnswerEvent.study_session_id.in_(study_ids),
-                    AnswerEvent.material_id == material_id,
-                )
-            )
-            session.execute(
-                delete(AssessmentSetItem).where(
-                    AssessmentSetItem.study_session_id.in_(study_ids)
-                )
-            )
-            session.execute(
-                delete(AssessmentSet).where(
-                    AssessmentSet.study_session_id.in_(study_ids)
-                )
-            )
-            session.execute(
-                delete(Assessment).where(Assessment.study_session_id.in_(study_ids))
-            )
-            session.execute(
-                delete(StudySession).where(
-                    StudySession.learner_id == learner_id,
-                    StudySession.material_id == material_id,
-                )
-            )
-            session.execute(
-                update(TopicScope)
-                .where(
-                    or_(
-                        TopicScope.material_id == material_id,
-                        TopicScope.research_id.in_(
-                            select(MaterialResearch.research_id).where(
-                                MaterialResearch.material_id == material_id
-                            )
-                        ),
-                    )
-                )
-                .values(
-                    status="cancelled",
-                    material_id=None,
-                    base_revision=None,
-                    lease_token=None,
-                    lease_expires_at=None,
-                )
-            )
-            session.execute(
-                delete(MaterialResearch).where(
-                    MaterialResearch.material_id == material_id
-                )
-            )
-            session.execute(
-                delete(VoiceConversation).where(
-                    VoiceConversation.material_id == material_id
-                )
-            )
-            for table in (
-                Podcast,
-                CardSet,
-                KnowledgeStructure,
-                MaterialProcessingRun,
-                MaterialSourceSetItem,
-                MaterialSourceSet,
-                SourceNormalization,
-                MaterialSource,
-                Artifact,
-                Material,
-            ):
-                session.execute(
-                    delete(table).where(
-                        table.learner_id == learner_id,
-                        table.material_id == material_id,
-                    )
-                )
+            _delete_material_records(session, learner_id, material_id, study_ids)
         for artifact_id in artifact_ids:
             reconcile_discarded_artifacts(dsn=dsn, artifact_id=artifact_id)
         remove_material_analysis(learner_id, material_id)

@@ -533,6 +533,49 @@ def execute_claimed_material_processing_run(
         model_calls.close(trace)
 
 
+def _structure_for_review_only(run, base, binding, progress):
+    from knowledge_map.structure import _revision
+
+    structure = deepcopy(base)
+    structure.update(
+        run_id=str(run.run_id),
+        produced_at=datetime.now(UTC).isoformat(),
+        input_binding=binding,
+    )
+    structure["provenance"].update(
+        runtime_lock_sha256=run.runtime_binding["runtime_lock_sha256"],
+        model_id=run.runtime_binding["model_id"],
+        model_revision=run.runtime_binding["model_revision"],
+    )
+    # 只檢核工作僅計入檢核呼叫，分析用量仍歸原工作。
+    structure["metrics"].update(
+        ocr_calls=0, evidence_duration_ms=0, semantic_duration_ms=0
+    )
+    structure["revision"] = _revision(structure)
+    progress("evidence", structure["page_count"], structure["page_count"])
+    progress("semantics", 0, 0)
+    return structure
+
+
+def _index_and_publish_structure(claim, structure, progress, *, dsn):
+    from knowledge_map.retrieval import build_passages
+
+    run = claim.run
+    progress("indexing", 0, len(structure["evidence"]))
+    retrieval_passages = build_passages(structure)
+    progress("indexing", len(structure["evidence"]), len(structure["evidence"]))
+    progress("publishing", structure["page_count"], structure["page_count"])
+    publish_knowledge_structure(
+        run.learner_id,
+        run.material_id,
+        run.run_id,
+        structure,
+        worker_token=claim.worker_token,
+        dsn=dsn,
+        retrieval_passages=retrieval_passages,
+    )
+
+
 def _execute_claimed_material_processing_run(claim, local_config, *, dsn, check_wait):
     run = claim.run
     archive = None
@@ -593,26 +636,7 @@ def _execute_claimed_material_processing_run(claim, local_config, *, dsn, check_
         check_cancel()
         with tempfile.TemporaryDirectory(prefix="studydy-material-") as directory:
             if review_only:
-                from knowledge_map.structure import _revision
-
-                structure = deepcopy(base)
-                structure.update(
-                    run_id=str(run.run_id),
-                    produced_at=datetime.now(UTC).isoformat(),
-                    input_binding=binding,
-                )
-                structure["provenance"].update(
-                    runtime_lock_sha256=run.runtime_binding["runtime_lock_sha256"],
-                    model_id=run.runtime_binding["model_id"],
-                    model_revision=run.runtime_binding["model_revision"],
-                )
-                # 只檢核工作僅計入檢核呼叫，分析用量仍歸原工作。
-                structure["metrics"].update(
-                    ocr_calls=0, evidence_duration_ms=0, semantic_duration_ms=0
-                )
-                structure["revision"] = _revision(structure)
-                progress("evidence", structure["page_count"], structure["page_count"])
-                progress("semantics", 0, 0)
+                structure = _structure_for_review_only(run, base, binding, progress)
             elif (
                 binding is not None
                 and binding["schema"] == "structure-input-binding/v2"
@@ -666,21 +690,7 @@ def _execute_claimed_material_processing_run(claim, local_config, *, dsn, check_
         )
         if review_only:
             structure["metrics"]["semantic_calls"] -= inherited_calls
-        from knowledge_map.retrieval import build_passages
-
-        progress("indexing", 0, len(structure["evidence"]))
-        retrieval_passages = build_passages(structure)
-        progress("indexing", len(structure["evidence"]), len(structure["evidence"]))
-        progress("publishing", structure["page_count"], structure["page_count"])
-        publish_knowledge_structure(
-            run.learner_id,
-            run.material_id,
-            run.run_id,
-            structure,
-            worker_token=claim.worker_token,
-            dsn=dsn,
-            retrieval_passages=retrieval_passages,
-        )
+        _index_and_publish_structure(claim, structure, progress, dsn=dsn)
     except MaterialProcessingCancelled:
         pass
     except Exception as error:

@@ -32,6 +32,63 @@ from ..storage.knowledge_structures import (
 from ..storage.tables import KnowledgeStructure, Material, MaterialProcessingRun, KnowledgeReadIndex, KnowledgeEvidenceRef
 
 
+def _lock_publication_rows(session, learner_id, material_id, run_id, worker_token):
+    material = session.scalar(
+        select(Material)
+        .where(
+            Material.learner_id == learner_id,
+            Material.material_id == material_id,
+        )
+        .with_for_update()
+    )
+    locked_run = session.scalar(
+        select(MaterialProcessingRun)
+        .where(
+            MaterialProcessingRun.learner_id == learner_id,
+            MaterialProcessingRun.material_id == material_id,
+            MaterialProcessingRun.run_id == run_id,
+        )
+        .with_for_update()
+    )
+    if (
+        material is None
+        or material.discard_requested_at is not None
+        or locked_run is None
+        or locked_run.cancel_requested_at is not None
+    ):
+        raise KnowledgeStructureStoreError("MATERIAL_RUN_UNAVAILABLE")
+    if worker_token is not None and (
+        locked_run.worker_token != worker_token
+        or locked_run.lease_expires_at <= datetime.now(UTC)
+    ):
+        raise KnowledgeStructureStoreError("MATERIAL_RUN_UNAVAILABLE")
+    return material, locked_run
+
+
+def _store_structure(session, learner_id, material_id, run_id, document):
+    session.execute(
+        pg_insert(KnowledgeStructure)
+        .values(
+            learner_id=learner_id,
+            material_id=material_id,
+            structure_revision=document["revision"],
+            run_id=run_id,
+            document=document,
+            created_at=datetime.now(UTC),
+        )
+        .on_conflict_do_nothing()
+    )
+    stored = session.execute(
+        select(KnowledgeStructure.run_id, KnowledgeStructure.document).where(
+            KnowledgeStructure.learner_id == learner_id,
+            KnowledgeStructure.material_id == material_id,
+            KnowledgeStructure.structure_revision == document["revision"],
+        )
+    ).one_or_none()
+    if stored != (run_id, document):
+        raise KnowledgeStructureStoreError("KNOWLEDGE_STRUCTURE_CONFLICT")
+
+
 def publish_knowledge_structure(
     learner_id: UUID,
     material_id: UUID,
@@ -58,35 +115,9 @@ def publish_knowledge_structure(
     )
     try:
         with database_session(dsn) as session:
-            material = session.scalar(
-                select(Material)
-                .where(
-                    Material.learner_id == learner_id,
-                    Material.material_id == material_id,
-                )
-                .with_for_update()
+            material, locked_run = _lock_publication_rows(
+                session, learner_id, material_id, run_id, worker_token
             )
-            locked_run = session.scalar(
-                select(MaterialProcessingRun)
-                .where(
-                    MaterialProcessingRun.learner_id == learner_id,
-                    MaterialProcessingRun.material_id == material_id,
-                    MaterialProcessingRun.run_id == run_id,
-                )
-                .with_for_update()
-            )
-            if (
-                material is None
-                or material.discard_requested_at is not None
-                or locked_run is None
-                or locked_run.cancel_requested_at is not None
-            ):
-                raise KnowledgeStructureStoreError("MATERIAL_RUN_UNAVAILABLE")
-            if worker_token is not None and (
-                locked_run.worker_token != worker_token
-                or locked_run.lease_expires_at <= datetime.now(UTC)
-            ):
-                raise KnowledgeStructureStoreError("MATERIAL_RUN_UNAVAILABLE")
 
             full_reanalysis = bool(locked_run.maintenance)
             review_only = False
@@ -128,27 +159,7 @@ def publish_knowledge_structure(
                 raise KnowledgeStructureStoreError("MATERIAL_RUN_UNAVAILABLE")
             source_binding = verify_structure_input(session, locked_run, document)
             verify_source_files(session, learner_id, source_binding)
-            session.execute(
-                pg_insert(KnowledgeStructure)
-                .values(
-                    learner_id=learner_id,
-                    material_id=material_id,
-                    structure_revision=document["revision"],
-                    run_id=run_id,
-                    document=document,
-                    created_at=datetime.now(UTC),
-                )
-                .on_conflict_do_nothing()
-            )
-            stored = session.execute(
-                select(KnowledgeStructure.run_id, KnowledgeStructure.document).where(
-                    KnowledgeStructure.learner_id == learner_id,
-                    KnowledgeStructure.material_id == material_id,
-                    KnowledgeStructure.structure_revision == document["revision"],
-                )
-            ).one_or_none()
-            if stored != (run_id, document):
-                raise KnowledgeStructureStoreError("KNOWLEDGE_STRUCTURE_CONFLICT")
+            _store_structure(session, learner_id, material_id, run_id, document)
             publish_index(session, learner_id, material_id, document, passages)
             prepare(session, learner_id, material_id, document)
             status = binding["processing"]

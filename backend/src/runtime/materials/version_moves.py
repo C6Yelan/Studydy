@@ -220,12 +220,7 @@ def _empty(material_id, head):
     }
 
 
-def _plan(session, learner, material, *, dsn, lock=False):
-    owner = learner.learner_id
-    material_id = material.material_id
-    head = material.head_revision
-    if head is None:
-        return _empty(material_id, None), None
+def _load_move_candidates(session, owner, material_id, head):
     moved = _live_moved_sources(session, owner, material_id)
     blockers = defaultdict(int)
     unavailable = list(session.scalars(select(CardSet.card_set_id).where(
@@ -278,40 +273,10 @@ def _plan(session, learner, material, *, dsn, lock=False):
             .order_by(KnowledgeStructure.created_at.desc(), StudySession.started_at.desc())
             .limit(1)
         )
-    if not card_rows and source_study is None:
-        preview = _empty(material_id, head)
-        preview["blocking_reasons"] = [{"code":code,"count":count} for code,count in blockers.items() if count]
-        preview["automatic_safe"] = not preview["blocking_reasons"]
-        return preview, None
+    return card_rows, source_study, head_study, blockers
 
-    documents = {}
 
-    def document(revision):
-        if revision not in documents:
-            documents[revision] = _read_verified_document(
-                session, owner, material_id, revision=revision, lock=lock and revision == head
-            )
-        return documents[revision]
-
-    # 預覽沿用已驗證結構推導出的名稱、順序與概念對應；實際承接（lock）一律重新讀取驗證。
-    remember = not lock
-
-    def facts(revision):
-        return _remembered(("facts", owner, material_id, revision), lambda: _structure_facts(document(revision)), remember)
-
-    def mapping(revision):
-        return _remembered(
-            ("mapping", owner, material_id, revision, head),
-            lambda: map_concepts(document(revision), document(head)),
-            remember,
-        )
-
-    head_facts = facts(head)
-    new_labels, new_order = head_facts["labels"], head_facts["order"]
-
-    def old_labels(revision):
-        return facts(revision)["labels"]
-
+def _plan_card_sets(session, card_rows, head, new_labels, mapping, old_labels, blockers):
     card_items, internal_cards = [], {}
     for row in card_rows:
         revision = row.knowledge_structure_revision
@@ -374,6 +339,55 @@ def _plan(session, learner, material, *, dsn, lock=False):
             "row": row, "targets": targets, "concept_map": concept_map,
             "states": states, "reused": reused,
         }
+    return card_items, internal_cards
+
+
+def _plan(session, learner, material, *, dsn, lock=False):
+    owner = learner.learner_id
+    material_id = material.material_id
+    head = material.head_revision
+    if head is None:
+        return _empty(material_id, None), None
+    card_rows, source_study, head_study, blockers = _load_move_candidates(
+        session, owner, material_id, head
+    )
+    if not card_rows and source_study is None:
+        preview = _empty(material_id, head)
+        preview["blocking_reasons"] = [{"code":code,"count":count} for code,count in blockers.items() if count]
+        preview["automatic_safe"] = not preview["blocking_reasons"]
+        return preview, None
+
+    documents = {}
+
+    def document(revision):
+        if revision not in documents:
+            documents[revision] = _read_verified_document(
+                session, owner, material_id, revision=revision, lock=lock and revision == head
+            )
+        return documents[revision]
+
+    # 預覽沿用已驗證結構推導出的名稱、順序與概念對應；實際承接（lock）一律重新讀取驗證。
+    remember = not lock
+
+    def facts(revision):
+        return _remembered(("facts", owner, material_id, revision), lambda: _structure_facts(document(revision)), remember)
+
+    def mapping(revision):
+        return _remembered(
+            ("mapping", owner, material_id, revision, head),
+            lambda: map_concepts(document(revision), document(head)),
+            remember,
+        )
+
+    head_facts = facts(head)
+    new_labels, new_order = head_facts["labels"], head_facts["order"]
+
+    def old_labels(revision):
+        return facts(revision)["labels"]
+
+    card_items, internal_cards = _plan_card_sets(
+        session, card_rows, head, new_labels, mapping, old_labels, blockers
+    )
 
     study_item = internal_study = None
     if source_study is not None:
@@ -497,6 +511,57 @@ def preview_version_move(learner, material_id, *, dsn=None):
         return preview
 
 
+def _move_selected_card_sets(session, move, card_items, planned_cards, card_set_ids, key, now):
+    owner, material_id, to_revision = move.learner_id, move.material_id, move.to_revision
+    moved_sets = []
+    for item in card_items:
+        if item["card_set_id"] not in card_set_ids:
+            continue
+        card = planned_cards[item["card_set_id"]]
+        source, targets = card["row"], card["targets"]
+        generation = card_generation.initial(card["reused"])
+        complete = all(target in generation["results"] for target in targets)
+        row = CardSet(
+            card_set_id=uuid4(), learner_id=owner, material_id=material_id,
+            knowledge_structure_revision=to_revision, name=source.name,
+            concept_ids=list(targets),
+            idempotency_key_sha256=_derived_key(key, source.card_set_id),
+            request_fingerprint=bytes.fromhex(canonical_sha256({
+                "moved_from": str(source.card_set_id), "revision": to_revision,
+                "concept_ids": targets,
+            })),
+            created_at=now, deleted_at=None, version=1,
+            status="ready" if complete else "pending",
+            generation={**generation, "stage": "complete"} if complete else generation,
+        )
+        if complete:
+            row.page_counts = {
+                target: len(generation["results"][target]["design"]["pages"])
+                for target in targets
+            }
+            row.card_count = sum(row.page_counts.values())
+        session.add(row)
+        session.flush()
+        for target in targets:
+            state = card["states"].get(card["concept_map"][target])
+            if state is not None:
+                session.add(CardReviewState(
+                    card_set_id=row.card_set_id, concept_id=target, learner_id=owner,
+                    review_count=state.review_count, last_rating=state.last_rating,
+                    last_reviewed_at=state.last_reviewed_at,
+                ))
+        session.add(CardSetMove(
+            target_card_set_id=row.card_set_id, source_card_set_id=source.card_set_id,
+            move_id=move.move_id, learner_id=owner, concept_map=card["concept_map"],
+        ))
+        moved_sets.append({
+            "from_card_set_id": str(source.card_set_id),
+            "card_set_id": str(row.card_set_id),
+            "status": row.status,
+        })
+    return moved_sets
+
+
 def execute_version_move(
     learner, material_id, to_revision, card_set_ids, include_study, preview_digest, key, *, automatic=False, dsn=None
 ):
@@ -545,52 +610,9 @@ def execute_version_move(
         knowledge_reads.prepare_concept_index(
             session, owner, material_id, to_revision, document=plan["head_document"]
         )
-        moved_sets = []
-        for item in preview["card_sets"]:
-            if item["card_set_id"] not in card_set_ids:
-                continue
-            card = plan["cards"][item["card_set_id"]]
-            source, targets = card["row"], card["targets"]
-            generation = card_generation.initial(card["reused"])
-            complete = all(target in generation["results"] for target in targets)
-            row = CardSet(
-                card_set_id=uuid4(), learner_id=owner, material_id=material_id,
-                knowledge_structure_revision=to_revision, name=source.name,
-                concept_ids=list(targets),
-                idempotency_key_sha256=_derived_key(key, source.card_set_id),
-                request_fingerprint=bytes.fromhex(canonical_sha256({
-                    "moved_from": str(source.card_set_id), "revision": to_revision,
-                    "concept_ids": targets,
-                })),
-                created_at=now, deleted_at=None, version=1,
-                status="ready" if complete else "pending",
-                generation={**generation, "stage": "complete"} if complete else generation,
-            )
-            if complete:
-                row.page_counts = {
-                    target: len(generation["results"][target]["design"]["pages"])
-                    for target in targets
-                }
-                row.card_count = sum(row.page_counts.values())
-            session.add(row)
-            session.flush()
-            for target in targets:
-                state = card["states"].get(card["concept_map"][target])
-                if state is not None:
-                    session.add(CardReviewState(
-                        card_set_id=row.card_set_id, concept_id=target, learner_id=owner,
-                        review_count=state.review_count, last_rating=state.last_rating,
-                        last_reviewed_at=state.last_reviewed_at,
-                    ))
-            session.add(CardSetMove(
-                target_card_set_id=row.card_set_id, source_card_set_id=source.card_set_id,
-                move_id=move.move_id, learner_id=owner, concept_map=card["concept_map"],
-            ))
-            moved_sets.append({
-                "from_card_set_id": str(source.card_set_id),
-                "card_set_id": str(row.card_set_id),
-                "status": row.status,
-            })
+        moved_sets = _move_selected_card_sets(
+            session, move, preview["card_sets"], plan["cards"], card_set_ids, key, now
+        )
         study_session_id = None
         if include_study:
             study = plan["study"]
