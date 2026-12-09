@@ -183,7 +183,8 @@ def update_card_set(
             raise CardSetError("CARD_SET_CONFLICT")
         if not unchanged:
             if row.concept_ids != ordered:
-                # 沿用仍被選取的生成結果，交給新一輪生成重算頁數，並撤銷舊工作租約。
+                # 仍被選取的概念只沿用設計政策與模型身分都相符的卡面。
+                # 撤銷舊工作租約，由新一輪生成重算頁數。
                 row.card_count = None
                 row.page_counts = {}
                 results = {
