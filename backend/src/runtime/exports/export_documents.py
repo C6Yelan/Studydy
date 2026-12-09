@@ -389,16 +389,11 @@ def _docx_blocks(doc, blocks):
             doc.add_paragraph()
 
 
-def note_docx(view):
-    from docx import Document
+def _style_note_docx(doc):
     from docx.oxml import OxmlElement
     from docx.oxml.ns import qn
     from docx.shared import Pt
     from docx.enum.style import WD_STYLE_TYPE
-    from docx.opc.constants import CONTENT_TYPE, RELATIONSHIP_TYPE
-    from docx.opc.packuri import PackURI
-    from docx.opc.part import XmlPart
-    doc = Document()
     doc.core_properties.author = 'Studydy'
     doc.core_properties.last_modified_by = 'Studydy'
     doc.core_properties.comments = ''
@@ -415,6 +410,11 @@ def note_docx(view):
     footnote_style.font.size = Pt(10)
     reference_style = doc.styles.add_style('Footnote Reference', WD_STYLE_TYPE.CHARACTER)
     reference_style.font.superscript = True
+
+
+def _note_docx_footnotes(doc):
+    from docx.oxml import OxmlElement
+    from docx.oxml.ns import qn
     footnotes = OxmlElement('w:footnotes')
     for identity, kind in [(-1, 'separator'), (0, 'continuationSeparator')]:
         separator = OxmlElement('w:footnote')
@@ -467,6 +467,39 @@ def note_docx(view):
         marker.append(reference)
         tail.append(marker)
 
+    return footnotes, source_footnote
+
+
+def _pack_note_docx(doc, footnotes):
+    from docx.opc.constants import CONTENT_TYPE, RELATIONSHIP_TYPE
+    from docx.opc.packuri import PackURI
+    from docx.opc.part import XmlPart
+    if len(footnotes) > 2:
+        part = XmlPart(PackURI('/word/footnotes.xml'), CONTENT_TYPE.WML_FOOTNOTES,
+                       footnotes, doc.part.package)
+        doc.part.relate_to(part, RELATIONSHIP_TYPE.FOOTNOTES)
+    stream = BytesIO()
+    doc.save(stream)
+    from xml.etree import ElementTree as ET
+    with zipfile.ZipFile(BytesIO(stream.getvalue())) as archive:
+        files = []
+        for item in archive.infolist():
+            content = archive.read(item.filename)
+            if item.filename == 'docProps/core.xml':
+                root = ET.fromstring(content)
+                for tag in ('created', 'modified'):
+                    root.find('{http://purl.org/dc/terms/}' + tag).text = datetime.now(ZoneInfo('Asia/Taipei')).isoformat(timespec='seconds')
+                content = ET.tostring(root, encoding='utf-8', xml_declaration=True)
+            files.append((item.filename, content))
+    return zip_files(files)
+
+
+def note_docx(view):
+    from docx import Document
+    from docx.shared import Pt
+    doc = Document()
+    _style_note_docx(doc)
+    footnotes, source_footnote = _note_docx_footnotes(doc)
     doc.add_heading(_note_title(view), 0)
     doc.add_paragraph(xml_text('\n'.join(document_metadata(view))))
     if _source_notice(view):
@@ -521,24 +554,7 @@ def note_docx(view):
             doc.add_heading('個人註記', level + 1)
             doc.add_paragraph(xml_text(a['body']))
             _docx_quote(doc, a)
-    if len(footnotes) > 2:
-        part = XmlPart(PackURI('/word/footnotes.xml'), CONTENT_TYPE.WML_FOOTNOTES,
-                       footnotes, doc.part.package)
-        doc.part.relate_to(part, RELATIONSHIP_TYPE.FOOTNOTES)
-    stream = BytesIO()
-    doc.save(stream)
-    from xml.etree import ElementTree as ET
-    with zipfile.ZipFile(BytesIO(stream.getvalue())) as archive:
-        files = []
-        for item in archive.infolist():
-            content = archive.read(item.filename)
-            if item.filename == 'docProps/core.xml':
-                root = ET.fromstring(content)
-                for tag in ('created', 'modified'):
-                    root.find('{http://purl.org/dc/terms/}' + tag).text = datetime.now(ZoneInfo('Asia/Taipei')).isoformat(timespec='seconds')
-                content = ET.tostring(root, encoding='utf-8', xml_declaration=True)
-            files.append((item.filename, content))
-    return zip_files(files)
+    return _pack_note_docx(doc, footnotes)
 
 
 def zip_files(files):
