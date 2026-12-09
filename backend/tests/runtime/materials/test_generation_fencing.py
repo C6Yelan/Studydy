@@ -12,7 +12,7 @@ from research_fixtures import create_confirmed_research
 from materials.test_podcast_scenes import ready, alignment
 from materials.test_topics import PLAN
 from runtime.research import research, topics
-from runtime import podcast_scenes as scenes
+from runtime.podcast import podcast_scenes as scenes
 from runtime.storage.database import database_session
 from runtime.storage.tables import MaterialResearch, TopicScope, PodcastScenes
 from runtime.errors import SourceError

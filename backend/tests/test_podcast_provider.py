@@ -5,7 +5,7 @@ from pathlib import Path
 from copy import deepcopy
 import pytest
 
-from runtime import podcast_script_generation as provider
+from runtime.podcast import podcast_script_generation as provider
 
 spec=importlib.util.spec_from_file_location('podcast_provider',Path(__file__).resolve().parents[2]/'ops/podcast/provider.py')
 host=importlib.util.module_from_spec(spec);spec.loader.exec_module(host)
@@ -405,7 +405,7 @@ def test_review_contract_must_match_the_runtime_lock_before_any_model_call(monke
 
 
 def test_review_contract_validates_current_lock():
-    from runtime import podcast_review
+    from runtime.podcast import podcast_review
     from runtime.infra.local_ai_config import configured_lock
     from runtime.infra.material_runtime import validate_runtime_lock, MaterialAnalysisError
     current=configured_lock()
@@ -449,7 +449,7 @@ def test_model_schema_only_exposes_current_source_indices():
 
 
 def test_source_capacity_stays_aligned_with_episode_planner(monkeypatch):
-    from runtime.podcast_script import MAX_EPISODE_CLAIMS
+    from runtime.podcast.podcast_script import MAX_EPISODE_CLAIMS
     request=body();request['claims']*=MAX_EPISODE_CLAIMS
     monkeypatch.setattr(provider,'generate',fake_model(candidate(sources=list(range(MAX_EPISODE_CLAIMS))))[0])
     assert len(provider.script(request)['segments'][0]['turns'][0]['parts'][0]['source_refs'])==MAX_EPISODE_CLAIMS
@@ -627,7 +627,7 @@ def test_recap_mismatch_after_rewrite_is_not_published(monkeypatch):
 
 
 def test_audio_only_rule_is_shared_by_generation_review_and_rewrite(monkeypatch):
-    from runtime import podcast_review
+    from runtime.podcast import podcast_review
     original = candidate('請看下方的本集重點。')
     replacement = candidate()['segments'][0]
     model, calls = fake_model(original, reviews=[lambda r: verdict(r, ('turn.0',)), None], rewrites=[replacement])
@@ -653,7 +653,7 @@ def test_verified_segments_publish_even_when_most_claims_are_omitted(monkeypatch
     model,calls=fake_model(value,reviews=[review_result]*12,rewrites=value['segments'][1:failed_count+1])
     monkeypatch.setattr(provider,'generate',model)
     result=provider.script(request)
-    from runtime.podcast_script import validate_script
+    from runtime.podcast.podcast_script import validate_script
     assert validate_script(result, request) == result
     assert len(result['omitted_content'])==failed_count
     assert [b['beat_id'] for b in result['segments']]==[f'beat-{i}' for i in range(6-failed_count)]
@@ -672,9 +672,9 @@ def test_omitted_claim_identities_are_unique(monkeypatch):
 
 def test_parallel_review_rechecks_after_earlier_segment_changes(monkeypatch):
     from threading import Barrier
-    from runtime import podcast_review
+    from runtime.podcast import podcast_review
     from runtime.infra import model_calls
-    from runtime.podcast_script_generation import compile_beats
+    from runtime.podcast.podcast_script_generation import compile_beats
     monkeypatch.setenv("STUDYDY_PODCAST_WORKERS", "2")
     request = body()
     raw = candidate()
@@ -702,8 +702,8 @@ def test_parallel_review_rechecks_after_earlier_segment_changes(monkeypatch):
 
 
 def test_three_kept_segments_with_29_of_31_omissions_pass_save_validation():
-    from runtime.podcast_script import validate_script, SCHEMA
-    from runtime.podcast_script_generation import compile_beats
+    from runtime.podcast.podcast_script import validate_script, SCHEMA
+    from runtime.podcast.podcast_script_generation import compile_beats
     request = body()
     request["claims"] = [{**deepcopy(request["claims"][0]), "claim_id": f"claim-{i}"} for i in range(31)]
     raw = {"segments": [candidate(sources=[29])["segments"][0],

@@ -13,7 +13,7 @@ from urllib.request import Request, urlopen
 from uuid import uuid4
 
 import pytest
-from runtime import podcast_process
+from runtime.podcast import podcast_process
 from runtime.infra import provider_http
 from test_podcast_provider import host as provider
 
@@ -364,7 +364,7 @@ def test_delayed_reader_receives_complete_large_stdin_and_eof(binary, tmp_path):
 def test_tracked_lock_reports_real_wait_and_execution():
     from threading import Lock, Thread, Event
     from uuid import uuid4
-    from runtime import podcast_process as process
+    from runtime.podcast import podcast_process as process
     import time
     lock=Lock();lock.acquire()
     body={'job_id':str(uuid4()),'job_token':str(uuid4())}

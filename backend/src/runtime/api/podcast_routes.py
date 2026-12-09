@@ -11,7 +11,7 @@ from __future__ import annotations
 from uuid import UUID
 from fastapi import Request
 from starlette.concurrency import run_in_threadpool
-from .. import podcast_progress, podcasts
+from ..podcast import podcast_progress, podcasts
 from ..storage.artifacts import open_verified_artifact
 from . import request_context
 from .media import artifact_response

@@ -103,7 +103,7 @@ def main() -> None:
                 print(f"{material_id} {action}", flush=True)
             return
         if command == "fill-podcast-titles":
-            from ..podcast_titles import fill_missing
+            from ..podcast.podcast_titles import fill_missing
 
             stage = "podcast_titles"
             filled, failed = fill_missing()

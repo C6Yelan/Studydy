@@ -1,6 +1,6 @@
 """分集保留所選來源與實際處理容量，不評分講稿風格。"""
 import pytest
-from runtime.podcast_sources import plan_episodes
+from runtime.podcast.podcast_sources import plan_episodes
 from runtime.errors import PodcastError
 
 
@@ -71,7 +71,7 @@ def test_full_original_blocks_control_capacity_even_when_claim_quotes_are_short(
         kept={key:{**page,'blocks':[b for b in page['blocks'] if b['evidence_id'] in ids]} for key,page in source.items()}
         from runtime.infra.text_budget import estimate_o200k_tokens
         import json
-        from runtime.podcast_script import script_input
+        from runtime.podcast.podcast_script import script_input
         projected = script_input(episode['claims'], kept)
         assert estimate_o200k_tokens(json.dumps(projected['page_context'],ensure_ascii=False))<=8000
         assert estimate_o200k_tokens(json.dumps(projected,ensure_ascii=False))<=10000

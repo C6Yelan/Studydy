@@ -1,10 +1,10 @@
 """原稿切分、實測字幕時鐘與既有教學範圍分離。"""
 from copy import deepcopy
 import pytest
-from runtime.podcast_cues import teaching_cues, caption_units, align_captions, captions_for_episode
-from runtime.podcast_video_plan import timeline_for_video
-from runtime.podcast_timeline import webvtt
-from runtime.scene_alignment import align_cue_groups
+from runtime.podcast.podcast_cues import teaching_cues, caption_units, align_captions, captions_for_episode
+from runtime.podcast.podcast_video_plan import timeline_for_video
+from runtime.podcast.podcast_timeline import webvtt
+from runtime.podcast.scene_alignment import align_cue_groups
 
 
 def sample():

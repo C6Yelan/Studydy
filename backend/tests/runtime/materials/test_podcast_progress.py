@@ -8,7 +8,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from product_fixtures import HEADERS, ORIGIN, _app, closed_loop
-from runtime import podcast_progress, podcasts
+from runtime.podcast import podcast_progress, podcasts
 from runtime.errors import PodcastError
 from runtime.accounts.learner_session import register_account
 from runtime.materials.material_discard import request_material_discard

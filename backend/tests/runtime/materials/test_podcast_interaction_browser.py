@@ -4,8 +4,8 @@ from threading import Event, Thread
 from sqlalchemy import select, func
 import runtime.api.app as api
 from runtime.voice import voice
-from runtime import podcast_scenes as scenes, podcast_videos as videos
-from runtime.scene_alignment import normalized
+from runtime.podcast import podcast_scenes as scenes, podcast_videos as videos
+from runtime.podcast.scene_alignment import normalized
 from runtime.storage.tables import VoiceConversation, VoiceTurn, StudySession, AnswerEvent
 from runtime.storage.database import database_session
 from browser_e2e_runner import PORT, local_api, main as run_browser
@@ -20,7 +20,7 @@ def test_podcast_voice_assessment_browser_uses_original_revision(closed_loop,mon
     view=beats(closed_loop, spoken='堆疊會依後進先出的順序處理。先放入的項目會留在較後面處理，最後放入的項目會先被取出。例如先放入第一個項目，再放入第二個項目，取出時會先得到第二個項目。')
     state=scenes.claim(dsn=dsn)
     quote=normalized(' '.join(t['text'] for t in state['episode']['script']['segments'][0]['turns']))[:12]
-    from runtime.podcast_cues import align_captions, caption_units
+    from runtime.podcast.podcast_cues import align_captions, caption_units
     turns = [t['text'] for s in state['episode']['script']['segments'] for t in s['turns']]
     units = caption_units(turns)
     words = [{'word': unit['text'], 'start': i/len(units), 'end': (i+.8)/len(units)} for i, unit in enumerate(units)]

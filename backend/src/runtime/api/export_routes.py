@@ -161,7 +161,7 @@ def install(app, settings):
 
     @app.get('/v1/podcasts/{identity}/episodes/{index}/export/{format}', tags=['exports'], dependencies=[Depends(export_slot, scope="function")])
     def podcast(request: Request, identity: UUID, index: int, format: Literal['md', 'mp3', 'mp4']):
-        from .. import podcasts, podcast_videos
+        from ..podcast import podcasts, podcast_videos
         from ..exports import export_podcast
         from .scene_routes import load_timeline
         from ..storage.artifacts import open_verified_artifact

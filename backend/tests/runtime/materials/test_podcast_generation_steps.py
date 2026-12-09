@@ -5,13 +5,13 @@ from threading import Lock
 from product_fixtures import closed_loop
 from materials.test_podcasts import create, script, wav
 from materials.test_podcast_scenes import alignment
-from runtime import podcasts, podcast_scenes, podcast_process
+from runtime.podcast import podcasts, podcast_scenes, podcast_process
 from runtime.storage.database import database_session
 from runtime.storage.tables import PodcastVideo
 
 
 def test_generation_steps_follow_queue_lock_and_published_results(closed_loop, monkeypatch):
-    from runtime import podcast_generation
+    from runtime.podcast import podcast_generation
     owner, _, _, _, dsn, _ = closed_loop
     identity=create(closed_loop, video=True)['podcast_id']
     def view():
@@ -100,7 +100,7 @@ def test_parallel_episodes_keep_lease_and_resume_saved_scripts(closed_loop, monk
 def test_worker_produces_episodes_concurrently(closed_loop, monkeypatch):
     from copy import deepcopy
     from threading import Barrier
-    from runtime import podcast_worker
+    from runtime.podcast import podcast_worker
     from runtime.storage.tables import Podcast
     owner, _, _, _, dsn, _ = closed_loop
     identity = create(closed_loop)["podcast_id"]

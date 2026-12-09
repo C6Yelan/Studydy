@@ -3,8 +3,8 @@ from datetime import UTC, datetime
 import json
 from urllib.request import urlopen
 
-from .errors import SourceError
-from .infra.provider_http import provider_request
+from ..errors import SourceError
+from ..infra.provider_http import provider_request
 
 
 def live_progress(rows):

@@ -9,9 +9,9 @@ from sqlalchemy import select
 
 from product_fixtures import closed_loop
 from materials.test_podcasts import create, script, wav
-from runtime import podcasts, podcast_process
+from runtime.podcast import podcasts, podcast_process
 from functools import partial
-from runtime.podcast_worker import step
+from runtime.podcast.podcast_worker import step
 from runtime.workers import BackgroundWorker
 from runtime.storage.tables import Podcast, PodcastScenes, PodcastVideo
 from runtime.storage.database import database_session
@@ -23,7 +23,7 @@ from runtime.infra.generation_jobs import cancellable_job
 @pytest.mark.parametrize('action', ['cancel', 'delete'])
 @pytest.mark.parametrize('stage', ['script', 'title'])
 def test_cancel_or_delete_running_text_job_unblocks_next(closed_loop, monkeypatch, action, stage):
-    from runtime import podcast_worker
+    from runtime.podcast import podcast_worker
     from runtime.infra import semantic_service
     from test_inference_controlled_exit import blocked_http
     owner, _, _, _, dsn, _ = closed_loop
@@ -96,7 +96,7 @@ def test_cancel_or_delete_running_job_kills_child_and_unblocks_next(closed_loop,
         wait_first('audio', cancelled)
         return wav(), None
 
-    from runtime import podcast_worker
+    from runtime.podcast import podcast_worker
     monkeypatch.setattr(podcast_worker, 'script', generate_script)
     monkeypatch.setattr(podcast_worker.podcast_titles, 'generate', lambda *a, **k: None)
     monkeypatch.setattr(provider, 'audio', generate_audio)

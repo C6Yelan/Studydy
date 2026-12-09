@@ -17,7 +17,7 @@ from product_fixtures import closed_loop  # noqa: F401
 from materials.test_podcasts import create, complete, script
 from materials.test_podcast_videos import bundle
 from runtime.sources import media_sources
-from runtime import (
+from runtime.podcast import (
     podcast_audio_flac,
     podcast_progress,
     podcast_scenes as scenes,
@@ -26,8 +26,8 @@ from runtime import (
 )
 from runtime.accounts import storage_usage
 from runtime.audio import episode_wav, flac_to_wav, wav_to_flac
-from runtime.podcast_script import SCHEMA
-from runtime.scene_alignment import normalized
+from runtime.podcast.podcast_script import SCHEMA
+from runtime.podcast.scene_alignment import normalized
 from runtime.storage import artifacts
 from runtime.storage.database import database_session
 from runtime.storage.tables import Artifact, Podcast, PodcastVideo

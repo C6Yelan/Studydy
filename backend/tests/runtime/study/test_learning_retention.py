@@ -10,7 +10,7 @@ from product_fixtures import closed_loop, ORIGIN, _app
 from assessment_fixtures import concept_fixture, create, finish, answer
 from test_learning_rewards import activity, rhythm, ready_cards, ready_podcast, TAIPEI
 from runtime.cards import card_reviews, card_sets
-from runtime import podcasts, podcast_progress
+from runtime.podcast import podcasts, podcast_progress
 from runtime.materials.material_discard import request_material_discard
 from runtime.learning.learning_retention import claim_celebrations
 from runtime.storage.database import database_session

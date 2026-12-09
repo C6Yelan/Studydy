@@ -6,7 +6,7 @@ import pytest
 from product_fixtures import closed_loop
 from runtime.voice import voice
 from runtime.research import topics, research
-from runtime import podcast_process
+from runtime.podcast import podcast_process
 from runtime.infra.generation_jobs import cancellable_job
 from runtime.storage.tables import VoiceTurn, TopicScope, MaterialResearch
 from runtime.storage.database import database_session

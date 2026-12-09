@@ -2,7 +2,7 @@
 from importlib.util import spec_from_file_location,module_from_spec
 from pathlib import Path
 import pytest
-from runtime.podcast_cues import captions_for_episode
+from runtime.podcast.podcast_cues import captions_for_episode
 
 spec=spec_from_file_location('podcast_align_worker',Path(__file__).resolve().parents[2]/'ops/podcast/align.py')
 worker=module_from_spec(spec);spec.loader.exec_module(worker)

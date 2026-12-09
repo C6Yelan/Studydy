@@ -2,9 +2,9 @@
 from copy import deepcopy
 import json
 import pytest
-from runtime.podcast_video_layout import compile_layout, semantic_schema
-from runtime.podcast_video_render import layouts, emphasis_layouts, draw_frame
-from runtime.podcast_video_plan import SAFE_BOTTOM, KEY_TERM_LIMIT
+from runtime.podcast.podcast_video_layout import compile_layout, semantic_schema
+from runtime.podcast.podcast_video_render import layouts, emphasis_layouts, draw_frame
+from runtime.podcast.podcast_video_plan import SAFE_BOTTOM, KEY_TERM_LIMIT
 
 CAPTIONS = ['第一句先建立連線。', '第二句確認對方收到。', '第三句開始傳送資料。',
             '第四句結束並關閉。', '第五句保留紀錄。', '第六句完成檢查。']
@@ -155,7 +155,7 @@ def test_key_terms_are_checked_verbatim_and_marked_once_without_failing():
 
 def test_highlight_marks_only_the_first_occurrence_in_the_rendered_rows():
     pytest.importorskip('PIL')
-    from runtime.podcast_video_render import highlight_segments
+    from runtime.podcast.podcast_video_render import highlight_segments
     value = design('concept', 1)
     node = value['sections'][0]['pages'][0]['nodes'][0]
     node.update(text='快取' * 25 + 'Content-Type 與 Content-Type', key_terms=['Content-Type'])
@@ -248,14 +248,14 @@ def test_complete_technical_names_and_longer_sentences_fit_without_truncation():
 
 def test_longer_contract_still_rejects_text_that_cannot_fit_its_area():
     pytest.importorskip('PIL')
-    from runtime.podcast_video_layout import _element
+    from runtime.podcast.podcast_video_layout import _element
     with pytest.raises(ValueError, match='VIDEO_LAYOUT_INVALID'):
         _element('完整文字。'*20,100,200,100,60,0)
 
 
 def test_latin_key_terms_need_word_boundaries_and_do_not_split_technical_names():
     pytest.importorskip('PIL')
-    from runtime.podcast_video_plan import term_at
+    from runtime.podcast.podcast_video_plan import term_at
     assert term_at('CDN-Cache-Control: max-age=60 套用於 CDN。', 'CDN') == 'CDN-Cache-Control: max-age=60 套用於 '.__len__()
     assert term_at('x_t 與 t，', 't') == 6 and term_at('max-age=60', 'age') == -1
     assert term_at('HTTP 快取與快取', '快取') == 5  # 中文詞不受詞邊界限制。
@@ -289,7 +289,7 @@ def windows(plan):
 
 def test_one_section_splits_into_pages_at_verbatim_anchors():
     pytest.importorskip('PIL')
-    from runtime.podcast_video_plan import page_windows
+    from runtime.podcast.podcast_video_plan import page_windows
     plan, measured = split()
     # 第二頁從第 2 句字幕開始，與第一頁共用同一個 teaching cue。
     assert windows(plan) == [(0, None, 0), (0, 1, 1)]
@@ -346,8 +346,8 @@ def test_exchange_needs_at_least_two_messages():
 
 
 def test_section_page_limit_keeps_the_whole_storyboard_within_24_pages():
-    from runtime.podcast_video_layout import section_page_limit
-    from runtime.podcast_video_plan import V4_PAGE_LIMIT
+    from runtime.podcast.podcast_video_layout import section_page_limit
+    from runtime.podcast.podcast_video_plan import V4_PAGE_LIMIT
     assert V4_PAGE_LIMIT == 24
     assert [section_page_limit(n) for n in (1, 8, 9, 12)] == [3, 3, 2, 2]
     assert all(n * section_page_limit(n) <= V4_PAGE_LIMIT for n in range(1, 13))
@@ -358,8 +358,8 @@ def test_section_page_limit_keeps_the_whole_storyboard_within_24_pages():
 @pytest.mark.parametrize('kind', ['comparison', 'exchange'])
 def test_comparison_and_exchange_subpages_anchor_to_their_own_page_start(kind):
     pytest.importorskip('PIL')
-    from runtime.podcast_video_motion import scene_state
-    from runtime.podcast_video_plan import page_windows
+    from runtime.podcast.podcast_video_motion import scene_state
+    from runtime.podcast.podcast_video_plan import page_windows
     plan, measured = split(('concept', kind), ('', CAPTIONS[1][:5]))
     page = plan['pages'][1]
     assert (page['start_cue'], page['caption_index']) == (0, 1)
@@ -372,7 +372,7 @@ def test_comparison_and_exchange_subpages_anchor_to_their_own_page_start(kind):
 @pytest.mark.parametrize('change', ['first_page_caption', 'not_shared', 'anchor_before_page'])
 def test_page_split_cannot_hide_content_outside_its_window(change):
     pytest.importorskip('PIL')
-    from runtime.podcast_video_plan import validate_plan, validate_visual_timing
+    from runtime.podcast.podcast_video_plan import validate_plan, validate_visual_timing
     plan, measured = split()
     if change == 'first_page_caption': plan['pages'][0]['caption_index'] = 0
     elif change == 'not_shared': plan['pages'][1]['start_cue'] = 1

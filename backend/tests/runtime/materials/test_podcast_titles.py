@@ -1,6 +1,6 @@
 """Podcast 短集名：受控模型回應；不呼叫真實模型。"""
 from product_fixtures import closed_loop
-from runtime import podcast_titles, podcasts
+from runtime.podcast import podcast_titles, podcasts
 from runtime.storage.database import database_session
 from runtime.storage.tables import Podcast
 from test_podcasts import create, script, wav

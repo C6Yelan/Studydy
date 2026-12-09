@@ -9,10 +9,10 @@
 from . import request_context
 from uuid import UUID
 from fastapi import HTTPException, Request, Response
-from .. import podcast_scenes
-from .. import podcasts
-from .. import podcast_videos
-from ..podcast_timeline import build_timeline, webvtt, with_source_ranges
+from ..podcast import podcast_scenes
+from ..podcast import podcasts
+from ..podcast import podcast_videos
+from ..podcast.podcast_timeline import build_timeline, webvtt, with_source_ranges
 
 
 def load_timeline(learner, identity, index, *, dsn=None):

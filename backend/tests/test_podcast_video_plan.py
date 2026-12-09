@@ -1,6 +1,6 @@
 from copy import deepcopy
 import pytest
-from runtime.podcast_video_plan import validate_cues, validate_plan, timeline_for_video
+from runtime.podcast.podcast_video_plan import validate_cues, validate_plan, timeline_for_video
 
 
 def beat(index, claim, turns):
@@ -86,7 +86,7 @@ def test_long_dialogue_preserves_all_turns_sources_and_final_boundary():
             text=f'第{segment+1}段第{turn+1}輪，保留大小寫 bit/s 與 MB，也保留必要條件。'
             turns.append({'speaker':'host' if turn%2==0 else 'guest','text':text})
             index=len(cues);cues.append({'title':f'觀念{segment+1}','parts':[{'turn_index':index,'text':text}]})
-            from runtime.scene_alignment import normalized
+            from runtime.podcast.scene_alignment import normalized
             quote=normalized(text)
             anchors.append({'script_offset':0,'text':quote,'audio_start':index*2,'boundary_script_offset':0,'boundary_text':quote,'boundary_audio_start':index*2})
         episode['script']['segments'].append(beat(segment, episode['claims'][-1], turns))
@@ -146,7 +146,7 @@ def test_three_distinct_phrases_can_be_compared_simultaneously():
 
 
 def test_asr_grouping_preserves_original_roles_and_all_source_parts():
-    from runtime.podcast_video_plan import merge_cue_groups
+    from runtime.podcast.podcast_video_plan import merge_cue_groups
     episode,cues,_=sample();merged=merge_cue_groups(episode,cues,[[0,1]])
     assert len(merged)==1
     assert merged[0]['parts']==cues[0]['parts']+cues[1]['parts']
@@ -193,7 +193,7 @@ def test_reveal_cannot_show_connection_before_target_node():
 def test_v4_highlight_is_an_exact_short_term_inside_one_text_element(change):
     pytest.importorskip('PIL')
     from test_podcast_video_layout import design, timeline
-    from runtime.podcast_video_layout import compile_layout
+    from runtime.podcast.podcast_video_layout import compile_layout
     value=design('concept',1);value['sections'][0]['pages'][0]['nodes'][0].update(text='CDN-Cache-Control 只對 CDN 生效。',key_terms=['CDN-Cache-Control'])
     compiled=compile_layout(value,[{}],timeline(1,4));mark=compiled['pages'][0]['emphasis'][0]
     assert validate_plan(compiled,[{}])==compiled

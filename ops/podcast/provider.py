@@ -21,7 +21,7 @@ from threading import Lock, BoundedSemaphore
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "backend/src"))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from runtime import podcast_process
+from runtime.podcast import podcast_process
 
 
 LOCK = Lock()

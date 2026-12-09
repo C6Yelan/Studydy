@@ -11,10 +11,10 @@ import tempfile
 
 PROJECT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(PROJECT / "backend/src"))
-from runtime import podcast_process
-from runtime.podcast_video_plan import validate_cues, merge_cue_groups, POLICY
-from runtime.podcast_video_render import ensure_space
-from runtime.podcast_script import script_input
+from runtime.podcast import podcast_process
+from runtime.podcast.podcast_video_plan import validate_cues, merge_cue_groups, POLICY
+from runtime.podcast.podcast_video_render import ensure_space
+from runtime.podcast.podcast_script import script_input
 
 
 def _check(cancelled):
@@ -49,8 +49,8 @@ def prepare(body, *, align, asr_lock, cancelled):
     _check(cancelled)
     episode = body["episode"]
     _audio(body)
-    from runtime.podcast_video_plan import source_turns
-    from runtime.podcast_cues import teaching_cues
+    from runtime.podcast.podcast_video_plan import source_turns
+    from runtime.podcast.podcast_cues import teaching_cues
 
     turns = source_turns(episode)
     split = {"cues": teaching_cues(episode)}
@@ -137,7 +137,7 @@ def render(body, *, cancelled):
         args = [
             python,
             "-m",
-            "runtime.podcast_video_render",
+            "runtime.podcast.podcast_video_render",
             str(request),
             str(audio),
             str(result),

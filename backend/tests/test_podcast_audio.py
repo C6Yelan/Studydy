@@ -58,9 +58,9 @@ def test_mastered_video_encodes_and_measures_final_audio(tmp_path):
     pytest.importorskip('imageio_ffmpeg')
     from hashlib import sha256
     import base64
-    from runtime.podcast_video_render import render
-    from runtime.podcast_video_plan import POLICY
-    from runtime.podcast_videos import validate_bundle
+    from runtime.podcast.podcast_video_render import render
+    from runtime.podcast.podcast_video_plan import POLICY
+    from runtime.podcast.podcast_videos import validate_bundle
     from test_podcast_beats import sample
     from test_podcast_video_plan import plan
     raw=tmp_path/'source.wav';mastered=tmp_path/'audio.wav'

@@ -21,22 +21,22 @@ from .podcast_video_plan import (
     validate_plan,
     validate_visual_timing,
 )
-from .errors import SourceError
-from .infra.generation_jobs import WORKER_LEASE_TTL, cancellable_job, lease_is_current
-from .audio import episode_wav
+from ..errors import SourceError
+from ..infra.generation_jobs import WORKER_LEASE_TTL, cancellable_job, lease_is_current
+from ..audio import episode_wav
 from .podcast_sources import source_context
 from .podcast_script import digest
-from .infra.provider_http import generation_response, provider_request, provider_error_code
-from .infra import model_calls
-from .infra.semantic_service import SemanticServiceError
-from .storage.artifacts import (
+from ..infra.provider_http import generation_response, provider_request, provider_error_code
+from ..infra import model_calls
+from ..infra.semantic_service import SemanticServiceError
+from ..storage.artifacts import (
     quarantine_artifact,
     reconcile_discarded_artifacts,
     write_blob,
 )
-from .accounts.storage_usage import lock_account, release, reserve_videos
-from .storage.tables import Artifact, Material, Podcast, PodcastVideo as Video
-from .storage.database import database_session
+from ..accounts.storage_usage import lock_account, release, reserve_videos
+from ..storage.tables import Artifact, Material, Podcast, PodcastVideo as Video
+from ..storage.database import database_session
 
 WORK_LOCK = 851_048_188_100_421_213
 
@@ -501,7 +501,7 @@ def _video_call(body):
 def provider(state, audio):
     """provider 對齊切頁 → 後端依 runtime lock 生成一次分鏡 → provider 驗證版面並渲染。"""
     from .podcast_video_layout import semantic_schema
-    from .infra.semantic_service import generate, text_model_label
+    from ..infra.semantic_service import generate, text_model_label
 
     body = {key: state[key] for key in ("episode", "source_context", "source_resolver")}
     body.update(

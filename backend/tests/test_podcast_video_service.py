@@ -24,7 +24,7 @@ def model_design(schema, kind='comparison'):
 def run(monkeypatch, body, model, align):
     """後端 provider() 實際組裝兩段請求；HTTP 改為同程序呼叫 provider 端的 prepare／render。"""
     from threading import Event, Lock
-    from runtime import podcast_videos
+    from runtime.podcast import podcast_videos
     from runtime.infra import semantic_service
 
     def call(request):
@@ -91,7 +91,7 @@ def test_one_storyboard_call_without_quality_review_or_rewrite(tmp_path,monkeypa
         result=Path(args[5])
         if args[-1]=='--validate':
             if failure=='layout':result.write_text('{"error":"VIDEO_LAYOUT_INVALID:bad bounds"}');return 1
-            from runtime.podcast_video_layout import compile_layout
+            from runtime.podcast.podcast_video_layout import compile_layout
             request=json.loads(Path(args[3]).read_text())
             assert all('cue_index' not in n for s in request['semantic_plan']['sections'] for p in s['pages'] for n in p['nodes'])
             # 合成對齊只核對分頁與 anchor 換算；實際 timeline 驗證由 renderer 測試涵蓋。

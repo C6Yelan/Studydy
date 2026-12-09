@@ -125,7 +125,7 @@ def read(owner, identity, *, dsn=None):
             sentences[item.turn_id].append({"index":item.index,"text":item.text,"status":item.status,
                 "duration_seconds":item.duration_seconds,
                 "audio_url":f"/v1/voice-conversations/{identity}/turns/{item.turn_id}/audio/{item.index}" if item.status=="ready" else None})
-        from ..podcast_generation import live_progress
+        from ..podcast.podcast_generation import live_progress
         live = live_progress([(t.turn_id,t.lease_token) for t in turns if t.status=="speaking"])
         answers = {}
         for turn in turns:
@@ -170,8 +170,8 @@ def read(owner, identity, *, dsn=None):
 
 def podcast_context(db, conversation, locator):
     """每次使用都回查活著的 Podcast；locator 不延長 script retention。"""
-    from .. import podcasts
-    from ..podcast_script import digest, references
+    from ..podcast import podcasts
+    from ..podcast.podcast_script import digest, references
 
     try:
         if set(locator) not in (

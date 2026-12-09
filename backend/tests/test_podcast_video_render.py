@@ -1,6 +1,6 @@
 """版面回饋應一次涵蓋所有溢位，避免有限重做只修到第一個框。"""
 import pytest
-from runtime import podcast_video_render as render
+from runtime.podcast import podcast_video_render as render
 
 
 def test_reports_all_overflowing_text_boxes_in_one_pass(monkeypatch):
@@ -27,8 +27,8 @@ def test_latin_protocol_and_unit_tokens_move_to_the_next_line_intact():
 
 def test_progressive_reveal_and_reverse_seek_are_deterministic():
     pytest.importorskip('PIL')
-    from runtime.podcast_video_render import layouts, draw_frame
-    from runtime.podcast_video_plan import validate_plan, timeline_for_video
+    from runtime.podcast.podcast_video_render import layouts, draw_frame
+    from runtime.podcast.podcast_video_plan import validate_plan, timeline_for_video
     from test_podcast_video_plan import sample,plan
     episode,cues,alignment=sample();value=plan()
     page=value['pages'][0];page['emphasis']=[];page['reveal']=[{'start_cue':1,'elements':[1]}]
@@ -48,7 +48,7 @@ def test_page_entry_and_unordered_reveal_groups_render_like_implicit_visibility(
     pytest.importorskip('PIL')
     from copy import deepcopy
     from test_podcast_video_plan import plan, sample
-    from runtime.podcast_video_plan import validate_plan, timeline_for_video
+    from runtime.podcast.podcast_video_plan import validate_plan, timeline_for_video
     episode,cues,alignment=sample();value=plan();page=value['pages'][0]
     page['emphasis']=[]
     page['reveal']=[{'start_cue':starts[0],'elements':[1]}, {'start_cue':starts[1],'elements':[0]}]
@@ -89,7 +89,7 @@ def test_failed_renderer_keeps_private_reproduction_inputs(tmp_path):
     source, audio, result = job/'request.json', job/'audio.wav', job/'result.json'
     source.write_text(json.dumps({'episode': {'audio': {'sha256': '0'*64}}}))
     audio.write_bytes(b'local-test-audio')
-    completed = subprocess.run([sys.executable, '-m', 'runtime.podcast_video_render',
+    completed = subprocess.run([sys.executable, '-m', 'runtime.podcast.podcast_video_render',
         str(source), str(audio), str(result)], capture_output=True, timeout=10)
     assert completed.returncode == 1
     assert json.loads(result.read_text()) == {'error': 'VIDEO_SOURCE_CHANGED'}

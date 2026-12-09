@@ -9,12 +9,12 @@ from fastapi.testclient import TestClient
 from sqlalchemy import select
 from product_fixtures import closed_loop
 from materials.test_podcasts import create,complete,script
-from runtime import podcasts,podcast_videos as videos
+from runtime.podcast import podcasts,podcast_videos as videos
 from runtime.api.app import ApiSettings,create_app
 from runtime.accounts.learner_session import register_account
 from runtime.materials.material_discard import request_material_discard
-from runtime.podcast_video_plan import POLICY
-from runtime.scene_alignment import normalized
+from runtime.podcast.podcast_video_plan import POLICY
+from runtime.podcast.scene_alignment import normalized
 from runtime.errors import SourceError
 from runtime.storage.tables import Artifact, Podcast, PodcastVideo
 from runtime.storage.database import database_session

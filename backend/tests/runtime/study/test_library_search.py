@@ -69,7 +69,7 @@ def test_library_search_pages_all_categories_with_exact_totals(closed_loop, tmp_
     from copy import deepcopy
     from hashlib import sha256
     from runtime.cards import card_sets
-    from runtime import podcasts
+    from runtime.podcast import podcasts
 
     fixture = concept_fixture(closed_loop, 3)
     owner, source, document, dsn = fixture["learner"], fixture["source"], fixture["document"], fixture["dsn"]

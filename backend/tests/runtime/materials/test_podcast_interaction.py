@@ -8,12 +8,12 @@ from fastapi.testclient import TestClient
 from sqlalchemy import select, func
 from product_fixtures import closed_loop, seed_run, _structure, publish_fixture_structure, seed_study_session
 from materials.test_podcasts import create, wav
-from runtime import podcasts, podcast_scenes as scenes, podcast_videos as videos
+from runtime.podcast import podcasts, podcast_scenes as scenes, podcast_videos as videos
 from runtime.voice import voice
 from runtime.api.app import create_app, ApiSettings
-from runtime.podcast_script import SCHEMA, digest
-from runtime.podcast_timeline import build_timeline, webvtt
-from runtime.scene_alignment import normalized
+from runtime.podcast.podcast_script import SCHEMA, digest
+from runtime.podcast.podcast_timeline import build_timeline, webvtt
+from runtime.podcast.scene_alignment import normalized
 from runtime.errors import SourceError
 from runtime.storage.tables import Podcast, PodcastScenes, VoiceTurn, AnswerEvent
 from runtime.storage.database import database_session
@@ -64,7 +64,7 @@ def test_beats_queue_alignment_and_timeline_without_video(closed_loop):
     alignment={'starts':[0],'anchors':[{'script_offset':0,'text':quote,'audio_start':0,
         'boundary_script_offset':0,'boundary_text':quote,'boundary_audio_start':0}],
         'duration':1,'method':'synthetic','producer':'fixture'}
-    from runtime.podcast_cues import align_captions, caption_units
+    from runtime.podcast.podcast_cues import align_captions, caption_units
     turns = [t['text'] for s in state['episode']['script']['segments'] for t in s['turns']]
     units = caption_units(turns)
     words = [{'word': unit['text'], 'start': i/len(units), 'end': (i+.8)/len(units)} for i, unit in enumerate(units)]

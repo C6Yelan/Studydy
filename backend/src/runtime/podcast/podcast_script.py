@@ -3,7 +3,7 @@
 from copy import deepcopy
 from hashlib import sha256
 import json
-from .errors import PodcastError
+from ..errors import PodcastError
 
 SCHEMA = "podcast-script/v2"
 MAX_EPISODE_CLAIMS = 32
@@ -167,7 +167,7 @@ def validate(script, episode):
         if total_size > 9600:
             raise ValueError()
     except (KeyError, TypeError, ValueError) as error:
-        from .infra import model_calls
+        from ..infra import model_calls
         model_calls.validation_failed(error)
         raise ValueError("PODCAST_SCRIPT_INVALID") from None
     return deepcopy(script)

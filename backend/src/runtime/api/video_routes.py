@@ -11,7 +11,7 @@ from typing import Literal
 from uuid import UUID
 from fastapi import Request
 from pydantic import BaseModel, ConfigDict, Field
-from .. import podcast_videos
+from ..podcast import podcast_videos
 from ..errors import SourceError
 from ..storage.artifacts import open_verified_artifact
 from .media import artifact_response

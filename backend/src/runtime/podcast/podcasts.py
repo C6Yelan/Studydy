@@ -1,6 +1,6 @@
 """固定來源的分集 Podcast；每次只確認一個腳本或音訊，重試不重做已保存結果。"""
 
-from .storage.materials import require_material, validate_concept_selection
+from ..storage.materials import require_material, validate_concept_selection
 from copy import deepcopy
 from datetime import UTC, datetime
 from hashlib import sha256
@@ -11,28 +11,28 @@ from uuid import UUID, uuid4
 from sqlalchemy import delete, or_, select, update
 
 from content_identity import canonical_sha256
-from .storage.artifacts import (
+from ..storage.artifacts import (
     _key_digest,
     quarantine_artifact,
     reconcile_discarded_artifacts,
     write_blob,
 )
-from .storage.tables import KnowledgeStructure
-from .storage.knowledge_structures import (
+from ..storage.tables import KnowledgeStructure
+from ..storage.knowledge_structures import (
     _prune_unreferenced_structures,
     _read_verified_document,
     _view,
 )
-from .storage.tables import Artifact, Material, Podcast, PodcastScenes, PodcastVideo
-from .storage.database import database_session
+from ..storage.tables import Artifact, Material, Podcast, PodcastScenes, PodcastVideo
+from ..storage.database import database_session
 from .podcast_script import digest, validate_script
 from .podcast_access import _locked
 from .podcast_sources import plan_episodes, source_context, _context_pages
-from .materials import retrieval
-from .infra import model_calls
-from .errors import SourceError, PodcastError
-from .audio import FLAC_MEDIA_TYPE, validate_audio, wav_to_flac
-from .accounts.storage_usage import (
+from ..materials import retrieval
+from ..infra import model_calls
+from ..errors import SourceError, PodcastError
+from ..audio import FLAC_MEDIA_TYPE, validate_audio, wav_to_flac
+from ..accounts.storage_usage import (
     episode_estimates,
     lock_account,
     release,
@@ -42,7 +42,7 @@ from .accounts.storage_usage import (
 )
 
 
-from .infra.generation_jobs import WORKER_LEASE_TTL, lease_is_current
+from ..infra.generation_jobs import WORKER_LEASE_TTL, lease_is_current
 
 # 主持人名字庫：host.wav 為女聲、guest.wav 為男聲，名字對應原聲線；單人只用 host。
 HOST_PAIRS = (
@@ -259,7 +259,7 @@ def list_podcasts(owner, *, dsn=None):
 def read_podcast(owner, identity, *, dsn=None):
     with database_session(dsn) as db:
         row, material = _locked(db, owner, identity, read=True)
-        from .storage.knowledge_reads import metadata
+        from ..storage.knowledge_reads import metadata
 
         meta = metadata(db, owner, row.material_id, row.knowledge_structure_revision)
         run_id = db.scalar(
@@ -366,7 +366,7 @@ def delete_podcast(owner, identity, *, expected_version=None, dsn=None):
             if expected_version is not None and row.version != expected_version:
                 raise PodcastError("PODCAST_CONFLICT")
             if row.status != "deleted":
-                from .learning.learning_retention import preserve_learning
+                from ..learning.learning_retention import preserve_learning
                 preserve_learning(db, owner, "podcast", identity)
                 from .podcast_videos import discard
                 from .podcast_progress import forget_positions

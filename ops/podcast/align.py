@@ -8,7 +8,7 @@ import wave
 
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "backend/src"))
-from runtime.scene_alignment import (
+from runtime.podcast.scene_alignment import (
     align_texts,
     align_cue_groups,
     normalized,
@@ -203,7 +203,7 @@ def align_words(texts, words, duration, turn_indices=None, caption_turns=None):
         else align_texts(texts, words, duration)
     )
     if caption_turns is not None:
-        from runtime.podcast_cues import align_captions, captions_for_episode
+        from runtime.podcast.podcast_cues import align_captions, captions_for_episode
 
         if "".join(map(normalized, caption_turns)) != "".join(map(normalized, texts)):
             raise ValueError("SCENE_ALIGNMENT_FAILED")

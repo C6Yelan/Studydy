@@ -97,7 +97,7 @@ def test_failed_title_waits_for_parent_transaction(tmp_path):
 
 
 def test_podcast_failure_masks_secrets_and_keeps_validation_location(tmp_path, monkeypatch):
-    from runtime.podcast_script import validate
+    from runtime.podcast.podcast_script import validate
     monkeypatch.setenv("STUDYDY_PODCAST_PROVIDER_TOKEN", "private-provider-secret")
     work = start(feature="podcast_script")
     model_calls.capture({"title": "private-provider-secret", "authorization": "unknown-secret",

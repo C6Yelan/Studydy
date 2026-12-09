@@ -60,7 +60,7 @@ def test_splitting_preserves_technical_literals():
 
 
 def test_podcast_context_marks_missing_middle_and_preserves_contiguous_parts(monkeypatch):
-    from runtime import podcast_sources
+    from runtime.podcast import podcast_sources
     value=document();value['evidence'][0]['exact_text']='條件與例外必須保留。'*900
     rows=build_passages(value)
     chosen=[rows[0],rows[-2],rows[-1]]
@@ -70,7 +70,7 @@ def test_podcast_context_marks_missing_middle_and_preserves_contiguous_parts(mon
 
 
 def test_podcast_keeps_all_required_text_when_optional_neighbors_do_not_fit(monkeypatch):
-    from runtime import podcast_sources
+    from runtime.podcast import podcast_sources
     required=build_passages(document())[0]
     neighbor=deepcopy(required);neighbor.update(position=1,evidence_id='other',text='額外背景。'*2500)
     neighbor['evidence']['evidence_id']='other';neighbor['end']=len(neighbor['text'])

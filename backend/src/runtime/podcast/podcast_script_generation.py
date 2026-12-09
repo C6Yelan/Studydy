@@ -3,7 +3,7 @@
 import json
 
 from . import podcast_process
-from .infra.semantic_service import generate, text_model_label
+from ..infra.semantic_service import generate, text_model_label
 
 
 def object_schema(properties):
@@ -210,7 +210,7 @@ def show_input(body, delivery):
 
 def script(body, *, cancelled=None, diagnostics=None):
     from . import podcast_review
-    from .infra.local_ai_config import configured_lock
+    from ..infra.local_ai_config import configured_lock
     from .podcast_script import (
         SCHEMA,
         MAX_EPISODE_CLAIMS,
@@ -287,7 +287,7 @@ sources 列出本集必須講解的概念與重點；block_indices 對應 page_c
             episode,
         )
     except (KeyError, TypeError, ValueError) as error:
-        from .infra import model_calls
+        from ..infra import model_calls
         model_calls.validation_failed(error)
         raise RuntimeError("PODCAST_SCRIPT_INVALID") from None
 
@@ -335,7 +335,7 @@ sources 列出本集必須講解的概念與重點；block_indices 對應 page_c
             segments = [*beats[:index], {**beat, "beat_id": f"beat-{index}"}, *beats[index + 1 :]]
             return validate({**current, "segments": segments}, episode)
         except (KeyError, TypeError, ValueError) as error:
-            from .infra import model_calls
+            from ..infra import model_calls
             model_calls.validation_failed(error)
             raise RuntimeError("PODCAST_SCRIPT_INVALID") from None
 

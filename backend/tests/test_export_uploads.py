@@ -233,7 +233,7 @@ def test_card_stream_releases_generation_slot_but_keeps_temporary_files_locked(m
 
 def test_mp4_stream_bypasses_even_a_full_generation_queue(monkeypatch):
     from contextlib import contextmanager
-    from runtime import podcasts, podcast_videos
+    from runtime.podcast import podcasts, podcast_videos
     from runtime.storage import artifacts
     owner, identity, artifact = uuid4(), uuid4(), uuid4()
     monkeypatch.setattr(export_routes.request_context, 'trusted_learner', lambda *_: SimpleNamespace(learner_id=owner))
@@ -260,7 +260,7 @@ def test_mp4_stream_bypasses_even_a_full_generation_queue(monkeypatch):
 def test_export_record_failure_does_not_fail_the_download(monkeypatch, caplog):
     """成就用的匯出紀錄寫不進 DB（這裡沒有 DB）時，下載照常完成。"""
     from contextlib import contextmanager
-    from runtime import podcasts, podcast_videos
+    from runtime.podcast import podcasts, podcast_videos
     from runtime.storage import artifacts
     owner, identity = uuid4(), uuid4()
     monkeypatch.setattr(export_routes.request_context, 'trusted_learner', lambda *_: SimpleNamespace(learner_id=owner))

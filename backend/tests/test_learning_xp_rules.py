@@ -3,7 +3,7 @@ from datetime import date, datetime, timedelta
 from types import SimpleNamespace
 from zoneinfo import ZoneInfo
 
-from runtime.podcast_progress import credit_limit
+from runtime.podcast.podcast_progress import credit_limit
 from runtime.learning.learning_activity import (
     card_xp, credited_marks, first_completions, level_for, level_requirement, listening_xp, rhythm_window, streak_days, xp_threshold,
 )

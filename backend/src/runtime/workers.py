@@ -77,7 +77,7 @@ class BackgroundWorker:
 def run_workers(dsn, local_config):
     """集中管理啟停順序；部分啟動或關閉失敗仍須清理其他工作。"""
     from .cards import card_generation
-    from . import podcast_scenes, podcast_videos, podcast_worker
+    from .podcast import podcast_scenes, podcast_videos, podcast_worker
     from .materials import knowledge_chapters
     from .research import research, topics
     from .voice import voice

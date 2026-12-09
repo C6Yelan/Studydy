@@ -11,9 +11,9 @@ import re
 
 from sqlalchemy import select
 
-from .storage.database import database_session
-from .storage.tables import Podcast
-from .infra import model_calls
+from ..storage.database import database_session
+from ..storage.tables import Podcast
+from ..infra import model_calls
 
 MAX_TITLE_LENGTH = 18
 PROMPT = (
@@ -52,9 +52,9 @@ def validate(response):
 
 def semantic_call():
     """正式呼叫：沿用教材複核的文字模型通道，只換提示與輸出上限。"""
-    from .materials.knowledge_chapters import configured_lock
-    from .infra.semantic_service import request_semantics, semantic_client
-    from .infra.provider_http import _cancellation
+    from ..materials.knowledge_chapters import configured_lock
+    from ..infra.semantic_service import request_semantics, semantic_client
+    from ..infra.provider_http import _cancellation
 
     lock = deepcopy(configured_lock())
 

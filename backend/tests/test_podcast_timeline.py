@@ -1,6 +1,6 @@
 from copy import deepcopy
 import pytest
-from runtime.podcast_timeline import build_timeline, webvtt
+from runtime.podcast.podcast_timeline import build_timeline, webvtt
 
 
 def example():
@@ -88,8 +88,8 @@ def test_timeline_api_authorization_and_unprepared_state(monkeypatch):
 def test_saved_video_ranges_are_verified_without_rewriting_manifest():
     from copy import deepcopy
     from test_podcast_video_plan import sample
-    from runtime.podcast_video_plan import timeline_for_video
-    from runtime.podcast_timeline import with_source_ranges
+    from runtime.podcast.podcast_video_plan import timeline_for_video
+    from runtime.podcast.podcast_timeline import with_source_ranges
     episode,cues,alignment=sample()
     timeline=timeline_for_video('p',0,episode,cues,alignment,'/exact/evidence')
     original=deepcopy(timeline)

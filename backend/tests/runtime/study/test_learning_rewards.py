@@ -12,7 +12,7 @@ from product_fixtures import ORIGIN, _app, closed_loop
 from learning_adaptation import answer_events, assessment_sets
 from learning_adaptation.learner_progress import derive_learner_progress
 from runtime.cards import card_reviews, card_sets
-from runtime import podcast_progress, podcasts
+from runtime.podcast import podcast_progress, podcasts
 from runtime.learning import learning_activity as activity_service
 from runtime.accounts.learner_session import register_account
 from runtime.storage.database import database_session

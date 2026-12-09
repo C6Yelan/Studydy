@@ -2,10 +2,10 @@
 from copy import deepcopy
 from hashlib import sha256
 import pytest
-from runtime.podcast_video_layout import compile_layout
-from runtime.podcast_video_motion import scene_state, spotlight_state, transition
-from runtime.podcast_video_plan import SAFE_BOTTOM, page_windows, validate_plan, validate_visual_timing
-from runtime import podcast_video_render as render
+from runtime.podcast.podcast_video_layout import compile_layout
+from runtime.podcast.podcast_video_motion import scene_state, spotlight_state, transition
+from runtime.podcast.podcast_video_plan import SAFE_BOTTOM, page_windows, validate_plan, validate_visual_timing
+from runtime.podcast import podcast_video_render as render
 from test_podcast_video_layout import CAPTIONS, design, timeline
 
 pytest.importorskip('PIL')
@@ -227,7 +227,7 @@ def test_spotlight_cannot_bypass_measured_order_or_one_card_rule(change):
 
 def test_motion_render_still_checks_audio_hash_and_source_script(tmp_path):
     from test_podcast_video_plan import sample
-    from runtime.podcast_video_plan import timeline_for_video
+    from runtime.podcast.podcast_video_plan import timeline_for_video
     episode,cues,alignment = sample();audio = tmp_path/'audio.wav';audio.write_bytes(b'synthetic')
     value = design('comparison',2,end=1)
     plan = compile_layout(value,cues,timeline_for_video('p',0,episode,cues,alignment,'/source'))
@@ -301,7 +301,7 @@ def test_renderer_cli_compiles_v4_storyboard(tmp_path):
     request = {'podcast_id':'p','episode_index':0,'episode':episode,'cues':cues,'alignment':alignment,
                'source_resolver':'/source','semantic_plan':design('comparison',2,end=1)}
     source = tmp_path/'request.json';result = tmp_path/'result.json';source.write_text(json.dumps(request))
-    completed = subprocess.run([sys.executable,'-m','runtime.podcast_video_render',str(source),str(tmp_path/'unused.wav'),str(result),'--validate'],capture_output=True,timeout=10)
+    completed = subprocess.run([sys.executable,'-m','runtime.podcast.podcast_video_render',str(source),str(tmp_path/'unused.wav'),str(result),'--validate'],capture_output=True,timeout=10)
     assert completed.returncode == 0
     compiled = json.loads(result.read_text())
     assert compiled['valid'] and compiled['plan']['schema'] == 'podcast-storyboard/v4'

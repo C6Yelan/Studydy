@@ -10,7 +10,7 @@ from fastapi.testclient import TestClient
 from assessment_fixtures import concept_fixture
 from product_fixtures import ORIGIN, _app, closed_loop
 from runtime.notes import material_notes
-from runtime import podcasts
+from runtime.podcast import podcasts
 from runtime.cards import card_sets
 from runtime.exports import export_cards
 from runtime.accounts.learner_session import register_account
@@ -138,7 +138,7 @@ def test_podcast_mp3_owner_and_missing_video_never_generates(closed_loop, tmp_pa
 
 def test_podcast_existing_video_and_transcript_export_exact_saved_content(closed_loop, tmp_path, monkeypatch):
     from base64 import b64decode
-    from runtime import podcast_videos
+    from runtime.podcast import podcast_videos
     from test_podcast_videos import bundle
     owner, _, _, _, dsn, token = closed_loop
     identity = create_podcast(closed_loop, video=True)['podcast_id']

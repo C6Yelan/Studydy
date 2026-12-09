@@ -2,8 +2,8 @@
 
 在後端容器內執行（需要與服務相同的身分、artifact root 與資料庫設定）：
 
-    python -m runtime.podcast_audio_flac --dry-run
-    python -m runtime.podcast_audio_flac --backup-dir /data/artifacts/.podcast-wav-backup [--limit N]
+    python -m runtime.podcast.podcast_audio_flac --dry-run
+    python -m runtime.podcast.podcast_audio_flac --backup-dir /data/artifacts/.podcast-wav-backup [--limit N]
 
 每一檔：
 (a) 整檔核對 DB 雜湊後，把原 WAV 複製到備份目錄並讀回核對；
@@ -32,10 +32,10 @@ from uuid import UUID, uuid4
 
 from sqlalchemy import select, text
 
-from .audio import FLAC_MEDIA_TYPE, WAV_MEDIA_TYPE, _decode_pcm, _wav_parts, flac_to_wav, wav_to_flac
-from .storage.artifacts import _lock_artifact_discard, _object_path, _root, _sync_directory
-from .storage.database import database_session
-from .storage.tables import Artifact
+from ..audio import FLAC_MEDIA_TYPE, WAV_MEDIA_TYPE, _decode_pcm, _wav_parts, flac_to_wav, wav_to_flac
+from ..storage.artifacts import _lock_artifact_discard, _object_path, _root, _sync_directory
+from ..storage.database import database_session
+from ..storage.tables import Artifact
 
 _NEW_SUFFIX = ".flac-new"
 _OLD_SUFFIX = ".wav-before-flac"

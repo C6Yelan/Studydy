@@ -12,7 +12,7 @@ from zoneinfo import ZoneInfo
 
 from sqlalchemy import select, text
 
-from ..podcasts import HOST_PAIRS
+from ..podcast.podcasts import HOST_PAIRS
 from .learning_retention import retained_days, persist_awards
 
 TIMEZONE = "Asia/Taipei"

@@ -15,7 +15,7 @@ from sqlalchemy import select
 
 import runtime.api.app as api
 from product_fixtures import closed_loop, seed_run, _structure, publish_fixture_structure
-from runtime import podcasts, podcast_script
+from runtime.podcast import podcasts, podcast_script
 from runtime.audio import flac_to_wav
 from runtime.accounts.learner_session import register_account
 from runtime.materials.material_discard import request_material_discard
@@ -180,7 +180,7 @@ def test_saved_podcast_pins_source_revision_and_deletion_releases_it(closed_loop
 
 def test_api_owner_audio_ranges_and_origin_boundary(closed_loop, monkeypatch):
     from materials.test_podcast_scenes import alignment
-    from runtime import podcast_scenes
+    from runtime.podcast import podcast_scenes
 
     owner, source, settings, document, dsn, token = closed_loop
     monkeypatch.setattr(api, "runtime_binding", lambda _: {})
