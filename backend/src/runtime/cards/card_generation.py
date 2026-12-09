@@ -114,7 +114,7 @@ def _claim(dsn):
             "revision": row.knowledge_structure_revision,
             "concept_ids": list(row.concept_ids),
             "token": row.lease_token,
-            "state": deepcopy(row.generation),
+            "state": row.generation,
         }
 
 
@@ -291,19 +291,11 @@ def _advance(claim, state, dsn, call):
     payload, bindings, primary_count = _inputs(claim, current["concept_id"], dsn)
     digest = canonical_sha256(payload)
     if state["stage"] == "designing":
-        request = {
-            **payload,
-            **(
-                {"previous_issues": current["feedback"]}
-                if current.get("feedback")
-                else {}
-            ),
-            **(
-                {"previous_design": current["plan"]}
-                if current.get("feedback") and current.get("plan")
-                else {}
-            ),
-        }
+        request = payload.copy()
+        if current.get("feedback"):
+            request["previous_issues"] = current["feedback"]
+            if current.get("plan"):
+                request["previous_design"] = current["plan"]
         result = _request(
             claim, state, design.DESIGN_PROMPT, request, design.DESIGN_SCHEMA, dsn, call
         )
