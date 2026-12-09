@@ -7,8 +7,7 @@ import pymupdf
 import pytest
 from sqlalchemy import select
 
-from learning_adaptation.study_sessions import create_study_session
-from product_fixtures import closed_loop
+from product_fixtures import closed_loop, seed_study_session
 from runtime.material_runtime import runtime_binding
 from runtime.material_processing import (
     claim_next_material_processing_run, execute_claimed_material_processing_run,
@@ -107,7 +106,7 @@ def revisions(closed_loop, monkeypatch):
 
 def test_append_uses_only_new_semantics_preserves_history_and_replays_after_promotion(revisions):
     learner,material,settings,dsn,add,start,execute,r1,old,requests=revisions
-    study=create_study_session(learner,material,old['revision'],'study',dsn=dsn)
+    study=seed_study_session(learner,material,old['revision'],'study',dsn=dsn)
     snapshot=deepcopy(old)
     second=add('B.pdf','A queue removes the first inserted element first.')
     run=start([second],'append',old['revision'])
@@ -444,7 +443,7 @@ def test_quality_notices_promote_new_content_and_do_not_block_the_next_append(re
     from pdf_evidence import material_pipeline
     import runtime.material_processing as processing
     learner,material,settings,dsn,add,start,execute,r1,old,_=revisions
-    create_study_session(learner,material,old['revision'],'saved-study',dsn=dsn)
+    seed_study_session(learner,material,old['revision'],'saved-study',dsn=dsn)
     usual_analysis=processing.analyze_material
     second=add('B.pdf','The queue capacity is 42 elements.')
     start([second],'append-with-notices',old['revision'])
@@ -629,7 +628,8 @@ def test_staged_source_removal_is_owned_and_keeps_published_sources(revisions):
 
 def test_card_set_multisource_references_remain_exact_after_new_head(revisions):
     """圖卡經正式發布的合成雙來源，分別回查檔案、原始頁與 Evidence 區塊。"""
-    from runtime.card_sets import create_card_set, read_card_set
+    from materials.test_card_generation import finish as finish_cards, response as card_response
+    from runtime.card_sets import create_card_set, read_card_study
     from product_fixtures import product_snapshot
 
     learner, material, _, dsn, add, start, execute, _, original, _ = revisions
@@ -644,12 +644,17 @@ def test_card_set_multisource_references_remain_exact_after_new_head(revisions):
     third = add("C.pdf", "A tree contains parent nodes and child nodes.")
     start([third], "cards-new-head", structure.document["revision"])
     assert execute().status == "succeeded"
+    finish_cards(dsn, card_response)
     before = product_snapshot(dsn)
-    deck = read_card_set(learner.learner_id, saved["card_set_id"], dsn=dsn)
+    deck = read_card_study(learner.learner_id, saved["card_set_id"], dsn=dsn)
     assert not deck["is_current_revision"]
-    assert deck["cards"] == [{k: concept[k] for k in ("concept_id", "label", "claims")} for concept in structure.view["concepts"]]
+    fields = ("concept_id", "label", "claims")
+    cards = deck["batch"]["cards"]
+    assert [{k: card[k] for k in fields} for card in cards] == [
+        {k: concept[k] for k in fields} for concept in structure.view["concepts"]
+    ]
     locations = {}
-    for card in deck["cards"]:
+    for card in cards:
         for claim in card["claims"]:
             for evidence in claim["evidence"]:
                 location = resolve_evidence_source(learner.learner_id, material,

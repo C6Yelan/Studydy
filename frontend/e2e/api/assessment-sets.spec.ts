@@ -151,7 +151,7 @@ test("whole paper submits once and restores persisted results after response los
     done.items.map((i: { feedback: { answer_event_id: string } }) => i.feedback.answer_event_id),
   );
   const progress = await (
-    await fresh.request.get(`/v1/study-sessions/${data.session}/progress`)
+    await fresh.request.get(`/v1/study-sessions/${data.session}/map-progress`)
   ).json();
   expect(
     progress.concept_states.find((i: { concept_id: string }) => i.concept_id === data.concept)

@@ -48,7 +48,6 @@ def test_set_and_progress_query_counts_do_not_grow_per_question(closed_loop, rec
 
 def test_set_list_query_count_does_not_grow_per_set(closed_loop, record_property):
     from sqlalchemy import event
-    from learning_adaptation.assessment_state import list_sets
     from runtime.storage.database import _database_engine
 
     fixture = concept_fixture(closed_loop, 1)
@@ -66,15 +65,18 @@ def test_set_list_query_count_does_not_grow_per_set(closed_loop, record_property
             if statement.lstrip().upper().startswith('SELECT'):
                 statements.append(statement)
 
-        event.listen(engine, 'before_cursor_execute', count_query)
-        try:
-            result = list_sets(fixture['learner'], fixture['study'].study_session_id, dsn=fixture['dsn'])
-        finally:
-            event.remove(engine, 'before_cursor_execute', count_query)
-        assert len(result['sets']) == size
-        assert result['active_set_ids'] == []
+        with progress_snapshot(
+            fixture['learner'], fixture['study'].study_session_id, dsn=fixture['dsn'],
+        ) as (db, study, _, _):
+            event.listen(engine, 'before_cursor_execute', count_query)
+            try:
+                result = _list_sets(db, study)
+            finally:
+                event.remove(engine, 'before_cursor_execute', count_query)
+        assert len(result) == size
+        assert all(group['status'] == 'failed' for group in result)
         assert all(group['published_count'] == group['answered_count'] == group['passed_count'] == 0
-                   for group in result['sets'])
+                   for group in result)
         counts.append((size, len(statements)))
     record_property('set_count_list_queries', counts)
     assert len({queries for _, queries in counts}) == 1, counts
@@ -104,7 +106,7 @@ def test_progress_validates_structure_once_and_keeps_a_consistent_snapshot(close
         with ThreadPoolExecutor(max_workers=1) as pool:
             pool.submit(answer, fixture, root, {1}).result(timeout=15)
         # 新答案已 commit，舊讀取仍維持相同時點，不再靠完整重算兩次來猜是否一致。
-        assert _list_sets(db, study)["sets"][0]["answered_count"] == 0
+        assert _list_sets(db, study)[0]["answered_count"] == 0
         assert before.assessment_cycles[0]["outcome"] == "in_progress"
 
     after = derive_learner_progress(
@@ -116,56 +118,22 @@ def test_progress_validates_structure_once_and_keeps_a_consistent_snapshot(close
     assert read(fixture, root)["answered_count"] == 2
 
 
-def test_resume_projects_from_one_verified_document(closed_loop, monkeypatch, tmp_path):
+def test_workspace_includes_public_selected_set_from_same_snapshot(closed_loop, monkeypatch, tmp_path):
     from fastapi.testclient import TestClient
-    import runtime.storage.knowledge_structures as storage
-
-    fixture = concept_fixture(closed_loop, 2)
-    checks = []
-    validate = storage.validate_knowledge_structure
-
-    def counted(document):
-        checks.append(document["revision"])
-        return validate(document)
-
-    monkeypatch.setattr(storage, "validate_knowledge_structure", counted)
-    client = TestClient(_app(fixture["dsn"], tmp_path, monkeypatch), base_url=ORIGIN)
-    client.cookies.set("studydy_session", fixture["token"])
-    path = (
-        f"/v1/materials/{fixture['source'].material_id}"
-        f"/knowledge-structures/{fixture['document']['revision']}"
-        f"/study-sessions/{fixture['study'].study_session_id}/resume"
-    )
-    response = client.get(path, params={"run_id": fixture["document"]["run_id"]})
-    assert response.status_code == 200, response.json()
-    assert checks == [fixture["document"]["revision"]]
-    assert response.json()["progress"]["event_watermark"] == 0
-
-
-def test_resume_includes_public_selected_set_from_same_snapshot(closed_loop, monkeypatch, tmp_path):
-    from fastapi.testclient import TestClient
-    import runtime.storage.knowledge_structures as storage
     fixture = concept_fixture(closed_loop, 2)
     root = create(fixture)
     finish(fixture)
     expected = read(fixture, root)
-    checks = []
-    validate = storage.validate_knowledge_structure
-    def counted(document):
-        checks.append(document['revision'])
-        return validate(document)
-    monkeypatch.setattr(storage, 'validate_knowledge_structure', counted)
     client = TestClient(_app(fixture['dsn'], tmp_path, monkeypatch), base_url=ORIGIN)
     client.cookies.set('studydy_session', fixture['token'])
     response = client.get(
         f"/v1/materials/{fixture['source'].material_id}/knowledge-structures/{fixture['document']['revision']}"
-        f"/study-sessions/{fixture['study'].study_session_id}/resume",
+        f"/study-sessions/{fixture['study'].study_session_id}/workspace",
         params={'run_id': fixture['document']['run_id']},
     )
     assert response.status_code == 200, response.json()
     result = response.json()
     assert result['selected_set_id'] == str(root)
-    assert checks == [fixture['document']['revision']]
     assert result['selected_set']['items'][0]['assessment'] == expected['items'][0]['assessment']
     from runtime.api.models import AssessmentSetView
     assert result['selected_set'] == AssessmentSetView.model_validate(expected).model_dump(mode='json', by_alias=True)

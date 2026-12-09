@@ -8,6 +8,7 @@ from product_fixtures import closed_loop
 from runtime import card_generation, card_sets
 from runtime.storage.tables import CardSet
 from runtime.storage.database import database_session
+from runtime.storage.knowledge_structures import read_knowledge_structure
 
 
 def create(fixture, key='cards'):
@@ -111,9 +112,9 @@ def test_legacy_review_failure_retry_keeps_passed_cards_and_continues(multiple_c
 
 
 def test_durable_design_cache_counts_and_original_sources(closed_loop):
-    owner, _, _, _, dsn, _ = closed_loop
+    owner, material, _, document, dsn, _ = closed_loop
     identity = create(closed_loop)
-    original = deepcopy(card_sets.read_card_set(owner.learner_id, identity, dsn=dsn)['cards'])
+    original = read_knowledge_structure(owner.learner_id, material.material_id, revision=document['revision'], dsn=dsn).view['concepts']
     calls = []
     def call(path, body): calls.append(body['prompt']); return response(path, body)
     assert card_generation.step(dsn=dsn, call=call)

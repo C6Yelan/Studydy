@@ -178,8 +178,7 @@ async function mockCards(page: Page, { saved = false, long = false, many = false
       exists = false;
       return json(route, { schema: "card-set-deleted/v1", card_set_id: cardSetId });
     }
-    if (!exists) return json(route, { schema: "api-error/v1", request_id: sessionId, reason_code: "RESOURCE_NOT_FOUND", retryable: false, message: "Request could not be completed." }, 404);
-    return json(route, { ...summary(), schema: "card-set/v1", source_resolver: decodeURIComponent(view.source_resolver), status: view.status, excluded_pages: [], display_edits: {}, generation: generation ?? readyGeneration(), cards: selection.map((id) => view.concepts.find((item) => item.concept_id === id)!).map(({ concept_id, label, claims }) => ({ concept_id, label, claims })) });
+    return route.fallback();
   });
   return { requests, forbiddenMutations, material, view, summary, study, batch, setDesigns: (value: Record<string, CardDesign>) => { designs = value; }, setGeneration: (value: CardGeneration | null) => { generation = value; } };
 }
@@ -194,7 +193,7 @@ async function openSavedCardManagement(page: Page) {
 test("card creation fits a desktop viewport and preserves selections across pages and search", async ({ page }) => {
   const fixture = await mockCards(page, { many: true, long: true, withProgress: true });
   let progressReads = 0;
-  page.on("request", request => { if (request.url().endsWith("/progress")) progressReads++; });
+  page.on("request", request => { if (new URL(request.url()).pathname.endsWith("/map-progress")) progressReads++; });
   await page.setViewportSize({ width: 1366, height: 768 });
   await page.goto(mapPath + "/create-cards");
   const manual = page.getByRole("region", { name: "選擇概念", exact: true });
@@ -481,16 +480,10 @@ test("account collection can select a material; failed save retries the same int
 
 test("saved decks can be renamed and edited without replacing their identity", async ({ page }) => {
   await mockCards(page, { saved: true });
-  const fullReads: string[] = [];
-  page.on("request", request => {
-    if (request.method() === "GET" && new URL(request.url()).pathname === `/v1/card-sets/${cardSetId}`)
-      fullReads.push(request.url());
-  });
   await page.goto("/concept-cards");
   await page.getByRole("button", { name: "調整卡組「資料結構 · 核心概念」" }).click();
   await expect(page.getByRole("button", { name: "重新命名", exact: true })).toHaveCount(1);
   await page.locator(".material-management-menu[open]").getByRole("button", { name: "調整卡組", exact: true }).click();
-  expect(fullReads).toEqual([]);
   await page.getByLabel("卡組名稱", { exact: true }).fill("字".repeat(41));
   await expect(page.getByLabel("卡組名稱", { exact: true })).toHaveValue("字".repeat(40));
   await page.getByLabel("卡組名稱", { exact: true }).fill("重新命名的卡組");
@@ -532,7 +525,7 @@ test("library stays aligned and card review keeps compact content and controls",
   await page.screenshot({ path: "../.studydy-runtime/card-preview/library-aligned.png", fullPage: true });
   let release!: () => void;
   const held = new Promise<void>(resolve => { release = resolve; });
-  await page.route(`**/v1/card-sets/${cardSetId}`, async route => { await held; await route.fallback(); });
+  await page.route(`**/v1/card-sets/${cardSetId}/study`, async route => { await held; await route.fallback(); });
   await page.getByRole("button", { name: "開始翻卡", exact: true }).click();
   const back = page.getByRole('button', {name:'回到翻卡片', exact:true});
   await expect(back).toBeVisible();
@@ -1442,7 +1435,7 @@ test("saved card counts load without card bodies, knowledge structures or artwor
   await mockCards(page, { saved: true, savedCount: 1267 });
   const expensive: string[] = [];
   page.on('request', request => {
-    if (request.url().endsWith(`/v1/card-sets/${cardSetId}`) || request.url().includes('/knowledge-structures/') || request.url().includes('/assets/ConceptCardArtwork-')) expensive.push(request.url());
+    if (request.url().includes(`/v1/card-sets/${cardSetId}/study`) || request.url().includes(`/v1/card-sets/${cardSetId}/cards?`) || request.url().includes('/knowledge-structures/') || request.url().includes('/assets/ConceptCardArtwork-')) expensive.push(request.url());
   });
   await page.goto('/concept-cards');
   await expect(page.locator('.library-metadata')).toContainText('1267 張卡片');
@@ -1568,7 +1561,6 @@ test("large decks read only the first batches and jump directly to a distant con
   view.relations = [];
   const reads: number[] = [];
   await page.route(`**/v1/card-sets/${cardSetId}/cards?*`, route => { reads.push(Number(new URL(route.request().url()).searchParams.get('offset'))); return route.fallback(); });
-  await page.route(`**/v1/card-sets/${cardSetId}`, route => route.abort());
   await page.route('**/knowledge-structures/*', route => route.abort());
   await page.goto(`/materials/${materialId}/concept-cards/${cardSetId}`);
   await showCardBack(page);

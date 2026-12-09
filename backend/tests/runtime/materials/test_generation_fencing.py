@@ -77,9 +77,8 @@ def test_topic_generation_fences_success_and_failure(closed_loop, monkeypatch, c
 @pytest.mark.parametrize("condition", ["current", "expired", "replaced"])
 @pytest.mark.parametrize("operation", ["alignment", "success", "failure"])
 def test_scene_saves_fence_every_checkpoint_and_completion(closed_loop, condition, operation):
-    learner, _, _, _, dsn, _ = closed_loop
-    identity = ready(closed_loop)
-    scenes.prepare(learner.learner_id, identity, dsn=dsn)
+    dsn = closed_loop[4]
+    ready(closed_loop)
     state = scenes.claim(dsn=dsn)
     value = alignment(state)
     with database_session(dsn) as db:

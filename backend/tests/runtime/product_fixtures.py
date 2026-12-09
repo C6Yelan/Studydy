@@ -52,6 +52,19 @@ def read_study_session(learner, study_session_id, *, dsn):
         return _stored(study)
 
 
+def seed_study_session(
+    learner, material_id, revision, key, *, current_concept_id=None, dsn
+):
+    from learning_adaptation.study_sessions import _stored, ensure_study_session_in_transaction
+
+    with database_session(dsn) as session:
+        study, _ = ensure_study_session_in_transaction(
+            session, learner, material_id, revision, key,
+            current_concept_id=current_concept_id,
+        )
+        return _stored(study)
+
+
 
 def seed_pdf(owner, stream, key, *, dsn, display_name=None):
     data = stream.read()

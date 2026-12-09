@@ -9,8 +9,7 @@ from fastapi.testclient import TestClient
 
 from assessment_fixtures import answer, concept_fixture, create, finish, create_other, other_model
 from learning_adaptation import assessment_sets as sets
-from learning_adaptation.study_sessions import create_study_session
-from product_fixtures import HEADERS, ORIGIN, _app, closed_loop, publish_fixture_structure
+from product_fixtures import HEADERS, ORIGIN, _app, closed_loop, publish_fixture_structure, seed_study_session
 from learning_adaptation.learner_progress import derive_learner_progress
 from runtime import card_generation, card_reviews, card_sets, version_moves
 from runtime.learner_session import TrustedLearner, register_account
@@ -177,11 +176,11 @@ def test_preview_then_move_cards_and_progress_without_touching_the_old_version(c
     listed = {s["card_set_id"]: s for s in card_sets.list_card_sets(owner, dsn=dsn)["card_sets"]}
     assert str(listed[old_set]["moved_to_card_set_id"]) == new_set
     assert listed[old_set]["is_current_revision"] is False
-    view = card_sets.read_card_set(owner, new_set, dsn=dsn)
+    view = card_sets.read_card_study(owner, new_set, dsn=dsn)
     assert view["knowledge_structure_revision"] == head and view["is_current_revision"]
-    assert [c["label"] for c in view["cards"]] == ["Signal codes", "Other topic"]
+    assert [c["label"] for c in view["navigation"]] == ["Signal codes", "Other topic"]
     assert view["generation"]["completed"] == 1 and view["generation"]["cached"] == 1
-    signal_codes = view["cards"][0]["concept_id"]
+    signal_codes = view["navigation"][0]["concept_id"]
     with psycopg.connect(dsn) as db:
         state = db.execute("SELECT review_count, last_reviewed_at, last_rating FROM card_review_states "
                            "WHERE card_set_id=%s", (new_set,)).fetchall()
@@ -346,7 +345,7 @@ def test_preview_explains_concepts_already_completed_in_the_new_material(closed_
         sets.execute_set_work(work, dsn=fixture["dsn"], semantic_call=other_model)
     answer(fixture, other)
     document = new_revision(fixture, "rewrite")
-    create_study_session(fixture["learner"], fixture["source"].material_id,
+    seed_study_session(fixture["learner"], fixture["source"].material_id,
                          document["revision"], "open-current-material", dsn=fixture["dsn"])
     preview = version_moves.preview_version_move(fixture["learner"], fixture["source"].material_id, dsn=fixture["dsn"])
     study = preview["study"]
@@ -361,7 +360,7 @@ def test_preview_explains_read_only_study_outcomes_without_offering_a_move(close
     fixture, old_set = learned(closed_loop)
     learner, material, dsn = fixture["learner"], fixture["source"].material_id, fixture["dsn"]
     document = new_revision(fixture, mutation)
-    create_study_session(learner, material, document["revision"], "current-study", dsn=dsn)
+    seed_study_session(learner, material, document["revision"], "current-study", dsn=dsn)
     preview = version_moves.preview_version_move(learner, material, dsn=dsn)
     study = preview["study"]
     assert study["completed_count"] == 1 and study["movable"] is False and study["carried"] == []
@@ -382,7 +381,7 @@ def test_automatic_update_with_only_read_only_progress_needs_no_move(closed_loop
     learner, material, dsn = fixture["learner"], fixture["source"].material_id, fixture["dsn"]
     card_sets.delete_card_set(learner.learner_id, old_set, dsn=dsn)
     document = new_revision(fixture, "same")
-    create_study_session(learner, material, document["revision"], "current-study", dsn=dsn)
+    seed_study_session(learner, material, document["revision"], "current-study", dsn=dsn)
     preview = version_moves.preview_version_move(learner, material, dsn=dsn)
     assert preview["card_sets"] == [] and preview["study"]["movable"] is False
     assert preview["preview_digest"] is None

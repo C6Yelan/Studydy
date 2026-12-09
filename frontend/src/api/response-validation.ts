@@ -7,7 +7,7 @@ import type {
   PodcastSummary, PodcastView, PodcastListView, PodcastDeletedView, AccountStorage,
   AnswerFeedbackView,
   CardSetSummary,
-  CardSetView, CardStudyView, CardBatch,
+  CardStudyView, CardBatch,
   CardGeneration,
   CardSetListView,
   CardSetDeletedView,
@@ -16,8 +16,6 @@ import type {
   ConceptCard,
   ApiErrorView,
   AssessmentCycleSummary,
-  AssessmentPlanView,
-  AssessmentSetListView,
   AssessmentSetSummary,
   AssessmentSetView,
   AssessmentView,
@@ -36,7 +34,6 @@ import type {
   SourceUploadProgress,
   SourceListView,
   SourceView,
-  StudyResumeView,
   StudySessionView,
   VersionMovePreview, VersionMovePrevious, VersionMoveNoticeView, VersionMoveReturn,
   VersionMoveResult,
@@ -620,30 +617,6 @@ export function cardReview(value: unknown): value is CardReviewView {
   return !!item && item.schema === "card-review/v2" && isUuid(item.card_set_id) && revision(item.concept_id, "concept")
     && ratings.includes(String(item.rating)) && Number.isInteger(item.review_count) && (item.review_count as number) >= 1
     && timestamp(item.reviewed_at);
-}
-
-export function cardSet(value: unknown): value is CardSetView {
-  const item = object(value);
-  if (!item || !cardSetSummary(value) || item.schema !== "card-set/v1" || !cardGeneration(item.generation)) return false;
-  const edits = object(item.display_edits);
-  if (!edits || !Object.values(edits).every(list => Array.isArray(list) && list.every(edit => {
-    const entry = object(edit);
-    return entry && typeof entry.source === "string" && typeof entry.text === "string";
-  }))) return false;
-  const status = object(item.status);
-  return item.source_resolver === `/v1/materials/${item.material_id}/knowledge-structures/${item.knowledge_structure_revision}/evidence`
-    && !!status && ["accepted", "needs_review"].includes(String(status.quality))
-    && ["succeeded", "partial"].includes(String(status.processing))
-    && ["retain", "review"].includes(String(status.decision)) && strings(status.reason_codes)
-    && Array.isArray(item.excluded_pages) && item.excluded_pages.every((value) => {
-      const page = object(value);
-      return !!page && Number.isInteger(page.page) && Number(page.page) > 0
-        && typeof page.reason_code === "string";
-    })
-    && Array.isArray(item.cards) && item.cards.length === item.generation.total
-    && item.cards.every(conceptCard)
-    && item.cards.every((card) => card.claims.length > 0 && card.claims.every((claim) => claim.evidence.length > 0))
-    && new Set(item.cards.map((card) => card.concept_id)).size === item.cards.length;
 }
 
 function cardEdits(value: unknown): boolean {
@@ -1264,38 +1237,6 @@ export function progress(value: unknown): value is LearnerProgressView {
   });
 }
 
-export function assessmentPlan(value: unknown): value is AssessmentPlanView {
-  const item = object(value);
-  return (
-    !!item &&
-    item.schema === "assessment-plan/v1" &&
-    isUuid(item.study_session_id) &&
-    revision(item.knowledge_structure_revision, "knowledge-structure") &&
-    revision(item.concept_id, "concept") &&
-    item.policy === "single-concept-grounded-points/v1" &&
-    Number.isSafeInteger(item.point_count) &&
-    Number(item.point_count) >= 0 &&
-    Number.isSafeInteger(item.requested_count) &&
-    Array.isArray(item.targets) &&
-    item.targets.length === item.requested_count &&
-    item.targets.every((value) => {
-      const row = object(value);
-      return (
-        !!row &&
-        revision(row.claim_id, "claim") &&
-        strings(row.covered_claim_ids) &&
-        row.covered_claim_ids.every((id) => revision(id, "claim")) &&
-        row.reason === "distinct_grounded_point"
-      );
-    }) &&
-    Array.isArray(item.excluded) &&
-    item.excluded.every((value) => {
-      const row = object(value);
-      return !!row && revision(row.claim_id, "claim") && row.reason === "no_content_evidence";
-    })
-  );
-}
-
 function cycleSummary(value: unknown): value is AssessmentCycleSummary & Json {
   const item = object(value);
   const source = object(item?.inherited_from);
@@ -1354,30 +1295,6 @@ function assessmentSetSummary(value: unknown): value is AssessmentSetSummary & J
     new Set(item.assessment_revisions).size === item.assessment_revisions.length &&
     timestamp(item.created_at) &&
     (item.completed_at === null || timestamp(item.completed_at))
-  );
-}
-
-export function assessmentSetList(value: unknown): value is AssessmentSetListView {
-  const item = object(value);
-  if (
-    !item ||
-    item.schema !== "assessment-set-list/v2" ||
-    !isUuid(item.study_session_id) ||
-    !revision(item.knowledge_structure_revision, "knowledge-structure") ||
-    !Array.isArray(item.sets) ||
-    !item.sets.every(assessmentSetSummary)
-  )
-    return false;
-  const active = item.sets.filter((group) =>
-    ["preparing", "partial_ready", "ready", "in_progress"].includes(group.status),
-  );
-  return (
-    new Set(item.sets.map((group) => group.set_id)).size === item.sets.length &&
-    strings(item.active_set_ids) &&
-    item.active_set_ids.length === active.length &&
-    new Set(item.active_set_ids).size === active.length &&
-    new Set(active.map((group) => group.target_concept_id)).size === active.length &&
-    active.every((group) => (item.active_set_ids as string[]).includes(group.set_id))
   );
 }
 
@@ -1529,43 +1446,6 @@ export function assessmentSet(value: unknown): value is AssessmentSetView {
     published === item.published_count &&
     answered === item.answered_count &&
     passed === item.passed_count
-  );
-}
-
-export function studyResume(value: unknown): value is StudyResumeView {
-  const item = object(value);
-  if (
-    !item ||
-    item.schema !== "study-resume/v1" ||
-    !studySession(item.session) ||
-    !knowledgeStructure(item.knowledge_structure) ||
-    !progress(item.progress) ||
-    !isUuid(item.run_id) ||
-    !isUuid(item.source_artifact_id) ||
-    !Array.isArray(item.assessment_sets) ||
-    !item.assessment_sets.every(assessmentSetSummary) ||
-    !(
-      item.selected_set_id === null ||
-      item.assessment_sets.some((group) => group.set_id === item.selected_set_id)
-    )
-  )
-    return false;
-  const session = item.session;
-  const selected = item.selected_set;
-  if (item.selected_set_id === null ? selected !== null : (
-    !assessmentSet(selected) || selected.set_id !== item.selected_set_id ||
-    selected.study_session_id !== session.study_session_id ||
-    selected.material_id !== session.material_id ||
-    selected.knowledge_structure_revision !== session.knowledge_structure_revision ||
-    !item.assessment_sets.some(group => group.set_id === selected.set_id &&
-      group.target_concept_id === selected.target_concept_id && group.set_version === selected.set_version)
-  )) return false;
-  return (
-    item.progress.study_session_id === session.study_session_id &&
-    item.progress.knowledge_structure_revision === session.knowledge_structure_revision &&
-    item.knowledge_structure.knowledge_structure_revision ===
-      session.knowledge_structure_revision &&
-    item.progress.event_watermark === session.event_watermark
   );
 }
 

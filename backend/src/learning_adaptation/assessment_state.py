@@ -176,39 +176,6 @@ def _can_publish_partial(group, items):
     return group.status == "partial_ready" and any(item.state == "verified" for item in items)
 
 
-def read_plan(learner, sid, concept_id, *, dsn=None):
-    with database_session(dsn) as session:
-        session.execute(
-            text("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
-        )
-        study, indexed = _read_scope(session, learner, sid)
-        concept = next(
-            (c for c in indexed["concepts"] if c["concept_id"] == concept_id), None
-        )
-        if concept is None:
-            raise AssessmentSetError("ASSESSMENT_SET_TARGET_INVALID")
-        covered = {
-            identity
-            for target in concept["targets"]
-            for identity in target["covered_claim_ids"]
-        }
-        return {
-            "schema": "assessment-plan/v1",
-            "study_session_id": str(sid),
-            "knowledge_structure_revision": study.knowledge_structure_revision,
-            "policy": "single-concept-grounded-points/v1",
-            "concept_id": concept_id,
-            "point_count": len(concept["claim_ids"]),
-            "targets": concept["targets"],
-            "excluded": [
-                {"claim_id": identity, "reason": "no_content_evidence"}
-                for identity in concept["claim_ids"]
-                if identity not in covered
-            ],
-            "requested_count": len(concept["targets"]),
-        }
-
-
 def _prior_cycle_events(session, study, root):
     prior_events = list(
         session.scalars(
@@ -525,15 +492,6 @@ def _summary(group, rows, answers):
     }
 
 
-def list_sets(learner, sid, *, dsn=None):
-    with database_session(dsn) as session:
-        session.execute(
-            text("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
-        )
-        study, _, _ = _scope(session, learner, sid)
-        return _list_sets(session, study)
-
-
 def _list_sets(session, study):
     groups = list(
         session.scalars(
@@ -561,18 +519,10 @@ def _list_sets(session, study):
             items_by_set[item.set_id].append(item)
             if answer is not None:
                 answers_by_set[item.set_id].append(answer)
-    return {
-        "schema": "assessment-set-list/v2",
-        "study_session_id": str(study.study_session_id),
-        "knowledge_structure_revision": study.knowledge_structure_revision,
-        "active_set_ids": [
-            str(item.set_id) for item in groups if item.status in ACTIVE
-        ],
-        "sets": [
-            _summary(group, items_by_set[group.set_id], answers_by_set[group.set_id])
-            for group in groups
-        ],
-    }
+    return [
+        _summary(group, items_by_set[group.set_id], answers_by_set[group.set_id])
+        for group in groups
+    ]
 
 
 def read_set(learner, sid, set_id, *, dsn=None):

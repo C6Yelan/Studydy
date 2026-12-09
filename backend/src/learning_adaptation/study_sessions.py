@@ -266,28 +266,6 @@ def ensure_study_session_in_transaction(
     return stored, context
 
 
-def create_study_session(
-    learner: TrustedLearner,
-    material_id: UUID,
-    knowledge_structure_revision: str,
-    idempotency_key: str,
-    *,
-    current_concept_id: str | None = None,
-    dsn: str | None = None,
-) -> StoredStudySession:
-    try:
-        with database_session(dsn) as session:
-            stored, _ = ensure_study_session_in_transaction(
-                session, learner, material_id, knowledge_structure_revision,
-                idempotency_key, current_concept_id=current_concept_id,
-            )
-            return _stored(stored)
-    except StudySessionError:
-        raise
-    except Exception:
-        raise StudySessionError("STUDY_SESSION_STORAGE_FAILED") from None
-
-
 def set_current_study_concept(
     learner: TrustedLearner,
     study_session_id: UUID,

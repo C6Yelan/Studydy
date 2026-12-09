@@ -13,7 +13,6 @@ from .models import (
     CardStudyView,
     CardBatchView,
     CardSetSummary,
-    CardSetView,
     CardSetListView,
     CardSetDeletedView,
     CardGenerationView,
@@ -84,17 +83,6 @@ def install(app, settings):
         request_context.require_query(request, set())
         owner = request_context.trusted_learner(request, settings).learner_id
         return card_sets.list_card_sets(owner, dsn=settings.dsn)
-
-    @app.get(
-        "/v1/card-sets/{card_set_id}",
-        response_model=CardSetView,
-        operation_id="getCardSet",
-        tags=["cards"],
-    )
-    def read_card_set_route(request: Request, card_set_id: UUID):
-        request_context.require_query(request, set())
-        owner = request_context.trusted_learner(request, settings).learner_id
-        return card_sets.read_card_set(owner, card_set_id, dsn=settings.dsn)
 
     @app.post(
         "/v1/card-sets/{card_set_id}/update",

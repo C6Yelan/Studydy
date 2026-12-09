@@ -7,7 +7,6 @@ from learning_adaptation.learner_progress import progress_snapshot
 from .errors import SourceError
 from .material_processing import read_material_processing_run
 from .storage import knowledge_reads
-from .storage.knowledge_structures import _read_verified_document, _view
 
 
 def _check_scope(study, plan, material_id, revision, run_id):
@@ -44,7 +43,7 @@ def read_workspace(
         _check_scope(study, plan, material_id, revision, run_id)
         meta = knowledge_reads.metadata(db, learner.learner_id, material_id, revision)
         run = read_material_processing_run(learner.learner_id, run_id, dsn=dsn)
-        rounds = assessment_state._list_sets(db, study)["sets"]
+        rounds = assessment_state._list_sets(db, study)
         selected_id, selected = _selection(rounds, study.current_concept_id, set_id)
         selected_set = assessment_state._read_set(db, study, UUID(selected_id)) if selected_id else None
         member_concepts = [item["target_concept_id"] for item in selected_set["items"]] if selected_set else []
@@ -102,34 +101,4 @@ def read_workspace(
             "assessment_sets": rounds,
             "selected_set_id": selected_id,
             "selected_set": selected_set,
-        }
-
-
-def read_resume(
-    learner, material_id, revision, study_session_id, run_id, set_id=None, *, dsn=None
-):
-    with progress_snapshot(learner, study_session_id, dsn=dsn) as (
-        db,
-        study,
-        plan,
-        progress,
-    ):
-        _check_scope(study, plan, material_id, revision, run_id)
-        document = _read_verified_document(
-            db, learner.learner_id, material_id, revision=revision
-        )
-        run = read_material_processing_run(learner.learner_id, run_id, dsn=dsn)
-        rounds = assessment_state._list_sets(db, study)["sets"]
-        selected_id, _ = _selection(rounds, study.current_concept_id, set_id)
-        return {
-            "session": study,
-            "run_id": run_id,
-            "source_artifact_id": run.source_artifact_id,
-            "knowledge_structure": _view(document, material_id),
-            "progress": progress,
-            "assessment_sets": rounds,
-            "selected_set_id": selected_id,
-            "selected_set": assessment_state._read_set(db, study, UUID(selected_id))
-            if selected_id is not None
-            else None,
         }

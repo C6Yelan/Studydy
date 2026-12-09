@@ -6,7 +6,7 @@ from uuid import uuid4
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import select, func
-from product_fixtures import closed_loop, seed_run, _structure, publish_fixture_structure
+from product_fixtures import closed_loop, seed_run, _structure, publish_fixture_structure, seed_study_session
 from materials.test_podcasts import create, wav
 from runtime import podcasts, podcast_scenes as scenes, podcast_videos as videos, voice
 from runtime.api.app import create_app, ApiSettings
@@ -17,7 +17,7 @@ from runtime.errors import SourceError
 from runtime.storage.tables import Podcast, PodcastScenes, VoiceTurn, AnswerEvent
 from runtime.storage.database import database_session
 from runtime.material_processing import claim_next_material_processing_run, _record_progress
-from learning_adaptation.study_sessions import create_study_session, set_current_study_concept
+from learning_adaptation.study_sessions import set_current_study_concept
 
 MASTERING={'policy':'podcast-mastering/v1','integrated_lufs':-19,'true_peak_dbtp':-2,'loudness_range_lu':3}
 
@@ -167,8 +167,8 @@ def test_voice_old_revision_context_and_assessment_authority(closed_loop):
         assert 'text' not in str(stored) and 'script' not in {k for k in stored if k!='script_sha256'}
         assert db.scalar(select(func.count()).select_from(AnswerEvent))==0
     concept=view['concept_ids'][0]
-    study=create_study_session(learner,source.material_id,original['revision'],'podcast-assessment',current_concept_id=concept,dsn=dsn)
-    same=create_study_session(learner,source.material_id,original['revision'],'podcast-assessment-again',current_concept_id=concept,dsn=dsn)
+    study=seed_study_session(learner,source.material_id,original['revision'],'podcast-assessment',current_concept_id=concept,dsn=dsn)
+    same=seed_study_session(learner,source.material_id,original['revision'],'podcast-assessment-again',current_concept_id=concept,dsn=dsn)
     assert same.study_session_id==study.study_session_id and same.knowledge_structure_revision==original['revision']
     with database_session(dsn) as db:assert db.scalar(select(func.count()).select_from(AnswerEvent))==0
     podcasts.delete_podcast(owner,view['podcast_id'],dsn=dsn)

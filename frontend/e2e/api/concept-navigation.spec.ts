@@ -59,9 +59,13 @@ test("unfinished A does not block B and switching back resumes A", async ({ page
   const pendingSet = await pendingSetResponse.json();
   expect(pendingSet.status).toBe("preparing");
 
-  const setListResponse = await page.request.get(assessmentSetsPath);
-  const setList = await setListResponse.json();
-  expect(new Set(setList.active_set_ids)).toEqual(new Set([firstSetId, secondSetId]));
+  const workspace = await (await page.request.get(
+    `/v1/materials/${navigationData.material}/knowledge-structures/${encodeURIComponent(navigationData.revision)}/study-sessions/${navigationData.session}/workspace?run_id=${navigationData.run}`,
+  )).json();
+  const activeSets = workspace.assessment_sets.filter((set: { status: string }) =>
+    ["preparing", "partial_ready", "ready", "in_progress"].includes(set.status),
+  );
+  expect(new Set(activeSets.map((set: { set_id: string }) => set.set_id))).toEqual(new Set([firstSetId, secondSetId]));
 
   await page.request.post("/v1/__test/navigation/release", { headers: { Origin: origin } });
   await expect(page.locator(".assessment-set-item")).toHaveCount(1);

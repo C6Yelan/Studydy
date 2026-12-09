@@ -267,7 +267,7 @@ def test_direct_remediation_http_replay_is_scoped_and_get_does_not_create(closed
     for name, version in (
         ("AssessmentSetView", "assessment-set/v2"),
         ("LearnerProgressView", "learner-progress/v2"),
-        ("StudyResumeView", "study-resume/v1"),
+        ("StudyWorkspaceView", "study-workspace/v2"),
     ):
         assert schema["components"]["schemas"][name]["properties"]["schema"]["const"] == version
     for suffix in ("retry", "publish-partial", "remediation", "submissions"):

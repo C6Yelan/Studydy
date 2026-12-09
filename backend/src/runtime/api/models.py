@@ -660,15 +660,6 @@ class CardTextEdit(_Closed):
     text: str
 
 
-class CardSetView(CardSetSummary):
-    schema_: Literal["card-set/v1"] = Field(alias="schema")
-    source_resolver: str
-    status: StatusView
-    excluded_pages: list[ExcludedPageView]
-    cards: list[ConceptCardView]
-    display_edits: dict[str, list[CardTextEdit]]
-
-
 class PodcastProgressUpdate(_Closed):
     schema_: Literal["podcast-progress-update/v1"] = Field(alias="schema")
     episode_index: int = Field(ge=0, le=1000, strict=True)
@@ -834,15 +825,6 @@ class CardSetDeletedView(_Closed):
     card_set_id: UUID
 
 
-class StudySessionCreate(_Closed):
-    """Ensure a persistent state; current_concept_id applies only to its initial creation."""
-
-    schema_: Literal["study-session-create/v1"] = Field(alias="schema")
-    material_id: UUID
-    knowledge_structure_revision: str
-    current_concept_id: str | None = None
-
-
 class StudySessionFocus(_Closed):
     schema_: Literal["study-session-focus/v1"] = Field(alias="schema")
     current_concept_id: str
@@ -896,20 +878,6 @@ class AnswerFeedbackView(_Closed):
     created_at: datetime
 
 
-class StudyResumeView(_Closed):
-    schema_: Literal["study-resume/v1"] = Field(
-        default="study-resume/v1", alias="schema"
-    )
-    session: StudySessionView
-    run_id: UUID
-    source_artifact_id: UUID
-    knowledge_structure: KnowledgeStructureView
-    progress: LearnerProgressView
-    assessment_sets: list[AssessmentSetSummary]
-    selected_set_id: UUID | None
-    selected_set: AssessmentSetView | None
-
-
 class AssessmentSetCreate(_Closed):
     schema_: Literal["assessment-set-create/v1"] = Field(alias="schema")
     target_concept_id: str
@@ -930,29 +898,6 @@ class AssessmentSetSubmission(_Closed):
     schema_: Literal["assessment-set-submission/v1"] = Field(alias="schema")
     expected_set_version: int = Field(ge=1, strict=True)
     answers: list[AssessmentSetAnswer] = Field(min_length=1)
-
-
-class AssessmentPlanTarget(_Closed):
-    claim_id: str
-    covered_claim_ids: list[str]
-    reason: Literal["distinct_grounded_point"]
-
-
-class AssessmentPlanExcluded(_Closed):
-    claim_id: str
-    reason: Literal["no_content_evidence"]
-
-
-class AssessmentPlanView(_Closed):
-    schema_: Literal["assessment-plan/v1"] = Field(alias="schema")
-    study_session_id: UUID
-    knowledge_structure_revision: str
-    policy: Literal["single-concept-grounded-points/v1"]
-    concept_id: str
-    point_count: int
-    requested_count: int
-    targets: list[AssessmentPlanTarget]
-    excluded: list[AssessmentPlanExcluded]
 
 
 class InheritedCheckSource(_Closed):
@@ -1015,14 +960,6 @@ class AssessmentSetSummary(_Closed):
     assessment_revisions: list[str]
     created_at: datetime
     completed_at: datetime | None
-
-
-class AssessmentSetListView(_Closed):
-    schema_: Literal["assessment-set-list/v2"] = Field(alias="schema")
-    study_session_id: UUID
-    knowledge_structure_revision: str
-    active_set_ids: list[UUID]
-    sets: list[AssessmentSetSummary]
 
 
 class AssessmentSetItemView(_Closed):

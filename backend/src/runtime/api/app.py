@@ -451,7 +451,6 @@ def _install_openapi(app: FastAPI) -> None:
         "/v1/material-processing-runs/{run_id}/retry",
         "/v1/card-sets/{card_set_id}/reviews",
         "/v1/materials/{material_id}/version-move",
-        "/v1/study-sessions",
         "/v1/study-sessions/{study_session_id}/assessment-sets",
         "/v1/study-sessions/{study_session_id}/assessment-sets/{set_id}/retry",
         "/v1/study-sessions/{study_session_id}/assessment-sets/{set_id}/publish-partial",
@@ -591,7 +590,7 @@ def _install_openapi(app: FastAPI) -> None:
                     response_codes.add(401)
                 if path == "/v1/account/password":
                     response_codes.add(429)
-                if path.endswith("/resume") or path in {
+                if path in {
                     "/v1/card-sets/{card_set_id}/update",
                     "/v1/podcasts/{podcast_id}/actions",
                 }:

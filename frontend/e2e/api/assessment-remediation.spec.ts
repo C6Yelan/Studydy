@@ -101,9 +101,11 @@ test("wrong points directly form groups and survive lost create responses", asyn
   await login(fresh);
   await fresh.goto(childUrl);
   await expect(fresh.getByText(passedMessage, { exact: true })).toBeVisible();
-  const progress = await (
-    await fresh.request.get(`/v1/study-sessions/${data.session}/progress`)
-  ).json();
+  const childId = new URL(childUrl).pathname.split("/").at(-1)!;
+  const workspace = `/v1/materials/${data.material}/knowledge-structures/${encodeURIComponent(data.revision)}/study-sessions/${data.session}/workspace`;
+  const { progress } = await (await fresh.request.get(workspace, {
+    params: { run_id: data.run, set_id: childId },
+  })).json();
   expect(progress.assessment_cycles[0].outcome).toBe("passed");
   expect(progress.event_watermark).toBe(8);
   expect(

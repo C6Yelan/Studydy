@@ -25,7 +25,7 @@ def test_goal_counts_exact_inherited_points_without_creating_a_study(closed_loop
         before = db.scalar(select(func.count()).select_from(StudySession))
         first_answer = db.scalar(select(func.min(AnswerEvent.created_at)).where(
             AnswerEvent.study_session_id == old["study"].study_session_id))
-    monkeypatch.setattr(carryover, "create_study_session", lambda *args, **kwargs: None)
+    monkeypatch.setattr(carryover, "seed_study_session", lambda *args, **kwargs: None)
     current = carryover.append_revision(old)
     assert current["study"] is None
     with database_session(old["dsn"]) as db:
@@ -83,7 +83,7 @@ def _save_goal(client, fixture, target_date, percent):
 
 
 def test_goal_setup_and_preview_do_not_create_study_and_are_owner_scoped(closed_loop, monkeypatch, tmp_path):
-    monkeypatch.setattr(assessment_fixtures, "create_study_session", lambda *args, **kwargs: None)
+    monkeypatch.setattr(assessment_fixtures, "seed_study_session", lambda *args, **kwargs: None)
     fixture = concept_fixture(closed_loop, 5)
     client = _client(fixture, tmp_path, monkeypatch)
     initial = client.get(_path(fixture))

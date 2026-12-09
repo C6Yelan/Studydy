@@ -7,11 +7,9 @@ import pytest
 from fastapi.testclient import TestClient
 
 from assessment_fixtures import concept_fixture, create, finish, answer, read, supplement, change
-from product_fixtures import closed_loop, publish_fixture_structure, ORIGIN, _app
-from learning_adaptation import assessment_state
+from product_fixtures import closed_loop, publish_fixture_structure, ORIGIN, _app, seed_study_session
 from learning_adaptation import assessment_sets as sets
 from learning_adaptation.learner_progress import derive_learner_progress, apply_guidance
-from learning_adaptation.study_sessions import create_study_session
 from runtime.material_processing import claim_next_material_processing_run, _record_progress
 from runtime.source_normalization import upload_source, normalize_next, read_sources
 from runtime.source_revisions import create_revision
@@ -57,7 +55,7 @@ def append_revision(fixture, *, mutation=None):
         _record_progress(run.run_id, stage, document['page_count'], document['page_count'], dsn=dsn)
     publish_fixture_structure(owner, material, run.run_id, document, dsn=dsn)
     concept = next(c for c in document['concepts'] if c['label'] == 'Signals')
-    study = create_study_session(fixture['learner'], material, document['revision'], str(uuid4()),
+    study = seed_study_session(fixture['learner'], material, document['revision'], str(uuid4()),
                                  current_concept_id=concept['concept_id'], dsn=dsn)
     return {**fixture, 'document': document, 'run': run, 'concept': concept, 'study': study}
 
@@ -98,13 +96,13 @@ def test_complete_check_and_followup_carry_to_appended_revision_and_keep_history
     assert state.status == 'completed' and len(state.completed_claim_ids) == 5
     assert progress.next_action.action == 'advance'
     assert progress.next_action.target_concept_id != new['concept']['concept_id']
-    assert assessment_state.list_sets(new['learner'], new['study'].study_session_id, dsn=new['dsn'])['sets'] == []
     client = TestClient(_app(new['dsn'], tmp_path, monkeypatch), base_url=ORIGIN)
     client.cookies.set('studydy_session', new['token'])
     path = (f"/v1/materials/{new['source'].material_id}/knowledge-structures/{new['document']['revision']}"
-            f"/study-sessions/{new['study'].study_session_id}/resume")
+            f"/study-sessions/{new['study'].study_session_id}/workspace")
     response = client.get(path, params={'run_id': new['document']['run_id']})
     assert response.status_code == 200, response.json()
+    assert response.json()['assessment_sets'] == []
     assert response.json()['progress']['assessment_cycles'][0]['inherited_from'] == cycle['inherited_from']
     assert response.json()['selected_set_id'] is None
     advanced = apply_guidance(new['learner'], new['study'].study_session_id, progress.guidance_revision, dsn=new['dsn'])

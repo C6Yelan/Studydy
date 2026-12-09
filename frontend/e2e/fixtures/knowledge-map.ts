@@ -1,5 +1,5 @@
 import { emptyCelebrationClaim } from "./learning-activity";
-import { conceptsView, readResponse } from "./knowledge-read-views.mjs";
+import { conceptsView, readResponse, workspaceView as studyWorkspaceView } from "./knowledge-read-views.mjs";
 import { diagnosisView, difficultyView } from "./learning-diagnosis";
 import { emptyGoal, goalToday } from "./learning-goals";
 // 地圖 browser 測試共用的合成資料與 API 攔截；不呼叫真實後端或模型。
@@ -208,7 +208,7 @@ export async function json(route: Route, body: unknown, status = 200) {
 function pathMatches(path: string) {
   return (url: URL) => {
     const actual = decodeURIComponent(url.pathname);
-    const fixturePath = actual.replace(/\/outline$/, "").replace(/\/workspace$/, "/resume").replace(/\/map-progress$/, "/progress");
+    const fixturePath = actual.replace(/\/outline$/, "");
     return actual === decodeURIComponent(path) || fixturePath === decodeURIComponent(path);
   };
 }
@@ -359,54 +359,10 @@ export async function mockKnowledgeMapApi(
       });
     },
   );
-  await mockGet(page, `/v1/study-sessions/${sessionId}/progress`, getProgress);
-  await page.route(pathMatches("/v1/study-sessions"), (route) => {
-    if (route.request().method() !== "POST") return apiError(route, "METHOD_NOT_ALLOWED", 405);
-    const body = route.request().postDataJSON();
-    if (
-      body.material_id !== materialId ||
-      body.knowledge_structure_revision !== revision ||
-      !view.concepts.some((concept) => concept.concept_id === body.current_concept_id)
-    ) {
-      return apiError(route, "RESOURCE_NOT_FOUND", 404);
-    }
-    currentConceptId = body.current_concept_id;
-    return json(
-      route,
-      {
-        ...session(),
-        knowledge_structure_revision: revision,
-        current_concept_id: currentConceptId,
-      },
-      201,
-    );
-  });
-  await page.route(pathMatches(`/v1/study-sessions/${sessionId}/assessment-plan`), (route) => {
-    if (route.request().method() !== "GET") return apiError(route, "METHOD_NOT_ALLOWED", 405);
-    const concept = view.concepts.find(
-      (item) => item.concept_id === new URL(route.request().url()).searchParams.get("concept_id"),
-    );
-    if (!concept) return apiError(route, "RESOURCE_NOT_FOUND", 404);
-    return json(route, {
-      schema: "assessment-plan/v1",
-      study_session_id: sessionId,
-      knowledge_structure_revision: revision,
-      policy: "single-concept-grounded-points/v1",
-      concept_id: concept.concept_id,
-      point_count: concept.claims.length,
-      requested_count: concept.claims.length,
-      targets: concept.claims.map((claim) => ({
-        claim_id: claim.claim_id,
-        covered_claim_ids: [claim.claim_id],
-        reason: "distinct_grounded_point",
-      })),
-      excluded: [],
-    });
-  });
-  await mockGet(page, `${mapPath}/study-sessions/${sessionId}/resume`, () => {
+  await mockGet(page, `/v1/study-sessions/${sessionId}/map-progress`, getProgress);
+  await mockGet(page, `${mapPath}/study-sessions/${sessionId}/workspace`, () => {
     const currentProgress = getProgress();
-    return {
-      schema: "study-resume/v1",
+    return studyWorkspaceView({
       assessment_sets: [],
       selected_set_id: null, selected_set: null,
       session: {
@@ -419,7 +375,7 @@ export async function mockKnowledgeMapApi(
       source_artifact_id: artifactId,
       knowledge_structure: view,
       progress: currentProgress,
-    };
+    });
   });
 }
 
@@ -600,9 +556,8 @@ export async function mockLearningMapApi(
   }));
   await mockGet(
     page,
-    `/v1/materials/${materialId}/knowledge-structures/${revision}/study-sessions/${sessionId}/resume`,
-    () => ({
-      schema: "study-resume/v1",
+    `/v1/materials/${materialId}/knowledge-structures/${revision}/study-sessions/${sessionId}/workspace`,
+    () => studyWorkspaceView({
       assessment_sets: [],
       selected_set_id: null, selected_set: null,
       session: saved,

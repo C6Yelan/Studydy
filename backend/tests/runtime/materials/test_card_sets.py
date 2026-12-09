@@ -32,9 +32,13 @@ def test_save_reopen_preserves_exact_claims_and_does_not_create_learning_state(c
     owner, source, _, document, dsn, _ = closed_loop
     first = create(closed_loop)
     second = create(closed_loop, key="second", name="考前再看")
-    saved = card_sets.read_card_set(owner.learner_id, first["card_set_id"], dsn=dsn)
+    finish_cards(dsn, card_response)
+    saved = card_sets.read_card_study(owner.learner_id, first["card_set_id"], dsn=dsn)
     expected = read_knowledge_structure(owner.learner_id, source.material_id, revision=document["revision"], dsn=dsn).view
-    assert saved["cards"] == [{key: c[key] for key in ("concept_id", "label", "claims")} for c in expected["concepts"]]
+    fields = ("concept_id", "label", "claims")
+    assert [{key: c[key] for key in fields} for c in saved["batch"]["cards"]] == [
+        {key: c[key] for key in fields} for c in expected["concepts"]
+    ]
     assert saved["source_resolver"] == expected["source_resolver"]
     assert saved["status"] == expected["status"] and "relations" not in saved
     assert {s["card_set_id"] for s in card_sets.list_card_sets(owner.learner_id, dsn=dsn)["card_sets"]} == {first["card_set_id"], second["card_set_id"]}
@@ -56,7 +60,7 @@ def test_concurrent_replay_conflict_and_delete_cannot_resurrect(closed_loop):
     with pytest.raises(MaterialLibraryError, match="RESOURCE_NOT_FOUND"):
         create(closed_loop)
     with pytest.raises(card_sets.CardSetError, match="RESOURCE_NOT_FOUND"):
-        card_sets.read_card_set(owner.learner_id, identity, dsn=dsn)
+        card_sets.read_card_study(owner.learner_id, identity, dsn=dsn)
 
 
 @pytest.mark.parametrize("name,ids", [(" ", None), ("x\n", None), ("x" * 41, None), ("卡組", []), ("卡組", ["concept:sha256:" + "0" * 64])])
@@ -78,9 +82,9 @@ def test_last_card_set_releases_old_revision_but_never_deletes_material(closed_l
     with database_session(dsn) as db:
         material = db.scalar(select(Material).where(Material.material_id == source.material_id).with_for_update())
         _prune_unreferenced_structures(db, owner.learner_id, source.material_id, material.head_revision)
-    assert not card_sets.read_card_set(owner.learner_id, first["card_set_id"], dsn=dsn)["is_current_revision"]
+    assert not card_sets.read_card_study(owner.learner_id, first["card_set_id"], dsn=dsn)["is_current_revision"]
     card_sets.delete_card_set(owner.learner_id, first["card_set_id"], dsn=dsn)
-    assert card_sets.read_card_set(owner.learner_id, second["card_set_id"], dsn=dsn)["knowledge_structure_revision"] == original["revision"]
+    assert card_sets.read_card_study(owner.learner_id, second["card_set_id"], dsn=dsn)["knowledge_structure_revision"] == original["revision"]
     card_sets.delete_card_set(owner.learner_id, second["card_set_id"], dsn=dsn)
     with pytest.raises(KnowledgeStructureStoreError, match="KNOWLEDGE_STRUCTURE_UNAVAILABLE"):
         read_knowledge_structure(owner.learner_id, source.material_id, revision=original["revision"], dsn=dsn)
@@ -123,17 +127,18 @@ def test_api_auth_provenance_validation_and_owner_isolation(closed_loop, monkeyp
     edit = {"schema": "card-set-update/v1", "name": "重新命名", "expected_version": saved["version"]}
     assert client.post(detail + "/update", json=edit).status_code == 403
     assert client.post(detail + "/update", headers={"Origin": origin}, json={**edit, "concept_ids": []}).status_code == 400
-    view = client.get(detail)
+    assert client.post(url, headers=headers, json=body).json() == saved
+    finish_cards(dsn, card_response)
+    view = client.get(detail + "/study")
     assert view.status_code == 200 and view.headers["cache-control"] == "private, no-store"
-    evidence = view.json()["cards"][0]["claims"][0]["evidence"][0]
+    evidence = view.json()["batch"]["cards"][0]["claims"][0]["evidence"][0]
     resolved = client.get(view.json()["source_resolver"] + f"/{evidence['evidence_id']}/source")
     assert resolved.status_code == 200 and resolved.json()["normalized_page"] == evidence["normalized_page"]
-    assert client.post(url, headers=headers, json=body).json() == saved
-    assert client.get(detail + "?owner=x").status_code == 400
+    assert client.get(detail + "/study?owner=x").status_code == 400
     stranger = register_account("cards-other@example.com", "Synthetic other password 42", dsn=dsn)
     client.cookies.set("studydy_session", stranger.raw_token)
     assert client.get("/v1/card-sets").json()["card_sets"] == []
-    assert client.get(detail).status_code == 404
+    assert client.get(detail + "/study").status_code == 404
     assert client.get(view.json()["source_resolver"] + f"/{evidence['evidence_id']}/source").status_code == 404
     assert client.get(resolved.json()["preview_url"].split("#")[0]).status_code == 404
     assert client.post(detail + "/update", headers={"Origin": origin}, json=edit).status_code == 404
@@ -146,7 +151,7 @@ def test_api_auth_provenance_validation_and_owner_isolation(closed_loop, monkeyp
     assert client.post(detail + "/update", headers={"Origin": origin}, json={**edit, "name": "舊頁面覆蓋"}).status_code == 409
     assert client.request("DELETE", detail, headers={"Origin": origin}, json={}).status_code == 400
     assert client.delete(detail, headers={"Origin": origin}).status_code == 200
-    assert client.get(detail).status_code == 404
+    assert client.get(detail + "/study").status_code == 404
     assert client.post(url, headers=headers, json=body).status_code == 404
     operation = app.openapi()["paths"]["/v1/materials/{material_id}/card-sets"]["post"]
     assert any(p["name"] == "Idempotency-Key" and p["required"] for p in operation["parameters"])
@@ -155,14 +160,15 @@ def test_api_auth_provenance_validation_and_owner_isolation(closed_loop, monkeyp
 def test_edit_selection_stays_on_original_revision_and_deleted_set_cannot_be_edited(closed_loop):
     owner, source, _, document, dsn, _ = closed_loop
     saved = create(closed_loop)
-    original = card_sets.read_card_set(owner.learner_id, saved["card_set_id"], dsn=dsn)
+    finish_cards(dsn, card_response)
+    original = card_sets.read_card_study(owner.learner_id, saved["card_set_id"], dsn=dsn)
     identity = saved["card_set_id"]
     with pytest.raises(MaterialLibraryError, match="REQUEST_INVALID"):
         card_sets.update_card_set(owner.learner_id, identity, "編輯", 1, ["concept:sha256:" + "f" * 64], dsn=dsn)
     updated = card_sets.update_card_set(owner.learner_id, identity, "編輯", 1,
-                                       [c["concept_id"] for c in original["cards"]], dsn=dsn)
+                                       [c["concept_id"] for c in original["navigation"]], dsn=dsn)
     assert updated["version"] == 2 and updated["knowledge_structure_revision"] == document["revision"]
-    assert card_sets.read_card_set(owner.learner_id, identity, dsn=dsn)["cards"] == original["cards"]
+    assert card_sets.read_card_study(owner.learner_id, identity, dsn=dsn)["batch"]["cards"] == original["batch"]["cards"]
     card_sets.delete_card_set(owner.learner_id, identity, dsn=dsn)
     with pytest.raises(card_sets.CardSetError, match="RESOURCE_NOT_FOUND"):
         card_sets.update_card_set(owner.learner_id, identity, "編輯", 2, dsn=dsn)
@@ -202,15 +208,15 @@ def test_add_remove_concepts_and_concurrent_edit_conflict(closed_loop):
         results = list(pool.map(edit, ["第一頁", "第二頁"]))
     assert sum(isinstance(result, dict) for result in results) == 1
     assert "CARD_SET_CONFLICT" in results
-    final = card_sets.read_card_set(owner.learner_id, identity, dsn=dsn)
-    assert final["card_count"] is None and len(final["cards"]) == 1 and final["version"] == 3
-    assert final["cards"][0]["concept_id"] == ids[1]
+    final = card_sets.read_card_study(owner.learner_id, identity, dsn=dsn)
+    assert final["card_count"] is None and len(final["navigation"]) == 1 and final["version"] == 3
+    assert final["navigation"][0]["concept_id"] == ids[1]
     # 推薦順序可與教材原始排列不同；建立、編輯及重開都必須保持確認後的順序。
     reversed_ids = list(reversed(ids))
     ordered = card_sets.create_card_set(owner.learner_id, source.material_id, candidate["revision"], "推薦順序", reversed_ids, "ordered", dsn=dsn)
-    assert [c["concept_id"] for c in card_sets.read_card_set(owner.learner_id, ordered["card_set_id"], dsn=dsn)["cards"]] == reversed_ids
+    assert [c["concept_id"] for c in card_sets.read_card_study(owner.learner_id, ordered["card_set_id"], dsn=dsn)["navigation"]] == reversed_ids
     card_sets.update_card_set(owner.learner_id, identity, "推薦順序", 3, reversed_ids, dsn=dsn)
-    assert [c["concept_id"] for c in card_sets.read_card_set(owner.learner_id, identity, dsn=dsn)["cards"]] == reversed_ids
+    assert [c["concept_id"] for c in card_sets.read_card_study(owner.learner_id, identity, dsn=dsn)["navigation"]] == reversed_ids
 
 
 def test_deleting_an_unfinished_set_ends_its_generation(closed_loop):

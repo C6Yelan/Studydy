@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { workspaceView } from "../../e2e/fixtures/knowledge-read-views.mjs";
 
 import { ApiClientError, StudydyApiClient } from "./client.ts";
 
@@ -20,23 +21,22 @@ const claimId = `claim:sha256:${"c".repeat(64)}`;
 const evidenceId = `evidence:sha256:${"d".repeat(64)}`;
 const blockId = `block:sha256:${"e".repeat(64)}`;
 
-function cardSetView() {
-  const view = structureView();
+function cardSummary() {
   return {
-    schema: "card-set/v1", version: 1, card_set_id: setId, material_id: materialId,
-    material_name: "Synthetic.pdf", name: "複習", card_count: view.concepts.length,
+    version: 1, card_set_id: setId, material_id: materialId,
+    material_name: "Synthetic.pdf", name: "複習", card_count: 1,
     knowledge_structure_revision: structureRevision, created_at: "2026-10-02T00:00:00Z",
-    is_current_revision: true, moved_to_card_set_id: null, source_resolver: decodeURIComponent(view.source_resolver),
-    cards: view.concepts.map(({ concept_id, label, claims }) => ({ concept_id, label, claims })),
-    status: view.status, excluded_pages: [], display_edits: {},
-    generation: { status: "ready", stage: "complete", completed: view.concepts.length, total: view.concepts.length, error_code: null, retained_original: 0, cached: 0 },
+    is_current_revision: true, moved_to_card_set_id: null,
+    generation: { status: "ready", stage: "complete", completed: 1, total: 1, error_code: null, retained_original: 0, cached: 0 },
   };
 }
 
 function cardStudyView() {
-  const old = cardSetView(), structure = structureView();
-  const batch = { schema: 'card-batch/v1', card_set_id: setId, version: 1, offset: 0, total: old.cards.length,
-    cards: old.cards.map(card => {
+  const structure = structureView();
+  const sourceResolver = decodeURIComponent(structure.source_resolver);
+  const cards = structure.concepts.map(({ concept_id, label, claims }) => ({ concept_id, label, claims }));
+  const batch = { schema: 'card-batch/v1', card_set_id: setId, version: 1, offset: 0, total: cards.length,
+    cards: cards.map(card => {
       const sources = { claim_ids: [card.claims[0].claim_id], relation_ids: [], evidence_ids: [card.claims[0].evidence[0].evidence_id] };
       return { ...card, display_edits: [], design: {
         schema: "concept-card-design/v1", revision: "card-design:sha256:" + "a".repeat(64),
@@ -45,8 +45,9 @@ function cardStudyView() {
           blocks: [{ heading: "教材內容", text: card.claims[0].text, icon: "book", ...sources }], links: [] }],
       } };
     }),
-    context: { source_resolver: old.source_resolver, status: old.status, concepts: structure.concepts, relations: structure.relations, relation_evidence: [] } };
-  return { ...old, schema: 'card-study/v1', navigation: old.cards.map(card => ({ concept_id: card.concept_id, label: card.label, page_count: 1 })), batch };
+    context: { source_resolver: sourceResolver, status: structure.status, concepts: structure.concepts, relations: structure.relations, relation_evidence: [] } };
+  return { ...cardSummary(), schema: 'card-study/v1', source_resolver: sourceResolver, status: structure.status,
+    navigation: cards.map(card => ({ concept_id: card.concept_id, label: card.label, page_count: 1 })), batch };
 }
 
 test("card study rejects foreign batches, wrong versions and invalid source context", async () => {
@@ -77,23 +78,23 @@ test("card batches stay bound to the selected version", async () => {
 });
 
 test("saved cards reject foreign identities, version-mismatched sources and invalid contents", async () => {
-  assert.equal((await new StudydyApiClient(async () => Response.json(cardSetView())).getCardSet(setId)).cards[0].label, "Stack");
+  assert.equal((await new StudydyApiClient(async () => Response.json(cardStudyView())).getCardStudy(setId)).batch.cards[0].label, "Stack");
   for (const change of [
     (view) => { view.card_set_id = materialId; },
     (view) => { view.source_resolver = view.source_resolver.replace(structureRevision, `knowledge-structure:sha256:${"f".repeat(64)}`); },
     (view) => { view.card_count = -1; },
-    (view) => { view.cards[0].claims[0].evidence = []; },
-    (view) => { view.cards[0].claims[0].evidence[0].page = -1; },
+    (view) => { view.batch.cards[0].claims[0].evidence = []; },
+    (view) => { view.batch.cards[0].claims[0].evidence[0].page = -1; },
     (view) => { delete view.status; },
   ]) {
-    const view = cardSetView(); change(view);
-    await assert.rejects(new StudydyApiClient(async () => Response.json(view)).getCardSet(setId), (error) => error.kind === "schema");
+    const view = cardStudyView(); change(view);
+    await assert.rejects(new StudydyApiClient(async () => Response.json(view)).getCardStudy(setId), (error) => error.kind === "schema");
   }
 });
 
 test("card creation uses the same supplied intent key and deletion verifies its receipt", async () => {
   const requests = [];
-  const saved = cardSetView();
+  const saved = cardSummary();
   const client = new StudydyApiClient(async (url, init) => {
     requests.push({ url, init });
     return Response.json(saved);
@@ -109,8 +110,8 @@ test("card creation uses the same supplied intent key and deletion verifies its 
 
 test("card_count is the persisted page count, independent of concept count", async () => {
   for (const count of [null, 17]) {
-    const view = { ...cardSetView(), card_count: count };
-    assert.equal((await new StudydyApiClient(async () => Response.json(view)).getCardSet(setId)).card_count, count);
+    const view = { ...cardStudyView(), card_count: count };
+    assert.equal((await new StudydyApiClient(async () => Response.json(view)).getCardStudy(setId)).card_count, count);
   }
 });
 
@@ -433,9 +434,8 @@ function assessmentSetSummary(overrides = {}) {
   };
 }
 
-function resumeView() {
+function workspaceInputs() {
   return {
-    schema: "study-resume/v1",
     assessment_sets: [],
     selected_set_id: null, selected_set: null,
     run_id: runId,
@@ -477,29 +477,29 @@ function resumeView() {
   };
 }
 
-test("resume binds material, run and saved study session", async () => {
-  const value = resumeView();
+test("workspace binds material, run and saved study session", async () => {
+  const value = workspaceView(workspaceInputs());
   const requests = [];
   const client = new StudydyApiClient(async (path, init) => {
     requests.push([String(path), init.method]);
     return Response.json(value);
   });
   const request = { materialId, studySessionId: sessionId, runId, structureRevision };
-  assert.deepEqual(await client.resumeStudy(request), value);
+  assert.deepEqual(await client.resumeWorkspace(request), value);
   assert.equal(requests.length, 1);
   assert.equal(requests[0][1], "GET");
   assert.equal(new URL(requests[0][0], "http://localhost").searchParams.get("run_id"), runId);
   await assert.rejects(
-    client.resumeStudy({ ...request, materialId: sessionId }),
+    client.resumeWorkspace({ ...request, materialId: sessionId }),
     (error) => error.kind === "schema",
   );
   await assert.rejects(
-    client.resumeStudy({ ...request, runId: sessionId }),
+    client.resumeWorkspace({ ...request, runId: sessionId }),
     (error) => error.kind === "schema",
   );
 });
 
-test("resume rejects mismatched session revisions and unknown selected sets", async () => {
+test("workspace rejects mismatched session revisions and unknown selected sets", async () => {
   for (const mutate of [
     (candidate) => {
       candidate.selected_set_id = materialId;
@@ -511,10 +511,10 @@ test("resume rejects mismatched session revisions and unknown selected sets", as
       candidate.session.knowledge_structure_revision = `knowledge-structure:sha256:${"f".repeat(64)}`;
     },
   ]) {
-    const value = resumeView();
+    const value = workspaceView(workspaceInputs());
     mutate(value);
     await assert.rejects(
-      new StudydyApiClient(async () => Response.json(value)).resumeStudy({
+      new StudydyApiClient(async () => Response.json(value)).resumeWorkspace({
         materialId,
         studySessionId: sessionId,
         runId,
@@ -801,7 +801,7 @@ test("v1 library attempts preserve cancellation intent while older published map
 });
 
 test("focus is an owner-bound state setter without a create intent", async () => {
-  const value = resumeView().session;
+  const value = workspaceInputs().session;
   let sent;
   const client = new StudydyApiClient(async (path, init) => {
     sent = { path, init };
@@ -979,63 +979,7 @@ test("assessment sets validate preparation, published data and submission reques
   });
 });
 
-test("resume retries only snapshot conflicts and bounds read attempts", async () => {
-  const request = { materialId, structureRevision, studySessionId: sessionId, runId };
-  for (const recover of [true, false]) {
-    let calls = 0;
-    const client = new StudydyApiClient(async (_path, init) => {
-      assert.equal(init.method, "GET");
-      calls++;
-      if (recover && calls === 2) return Response.json(resumeView());
-      return apiErrorResponse("IDEMPOTENCY_CONFLICT", 409);
-    });
-    if (recover) {
-      assert.equal((await client.resumeStudy(request)).session.study_session_id, sessionId);
-      assert.equal(calls, 2);
-    } else {
-      await assert.rejects(
-        client.resumeStudy(request),
-        (error) => error.reasonCode === "IDEMPOTENCY_CONFLICT",
-      );
-      assert.equal(calls, 3);
-    }
-  }
-});
-
-test("active set lists allow different concepts and identify duplicate creation explicitly", async () => {
-  const secondId = "66666666-6666-4666-8666-666666666666";
-  const summary = assessmentSetSummary();
-  const list = {
-    schema: "assessment-set-list/v2",
-    study_session_id: sessionId,
-    knowledge_structure_revision: structureRevision,
-    active_set_ids: [setId, secondId],
-    sets: [
-      summary,
-      { ...summary, set_id: secondId, target_concept_id: `concept:sha256:${"e".repeat(64)}` },
-    ],
-  };
-  const read = (value) =>
-    new StudydyApiClient(async () => Response.json(value)).listAssessmentSets(sessionId);
-  assert.equal((await read(list)).active_set_ids.length, 2);
-  for (const corrupt of [
-    (candidate) => {
-      candidate.active_set_ids = [];
-    },
-    (candidate) => {
-      candidate.active_set_ids = [setId, setId];
-    },
-    (candidate) => {
-      candidate.sets[1].target_concept_id = conceptId;
-    },
-    (candidate) => {
-      candidate.study_session_id = materialId;
-    },
-  ]) {
-    const value = structuredClone(list);
-    corrupt(value);
-    await assert.rejects(read(value), (error) => error.kind === "schema");
-  }
+test("duplicate assessment creation reports an active set", async () => {
   const client = new StudydyApiClient(async () => apiErrorResponse("ASSESSMENT_SET_ACTIVE", 409));
   await assert.rejects(
     client.createAssessmentSet(sessionId, conceptId, "one-intent"),
@@ -1043,8 +987,8 @@ test("active set lists allow different concepts and identify duplicate creation 
   );
 });
 
-test("resume authorizes saved group membership independently of navigation focus", async () => {
-  const value = resumeView();
+test("workspace authorizes saved group membership independently of navigation focus", async () => {
+  const value = workspaceInputs();
   const other = `concept:sha256:${"e".repeat(64)}`;
   const second = structuredClone(value.knowledge_structure.concepts[0]);
   second.concept_id = other;
@@ -1081,12 +1025,13 @@ test("resume authorizes saved group membership independently of navigation focus
     assessmentSetId: setId,
   };
   const read = (value) =>
-    new StudydyApiClient(async () => Response.json(value)).resumeStudy(request);
-  assert.equal((await read(value)).selected_set_id, setId);
+    new StudydyApiClient(async () => Response.json(value)).resumeWorkspace(request);
+  const current = workspaceView(value);
+  assert.equal((await read(current)).selected_set_id, setId);
   for (const overrides of [{ study_session_id: materialId }, { material_id: sessionId }, { set_id: runId }, { set_version: 99 }]) {
-    await assert.rejects(read({ ...value, selected_set: { ...value.selected_set, ...overrides } }), error => error.kind === "schema");
+    await assert.rejects(read({ ...current, selected_set: { ...current.selected_set, ...overrides } }), error => error.kind === "schema");
   }
-  const missingSet = { ...value, assessment_sets: [], selected_set_id: null };
+  const missingSet = { ...current, assessment_sets: [], selected_set_id: null };
   await assert.rejects(read(missingSet), (error) => error.kind === "schema");
 });
 
@@ -1110,14 +1055,14 @@ function podcastBeat(index, claim, turns) {
 }
 
 function podcastView() {
-  const view = cardSetView();
-  const claim = { ...view.cards[0].claims[0], concept_id: conceptId, label: "Stack" };
+  const view = structureView();
+  const claim = { ...view.concepts[0].claims[0], concept_id: conceptId, label: "Stack" };
   return {
     schema: "podcast/v1", podcast_id: setId, material_id: materialId,
-    material_name: view.material_name, knowledge_structure_revision: structureRevision,
+    material_name: "Synthetic.pdf", knowledge_structure_revision: structureRevision,
     name: "聽重點", delivery: "solo", video_enabled: false, concept_ids: [conceptId], status: "ready", error_code: null,
-    version: 3, created_at: view.created_at, episode_count: 1, completed_episodes: 1, duration_seconds: 12,
-    is_current_revision: true, source_resolver: view.source_resolver, source_status: view.status,
+    version: 3, created_at: "2026-10-02T00:00:00Z", episode_count: 1, completed_episodes: 1, duration_seconds: 12,
+    is_current_revision: true, source_resolver: decodeURIComponent(view.source_resolver), source_status: view.status,
     excluded_pages: [], episodes: [{ delivery: "solo", hosts: { host: "小晴" }, claims: [claim],
       script: { schema: "podcast-script/v2", provider: "synthetic-test", segments: [podcastBeat(0, claim, [{ speaker: "host", text: "堆疊遵循後進先出。" }])] },
       audio: { artifact_id: runId, sha256: "f".repeat(64), duration_seconds: 12, provider: "synthetic-audio" } }],
@@ -1322,7 +1267,7 @@ test("current map and saved card revision stay cached together", async () => {
 });
 
 test('on-demand outlines, concepts and workspace enforce material/version/selection boundaries', async () => {
-  const { outlineView, conceptsView, workspaceView, mapProgressView } = await import('../../e2e/fixtures/knowledge-read-views.mjs');
+  const { outlineView, conceptsView, mapProgressView } = await import('../../e2e/fixtures/knowledge-read-views.mjs');
   const full = structureView();
   const request = { materialId, structureRevision };
   const overview = outlineView(full, materialId, runId);
@@ -1346,7 +1291,7 @@ test('on-demand outlines, concepts and workspace enforce material/version/select
     const value = structuredClone(content); corrupt(value);
     await assert.rejects(new StudydyApiClient(async () => Response.json(value)).getConceptContext(request, [conceptId]), error => error.kind === 'schema');
   }
-  const workspace = workspaceView(resumeView());
+  const workspace = workspaceView(workspaceInputs());
   const resumeRequest = { ...request, runId, studySessionId: sessionId };
   assert.equal((await new StudydyApiClient(async () => Response.json(workspace)).resumeWorkspace(resumeRequest)).schema, 'study-workspace/v2');
   for (const corrupt of [
@@ -1359,7 +1304,7 @@ test('on-demand outlines, concepts and workspace enforce material/version/select
     const value = structuredClone(workspace); corrupt(value);
     await assert.rejects(new StudydyApiClient(async () => Response.json(value)).resumeWorkspace(resumeRequest), error => error.kind === 'schema');
   }
-  const summary = mapProgressView(resumeView().progress);
+  const summary = mapProgressView(workspaceInputs().progress);
   assert.equal((await new StudydyApiClient(async () => Response.json(summary)).readMapProgress(sessionId, structureRevision)).schema, 'map-progress/v2');
   client.invalidate();
   await assert.rejects(client.getKnowledgeOutline(request), error => error.reasonCode === 'SESSION_REQUIRED');

@@ -440,8 +440,14 @@ export type StudyNavigationView = Pick<KnowledgeOutlineView,
   concepts: { concept_id: string; label: string }[];
 };
 
-export type StudyWorkspaceView = Omit<StudyResumeView, "schema" | "knowledge_structure" | "progress"> & {
+export type StudyWorkspaceView = {
   schema: "study-workspace/v2";
+  session: StudySessionView;
+  run_id: string;
+  source_artifact_id: string;
+  assessment_sets: AssessmentSetSummary[];
+  selected_set_id: string | null;
+  selected_set: AssessmentSetView | null;
   outline: StudyNavigationView;
   context: KnowledgeConceptsView | null;
   progress: StudyProgressView;
@@ -529,15 +535,6 @@ export type CardSetSummary = {
   moved_to_card_set_id: string | null;
 };
 
-export type CardSetView = CardSetSummary & {
-  schema: "card-set/v1";
-  source_resolver: string;
-  status: KnowledgeStructureView["status"];
-  excluded_pages: KnowledgeStructureView["excluded_pages"];
-  cards: ConceptCard[];
-  display_edits: Record<string, CardTextEdit[]>;
-};
-
 export type CardSetCreate = {
   schema: "card-set-create/v1";
   knowledge_structure_revision: string;
@@ -562,13 +559,6 @@ export type KnowledgeStructureRequest = {
 export type StudySessionFocus = {
   schema: "study-session-focus/v1";
   current_concept_id: string;
-};
-
-export type StudySessionCreate = {
-  schema: "study-session-create/v1";
-  material_id: string;
-  knowledge_structure_revision: string;
-  current_concept_id?: string | null;
 };
 
 export type StudySessionView = {
@@ -693,30 +683,6 @@ export type AssessmentRecordView = {
   can_submit: boolean;
 };
 
-export type StudyResumeView = {
-  schema: "study-resume/v1";
-  session: StudySessionView;
-  run_id: string;
-  source_artifact_id: string;
-  knowledge_structure: KnowledgeStructureView;
-  progress: LearnerProgressView;
-  assessment_sets: AssessmentSetSummary[];
-  selected_set_id: string | null;
-  selected_set: AssessmentSetView | null;
-};
-
-export type AssessmentPlanView = {
-  schema: "assessment-plan/v1";
-  study_session_id: string;
-  knowledge_structure_revision: string;
-  policy: "single-concept-grounded-points/v1";
-  concept_id: string;
-  point_count: number;
-  requested_count: number;
-  targets: { claim_id: string; covered_claim_ids: string[]; reason: "distinct_grounded_point" }[];
-  excluded: { claim_id: string; reason: "no_content_evidence" }[];
-};
-
 export type AssessmentCycleSummary = {
   inherited_from?: {
     study_session_id: string;
@@ -767,14 +733,6 @@ type AssessmentSetSummaryBase = {
 
 export type ConceptAssessmentSetSummary = AssessmentSetSummaryBase & { kind: "diagnostic" | "remediation"; target_concept_id: string };
 export type AssessmentSetSummary = ConceptAssessmentSetSummary;
-
-export type AssessmentSetListView = {
-  schema: "assessment-set-list/v2";
-  study_session_id: string;
-  knowledge_structure_revision: string;
-  active_set_ids: string[];
-  sets: AssessmentSetSummary[];
-};
 
 type AssessmentSetItem = {
   ordinal: number;

@@ -347,9 +347,9 @@ def test_parallel_database_archive_keeps_successes_across_failed_batch(revisions
     from collections import Counter
     from runtime import material_review as review
     from runtime.storage.analysis_archive import _material_directory
-    from learning_adaptation.study_sessions import create_study_session
+    from product_fixtures import seed_study_session
     owner, material, settings, dsn, add, start, execute, first, original, requests = revisions
-    create_study_session(owner, material, original['revision'], 'preserve-parallel-base', dsn=dsn)
+    seed_study_session(owner, material, original['revision'], 'preserve-parallel-base', dsn=dsn)
     monkeypatch.setenv('STUDYDY_MATERIAL_REVIEW_CONCURRENCY', '2')
     b = add('B.pdf', 'A queue removes the first inserted element first.')
     c = add('C.pdf', 'A tree has a root and child nodes.')

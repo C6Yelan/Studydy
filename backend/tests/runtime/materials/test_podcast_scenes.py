@@ -23,11 +23,9 @@ def alignment(state):
         'duration':duration,'method':'synthetic-test','producer':'synthetic-test'}
 
 
-def test_prepare_publish_reopen_and_preserve_audio(closed_loop):
+def test_publish_reopen_and_preserve_audio(closed_loop):
     owner,_,_,_,dsn,_=closed_loop;identity=ready(closed_loop)
     before=podcasts.read_podcast(owner.learner_id,identity,dsn=dsn)
-    first=scenes.prepare(owner.learner_id,identity,dsn=dsn)
-    assert scenes.prepare(owner.learner_id,identity,dsn=dsn)==first
     state=scenes.claim(dsn=dsn);value=alignment(state)
     assert scenes.save_alignment(state,value,dsn=dsn)
     scenes.finish(state,value,dsn=dsn)
@@ -51,13 +49,9 @@ def test_prepare_publish_reopen_and_preserve_audio(closed_loop):
     with pytest.raises(PodcastError,match='RESOURCE_NOT_FOUND'):scenes.read(uuid4(),identity,dsn=dsn)
 
 
-def test_cancel_and_delete_reject_late_scene_results(closed_loop):
+def test_delete_rejects_late_scene_results(closed_loop):
     owner,_,_,_,dsn,_=closed_loop;identity=ready(closed_loop)
-    scenes.prepare(owner.learner_id,identity,dsn=dsn);state=scenes.claim(dsn=dsn)
-    scenes.action(owner.learner_id,identity,0,'cancel',1,dsn=dsn)
-    scenes.finish(state,alignment(state),dsn=dsn)
-    assert scenes.read(owner.learner_id,identity,dsn=dsn)['episodes'][0]['status']=='cancelled'
-    scenes.action(owner.learner_id,identity,0,'retry',2,dsn=dsn);state=scenes.claim(dsn=dsn)
+    state=scenes.claim(dsn=dsn)
     podcasts.delete_podcast(owner.learner_id,identity,dsn=dsn)
     with pytest.raises(PodcastError,match='RESOURCE_NOT_FOUND'):scenes.finish(state,alignment(state),dsn=dsn)
     with database_session(dsn) as db:assert not db.scalars(select(PodcastScenes)).all()
@@ -65,7 +59,7 @@ def test_cancel_and_delete_reject_late_scene_results(closed_loop):
 
 def test_malformed_timing_and_changed_audio_are_not_published(closed_loop):
     owner,_,_,_,dsn,_=closed_loop;identity=ready(closed_loop)
-    scenes.prepare(owner.learner_id,identity,dsn=dsn);state=scenes.claim(dsn=dsn)
+    state=scenes.claim(dsn=dsn)
     invalid=alignment(state);invalid['duration']+=3
     with pytest.raises(SourceError,match='SCENE_ALIGNMENT_INVALID'):scenes.save_alignment(state,invalid,dsn=dsn)
     valid=alignment(state)
@@ -86,9 +80,10 @@ def test_corrected_audio_requeues_cancelled_scenes_and_rejects_old_result(closed
     assert podcasts.finish_step(state,script=script,dsn=dsn)
     assert podcasts.finish_step(podcasts.claim_step(dsn=dsn),audio=wav(),audio_provider='synthetic',dsn=dsn)
     old=scenes.claim(dsn=dsn)
-    version=scenes.read(owner.learner_id,identity,dsn=dsn)['episodes'][0]['version']
-    scenes.action(owner.learner_id,identity,0,'cancel',version,dsn=dsn)
     with database_session(dsn) as db:
+        saved=db.get(PodcastScenes,old['scene_id'])
+        saved.status='cancelled'
+        saved.lease_token=saved.lease_expires_at=None
         row=db.get(Podcast,identity);episodes=deepcopy(row.episodes)
         episodes[0]['audio']['sha256']='0'*64;row.episodes=episodes
         scenes.enqueue(db,row,0)
@@ -102,7 +97,6 @@ def test_corrected_audio_requeues_cancelled_scenes_and_rejects_old_result(closed
 
 def test_worker_consumes_audio_and_saves_actual_provider_identity(closed_loop,monkeypatch):
     owner,_,_,_,dsn,_=closed_loop;identity=ready(closed_loop)
-    scenes.prepare(owner.learner_id,identity,dsn=dsn)
     calls=[]
     def provider(path,body):
         assert path=='/align' and body['audio'] and body['texts']

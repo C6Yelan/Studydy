@@ -49,12 +49,6 @@ def test_structure_verification_does_not_hold_material_lock_and_rechecks_discard
 @pytest.mark.parametrize("count", [1, 7])
 def test_dynamic_set_covers_multiple_points_of_one_concept_and_read_never_generates(closed_loop, count):
     fixture = concept_fixture(closed_loop, count)
-    plan = assessment_state.read_plan(
-        fixture["learner"], fixture["study"].study_session_id,
-        fixture["concept"]["concept_id"], dsn=fixture["dsn"],
-    )
-    assert plan["requested_count"] == count
-
     set_id = create(fixture)
     assert create(fixture) == set_id
     preparing = read(fixture, set_id)
@@ -175,13 +169,13 @@ def test_api_preserves_scope_private_preparation_and_read_only_resume(closed_loo
     resume_route = (
         f"/v1/materials/{fixture['source'].material_id}"
         f"/knowledge-structures/{fixture['document']['revision']}"
-        f"/study-sessions/{study_session_id}/resume"
+        f"/study-sessions/{study_session_id}/workspace"
     )
     restored = client.get(
         resume_route, params={"run_id": str(fixture["run"].run_id), "set_id": set_id},
     )
     assert restored.status_code == 200, restored.json()
-    assert restored.json()["schema"] == "study-resume/v1"
+    assert restored.json()["schema"] == "study-workspace/v2"
     assert restored.json()["selected_set_id"] == set_id
     assert restored.json()["selected_set"] == result.json()
     assert all(item["assessment"] is None for item in restored.json()["selected_set"]["items"])
@@ -348,12 +342,9 @@ def test_heading_classification_does_not_exclude_a_grounded_definition(closed_lo
         evidence_kind="heading",
     )
     assert all(row["kind"] == "heading" for row in fixture["document"]["evidence"])
-    plan = assessment_state.read_plan(
-        fixture["learner"], fixture["study"].study_session_id,
-        fixture["concept"]["concept_id"], dsn=fixture["dsn"],
-    )
-    assert plan["requested_count"] == 1
-    assert plan["excluded"] == []
+    result = read(fixture, create(fixture))
+    assert result["requested_count"] == 1
+    assert result["items"][0]["target_claim_id"] == fixture["concept"]["claims"][0]["claim_id"]
 
 
 def test_heartbeat_retries_storage_failure_but_stops_on_stale_work(monkeypatch):

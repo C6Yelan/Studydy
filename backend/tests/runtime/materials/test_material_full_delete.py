@@ -82,7 +82,7 @@ def test_full_learned_material_delete_preserves_every_other_material(learning_re
         f"/v1/study-sessions/{fixture['active'].study_session_id}",
         (
             f"/v1/materials/{material_id}/knowledge-structures/{fixture['structure']['revision']}"
-            f"/study-sessions/{fixture['active'].study_session_id}/resume"
+            f"/study-sessions/{fixture['active'].study_session_id}/workspace"
             f"?run_id={fixture['structure']['run_id']}"
         ),
         f"/v1/study-sessions/{fixture['active'].study_session_id}/assessment-sets/{fixture['set_id']}",

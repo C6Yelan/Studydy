@@ -11,7 +11,6 @@ import type {
   CardSetCreate,
   CardSetUpdate,
   CardSetSummary,
-  CardSetView,
   CardStudyView, CardBatch,
   CardGeneration,
   CardSetListView,
@@ -19,10 +18,8 @@ import type {
   CardReviewsView,
   CardReviewRating,
   CardReviewView,
-  AssessmentPlanView,
   AssessmentSetAction,
   AssessmentSetAnswer,
-  AssessmentSetListView,
   AssessmentSetView,
   EvidenceSourceView,
   GuidanceApply,
@@ -43,8 +40,6 @@ import type {
   SourceCapabilities,
   SourceListView,
   SourceUploadProgress,
-  StudyResumeView,
-  StudySessionCreate,
   StudySessionFocus,
   StudySessionView,
   VersionMoveCreate,
@@ -494,11 +489,6 @@ export class StudydyApiClient {
 
   listCardSets(): Promise<CardSetListView> {
     return this.json("/v1/card-sets", { method: "GET" }, validate.cardSetList);
-  }
-
-  getCardSet(id: string): Promise<CardSetView> {
-    return this.json(`/v1/card-sets/${encodeURIComponent(id)}`, { method: "GET" },
-      (value): value is CardSetView => validate.cardSet(value) && value.card_set_id === id);
   }
 
   getCardGeneration(id: string): Promise<CardGeneration> {
@@ -1080,18 +1070,6 @@ export class StudydyApiClient {
     }
   }
 
-  async readProgress(id: string, structureRevision: string): Promise<LearnerProgressView> {
-    const value = await this.json(
-      `/v1/study-sessions/${encodeURIComponent(id)}/progress`,
-      { method: "GET" },
-      validate.progress,
-    );
-    if (value.study_session_id !== id || value.knowledge_structure_revision !== structureRevision) {
-      throw schemaMismatch("學習進度與教材版本不一致。");
-    }
-    return value;
-  }
-
   async applyGuidance(id: string, body: GuidanceApply): Promise<LearnerProgressView> {
     const value = await this.json(
       `/v1/study-sessions/${encodeURIComponent(id)}/guidance/apply`,
@@ -1124,76 +1102,6 @@ export class StudydyApiClient {
     );
     if (state.study_session_id !== studySessionId) throw schemaMismatch("學習進度身分不一致。");
     return state;
-  }
-
-  createStudySession(
-    body: StudySessionCreate,
-    key: string = crypto.randomUUID(),
-  ): Promise<StudySessionView> {
-    return this.post("/v1/study-sessions", body, key, validate.studySession);
-  }
-
-  async resumeStudy(request: {
-    materialId: string;
-    structureRevision: string;
-    studySessionId: string;
-    runId: string;
-    assessmentSetId?: string;
-  }): Promise<StudyResumeView> {
-    const query = new URLSearchParams({ run_id: request.runId });
-    if (request.assessmentSetId) query.set("set_id", request.assessmentSetId);
-    let restored: StudyResumeView;
-    // Worker 可能恰好發布題目；僅對 snapshot 衝突補讀，絕不重播建立或作答。
-    for (let attempt = 0; ; attempt += 1) {
-      try {
-        restored = await this.json(
-          `/v1/materials/${encodeURIComponent(request.materialId)}/knowledge-structures/${encodeURIComponent(request.structureRevision)}/study-sessions/${encodeURIComponent(request.studySessionId)}/resume?${query}`,
-          { method: "GET" },
-          validate.studyResume,
-        );
-        break;
-      } catch (error) {
-        if (
-          !(error instanceof ApiClientError) ||
-          error.reasonCode !== "IDEMPOTENCY_CONFLICT" ||
-          attempt >= 2
-        )
-          throw error;
-        await new Promise((resolve) => setTimeout(resolve, 100 * (attempt + 1)));
-      }
-    }
-    if (
-      restored.session.material_id !== request.materialId ||
-      restored.session.study_session_id !== request.studySessionId ||
-      restored.session.knowledge_structure_revision !== request.structureRevision ||
-      restored.run_id !== request.runId ||
-      (request.assessmentSetId !== undefined &&
-        restored.selected_set_id !== request.assessmentSetId)
-    ) {
-      throw schemaMismatch("學習紀錄與教材版本不一致。");
-    }
-    return restored;
-  }
-
-  async readAssessmentPlan(id: string, conceptId: string): Promise<AssessmentPlanView> {
-    const value = await this.json(
-      `/v1/study-sessions/${encodeURIComponent(id)}/assessment-plan?concept_id=${encodeURIComponent(conceptId)}`,
-      { method: "GET" },
-      validate.assessmentPlan,
-    );
-    if (value.study_session_id !== id || value.concept_id !== conceptId)
-      throw schemaMismatch("題組範圍不一致。");
-    return value;
-  }
-
-  async listAssessmentSets(id: string): Promise<AssessmentSetListView> {
-    const value = await this.json(
-      `/v1/study-sessions/${encodeURIComponent(id)}/assessment-sets`,
-      { method: "GET" },
-      validate.assessmentSetList,
-    );
-    if (value.study_session_id !== id) throw schemaMismatch("題組範圍不一致。");
-    return value;
   }
 
   async readAssessmentSet(id: string, setId: string): Promise<AssessmentSetView> {

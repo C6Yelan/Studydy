@@ -30,15 +30,6 @@ async function openFocusRelation(page: Page) {
 
 test("map opens concept details and preserves each source on demand", async ({ page }) => {
   await mockKnowledgeMapApi(page);
-  await page.route("**/v1/study-sessions", (route) => {
-    expect(route.request().postDataJSON()).toEqual({
-      schema: "study-session-create/v1",
-      material_id: materialId,
-      knowledge_structure_revision: structureRevision,
-      current_concept_id: firstConcept,
-    });
-    return route.fallback();
-  });
   await page
     .context()
     .route(`**/v1/artifacts/${artifactId}`, (route) =>

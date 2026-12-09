@@ -28,8 +28,10 @@ test("a real goal leads through source reading and answers without completing th
   await expect(page.getByRole("region", { name: "今天的概念", exact: true })).toContainText("Signals");
 
   // 設定目標只保存計畫；題組仍等實際開始學習時建立。
-  const setsBefore = await (await page.request.get(`/v1/study-sessions/${data.session}/assessment-sets`)).json();
-  expect(setsBefore.sets).toEqual([]);
+  const workspaceBeforeStudy = await (await page.request.get(
+    `/v1/materials/${data.material}/knowledge-structures/${encodeURIComponent(data.revision)}/study-sessions/${data.session}/workspace?run_id=${data.run}`,
+  )).json();
+  expect(workspaceBeforeStudy.assessment_sets).toEqual([]);
   await page.getByRole("region", { name: "今天的概念", exact: true }).getByRole("button", { name: "學習 Signals", exact: true }).click();
   await expect(page).toHaveURL(/assessment-sets\/[0-9a-f-]+$/);
   await expect(page.locator(".assessment-set-item")).toHaveCount(1);

@@ -4,7 +4,6 @@ from uuid import UUID
 
 from fastapi.testclient import TestClient
 
-from learning_adaptation import assessment_state
 from learning_adaptation import assessment_sets as sets
 from product_fixtures import read_study_session
 from product_fixtures import HEADERS, ORIGIN, _app, closed_loop
@@ -53,9 +52,16 @@ def test_enter_and_start_b_while_a_is_generating_then_submit_a_without_changing_
     )
     assert created.status_code == 202, created.json()
     second = UUID(created.json()["set_id"])
-    listing = client.get(base).json()
-    assert listing["schema"] == "assessment-set-list/v2"
-    assert set(listing["active_set_ids"]) == {str(first), str(second)}
+    workspace = (
+        f"/v1/materials/{f['source'].material_id}"
+        f"/knowledge-structures/{f['document']['revision']}"
+        f"/study-sessions/{study_session_id}/workspace"
+    )
+    params = {"run_id": f["document"]["run_id"]}
+    view = client.get(workspace, params=params)
+    assert view.status_code == 200, view.json()
+    assert {group["set_id"] for group in view.json()["assessment_sets"]
+            if group["status"] == "preparing"} == {str(first), str(second)}
 
     duplicate = client.post(
         base,
@@ -77,7 +83,11 @@ def test_enter_and_start_b_while_a_is_generating_then_submit_a_without_changing_
     assert read_study_session(f["learner"], study_session_id, dsn=f["dsn"]).current_concept_id == other["concept_id"]
     send(f, second, answers_for(f, second))
     assert read(f, second)["status"] == "completed"
-    assert client.get(base).json()["active_set_ids"] == []
+    view = client.get(workspace, params=params)
+    assert view.status_code == 200, view.json()
+    assert {group["set_id"]: group["status"] for group in view.json()["assessment_sets"]} == {
+        str(first): "completed", str(second): "completed",
+    }
 
 
 def test_other_concept_work_does_not_block_remediation_or_failed_item_retry(closed_loop):
@@ -89,8 +99,7 @@ def test_other_concept_work_does_not_block_remediation_or_failed_item_retry(clos
     assert read(f, root)["cycle"]["can_create_remediation"]
 
     child = supplement(f, root)
-    active = assessment_state.list_sets(f["learner"], f["study"].study_session_id, dsn=f["dsn"])["active_set_ids"]
-    assert set(active) == {str(other), str(child)}
+    assert read(f, other)["status"] == read(f, child)["status"] == "preparing"
     reserved_other = sets.claim_set_work(dsn=f["dsn"])
     assert reserved_other.set_id == other
     reserved_child = sets.claim_set_work(dsn=f["dsn"])

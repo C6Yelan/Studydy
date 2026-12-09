@@ -12,9 +12,8 @@ import pytest
 from knowledge_map.structure import SemanticState, apply_semantic_response, build_document_context
 from learning_adaptation import assessment_state
 from learning_adaptation import assessment_sets as sets
-from learning_adaptation.study_sessions import create_study_session
 from content_identity import canonical_sha256
-from product_fixtures import closed_loop, library_materials, publish_fixture_structure, seed_pdf, seed_run
+from product_fixtures import closed_loop, library_materials, publish_fixture_structure, seed_pdf, seed_run, seed_study_session
 from runtime.material_processing import _record_progress, claim_next_material_processing_run
 from runtime.semantic_service import SemanticServiceError
 from runtime.storage.tables import Assessment
@@ -108,7 +107,7 @@ def concept_fixture(closed_loop, count=3, *, facts=None, label="Signals", eviden
     )
     publish_fixture_structure(learner.learner_id, source.material_id, run.run_id, document, dsn=dsn)
     concept = next(item for item in document["concepts"] if item["label"] == label)
-    study = create_study_session(
+    study = seed_study_session(
         learner, source.material_id, document["revision"], str(uuid4()),
         current_concept_id=concept["concept_id"], dsn=dsn,
     )

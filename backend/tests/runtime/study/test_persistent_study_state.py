@@ -6,19 +6,19 @@ import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import func, select
 
-from learning_adaptation.study_sessions import StudySessionError, create_study_session
+from learning_adaptation.study_sessions import StudySessionError
 from runtime.storage.materials import read_material_library
 from runtime.storage.tables import StudySession
 from runtime.storage.database import database_session
 from assessment_fixtures import answer, concept_fixture, create, finish_set, learning_records
-from product_fixtures import HEADERS, ORIGIN, _app, closed_loop, library_materials, product_snapshot
+from product_fixtures import HEADERS, ORIGIN, _app, closed_loop, library_materials, product_snapshot, seed_study_session
 
 
 def test_ensure_initial_idempotency_completed_and_focus_api(closed_loop, tmp_path, monkeypatch):
     learner, source, _, structure, dsn, token = closed_loop
     concept = structure["concepts"][0]["concept_id"]
     def ensure(key, selected=concept):
-        return create_study_session(learner, source.material_id, structure["revision"], key, current_concept_id=selected, dsn=dsn)
+        return seed_study_session(learner, source.material_id, structure["revision"], key, current_concept_id=selected, dsn=dsn)
     first = ensure("initial")
     assert ensure("initial") == first
     with pytest.raises(StudySessionError, match="IDEMPOTENCY_CONFLICT"):
@@ -56,7 +56,7 @@ def test_concurrent_ensure_serializes_creation(closed_loop):
     barrier = Barrier(2)
     def ensure(key):
         barrier.wait()
-        return create_study_session(learner, source.material_id, structure["revision"], key, dsn=dsn)
+        return seed_study_session(learner, source.material_id, structure["revision"], key, dsn=dsn)
     with ThreadPoolExecutor(max_workers=2) as pool:
         results = list(pool.map(ensure, ["one", "two"]))
     assert results[0].study_session_id == results[1].study_session_id
@@ -67,15 +67,15 @@ def test_concurrent_ensure_serializes_creation(closed_loop):
 
 def test_current_revisions_keep_distinct_persistent_states(library_materials):
     fixture = library_materials
-    first = create_study_session(
+    first = seed_study_session(
         fixture["learner"], fixture["first"].material_id,
         fixture["structure"]["revision"], "one", dsn=fixture["dsn"],
     )
-    repeated = create_study_session(
+    repeated = seed_study_session(
         fixture["learner"], fixture["first"].material_id,
         fixture["structure"]["revision"], "same", dsn=fixture["dsn"],
     )
-    second = create_study_session(
+    second = seed_study_session(
         fixture["learner"], fixture["first"].material_id,
         fixture["second_structure"]["revision"], "two", dsn=fixture["dsn"],
     )
@@ -98,7 +98,7 @@ def test_resume_reads_current_sets_without_single_question_projection(learning_r
     path = (
         f"/v1/materials/{fixture['first'].material_id}"
         f"/knowledge-structures/{fixture['structure']['revision']}"
-        f"/study-sessions/{fixture['active'].study_session_id}/resume"
+        f"/study-sessions/{fixture['active'].study_session_id}/workspace"
     )
     before = product_snapshot(fixture["dsn"])
     response = client.get(path, params={
@@ -107,7 +107,7 @@ def test_resume_reads_current_sets_without_single_question_projection(learning_r
     })
     assert response.status_code == 200
     view = response.json()
-    assert view["schema"] == "study-resume/v1"
+    assert view["schema"] == "study-workspace/v2"
     assert view["selected_set_id"] == str(fixture["set_id"])
     assert not {"assessments", "selected_assessment_revision"} & view.keys()
     assert product_snapshot(fixture["dsn"]) == before

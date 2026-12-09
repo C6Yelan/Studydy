@@ -18,7 +18,6 @@ from .storage.card_moves import moved_to
 from .storage.knowledge_structures import (
     _prune_unreferenced_structures,
     _read_verified_document,
-    _view,
 )
 from .storage.tables import CardSet, Material
 from .storage.database import database_session
@@ -145,42 +144,6 @@ def _owned_card(session, owner, card_set_id, *, read=False, allow_deleted=False)
     if row is None or (not allow_deleted and row.deleted_at is not None):
         raise CardSetError("RESOURCE_NOT_FOUND")
     return row, material
-
-
-def read_card_set(owner, card_set_id, *, dsn=None):
-    with database_session(dsn) as session:
-        row, material = _owned_card(session, owner, card_set_id, read=True)
-        material_id = material.material_id
-        document = _read_verified_document(
-            session,
-            owner,
-            material_id,
-            revision=row.knowledge_structure_revision,
-        )
-        view = _view(document, material_id)
-        concepts = {concept["concept_id"]: concept for concept in view["concepts"]}
-        target = moved_to(session, owner, [row.card_set_id]).get(row.card_set_id)
-        return {
-            "schema": "card-set/v1",
-            **_summary(row, material, target),
-            "source_resolver": view["source_resolver"],
-            "status": view["status"],
-            "excluded_pages": view["excluded_pages"],
-            "display_edits": {
-                identity: item.get("edits", [])
-                for identity, item in row.generation.get("results", {}).items()
-                if identity in row.concept_ids
-            }
-            if row.status == "ready"
-            else {},
-            "cards": [
-                {
-                    key: concepts[identity][key]
-                    for key in ("concept_id", "label", "claims")
-                }
-                for identity in row.concept_ids
-            ],
-        }
 
 
 def update_card_set(

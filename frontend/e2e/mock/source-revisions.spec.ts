@@ -283,7 +283,6 @@ for (const width of [1536, 390]) {
         expect(new URL(route.request().url()).searchParams.get("run_id")).toBe(newRunId);
         return route.fulfill({
           json: workspaceView({
-            schema: "study-resume/v1",
             run_id: newRunId,
             source_artifact_id: run.source_artifact_id,
             knowledge_structure: view,

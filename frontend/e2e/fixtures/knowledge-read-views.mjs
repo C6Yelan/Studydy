@@ -32,20 +32,20 @@ export function mapProgressView(progress) {
       attempts: s.attempts, assessable: s.assessable_claim_ids?.length !== 0 })) };
 }
 
-export function workspaceView(resume) {
-  const ids = [...new Set([resume.selected_set?.target_concept_id, resume.session.current_concept_id,
-    resume.progress.next_action.target_concept_id].filter(Boolean))];
-  const { knowledge_structure: view, progress, ...rest } = resume;
-  const navigation = new Set([...ids, ...resume.assessment_sets.map(s => s.target_concept_id),
+export function workspaceView(input) {
+  const ids = [...new Set([input.selected_set?.target_concept_id, input.session.current_concept_id,
+    input.progress.next_action.target_concept_id].filter(Boolean))];
+  const { knowledge_structure: view, progress, ...rest } = input;
+  const navigation = new Set([...ids, ...input.assessment_sets.map(s => s.target_concept_id),
     ...progress.assessment_cycles.map(c => c.concept_id), ...progress.next_action.prerequisite_concept_ids]);
-  const overview = outlineView(view, resume.session.material_id, resume.run_id);
+  const overview = outlineView(view, input.session.material_id, input.run_id);
   const outline = { schema: 'study-navigation/v1', material_id: overview.material_id,
     knowledge_structure_revision: overview.knowledge_structure_revision, run_id: overview.run_id,
     source_resolver: overview.source_resolver, status: overview.status, concept_count: view.concepts.length,
     concepts: view.concepts.filter(c => navigation.has(c.concept_id)).map(c => ({concept_id:c.concept_id,label:c.label})),
     initial_learning_path: view.initial_learning_path.filter(s => navigation.has(s.concept_id)) };
   return { ...rest, schema: 'study-workspace/v2', outline,
-    context: ids.length ? conceptsView(view, resume.session.material_id, ids) : null,
+    context: ids.length ? conceptsView(view, input.session.material_id, ids) : null,
     progress: { ...progress, schema: 'study-progress/v2', concept_count: view.concepts.length,
       concept_states: progress.concept_states.filter(s => ids.includes(s.concept_id)) } };
 }
@@ -56,6 +56,5 @@ export function readResponse(url, body, runId) {
     return outlineView(body, path.split('/')[3], runId);
   if (path.endsWith('/map-progress') && ['learner-progress/v2', 'study-progress/v2'].includes(body?.schema))
     return mapProgressView(body);
-  if (path.endsWith('/workspace') && body?.schema === 'study-resume/v1') return workspaceView(body);
   return body;
 }
