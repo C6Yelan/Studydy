@@ -1,4 +1,13 @@
-"""教材發布前的完整地圖整理；來源、提案與套用對照留在私人 analysis archive。"""
+"""教材發布前的完整地圖整理；來源、提案與套用對照留在私人 analysis archive。
+
+主要內容：
+- review_structure 規劃審查範圍、分批核對模型提案，再交給去重流程。
+- review_concurrency 讀取單份教材可同時送出的審查批次數。
+關係：materials/material_processing.py 呼叫 review_structure，workers.py 啟動時用 review_concurrency 檢查設定。
+提案由 knowledge_map/material_review.py 驗證與套用，請求和結果由 storage/analysis_archive.py 封存。
+流程位置：已綁定來源的地圖草稿 → 批次審查與套用（本模組）→ material_consolidation.py 去重 → 建索引與發布。
+修改時要注意：調整模型回應的編號、欄位或動作時，需對照本檔的回應解碼、補正請求及 knowledge_map/material_review.py 的提案驗證。
+"""
 
 from copy import deepcopy
 from collections import Counter
@@ -29,7 +38,7 @@ from ..infra.semantic_service import SemanticServiceError, request_semantics, se
 
 
 def review_inputs(document, *, preserved_concept_ids=frozenset()):
-    """按連續頁段安排完整來源脈絡；跨頁概念只交給首次出現的頁段處理。"""
+    """以概念最早的引用頁定位批次，並保留每個概念引用的完整頁面。"""
     view = build_knowledge_structure_view(document)
     binding = document["input_binding"]
     sources = {s["source_id"]: s for s in binding["manifest"]["items"]}
@@ -473,8 +482,8 @@ def _checked_review(
                     "instruction": "claim_edits.meaning 必須沿用 text 的所有保留代號且每個恰好一次，不可展開代號。僅修正未保護的外語文字，literals 只供理解原上下文。",
                 }
             )
-    # 完整地圖 revision 包含本次 run 身分；重試仍須能重用相同原文與請求的審查。
-    # source_digest 繼續用於套用前的整圖核對，快取則綁定本批實際來源。
+    # 依該批的 Evidence、請求內容及審查設定取鍵，讓相容工作找回可供驗證的封存回應。
+    # 合併提案時會另外用 source_digest 核對完整地圖檢視。
     key = canonical_sha256(
         {
             "source": canonical_sha256(unit.evidence),
@@ -508,6 +517,7 @@ def _checked_review(
                 rejection_code = str(error)
             raise
 
+    # 封存層挑選原稿或補正稿時會先驗提案，命中快取時只驗封套。回傳後仍在此驗提案。
     response = archive.load_review(key, validate_response=validate_saved)
     if response is not None:
         validate_saved(response)
@@ -784,6 +794,7 @@ def _review_units(
 def _prepare_structure_review(document, base_structure, archive):
     from knowledge_map.source_identity import unchanged_concepts
 
+    # 有舊版可比對時，內容、章節脈絡與相連關係均相同的概念略過批次審查。
     preserved = (
         unchanged_concepts(base_structure, document)
         if base_structure is not None
@@ -901,7 +912,7 @@ def review_structure(
     # 單一概念超過複核容量時保留草稿；這些概念未經複核，整份標為待確認。
     if language_edits or language_pending or skipped:
         mark_source_review_required(result)
-    # 語意回應用量含重用；新增呼叫由 receipt 分別計數。
+    # 地圖用量計入重用的審查批次，審查封存的 model_calls 另記新增呼叫。
     result["metrics"]["semantic_calls"] += len(reviews)
     result["metrics"]["semantic_duration_ms"] += round(
         (time.monotonic() - started) * 1000

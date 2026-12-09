@@ -1,4 +1,12 @@
-"""以文字模型整理已保存的地圖，包含跨來源等義與翻譯後重複。"""
+"""以文字模型整理發布前的知識地圖，包含跨來源等義與翻譯後重複。
+
+主要內容：
+- consolidate_structure 建立候選群、分批改寫並用另一份模型回應核對改寫結果。
+- 套用通過的改寫，封存去重前後的版本、概念對照及被擋下的改動。
+關係：由 material_review.py 的 review_structure 呼叫，使用 knowledge_map/consolidation.py 核對與套用模型提案。
+流程位置：教材審查結果 → 規劃、驗證並套用去重（本模組）→ material_processing.py 建索引與發布。
+修改時要注意：去重結果封存的來源版本、套用版本與概念對照由 review_flags.py 讀取，用來定位去重後的逐字稿疑義。
+"""
 
 from copy import deepcopy
 import time
@@ -311,8 +319,8 @@ def consolidate_structure(
         rescheduled = False
         proposal_start = new_proposals
         seen_corrections = set()
-        # 語意補正後仍可能觸發字面值補正；保留兩者的修正空間，重複同一失敗則立即停止。
-        # 明確接續時，重播舊拒絕理由不耗掉新稿額度。
+        # 同一批可產生最多四份新改寫稿，留給語意與字面值補正。重複相同補正內容就離開本輪。
+        # 讀取封存的改寫稿或拒絕理由不占新稿次數。
         while new_proposals - proposal_start < 4:
             correction_key = canonical_sha256(corrections)
             if correction_key in seen_corrections:
