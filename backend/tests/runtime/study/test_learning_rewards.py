@@ -1,6 +1,6 @@
 """學習活動 v3 的真 DB：XP 來源、概念首次完成、卡片標記與收聽、連續天數及今日任務。"""
 from copy import deepcopy
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 from uuid import uuid4
 from zoneinfo import ZoneInfo
 
@@ -9,8 +9,10 @@ from sqlalchemy import text
 
 from assessment_fixtures import answer, concept_fixture, create, finish
 from product_fixtures import ORIGIN, _app, closed_loop
+from learning_adaptation import answer_events, assessment_sets
 from learning_adaptation.learner_progress import derive_learner_progress
 from runtime import card_reviews, card_sets, podcast_progress, podcasts
+from runtime import learning_activity as activity_service
 from runtime.learner_session import register_account
 from runtime.storage.database import database_session
 from runtime.learning_activity import learning_activity, learning_rhythm, level_for
@@ -59,9 +61,20 @@ def ready_podcast(fixture):
 
 
 def test_xp_sources_level_and_quests_follow_real_records(closed_loop, tmp_path, monkeypatch):
+    # 作答、交卷、標記與收聽都落在同一個台北日。
+    start = datetime(2026, 10, 22, 12, tzinfo=TAIPEI)
+    now = start
+
+    class TestDatetime(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            if tz is None:
+                return now.astimezone().replace(tzinfo=None)
+            return now.astimezone(tz)
+
     fixture = concept_fixture(closed_loop, 2)
     owner, dsn = fixture["learner"].learner_id, fixture["dsn"]
-    empty = activity(fixture)
+    empty = activity(fixture, now=start)
     assert empty["xp"] == {"total": 0, "today": 0, "level": 1, "level_xp": 0, "level_target": 100,
                            "sources": {"answers": 0, "concepts": 0, "cards": 0, "podcast": 0,
                                        "goals": 0, "difficulties": 0}}
@@ -71,7 +84,10 @@ def test_xp_sources_level_and_quests_follow_real_records(closed_loop, tmp_path, 
 
     set_id = create(fixture)
     finish(fixture)
-    answer(fixture, set_id)
+    with monkeypatch.context() as clock:
+        clock.setattr(answer_events, "datetime", TestDatetime)
+        clock.setattr(assessment_sets, "_now", lambda: TestDatetime.now(UTC))
+        answer(fixture, set_id)
     with database_session(dsn) as db:
         rows = db.execute(text("SELECT is_correct FROM answer_events")).scalars().all()
     answer_xp = sum(10 if correct else 3 for correct in rows)
@@ -80,7 +96,6 @@ def test_xp_sources_level_and_quests_follow_real_records(closed_loop, tmp_path, 
     assert completed >= 1
 
     set_id_cards, ids = ready_cards(fixture)
-    start = datetime.now(TAIPEI)
     marked = start - timedelta(minutes=1)
     card_reviews.submit_review(owner, set_id_cards, ids[0], "forgot", 0, "c1", dsn=dsn, now=marked)
     # 同一張卡同一天再標一次：仍是同一張，XP 不再加。
@@ -117,12 +132,14 @@ def test_xp_sources_level_and_quests_follow_real_records(closed_loop, tmp_path, 
     assert {q["kind"]: q["done"] for q in skipped["quests"]}["finish_podcast_episode"] is False
     # 再實際聽 60 秒並播到片尾，累積 420 秒達門檻才算聽完。
     podcast_progress.save_progress(owner, podcast, 0, 900, 60, ended=True, dsn=dsn, now=start + timedelta(minutes=8))
-    finished = activity(fixture, now=start + timedelta(minutes=9))
+    now = start + timedelta(minutes=9)
+    finished = activity(fixture, now=now)
     assert {q["kind"]: q["done"] for q in finished["quests"]}["finish_podcast_episode"] is True
     # 完成的題組與聽完的集數各自形成徽章系列。
     earned = {b["badge_id"]: b for b in finished["badges"]["items"]}
     assert (earned["first_set"]["earned"], earned["first_episode"]["earned"], earned["days_7"]["progress"]) == (True, True, 1)
 
+    monkeypatch.setattr(activity_service, "datetime", TestDatetime)
     client = TestClient(_app(dsn, tmp_path, monkeypatch), base_url=ORIGIN)
     client.cookies.set("studydy_session", fixture["token"])
     response = client.get("/v1/learning-activity")
