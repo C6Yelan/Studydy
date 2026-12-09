@@ -392,7 +392,6 @@ def derive_special_badges(*, events, answers, active, questions, research, card_
             night.append(day)
         elif at.hour < 8:
             early.append(day)
-        key = (material, concept)
         if concept is not None and key not in fixed:
             if not is_correct:
                 wrong.add(key)
@@ -427,9 +426,7 @@ def derive_special_badges(*, events, answers, active, questions, research, card_
     )
     most_answers = max(answers.values(), default=0)
     heavy = sorted(day for day, value in daily_xp.items() if value >= 300)
-    finished_per_day = {}
-    for day in episodes:
-        finished_per_day[day] = finished_per_day.get(day, 0) + 1
+    finished_per_day = _per_day(episodes)
     binges = sorted(day for day, count in finished_per_day.items() if count >= 3)
     hopping = sorted(day for day, materials in islands.items() if len(materials) >= 3)
     new_years = sorted(day for day in active if (day.month, day.day) == (1, 1))
@@ -628,12 +625,12 @@ EXPORT_KINDS = ("notes", "cards", "podcast", "map")
 CURRENT_HOSTS = {host for host, _ in HOST_PAIRS}
 
 
-def _feature_records(session, owner, zone, today, *, answer_events, concept_times, completed, reviews, stages, achieved):
+def _feature_records(session, owner, zone, today, *, overcome, concept_times, reviews, stages, achieved):
     """目標、難點、診斷、筆記、上傳、匯出與 Podcast 節目的真實紀錄 → 徽章計量。
 
     內容計量取未刪教材，晚於 today 的紀錄不列入。回傳 (系列計量, 特殊成就日期)。
     """
-    values = {"owner": owner, "zone": zone.key}
+    values = {"owner": owner}
     alive = "JOIN materials m ON m.material_id = {0}.material_id AND m.learner_id = {0}.learner_id AND m.discard_requested_at IS NULL"
 
     def rows(sql):
@@ -643,7 +640,6 @@ def _feature_records(session, owner, zone, today, *, answer_events, concept_time
         return at.astimezone(zone)
 
     goals = [local(at).date() for (at,) in rows(f"SELECT g.created_at FROM learning_goals g {alive.format('g')} WHERE g.learner_id = :owner")]
-    overcome = overcome_difficulties(answer_events)
     # 完整筆記由使用者按下才生成（複習速覽是教材分析後自動生成），以請求生成的日期計。
     notes = [local(at).date() for (at,) in rows(f"""
         SELECT n.created_at FROM material_notes n {alive.format('n')}
@@ -671,7 +667,7 @@ def _feature_records(session, owner, zone, today, *, answer_events, concept_time
     # Podcast：每集第一次聽完的時間與主持人（同一節目各集同一組主持人）。
     listened, hosts, finished_series, night = {}, {}, [], []
     podcast_rows = rows(f"""
-        SELECT p.podcast_id, p.material_id, p.episodes,
+        SELECT p.material_id, p.episodes,
                coalesce(jsonb_object_agg(g.episode_index, g.completed_at)
                         FILTER (WHERE g.completed_at IS NOT NULL), '{{}}') AS done
         FROM podcasts p {alive.format('p')}
@@ -679,7 +675,7 @@ def _feature_records(session, owner, zone, today, *, answer_events, concept_time
         WHERE p.learner_id = :owner AND p.status = 'ready'
         GROUP BY p.podcast_id
     """)
-    for _, material, episodes, done in podcast_rows:
+    for material, episodes, done in podcast_rows:
         # 含 U+0000 的清單以 {"items": [...]} 保存（storage.evidence_json）。
         episodes = episodes["items"] if isinstance(episodes, dict) else episodes
         times = {int(index): local(datetime.fromisoformat(at)) for index, at in done.items()}
@@ -780,7 +776,7 @@ def _study_quest(session, owner, start, end):
     # 最近有作答（或最近開始）的進行中學習排第一，作為「繼續學習」的入口。
     current = session.execute(text(
         """
-        SELECT s.study_session_id, s.material_id, s.knowledge_structure_revision
+        SELECT s.study_session_id, s.material_id
         FROM study_sessions s
         JOIN materials m ON m.material_id = s.material_id AND m.learner_id = s.learner_id
         WHERE s.learner_id = :owner AND s.status IN ('active', 'no_safe')
@@ -809,9 +805,7 @@ def _podcast_quest(session, owner, start, end):
                jsonb_array_length(CASE WHEN jsonb_typeof(p.episodes) = 'array'
                                        THEN p.episodes ELSE p.episodes -> 'items' END) AS episodes,
                coalesce(array_agg(g.episode_index) FILTER (WHERE g.completed_at IS NOT NULL), '{}') AS finished,
-               max(g.updated_at) AS touched,
-               count(*) FILTER (WHERE g.completed_at >= :start AND g.completed_at < :end) AS finished_today,
-               p.created_at
+               count(*) FILTER (WHERE g.completed_at >= :start AND g.completed_at < :end) AS finished_today
         FROM podcasts p
         JOIN materials m ON m.material_id = p.material_id AND m.learner_id = p.learner_id
         LEFT JOIN podcast_episode_progress g ON g.podcast_id = p.podcast_id
@@ -996,7 +990,8 @@ def derive_xp(records, *, now):
     for per_day in xp_by_source.values():
         for day, value in per_day.items():
             daily_xp[day] = daily_xp.get(day, 0) + value
-    return dict(sources=sources, daily_xp=daily_xp, concepts=concepts, stages=stages, achieved=achieved)
+    return dict(sources=sources, daily_xp=daily_xp, concepts=concepts, stages=stages,
+                achieved=achieved, overcome=overcome)
 
 
 def learning_activity(session, owner, *, now=None):
@@ -1011,13 +1006,10 @@ def learning_activity(session, owner, *, now=None):
     xp = derive_xp(records, now=now)
     concept_times, concepts = records["concept_times"], xp["concepts"]
     completed = {material: day for material, day in _material_completions(session, owner, zone).items() if day <= today}
-    materials = {}
-    for day in completed.values():
-        materials[day] = materials.get(day, 0) + 1
+    materials = _per_day(completed.values())
     streak = streak_days(active, today)
     # 零失誤題組：至少 3 題、每題第一次作答都答對的完成題組，依完成日期計數。
-    perfect_sets = {}
-    for (day,) in session.execute(text(
+    perfect_sets = _per_day(day for (day,) in session.execute(text(
         """
         SELECT (s.completed_at AT TIME ZONE :zone)::date
         FROM assessment_sets s
@@ -1031,9 +1023,7 @@ def learning_activity(session, owner, *, now=None):
         GROUP BY s.set_id, s.completed_at
         HAVING count(*) >= 3 AND bool_and(coalesce(f.is_correct, false))
         """
-    ), values).all():
-        if day <= today:
-            perfect_sets[day] = perfect_sets.get(day, 0) + 1
+    ), values).all() if day <= today)
     sets = {
         day: count for day, count in session.execute(text(
             """
@@ -1051,9 +1041,7 @@ def learning_activity(session, owner, *, now=None):
         WHERE learner_id = :owner AND completed_at IS NOT NULL
         """
     ), values).all() if day <= today)
-    episodes_per_day = {}
-    for day in episodes:
-        episodes_per_day[day] = episodes_per_day.get(day, 0) + 1
+    episodes_per_day = _per_day(episodes)
     pages = dict(session.execute(text(
         """
         SELECT material_id, max(total_pages) FROM material_processing_runs
@@ -1075,7 +1063,7 @@ def learning_activity(session, owner, *, now=None):
     answer_events = records["answer_events"]
     events = [row[:4] for row in answer_events]
     feature_metrics, feature_specials = _feature_records(
-        session, owner, zone, today, answer_events=answer_events, concept_times=concept_times, completed=completed,
+        session, owner, zone, today, overcome=xp["overcome"], concept_times=concept_times,
         reviews=reviews, stages=xp["stages"], achieved=xp["achieved"],
     )
     sources, daily_xp = xp["sources"], xp["daily_xp"]
@@ -1109,8 +1097,9 @@ def learning_activity(session, owner, *, now=None):
         WHERE learner_id = :owner AND status = 'ready'
         """
     ), values).all()]
+    answer_counts = {day: count for day, (count, _) in answers.items()}
     badges = derive_badges(
-        answers={day: count for day, (count, _) in answers.items()},
+        answers=answer_counts,
         concepts=concepts,
         materials=materials, perfect_sets=perfect_sets,
         card_marks={day: credited for day, (_, credited) in cards.items()},
@@ -1119,7 +1108,7 @@ def learning_activity(session, owner, *, now=None):
         extra=feature_metrics, stage_days=set(xp["stages"]),
     )
     badges["items"] += derive_special_badges(
-        events=events, answers={day: count for day, (count, _) in answers.items()}, active=active,
+        events=events, answers=answer_counts, active=active,
         questions={day: count for day, count in questions.items() if day <= today},
         research={day: count for day, count in research.items() if day <= today},
         card_sets=[day for day in card_sets if day <= today], podcasts=[day for day in podcasts if day <= today],

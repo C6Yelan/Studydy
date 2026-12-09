@@ -18,7 +18,7 @@ def preserve_learning(db, owner, kind, identity):
     zone = ZoneInfo(activity.TIMEZONE)
     # 先記下仍可從內容判定的已取得徽章；之後只保存無內容的計分資料。
     activity.learning_activity(db, owner)
-    values = {'owner': owner, 'identity': identity, 'zone': activity.TIMEZONE}
+    values = {'owner': owner, 'identity': identity}
     daily = defaultdict(dict)
     if kind == 'material':
         for concept, at in activity._concept_completions(db, owner).items():

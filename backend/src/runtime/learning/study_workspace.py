@@ -19,14 +19,14 @@ def _check_scope(study, plan, material_id, revision, run_id):
 
 
 def _selection(rounds, concept_id, set_id):
-    selected_id = str(set_id) if set_id is not None else None
-    if selected_id is None:
+    if set_id is None:
         active = next((group for group in rounds if group["status"] in assessment_state.ACTIVE
                        and group["target_concept_id"] == concept_id), None)
         selected = active or next((group for group in rounds if group["target_concept_id"] == concept_id), None)
-        selected_id = selected["set_id"] if selected else None
+        return (selected["set_id"], selected) if selected else (None, None)
+    selected_id = str(set_id)
     selected = next((group for group in rounds if group["set_id"] == selected_id), None)
-    if selected_id is not None and selected is None:
+    if selected is None:
         raise SourceError("RESOURCE_NOT_FOUND")
     return selected_id, selected
 
