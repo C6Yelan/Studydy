@@ -1,3 +1,13 @@
+"""宣告 Studydy 的 SQLAlchemy 資料表與欄位對應。
+
+- 對應帳號、教材、檔案、背景工作及已發布地圖。
+- 對應卡組、評量、會話、學習進度及個人紀錄。
+關係：runtime 與 learning_adaptation 透過這裡的 ORM 類別查寫 PostgreSQL。
+流程位置：migration 建立資料庫結構 → ORM 欄位對應 → 各服務交易。
+修改時要注意：實際欄位與完整約束以 migration 為準。變更結構須新增 migration，
+已套用的 SQL 會和帳本中的 SHA-256 比對。
+"""
+
 from __future__ import annotations
 
 from datetime import date, datetime
@@ -212,6 +222,7 @@ class MaterialProcessingRun(Base):
 
 
 class KnowledgeStructure(Base):
+    # 教材可保留多個發布版本，每份地圖都指向產生它的發布工作。
     __tablename__ = "knowledge_structures"
     __table_args__ = (
         UniqueConstraint("learner_id", "material_id", "run_id"),
@@ -481,6 +492,7 @@ class StudySession(Base):
 
 
 class Assessment(Base):
+    # 題目依學習會話與教材版本保存，公開題目、私有答案及生成來源各有欄位。
     __tablename__ = "assessments"
     __table_args__ = (
         UniqueConstraint("study_session_id", "question_id"),
@@ -594,6 +606,7 @@ class AssessmentSetItem(Base):
 
 
 class AnswerEvent(Base):
+    # 事件編號記錄同一學習會話內的作答順序，供進度讀取及交卷回饋使用。
     __tablename__ = "answer_events"
     __table_args__ = (
         UniqueConstraint("study_session_id", "assessment_revision"),

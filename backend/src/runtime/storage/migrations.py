@@ -1,3 +1,13 @@
+"""依序套用資料庫 migration，核對已完成版本的 SQL 檢查碼。
+
+- 載入連續版本的 SQL，驗證初始化基準及已套用的帳本。
+- 以跨程序鎖序列化升級，每版 SQL 與帳本在同一交易完成。
+關係：部署啟動時透過 database.py 連線，使用 baseline.py 核對初始化身分。
+流程位置：部署啟動 → 核對基準與帳本 → 逐版套用尚未完成的 SQL。
+修改時要注意：已套用 SQL 的 SHA-256 記在帳本，0001–0007 也受初始化基準摘要保護。
+新增結構變更時須另加 migration，保留既有檔案內容。
+"""
+
 from __future__ import annotations
 
 from dataclasses import dataclass
@@ -121,6 +131,7 @@ def run_migrations(
     lock_acquired = False
     try:
         try:
+            # 升級橫跨多個交易，用連線層的鎖讓另一個程序等到整批結束。
             connection.execute("SELECT pg_advisory_lock(%s)", (MIGRATION_LOCK_KEY,))
             lock_acquired = True
         except psycopg.Error:
@@ -149,6 +160,7 @@ def run_migrations(
                 with connection.transaction():
                     connection.execute(migration.sql)
                     if migration.version == 1:
+                        # 首版的基準標記與帳本一起提交，中斷後才能依同一基準接續。
                         record_fresh(connection, migrations)
                     connection.execute(
                         """

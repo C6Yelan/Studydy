@@ -1,4 +1,11 @@
-"""已發布教材的按需讀取：摘要與學習規則分開，完整來源只讀指定概念。"""
+"""已發布教材的按需讀取：摘要與學習規則分開，完整來源只讀指定概念。
+
+- 建立按概念讀取的投影，查閱大綱、學習及指定 Evidence。
+- 組出地圖分區和教材庫搜尋結果，提供來源回查位置。
+關係：發布時由 knowledge_publication.py 準備投影，學習及卡組流程讀取指定欄位。
+流程位置：已發布地圖 → 寫入讀取投影 → 地圖、學習、卡組或來源回查。
+修改時要注意：投影及摘要在發布時寫入。讀取沿用保存的投影，仍核對歸屬、版本、工作、來源與執行設定的綁定。
+"""
 
 import json
 from uuid import UUID
@@ -457,8 +464,8 @@ def learning_path(view):
     return path + [c["concept_id"] for c in view["concepts"] if c["concept_id"] not in seen]
 
 
-# 已發布版本的概念內容唯讀，來源統計不會改變；記住最近幾份，千頁教材的地圖分區
-# 不必每次重新展開全部 Evidence。呼叫端都先經 outline 核對權限與完整性才會用到。
+# 來源統計以擁有者、教材、版本及是否含頁碼區分，重用結果可省去展開大量 Evidence。
+# 使用前，呼叫端會經 outline 核對權限及版本綁定。
 _SOURCE_ROWS: OrderedDict = OrderedDict()
 _SOURCE_ROWS_LIMIT = 8
 _SOURCE_ROWS_LOCK = Lock()
@@ -681,6 +688,7 @@ def resolve_evidence_source(owner, material_id, revision, evidence_id, *, dsn=No
             session, owner, material_id, revision, evidence_id
         )
     normalized_page = evidence["normalized_page"]
+    # 只開啟這筆 Evidence 對應的來源對照檔，確認它仍對應同一份原檔和正規化結果。
     with open_verified_artifact(
         owner, UUID(source["mapping_artifact_id"]), dsn=dsn
     ) as opened:

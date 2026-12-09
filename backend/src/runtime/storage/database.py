@@ -1,3 +1,11 @@
+"""管理 PostgreSQL 連線、連線池與服務交易。
+
+- 解析部署連線設定，建立直接連線並檢查資料庫就緒狀態。
+- 依 DSN 共用連線池，為每次服務操作建立獨立交易。
+關係：部署與 migration 使用直接連線，runtime 與學習服務主要使用 ORM 交易。
+流程位置：資料庫設定 → 開啟連線或建立交易 → 查詢與寫入。
+"""
+
 from __future__ import annotations
 
 import os

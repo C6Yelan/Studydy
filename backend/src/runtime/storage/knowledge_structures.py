@@ -1,3 +1,11 @@
+"""讀取指定版本的知識地圖，並清理不再被引用的舊版本。
+
+- 從已發布工作讀取固定版本，核對輸出、來源與執行設定。
+- 組成含來源位置的公開視圖，保留仍被學習或工作引用的版本。
+關係：教材庫與學習服務讀取地圖；發布、版本承接和內容清理會呼叫舊版保留判定。
+流程位置：發布地圖 → 依版本讀取或清理舊版 → 地圖、學習及卡組。
+"""
+
 from __future__ import annotations
 
 from copy import deepcopy
@@ -65,6 +73,7 @@ def _prune_unreferenced_structures(session, owner, material_id, head):
     """保留被引用的地圖及工作的重播依據。"""
     from .tables import MaterialNotes
 
+    # 先鎖住候選舊版，再判斷仍有哪些工作或使用者內容需要它。
     rows = session.scalars(
         select(KnowledgeStructure)
         .where(
@@ -196,7 +205,7 @@ def _read_verified_document(
     """在呼叫者的讀取快照核對已發布版本、執行設定及來源綁定。"""
     if (run_id is None) == (revision is None):
         raise KnowledgeStructureStoreError("KNOWLEDGE_STRUCTURE_UNAVAILABLE")
-    # 僅在呼叫者明確建立的唯讀一致 snapshot 內共用，跨請求仍核對綁定。
+    # 只在同一個唯讀快照共用回讀結果。需要鎖住版本時，重新查資料庫。
     snapshot = session.info.get("read_snapshot")
     cache = snapshot["documents"] if snapshot is not None and not lock else None
     key = (learner_id, material_id, run_id, revision)

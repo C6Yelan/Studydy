@@ -1,4 +1,12 @@
-"""失敗保留可續接狀態；發布完成清理 checkpoint，品質提示不阻擋清理。"""
+"""失敗保留可續接狀態；發布完成清理 checkpoint，品質提示不阻擋清理。
+
+- 封存頁面、模型回應及分析進度，供相容的重試工作接續。
+- 保存失敗診斷，發布後留下完成收據並清理續跑檔。
+關係：由教材分析與審查流程寫入，發布流程與背景工作負責清理。
+流程位置：教材分析工作 → 保存或讀取續跑快照 → 發布收據與清理。
+修改時要注意：封套簽章綁定來源、基底版本與執行設定，改公式會影響已保存快照的讀取。
+先保存收據供查核，再清理快照。本次工作的快照最後移除，讓中斷後仍可找到待清理的工作。
+"""
 
 from pathlib import Path
 from datetime import datetime, UTC
@@ -133,6 +141,7 @@ class AnalysisArchive:
                     (row.run_id, row.error_code, _checkpoint_input_digest(row))
                 )
         if self.run.auto_retry_count and (self.directory / "checkpoint.json").exists():
+            # 同一次工作自動重試時，優先從自己的快照接續。
             candidates.insert(0, (self.run.run_id, self.run.auto_retry_reason, self.signature))
         for run_id, error_code, signature in candidates:
             path = self.directory.parent / run_id.hex / "checkpoint.json"
@@ -170,7 +179,7 @@ class AnalysisArchive:
                     "data": data,
                 }
             )
-            # 與整份教材刪除共用鎖序，禁止晚到 worker 重新建立已刪除的私人資料。
+            # 與整份教材刪除共用鎖序，鎖住後再查租約，避免晚到結果重建已刪除的資料。
             with database_session(self.dsn) as session:
                 material = session.scalar(
                     select(Material)
@@ -484,7 +493,7 @@ def _remove_evidence_checkpoints(directory):
 
 
 def _completion_receipt(checkpoint, run_id, run):
-    # 保留重用來源與新增呼叫計數，供 checkpoint 清理後查核。
+    # 記下發布版本與快照重用的來源，供清理後查核。
     receipt = {
         "run_id": str(run_id),
         "knowledge_structure_revision": run.output_binding[
