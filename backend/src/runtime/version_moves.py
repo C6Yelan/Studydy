@@ -710,7 +710,7 @@ def enqueue_automatic(session, material, revision):
 
 
 def run_next(*, dsn=None):
-    from .learner_session import TrustedLearner
+    from .accounts.learner_session import TrustedLearner
     with database_session(dsn) as session:
         row=session.execute(select(MaterialVersionState.learner_id,MaterialVersionState.material_id,
             MaterialVersionState.target_revision).join(Material,

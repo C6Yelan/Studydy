@@ -1,7 +1,7 @@
 import pytest
 from psycopg.conninfo import conninfo_to_dict
 
-from runtime import container_app
+from runtime.infra import container_app
 
 
 def test_data_initialization_preserves_files_and_rejects_symlink(tmp_path, monkeypatch):

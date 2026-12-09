@@ -28,10 +28,11 @@ from .storage.database import database_session
 from .podcast_script import digest, validate_script
 from .podcast_access import _locked
 from .podcast_sources import plan_episodes, source_context, _context_pages
-from . import retrieval, model_calls
+from . import retrieval
+from .infra import model_calls
 from .errors import SourceError, PodcastError
 from .audio import FLAC_MEDIA_TYPE, validate_audio, wav_to_flac
-from .storage_usage import (
+from .accounts.storage_usage import (
     episode_estimates,
     lock_account,
     release,
@@ -41,7 +42,7 @@ from .storage_usage import (
 )
 
 
-from .generation_jobs import WORKER_LEASE_TTL, lease_is_current
+from .infra.generation_jobs import WORKER_LEASE_TTL, lease_is_current
 
 # 主持人名字庫：host.wav 為女聲、guest.wav 為男聲，名字對應原聲線；單人只用 host。
 HOST_PAIRS = (

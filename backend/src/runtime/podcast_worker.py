@@ -8,10 +8,11 @@ import logging
 from threading import BoundedSemaphore
 from urllib.error import HTTPError
 
-from . import podcast_titles, podcasts, model_calls
-from .generation_jobs import cancellable_job
+from . import podcast_titles, podcasts
+from .infra import model_calls
+from .infra.generation_jobs import cancellable_job
 from .podcast_script_generation import script
-from .provider_http import _cancellation, generation_response, provider_request, provider_error_code
+from .infra.provider_http import _cancellation, generation_response, provider_request, provider_error_code
 from .storage.tables import Podcast
 
 
@@ -20,7 +21,7 @@ def step(*, dsn=None, workers=1):
     if claims is None:
         return
     claim = claims[0]
-    from .semantic_service import _request_slots
+    from .infra.semantic_service import _request_slots
     token = _request_slots.set(BoundedSemaphore(workers))
     try:
         with cancellable_job(Podcast, claim["podcast_id"], claim["token"], dsn=dsn):

@@ -6,8 +6,8 @@ import unicodedata
 from uuid import UUID
 
 from .learner_session import SessionError
-from .storage.database import database_session
-from .storage.tables import Learner
+from ..storage.database import database_session
+from ..storage.tables import Learner
 
 DISPLAY_NAME_MAX = 20
 

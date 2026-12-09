@@ -57,7 +57,7 @@ Podcast 由單一協調 worker 持有整份租約；`STUDYDY_PODCAST_WORKERS`（
 | [knowledge_publication.py](../backend/src/runtime/knowledge_publication.py) | 協調知識結構發布、版本與工作驗證、索引建立／補建及章節排程 |
 | [learning_retention.py](../backend/src/runtime/learning_retention.py) | 刪除前每日計量、永久徽章與跨裝置原子慶祝領取 |
 | [learning_activity.py](../backend/src/runtime/learning_activity.py) | 學習活動彙總、XP、等級、連續天數、徽章與今日任務 |
-| [local_ai_config.py](../backend/src/runtime/local_ai_config.py) | 讀取環境設定與 runtime lock，提供共用 AI 設定入口 |
+| [local_ai_config.py](../backend/src/runtime/infra/local_ai_config.py) | 讀取環境設定與 runtime lock，提供共用 AI 設定入口 |
 | [runtime/storage](../backend/src/runtime/storage/) | 資料存取、migration、完整性檢查與檔案恢復 |
 | [storage/card_moves.py](../backend/src/runtime/storage/card_moves.py) | 查詢卡組承接目標及原始卡片身分 |
 | [workers.py](../backend/src/runtime/workers.py) | 工作領取、lease、執行與恢復 |
@@ -73,9 +73,9 @@ HTTP 層處理請求邊界，runtime 用例協調流程，learning_adaptation／
 
 功能路由直接共用 [request_context.py](../backend/src/runtime/api/request_context.py) 的 session、query 與冪等鍵檢查；[study_workspace.py](../backend/src/runtime/study_workspace.py) 組合學習查詢，HTTP 層只投影公開資料。題組的查詢與完成判定位於 [assessment_state.py](../backend/src/learning_adaptation/assessment_state.py)，建立、交卷及生成工作由 `assessment_sets.py` 負責。
 
-[database.py](../backend/src/runtime/storage/database.py) 管理連線池與每次交易，`tables.py` 只做 ORM 映射。[artifacts.py](../backend/src/runtime/storage/artifacts.py) 統一原檔、轉檔及媒體的保存、完整性檢查與清理；PDF 預覽仍保留自己的型別限制。一般讀取每次整檔核對 DB 雜湊；媒體 Range 串流（Podcast 音訊／影片、來源原音、MP4 匯出）在同一程序內，對裝置／inode／大小／mtime／ctime 與 DB 雜湊皆未變、且已整檔核對過的檔案只核對身分與大小，不每次重讀；物件寫入後為 0400 且只整檔替換，任何改寫都會使快取失效。交給 provider 的音訊（影片、對齊）與下載仍每次整檔核對。帳號空間由 [storage_usage.py](../backend/src/runtime/storage_usage.py) 計算：該帳號全部 artifacts 的 `size_bytes`、`analysis/<learner>/` 目錄與尚未收齊的分段上傳；會新增檔案的入口在接受請求時檢查一次。發布流程由 `knowledge_publication.py` 協調，`knowledge_structures.py` 保留讀取與清理。讀取索引的建立與補建由 `knowledge_publication.py` 負責；`knowledge_reads.py` 保留概念索引建立與讀取投影，`card_sources.py` 處理卡組導覽與分批顯示。
+[database.py](../backend/src/runtime/storage/database.py) 管理連線池與每次交易，`tables.py` 只做 ORM 映射。[artifacts.py](../backend/src/runtime/storage/artifacts.py) 統一原檔、轉檔及媒體的保存、完整性檢查與清理；PDF 預覽仍保留自己的型別限制。一般讀取每次整檔核對 DB 雜湊；媒體 Range 串流（Podcast 音訊／影片、來源原音、MP4 匯出）在同一程序內，對裝置／inode／大小／mtime／ctime 與 DB 雜湊皆未變、且已整檔核對過的檔案只核對身分與大小，不每次重讀；物件寫入後為 0400 且只整檔替換，任何改寫都會使快取失效。交給 provider 的音訊（影片、對齊）與下載仍每次整檔核對。帳號空間由 [storage_usage.py](../backend/src/runtime/accounts/storage_usage.py) 計算：該帳號全部 artifacts 的 `size_bytes`、`analysis/<learner>/` 目錄與尚未收齊的分段上傳；會新增檔案的入口在接受請求時檢查一次。發布流程由 `knowledge_publication.py` 協調，`knowledge_structures.py` 保留讀取與清理。讀取索引的建立與補建由 `knowledge_publication.py` 負責；`knowledge_reads.py` 保留概念索引建立與讀取投影，`card_sources.py` 處理卡組導覽與分批顯示。
 
-[provider_http.py](../backend/src/runtime/provider_http.py) 管理既有 provider 傳輸，工作續租與取消仍屬各執行流程。內容序列化使用 `content_identity.py`；講稿沿用 `podcast_script.py` 的獨立雜湊規則，避免改變已保存的身分。
+[provider_http.py](../backend/src/runtime/infra/provider_http.py) 管理既有 provider 傳輸，工作續租與取消仍屬各執行流程。內容序列化使用 `content_identity.py`；講稿沿用 `podcast_script.py` 的獨立雜湊規則，避免改變已保存的身分。
 
 匯出入口位於 `runtime/api/export_routes.py`，文件格式由 `export_documents`、`export_cards`、`export_map`、`export_podcast` 處理。各入口沿用既有授權讀取；卡片與地圖圖片由前端現行視覺元件產生，後端核對完整範圍並產生 PDF／Anki／ZIP。所有 PDF 在後端生成，臨時匯出不建立新的持久 artifact 或模型工作。卡組用私有磁碟暫存承接分批卡面，每份卡面容量、每概念頁數與每人進行中工作數均有上限；檔案鎖維持上傳／下載／清理互斥；生成完成後直接串流檔案，避免把整組 PNG 與輸出副本同時放在記憶體。
 
@@ -104,7 +104,7 @@ HTTP 層處理請求邊界，runtime 用例協調流程，learning_adaptation／
 
 ## 授權與一致性
 
-- Email 正規化後唯一，密碼以隨機 salt 的 scrypt 保存；參數見 [learner_session.py](../backend/src/runtime/learner_session.py)。
+- Email 正規化後唯一，密碼以隨機 salt 的 scrypt 保存；參數見 [learner_session.py](../backend/src/runtime/accounts/learner_session.py)。
 - API 以 HttpOnly session cookie 與 owner scope 授權；寫入檢查 Origin，私人回應使用 private/no-store。前端身分提示不授予資料權限。
 - 登出使 client 與私人畫面失效，延遲回應不能恢復另一個帳號資料。
 - 修改密碼（`POST /v1/account/password`）須核對目前密碼，成功後撤銷本人其他所有 session，目前 session 沿用原 token（重新簽發會讓同一瀏覽器其他分頁進行中的請求收到 401 而被登出）；目前密碼錯誤整筆不寫入。同帳號 15 分鐘內錯誤 5 次即回 429 `TOO_MANY_ATTEMPTS`，紀錄只在 API 程序記憶體，重啟歸零。`GET /v1/account/sessions`（`account-sessions/v2`）列出本人未撤銷且未逾期的登入：只公開 `session_id`、裝置標籤、登入時間與最後使用時間，目前這個排第一。`DELETE /v1/account/sessions/others` 撤銷其他 session；`DELETE /v1/account/sessions/{session_id}` 撤銷本人另一個登入，目前這個回 400（改用登出），不屬於本人或不存在一律 404。三種寫入先鎖帳號再鎖目前 session，避免兩個裝置同時操作互鎖。

@@ -13,7 +13,8 @@ from urllib.request import Request, urlopen
 from uuid import uuid4
 
 import pytest
-from runtime import podcast_process, provider_http
+from runtime import podcast_process
+from runtime.infra import provider_http
 from test_podcast_provider import host as provider
 
 
@@ -217,7 +218,7 @@ def test_audio_transport_keeps_connection_timeout_but_not_generation_timeout(pro
 @pytest.mark.parametrize('waiting_for', ['headers', 'body'])
 def test_cancel_releases_local_http_wait_even_when_provider_cancel_delivery_fails(monkeypatch, waiting_for):
     from http.server import BaseHTTPRequestHandler
-    from runtime import generation_jobs
+    from runtime.infra import generation_jobs
 
     entered, release, cancel, delivered, finished = (Event() for _ in range(5))
     errors = []
@@ -278,7 +279,7 @@ def test_cancel_releases_local_http_wait_even_when_provider_cancel_delivery_fail
 
 
 def test_cancel_during_connect_does_not_send_generation_or_affect_the_next_scope(provider_server, monkeypatch):
-    from runtime import generation_jobs
+    from runtime.infra import generation_jobs
 
     connecting, release, cancelled, delivered = (Event() for _ in range(4))
     connection = provider_http.HTTPConnection

@@ -9,7 +9,7 @@ from sqlalchemy import func, select
 from assessment_fixtures import answer, concept_fixture, create, finish, read
 from learning_adaptation.study_sessions import start_learning
 from product_fixtures import HEADERS, ORIGIN, _app, closed_loop
-from runtime.learner_session import register_account
+from runtime.accounts.learner_session import register_account
 from runtime.storage.database import database_session
 from runtime.storage.tables import AssessmentSet, AssessmentSetItem, StudySession
 

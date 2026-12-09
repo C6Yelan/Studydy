@@ -24,7 +24,8 @@ def model_design(schema, kind='comparison'):
 def run(monkeypatch, body, model, align):
     """後端 provider() 實際組裝兩段請求；HTTP 改為同程序呼叫 provider 端的 prepare／render。"""
     from threading import Event, Lock
-    from runtime import podcast_videos, semantic_service
+    from runtime import podcast_videos
+    from runtime.infra import semantic_service
 
     def call(request):
         if request['stage'] == 'prepare':

@@ -6,8 +6,9 @@ import httpx
 import pytest
 
 from runtime.card_design import CardDesignError, DESIGN_SCHEMA, POLICY, checked_design, resolve_plan, source_input, validate_plan
-from runtime import card_generation, provider_http
-from runtime.semantic_service import request_semantics
+from runtime import card_generation
+from runtime.infra import provider_http
+from runtime.infra.semantic_service import request_semantics
 
 
 def plan():

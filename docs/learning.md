@@ -207,7 +207,7 @@ regions API 有 `ready`／`fallback` 章節時回 `basis: "chapters"`，`partial
 
 ```bash
 docker compose --env-file .env -p studydy -f compose.yaml -f compose.tunnel.yaml \
-  -f compose.app-update.yaml exec backend /app/backend/.venv/bin/python -m runtime.container_app \
+  -f compose.app-update.yaml exec backend /app/backend/.venv/bin/python -m runtime.infra.container_app \
   queue-chapters [--material <material_id> ...] [--requeue]
 ```
 

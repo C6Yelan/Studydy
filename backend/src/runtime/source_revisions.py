@@ -10,7 +10,7 @@ from content_identity import canonical_sha256
 from pdf_evidence.analysis_scope import selected_pages
 from .storage.materials import require_source_material
 from .errors import SourceError
-from .material_runtime import runtime_binding
+from .infra.material_runtime import runtime_binding
 from .storage.artifacts import _key_digest
 from .storage.tables import (
     Artifact,
@@ -23,7 +23,7 @@ from .storage.tables import (
     SourceNormalization,
     TopicScope,
 )
-from .generation_jobs import lease_is_current
+from .infra.generation_jobs import lease_is_current
 from .storage.database import database_session
 from .source_transcript import transcript_metadata
 

@@ -12,7 +12,7 @@ from learning_adaptation import assessment_sets as sets
 from product_fixtures import HEADERS, ORIGIN, _app, closed_loop, publish_fixture_structure, seed_study_session
 from learning_adaptation.learner_progress import derive_learner_progress
 from runtime import card_generation, card_reviews, card_sets, version_moves
-from runtime.learner_session import TrustedLearner, register_account
+from runtime.accounts.learner_session import TrustedLearner, register_account
 from runtime.material_processing import _record_progress, claim_next_material_processing_run
 from runtime.source_normalization import normalize_next, read_sources, upload_source
 from runtime.source_revisions import create_revision

@@ -4,7 +4,7 @@
 - 檢查題幹、選項、引句和解析，交給模型獨立解題及判斷重複。
 - 產生公開題目、私有答案與生成來源三份文件。
 - 讀回時核對生成來源與題組設定，並投影公開題目。
-關係：由 assessment_sets 生成及發布題目，供 assessment_state 和 answer_events 讀取；模型呼叫沿用 runtime.semantic_service。
+關係：由 assessment_sets 生成及發布題目，供 assessment_state 和 answer_events 讀取；模型呼叫沿用 runtime.infra.semantic_service。
 流程位置：可檢測重點與原文 → 選題及文件核對（本模組） → 題組發布、作答及回饋。
 修改時要注意：題目 ID、選項 ID 及三份文件共用的 revision 已隨題目保存。變更計算方式會影響待發布題目的身分核對。
 """
@@ -22,9 +22,9 @@ from uuid import UUID
 from sqlalchemy import case, or_, select
 
 from content_identity import canonical_sha256
-from runtime import model_calls
-from runtime.material_runtime import ASSESSMENT_POLICY
-from runtime.semantic_service import request_semantics, semantic_client
+from runtime.infra import model_calls
+from runtime.infra.material_runtime import ASSESSMENT_POLICY
+from runtime.infra.semantic_service import request_semantics, semantic_client
 from runtime.storage.tables import (
     Assessment,
     StudySession,

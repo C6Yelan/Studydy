@@ -20,7 +20,7 @@ from .storage.tables import (
 from .storage.database import database_session
 from .storage.artifacts import open_verified_artifact
 from .errors import SourceError
-from .material_runtime import lock_matches_binding
+from .infra.material_runtime import lock_matches_binding
 from .source_transcript import transcript_metadata
 
 

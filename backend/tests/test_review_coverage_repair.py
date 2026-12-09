@@ -359,7 +359,7 @@ def test_relation_type_error_repairs_with_endpoint_bindings(tmp_path, monkeypatc
 
 
 def test_oversized_correction_reports_only_prior_model_call(tmp_path, monkeypatch):
-    from runtime.semantic_service import SemanticServiceError
+    from runtime.infra.semantic_service import SemanticServiceError
     invalid = proposal()
     invalid['assignments'].pop()
     archive = Archive(tmp_path)

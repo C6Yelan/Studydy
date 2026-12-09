@@ -92,7 +92,7 @@ COPY backend/migrations /app/backend/migrations
 COPY local_ai/runtime-lock.json /app/local_ai/runtime-lock.json
 RUN chmod -R a+rX /app/backend/src /app/backend/migrations /app/local_ai
 USER ${STUDYDY_BACKEND_UID}:1000
-ENTRYPOINT ["/app/backend/.venv/bin/python", "-m", "runtime.container_app"]
+ENTRYPOINT ["/app/backend/.venv/bin/python", "-m", "runtime.infra.container_app"]
 CMD ["serve"]
 
 FROM backend AS ocr
@@ -124,7 +124,7 @@ CMD ["-q", "-o", "cache_dir=/tmp/pytest-cache", "backend/tests", "--ignore=backe
 FROM dependencies AS ssh-bridge
 RUN apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends openssh-client \
     && rm -rf /var/lib/apt/lists/*
-COPY backend/src/runtime/ssh_bridge.py /app/ssh_bridge.py
+COPY backend/src/runtime/infra/ssh_bridge.py /app/ssh_bridge.py
 RUN chmod 644 /app/ssh_bridge.py
 USER 1000:1000
 ENTRYPOINT ["/app/backend/.venv/bin/python", "/app/ssh_bridge.py"]

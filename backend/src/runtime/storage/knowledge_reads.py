@@ -185,7 +185,7 @@ def source_metadata(session, owner, material_id, revision):
             MaterialProcessingRun.status.in_(("succeeded", "partial")),
         )
     ).one_or_none()
-    from ..material_runtime import lock_matches_binding
+    from ..infra.material_runtime import lock_matches_binding
 
     if (
         binding is None

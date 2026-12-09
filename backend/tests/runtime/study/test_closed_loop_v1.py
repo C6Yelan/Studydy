@@ -38,7 +38,7 @@ def test_terminal_material_run_tamper_cannot_report_false_success(closed_loop):
 def test_real_api_lifespan_login_and_saved_reads_work_without_ai(closed_loop, monkeypatch):
     """真 worker 啟停與登入、已保存 Map 讀取皆不需要模型在線。"""
     import httpx
-    from runtime.local_app import create_local_app
+    from runtime.infra.local_app import create_local_app
     learner, source, settings, structure, dsn, _token = closed_loop
     # fixture 發布時自動排入的複習速覽會由筆記 worker 生成；本案例只驗讀取，先移除這個背景工作。
     with psycopg.connect(dsn) as connection:

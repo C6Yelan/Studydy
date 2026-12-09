@@ -4,7 +4,8 @@ from uuid import uuid4
 
 from test_podcast_process import provider_server, wait_until
 from test_podcast_provider import host as provider
-from runtime import podcast_process, provider_http
+from runtime import podcast_process
+from runtime.infra import provider_http
 
 
 def test_audio_timings_measure_real_provider_queue_and_synthesis(provider_server,monkeypatch):

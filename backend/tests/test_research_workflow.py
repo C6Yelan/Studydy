@@ -632,7 +632,7 @@ def large_reference_pool():
 
 
 def test_large_candidate_metadata_is_batched_without_omissions_or_false_stalls():
-    from runtime.text_budget import estimate_o200k_tokens
+    from runtime.infra.text_budget import estimate_o200k_tokens
     import json
     value=large_reference_pool();seen=[];batches=[]
     def provider(path,body):
@@ -680,7 +680,7 @@ def test_large_book_keeps_all_unread_ranges_but_only_sends_relevant_clues():
 
 
 def test_gap_evidence_budget_keeps_multiple_topics_and_exact_original_text():
-    from runtime.text_budget import estimate_o200k_tokens
+    from runtime.infra.text_budget import estimate_o200k_tokens
     import json
     reviewed=[]
     for topic in range(2):
@@ -787,7 +787,7 @@ def test_gap_review_paginates_all_saved_evidence_before_requesting_more_sources(
 
 
 def test_later_unrelated_batch_cannot_erase_verified_topic_coverage(monkeypatch):
-    monkeypatch.setattr('runtime.text_budget.estimate_o200k_tokens',len)
+    monkeypatch.setattr('runtime.infra.text_budget.estimate_o200k_tokens',len)
     monkeypatch.setattr(flow,'FOLLOW_UP_EVIDENCE_TOKENS',3500)
     value=state();value['search_state'].update(stage='following_up',topics=['Diffusion','Agent tools'])
     for topic,quote in enumerate(['Diffusion training adds noise; generation removes noise.'+'a'*2000,
@@ -1000,7 +1000,7 @@ def test_changed_topic_rechecks_old_and_new_evidence_without_reassessing_other_t
 
 def test_follow_up_reserves_complete_request_space_and_resumes_exact_evidence():
     import json
-    from runtime.text_budget import estimate_prompt_tokens, estimate_o200k_tokens
+    from runtime.infra.text_budget import estimate_prompt_tokens, estimate_o200k_tokens
     value=state();value['query']='Required context. '*6500
     value['search_state'].update(stage='following_up',topics=['Agent tools'])
     quotes=[{'topic':0,'quote':f'Section {i}: '+('Agent execution requires verified observations. '*60)} for i in range(100)]
@@ -1077,7 +1077,7 @@ def test_follow_up_keeps_planning_text_when_complete_request_fits(repeats):
 
 def test_oversized_unread_clue_uses_bounded_planning_excerpt_and_keeps_source():
     import json
-    from runtime.text_budget import estimate_o200k_tokens
+    from runtime.infra.text_budget import estimate_o200k_tokens
     value=large_reference_pool();value['candidates']=value['candidates'][:1]
     source=value['candidates'][0]
     source['screening']['reason']='Agent tools and permissions. '*10000
@@ -1096,7 +1096,7 @@ def test_oversized_unread_clue_uses_bounded_planning_excerpt_and_keeps_source():
 
 def test_topic_evidence_and_complete_request_share_the_input_budget():
     import json
-    from runtime.text_budget import estimate_prompt_tokens, estimate_o200k_tokens
+    from runtime.infra.text_budget import estimate_prompt_tokens, estimate_o200k_tokens
     value=state();value['search_state'].update(stage='following_up',topics=['Tokens and context limits'])
     source=inspect(candidate());source.update(screening={'decision':'read','basis':'abstract','reason':'Saved'},
         review={'phase':'body','scope':'full','relevance':'direct','reason':'Saved','topics':[0],
@@ -1270,7 +1270,7 @@ def test_partial_delivery_preserves_partial_status_without_chasing_optional_deta
 
 
 def test_bounded_reading_notes_do_not_drop_saved_notes_or_selected_originals(monkeypatch):
-    from runtime.text_budget import estimate_o200k_tokens
+    from runtime.infra.text_budget import estimate_o200k_tokens
     import json
     monkeypatch.setattr(flow,'READ_CHARS',400)
     text='\n\n'.join(f'Section {i}: Agent memory stores observation {i} and preserves its condition. '+('Context matters. '*12) for i in range(14))

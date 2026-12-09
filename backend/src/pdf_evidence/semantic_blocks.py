@@ -21,8 +21,8 @@ from knowledge_map.independent_blocks import (
     repair_excerpt_quotes,
 )
 from knowledge_map.localization import localize_block
-from runtime import model_calls
-from runtime.semantic_service import semantic_client, SemanticServiceError
+from runtime.infra import model_calls
+from runtime.infra.semantic_service import semantic_client, SemanticServiceError
 from content_identity import canonical_sha256
 
 

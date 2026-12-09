@@ -11,7 +11,7 @@ from .podcast_script import (
     MAX_SCRIPT_INPUT_TOKENS,
     script_input,
 )
-from .text_budget import estimate_o200k_tokens
+from .infra.text_budget import estimate_o200k_tokens
 
 
 def plan_episodes(view, concept_ids, source_pages):

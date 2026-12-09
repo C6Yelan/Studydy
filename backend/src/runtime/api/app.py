@@ -3,7 +3,7 @@
 - 管理背景工作程序的啟停與就緒狀態。
 - 在分派路由前檢查請求，將例外轉成固定的 API 錯誤。
 - 提供帳號與教材來源入口，並產出包含標頭及媒體契約的 OpenAPI。
-關係：由 runtime/local_app.py 建立應用，再呼叫各 *_routes 模組註冊領域入口。
+關係：由 runtime/infra/local_app.py 建立應用，再呼叫各 *_routes 模組註冊領域入口。
 流程位置：啟動設定與瀏覽器請求 → API 裝配與請求邊界 → 各功能服務。
 修改時要注意：路由註冊順序及邊界檢查順序會影響路由匹配與先回傳的錯誤。
 新增需要冪等鍵的 POST 入口時，同步更新 OpenAPI 的 idempotent_paths。
@@ -48,7 +48,8 @@ from document_normalization.converter import (
     normalizer_available,
 )
 from learning_adaptation import assessment_state
-from .. import card_sets, learner_profile
+from .. import card_sets
+from ..accounts import learner_profile
 from .research_routes import install as install_research
 from .topic_routes import install as install_topics
 from .note_routes import install as install_notes
@@ -56,7 +57,7 @@ from .export_routes import install as install_exports
 from .scene_routes import install as install_scenes
 from .video_routes import install as install_videos
 from .voice_routes import install as install_voice
-from ..learner_session import (
+from ..accounts.learner_session import (
     IDLE_LIFETIME,
     PasswordAttemptLimiter,
     SessionError,
@@ -75,7 +76,7 @@ from ..material_processing import (
     MaterialProcessingError,
     read_material_processing_run,
 )
-from ..material_runtime import MaterialRuntimeError, runtime_binding
+from ..infra.material_runtime import MaterialRuntimeError, runtime_binding
 from ..media_sources import (
     add_youtube_source,
     accept_reference,
@@ -92,7 +93,7 @@ from ..source_normalization import (
     upload_source,
 )
 from ..errors import PodcastError, SourceError
-from ..storage_usage import (
+from ..accounts.storage_usage import (
     StorageBusyError,
     StorageQuotaError,
     account_usage,

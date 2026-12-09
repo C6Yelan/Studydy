@@ -18,7 +18,7 @@ from pydantic import BaseModel, ConfigDict
 from sqlalchemy import select, text
 
 from content_identity import canonical_sha256
-from runtime.learner_session import TrustedLearner
+from runtime.accounts.learner_session import TrustedLearner
 from runtime.storage.tables import Material
 from runtime.storage.database import database_session
 

@@ -2,12 +2,12 @@
 
 import pytest
 
-from runtime.local_ai_config import read_local_ai_config_from_environment
-from runtime.semantic_service import SemanticServiceError, request_semantics
+from runtime.infra.local_ai_config import read_local_ai_config_from_environment
+from runtime.infra.semantic_service import SemanticServiceError, request_semantics
 
 
 def test_exhausted_budget_never_reaches_provider(monkeypatch):
-    import runtime.semantic_service as service
+    import runtime.infra.semantic_service as service
     lock = read_local_ai_config_from_environment(
         {})["runtime_lock"]
     sent = []
@@ -50,7 +50,7 @@ def test_cli_resume_flag_does_not_enqueue(monkeypatch, capsys):
     monkeypatch.setattr('sys.argv', ['reanalyze-demo-material', '--resume-once'])
     monkeypatch.setattr('runtime.storage.database.configure_database', lambda _: None)
     config = {'runtime_lock': {}}
-    monkeypatch.setattr('runtime.local_ai_config.read_local_ai_config_from_environment', lambda _: config)
+    monkeypatch.setattr('runtime.infra.local_ai_config.read_local_ai_config_from_environment', lambda _: config)
     calls = []
     monkeypatch.setattr(maintenance, 'resume_once', lambda value: calls.append(value))
     monkeypatch.setattr(maintenance, 'enqueue', lambda *_: pytest.fail('resume enqueued new work'))

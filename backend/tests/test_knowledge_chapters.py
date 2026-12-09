@@ -3,7 +3,7 @@ import pytest
 
 from runtime import knowledge_chapters as kc
 from runtime.storage.knowledge_reads import chapter_regions
-from runtime.text_budget import estimate_prompt_tokens
+from runtime.infra.text_budget import estimate_prompt_tokens
 
 
 def _rows(count, sources=None):

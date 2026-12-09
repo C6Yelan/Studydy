@@ -4,7 +4,7 @@ import json
 from urllib.request import urlopen
 
 from .errors import SourceError
-from .provider_http import provider_request
+from .infra.provider_http import provider_request
 
 
 def live_progress(rows):

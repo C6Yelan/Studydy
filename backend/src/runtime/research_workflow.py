@@ -1,7 +1,7 @@
 """可接續的背景研究：分題查找、閱讀來源、依正文補查缺口，再交付候選。"""
 
 from copy import deepcopy
-from .json_schema import obj
+from .infra.json_schema import obj
 from collections import Counter
 import json
 import re
@@ -175,7 +175,7 @@ def _request_body(task, instruction, payload, schema):
 
 
 def _input_tokens(body):
-    from .text_budget import estimate_prompt_tokens, estimate_o200k_tokens
+    from .infra.text_budget import estimate_prompt_tokens, estimate_o200k_tokens
 
     return estimate_prompt_tokens(body["prompt"], body["request"]) + estimate_o200k_tokens(
         json.dumps(body["schema"], ensure_ascii=False)
@@ -184,7 +184,7 @@ def _input_tokens(body):
 
 def _planning_excerpt(text, budget):
     """僅縮短規劃線索；不改寫候選、已核對原文或完整涵蓋結果。"""
-    from .text_budget import estimate_o200k_tokens
+    from .infra.text_budget import estimate_o200k_tokens
 
     if budget is None or estimate_o200k_tokens(text) <= budget:
         return text
@@ -212,7 +212,7 @@ def _key(query):
 
 def _coverage_items(reviewed, workflow, budget=None):
     """缺口判斷直接取已核對的原文，按子題輪流分配容量，不只看模型的閱讀摘要。"""
-    from .text_budget import estimate_o200k_tokens
+    from .infra.text_budget import estimate_o200k_tokens
 
     items = [
         {
@@ -1209,7 +1209,7 @@ def _assess_sections(workflow, candidates, state, context, call, retrieve_existi
             text, [item["text"] for item in related], limit=len(related)
         )
         comparison = []
-        from .text_budget import estimate_o200k_tokens
+        from .infra.text_budget import estimate_o200k_tokens
 
         for i, _ in ranked:
             if (
@@ -1569,7 +1569,7 @@ def _follow_up(workflow, candidates, context, call):
             )
         ]
         # 候選線索也會超出上下文；按需求排序後分批提供，沒有採用時可接著查看下一批。
-        from .text_budget import estimate_o200k_tokens
+        from .infra.text_budget import estimate_o200k_tokens
     
         ranked = [
             i
@@ -2087,7 +2087,7 @@ def advance(state, call, *, read_document=None, retrieve_existing=None):
             })
 
     def call(path, body):
-        from .text_budget import estimate_o200k_tokens
+        from .infra.text_budget import estimate_o200k_tokens
 
         estimate = _input_tokens(body)
         if estimate > RESEARCH_INPUT_TOKENS:

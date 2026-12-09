@@ -53,7 +53,7 @@ def test_consolidation_review_only_preserves_source_locations_and_old_revision(r
 
 
 def test_failed_consolidation_reuses_rejected_draft_only_as_repair_input(revisions, monkeypatch):
-    from runtime.semantic_service import SemanticServiceError
+    from runtime.infra.semantic_service import SemanticServiceError
     from test_material_consolidation import approved, keep
     owner, material, settings, dsn, add, start, execute, first, original, requests = revisions
     monkeypatch.setattr('runtime.material_review.request_semantics', lambda _client, **kw: keep_response(kw['request']))
@@ -285,7 +285,7 @@ def test_retry_corrects_latest_repair_instead_of_repeating_original_error(revisi
 @pytest.mark.parametrize('single_fits', [True, False])
 def test_review_capacity_splits_concepts_without_truncating_sources(revisions, monkeypatch, single_fits):
     from runtime import material_review as review
-    from runtime.semantic_service import SemanticServiceError
+    from runtime.infra.semantic_service import SemanticServiceError
     from runtime.storage.analysis_archive import _material_directory
     owner, material, settings, dsn, add, start, execute, first, original, requests = revisions
     second = add('B.pdf', 'A queue removes the first inserted element first.')

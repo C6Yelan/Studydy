@@ -4,12 +4,12 @@ from pathlib import Path
 
 import pytest
 
-import runtime.local_app as local_app
-import runtime.local_runtime as local_runtime
+import runtime.infra.local_app as local_app
+import runtime.infra.local_runtime as local_runtime
 import runtime.workers as workers_module
 from pdf_evidence.local_ai_process import LocalAIError
-from runtime.material_runtime import runtime_binding
-from runtime.local_ai_config import read_local_ai_config_from_environment
+from runtime.infra.material_runtime import runtime_binding
+from runtime.infra.local_ai_config import read_local_ai_config_from_environment
 
 
 def _environment(tmp_path: Path) -> dict[str, str]:
@@ -25,7 +25,7 @@ def _environment(tmp_path: Path) -> dict[str, str]:
 def test_stored_runtime_binding_rejects_wrong_identity_even_with_valid_hash(tmp_path, field, value):
     """重算 binding hash 不能讓與保存快照不同的模型身分通過。"""
     from content_identity import canonical_sha256
-    from runtime.material_runtime import lock_matches_binding
+    from runtime.infra.material_runtime import lock_matches_binding
     config = read_local_ai_config_from_environment(_environment(tmp_path))
     binding = runtime_binding(config)
     assert lock_matches_binding(config['runtime_lock'], binding)
@@ -38,7 +38,7 @@ def test_stored_runtime_binding_rejects_wrong_identity_even_with_valid_hash(tmp_
 
 def test_local_app_composition_validates_settings_without_ai_then_starts_uvicorn(tmp_path, monkeypatch):
     observed = []
-    import runtime.material_runtime as material_runtime
+    import runtime.infra.material_runtime as material_runtime
     monkeypatch.setattr(material_runtime, "preflight_semantic_service", lambda _: pytest.fail("startup must not contact AI"))
     monkeypatch.setattr(material_runtime, "validate_installed_local_runtime", lambda _: pytest.fail("startup must not load OCR"))
     app = local_app.create_local_app(
@@ -77,7 +77,7 @@ def test_runtime_verify_loads_only_ocr_sidecar(tmp_path, monkeypatch):
 
 
 def test_runtime_verify_reports_lock_contention_as_busy():
-    from runtime.material_runtime import MaterialAnalysisError
+    from runtime.infra.material_runtime import MaterialAnalysisError
     assert local_runtime._failure(MaterialAnalysisError('RUNTIME_BUSY'))['reason'] == 'RUNTIME_BUSY'
 
 

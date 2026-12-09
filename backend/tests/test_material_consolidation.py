@@ -8,7 +8,7 @@ from knowledge_map.structure import SemanticState, apply_semantic_response, buil
 from knowledge_map.structure_rules import _revision
 from knowledge_map.structure_validation import validate_knowledge_structure
 from runtime.material_consolidation import consolidate_structure
-from runtime.semantic_service import SemanticServiceError
+from runtime.infra.semantic_service import SemanticServiceError
 from structure_fixtures import build_knowledge_structure
 from test_knowledge_structure_v1 import _block, _page
 

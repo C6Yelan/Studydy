@@ -18,4 +18,4 @@ def model_transport(monkeypatch, respond):
             })
             value = {'choices': [{'finish_reason': 'stop', 'message': {'content': json_module.dumps(result)}}]}
         return httpx.Response(200, json=value, request=httpx.Request('POST', url))
-    monkeypatch.setattr('runtime.semantic_service._post', post)
+    monkeypatch.setattr('runtime.infra.semantic_service._post', post)

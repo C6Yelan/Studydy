@@ -20,7 +20,7 @@ from knowledge_map.structure import SemanticState, apply_semantic_response, buil
 from content_identity import canonical_sha256
 from pdf_evidence.source_set import rebase_page
 from runtime import source_normalization as normalization
-from runtime.learner_session import TrustedLearner, register_account
+from runtime.accounts.learner_session import TrustedLearner, register_account
 from runtime.material_processing import _record_progress, claim_next_material_processing_run
 from runtime.source_resolver import _input, bind_structure_input
 from runtime.source_revisions import create_revision

@@ -191,7 +191,7 @@ class FailedOcr:
 
 
 def test_http_batching_covers_all_ninety_pages(tmp_path):
-    from runtime.semantic_service import material_request_fits
+    from runtime.infra.semantic_service import material_request_fits
 
     class BudgetClient:
         def post(self, url, **kwargs):

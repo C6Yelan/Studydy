@@ -17,7 +17,7 @@ from runtime import (
     research_web,
     topics,
 )
-from runtime.provider_http import provider
+from runtime.infra.provider_http import provider
 
 
 def main():

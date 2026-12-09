@@ -4,7 +4,7 @@ from copy import deepcopy
 import pytest
 
 from runtime.material_review import _review_units
-from runtime.semantic_service import SemanticServiceError
+from runtime.infra.semantic_service import SemanticServiceError
 from knowledge_map.material_review import combine_reviews, project_review
 from test_review_parallel_feasibility import inputs, Archive
 from test_material_review import wire_proposal

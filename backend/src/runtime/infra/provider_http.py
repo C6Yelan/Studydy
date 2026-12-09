@@ -13,7 +13,7 @@ from urllib.error import HTTPError
 from urllib.parse import urlsplit
 from urllib.request import Request
 
-from .errors import SourceError
+from ..errors import SourceError
 
 
 class _Cancellation:

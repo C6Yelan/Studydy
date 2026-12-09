@@ -9,8 +9,8 @@ from knowledge_map import consolidation as merge
 from knowledge_map.material_review import ReviewError, _name
 from knowledge_map.structure_rules import _revision, mark_source_review_required
 from content_identity import canonical_sha256
-from . import model_calls
-from .semantic_service import SemanticServiceError, request_semantics, semantic_client
+from .infra import model_calls
+from .infra.semantic_service import SemanticServiceError, request_semantics, semantic_client
 
 
 def _catalog(document):

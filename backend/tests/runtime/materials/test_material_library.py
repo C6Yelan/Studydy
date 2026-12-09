@@ -8,7 +8,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy.exc import SQLAlchemyError
 
 import runtime.storage.materials as material_storage
-from runtime.learner_session import register_account
+from runtime.accounts.learner_session import register_account
 from runtime.storage.knowledge_structures import KnowledgeStructureStoreError, read_knowledge_structure
 from product_fixtures import HEADERS, ORIGIN, _app, library_materials, product_snapshot, closed_loop
 

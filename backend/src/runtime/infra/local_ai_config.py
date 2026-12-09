@@ -11,7 +11,7 @@ _LOCAL_RUNTIME_ROOT_ENVIRONMENT_KEY = "STUDYDY_LOCAL_RUNTIME_ROOT"
 
 
 def _runtime_lock() -> dict[str, Any]:
-    path = Path(__file__).resolve().parents[3] / "local_ai" / "runtime-lock.json"
+    path = Path(__file__).resolve().parents[4] / "local_ai" / "runtime-lock.json"
     try:
         runtime_lock = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, UnicodeError, json.JSONDecodeError):

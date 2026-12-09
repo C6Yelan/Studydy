@@ -14,10 +14,10 @@ from uuid import UUID, uuid4
 from sqlalchemy import func, select
 
 from pdf_evidence.material_pipeline import analyze_material
-from runtime.material_runtime import MaterialAnalysisError
-from runtime.semantic_service import SemanticServiceError
+from runtime.infra.material_runtime import MaterialAnalysisError
+from runtime.infra.semantic_service import SemanticServiceError
 
-from . import model_calls
+from .infra import model_calls
 from .storage.knowledge_structures import KnowledgeStructureStoreError
 from .knowledge_publication import publish_knowledge_structure
 from .storage.analysis_archive import (
@@ -25,7 +25,7 @@ from .storage.analysis_archive import (
     AnalysisArchiveError,
     cleanup_published_checkpoints,
 )
-from .material_runtime import (
+from .infra.material_runtime import (
     MaterialRuntimeError,
     runtime_binding,
     runtime_preflight,

@@ -6,12 +6,12 @@ from pathlib import Path
 import subprocess
 from uuid import UUID
 
-from .storage.database import configure_database
+from ..storage.database import configure_database
 
 from .local_app import run_local_app
 from .semantic_service import _origin, SERVICE_URL_ENV
-from .storage.migrations import run_migrations
-from .storage.baseline import BaselineError
+from ..storage.migrations import run_migrations
+from ..storage.baseline import BaselineError
 
 
 def initialize_data(root: Path, uid: int, gid: int, *, backend_uid: int | None = None) -> None:
@@ -88,13 +88,13 @@ def main() -> None:
         if command == "migrate":
             return
         if command == "prepare-read-indexes":
-            from .knowledge_publication import backfill
+            from ..knowledge_publication import backfill
 
             stage = "read_indexes"
             print(f"Prepared read indexes: {backfill()}", flush=True)
             return
         if command == "queue-chapters":
-            from .knowledge_chapters import queue_existing
+            from ..knowledge_chapters import queue_existing
 
             stage = "chapter_queue"
             for material_id, action in queue_existing(
@@ -103,7 +103,7 @@ def main() -> None:
                 print(f"{material_id} {action}", flush=True)
             return
         if command == "fill-podcast-titles":
-            from .podcast_titles import fill_missing
+            from ..podcast_titles import fill_missing
 
             stage = "podcast_titles"
             filled, failed = fill_missing()

@@ -19,8 +19,8 @@ from knowledge_map.structure_validation import validate_knowledge_structure
 from knowledge_map.material_review import apply_review
 from knowledge_map import consolidation
 from runtime.material_review import review_inputs, review_structure
-from runtime.material_runtime import validate_runtime_lock, runtime_binding, same_material_runtime
-from runtime.local_ai_config import _runtime_lock
+from runtime.infra.material_runtime import validate_runtime_lock, runtime_binding, same_material_runtime
+from runtime.infra.local_ai_config import _runtime_lock
 from structure_fixtures import build_knowledge_structure
 from test_knowledge_structure_v1 import _page, _block
 from test_material_consolidation import keep
@@ -162,7 +162,7 @@ def test_new_contract_rejects_old_checkpoint_without_changing_old_hashes(tmp_pat
     task.pop('spoken_policy')
     task.update(request_schema='material-block-request/v1', response_schema='material-block-response/v1')
     before = canonical_sha256(previous['runtime_lock'])
-    from runtime.material_runtime import MaterialAnalysisError
+    from runtime.infra.material_runtime import MaterialAnalysisError
     with pytest.raises(MaterialAnalysisError, match='RUNTIME_LOCK_INVALID'):
         validate_runtime_lock(previous['runtime_lock'])
     validate_runtime_lock(current['runtime_lock'])

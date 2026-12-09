@@ -221,7 +221,7 @@ def test_worker_sends_the_chapter_prompt_through_the_gemma_text_channel(closed_l
     import json
     from pathlib import Path
 
-    from runtime import provider_http
+    from runtime.infra import provider_http
     from model_fixtures import model_transport
 
     fixture = concept_fixture(closed_loop, 3)

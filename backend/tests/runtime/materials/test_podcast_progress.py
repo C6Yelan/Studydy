@@ -10,7 +10,7 @@ from fastapi.testclient import TestClient
 from product_fixtures import HEADERS, ORIGIN, _app, closed_loop
 from runtime import podcast_progress, podcasts
 from runtime.errors import PodcastError
-from runtime.learner_session import register_account
+from runtime.accounts.learner_session import register_account
 from runtime.material_discard import request_material_discard
 from runtime.storage.database import database_session
 from runtime.storage.tables import Podcast

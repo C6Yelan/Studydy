@@ -11,7 +11,7 @@ from fastapi.testclient import TestClient
 from assessment_fixtures import concept_fixture
 from product_fixtures import HEADERS, ORIGIN, _app, closed_loop
 from runtime import card_reviews, card_sets
-from runtime.learner_session import register_account
+from runtime.accounts.learner_session import register_account
 from runtime.material_discard import request_material_discard
 from runtime.storage.database import database_session
 from runtime.storage.tables import CardSet

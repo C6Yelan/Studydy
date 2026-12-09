@@ -134,7 +134,7 @@ Evidence 的無損 JSONB codec 僅在遇到 U+0000 時使用可逆字串編碼�
 不需模型的驗證見 [測試](testing.md)。模型能力檢查會實際載入 OCR 並連線服務，只在已授權時執行：
 
 ~~~bash
-docker compose exec backend /app/backend/.venv/bin/python -m runtime.local_runtime verify
+docker compose exec backend /app/backend/.venv/bin/python -m runtime.infra.local_runtime verify
 ~~~
 
 啟動失敗先看 backend／init logs、資料權限、資料庫與沙箱；模型操作失敗則核對服務位址、runtime lock 及已啟用的 SSH 設定。不要輸出展開後含秘密的 Compose config，或把健康檢查成功當成模型品質通過。

@@ -10,7 +10,7 @@
 
 from sqlalchemy import select, text
 
-from runtime.learner_session import TrustedLearner
+from runtime.accounts.learner_session import TrustedLearner
 from runtime.storage.knowledge_structures import _read_verified_document
 from runtime.storage.tables import (
     Assessment,

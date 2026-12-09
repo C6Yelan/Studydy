@@ -8,7 +8,7 @@ from typing import Any
 from fastapi import FastAPI
 import uvicorn
 
-from .api.app import ApiSettings, create_app
+from ..api.app import ApiSettings, create_app
 from .local_ai_config import read_local_ai_config_from_environment
 from document_normalization.converter import MAX_FILE_BYTES
 

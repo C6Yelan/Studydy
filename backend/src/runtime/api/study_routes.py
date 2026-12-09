@@ -24,7 +24,7 @@ from learning_adaptation.study_sessions import (
     set_current_study_concept,
     start_learning,
 )
-from ..learner_session import TrustedLearner
+from ..accounts.learner_session import TrustedLearner
 from ..storage.knowledge_structures import read_knowledge_structure
 from ..storage import knowledge_reads
 from ..learning_activity import RHYTHM_MAX_OFFSET, learning_activity, learning_rhythm

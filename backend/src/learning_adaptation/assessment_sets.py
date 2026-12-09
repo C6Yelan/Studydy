@@ -19,11 +19,11 @@ from uuid import UUID, uuid4
 
 from sqlalchemy import select
 
-from runtime import model_calls
-from runtime.material_runtime import validate_runtime_lock
+from runtime.infra import model_calls
+from runtime.infra.material_runtime import validate_runtime_lock
 from content_identity import canonical_sha256
-from runtime.learner_session import TrustedLearner
-from runtime.semantic_service import SemanticServiceError, request_semantics
+from runtime.accounts.learner_session import TrustedLearner
+from runtime.infra.semantic_service import SemanticServiceError, request_semantics
 from runtime.storage.tables import (
     Assessment,
     AssessmentSet,

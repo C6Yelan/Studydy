@@ -174,7 +174,7 @@ def audio_fixture():
 
 
 def test_saved_voice_audio_supports_seeking_without_bypassing_owner(closed_loop):
-    from runtime.learner_session import register_account
+    from runtime.accounts.learner_session import register_account
     _,_,settings,_,dsn,token=closed_loop
     owner,_,cid,_=setup(closed_loop)
     turn=voice.add_turn(owner,cid,'range-audio','教材問題',mode='voice',dsn=dsn)

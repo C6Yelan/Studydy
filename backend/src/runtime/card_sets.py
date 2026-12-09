@@ -22,7 +22,8 @@ from .storage.knowledge_structures import (
 from .storage.tables import CardSet, Material
 from .storage.database import database_session
 from .storage import card_sources, knowledge_reads
-from . import card_generation, model_calls
+from . import card_generation
+from .infra import model_calls
 
 
 class CardSetError(MaterialLibraryError):

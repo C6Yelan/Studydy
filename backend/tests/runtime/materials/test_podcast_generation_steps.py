@@ -70,7 +70,7 @@ def test_parallel_episodes_keep_lease_and_resume_saved_scripts(closed_loop, monk
     from copy import deepcopy
     from datetime import timedelta
     from runtime.storage.tables import Podcast
-    from runtime.generation_jobs import check_job
+    from runtime.infra.generation_jobs import check_job
     owner, _, _, _, dsn, _ = closed_loop
     identity = create(closed_loop)["podcast_id"]
     with database_session(dsn) as db:

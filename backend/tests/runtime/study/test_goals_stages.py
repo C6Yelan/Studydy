@@ -15,7 +15,7 @@ from learning_adaptation.goal_metrics import read_goal_metrics
 from learning_adaptation.learner_progress import derive_learner_progress
 from runtime.storage.database import database_session
 from runtime.storage.tables import AnswerEvent, LearningGoal, StudySession
-from runtime.learner_session import register_account
+from runtime.accounts.learner_session import register_account
 from runtime.version_moves import execute_version_move, preview_version_move
 
 

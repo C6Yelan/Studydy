@@ -13,9 +13,9 @@ from .storage.materials import require_material
 from .storage.artifacts import _key_digest
 from .storage.tables import TopicScope, MaterialResearch, Learner, Material
 from .storage.database import database_session
-from .provider_http import provider
-from . import model_calls
-from .generation_jobs import cancellable_job, lease_is_current
+from .infra.provider_http import provider
+from .infra import model_calls
+from .infra.generation_jobs import cancellable_job, lease_is_current
 
 
 SCOPE_SCHEMA = {
@@ -401,7 +401,7 @@ def step(*, dsn=None):
                     },
                 )
             result = proposal(generated, 180 if material_id else 40)
-            from .semantic_service import text_model_label
+            from .infra.semantic_service import text_model_label
 
             producer = f"{text_model_label()};scope/v6"
             error = None

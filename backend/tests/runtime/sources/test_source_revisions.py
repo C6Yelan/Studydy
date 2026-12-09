@@ -8,7 +8,7 @@ import pytest
 from sqlalchemy import select
 
 from product_fixtures import closed_loop, seed_study_session
-from runtime.material_runtime import runtime_binding
+from runtime.infra.material_runtime import runtime_binding
 from runtime.material_processing import (
     claim_next_material_processing_run, execute_claimed_material_processing_run,
     request_material_processing_cancellation,
@@ -372,7 +372,7 @@ def test_retry_api_reuses_exact_frozen_order_and_ignores_later_uploads(revisions
 
 def test_retry_continues_at_failed_block_then_cleans_checkpoints_and_keeps_call_outputs(revisions,monkeypatch):
     from pdf_evidence import material_pipeline
-    from runtime.semantic_service import SemanticServiceError
+    from runtime.infra.semantic_service import SemanticServiceError
     from runtime.storage.analysis_archive import _material_directory
     from runtime.material_discard import request_material_discard
     import runtime.material_processing as processing
@@ -549,7 +549,7 @@ def test_worker_renews_lease_while_semantic_call_is_waiting(revisions,monkeypatc
 
 def test_failed_initial_source_can_be_removed_and_reuploaded_without_rewriting_history(revisions, monkeypatch):
     import psycopg
-    from runtime.material_runtime import MaterialAnalysisError
+    from runtime.infra.material_runtime import MaterialAnalysisError
     import runtime.material_processing as processing
     from runtime.source_normalization import remove_staged_source, retry_normalization
     from runtime.storage.database import connect_database

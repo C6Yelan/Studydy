@@ -12,7 +12,7 @@ from sqlalchemy import select
 from product_fixtures import ORIGIN, closed_loop
 from test_note_queue import HEADERS, answer, drain, setup
 from runtime import note_anchors, note_content, note_marks
-from runtime.learner_session import register_account
+from runtime.accounts.learner_session import register_account
 from runtime.storage.database import database_session
 from runtime.storage.tables import MaterialNotes, NoteAnnotation, NoteHighlight
 

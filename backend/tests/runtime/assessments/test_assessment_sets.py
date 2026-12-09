@@ -18,7 +18,7 @@ from assessment_fixtures import concept_fixture, create, finish_set, model_for, 
 from learning_adaptation import assessment_state
 from learning_adaptation import assessment_sets as sets
 from product_fixtures import read_answer_events
-from runtime.learner_session import TrustedLearner
+from runtime.accounts.learner_session import TrustedLearner
 from runtime.material_discard import request_material_discard
 from runtime.storage.tables import Assessment, AssessmentSet, AssessmentSetItem, Material, StudySession
 from runtime.storage.database import database_session
@@ -373,7 +373,7 @@ def test_heartbeat_retries_storage_failure_but_stops_on_stale_work(monkeypatch):
 @pytest.mark.parametrize('intent', ['discard', 'shutdown', 'lost-token'])
 def test_blocking_semantic_wait_exits_without_publishing(closed_loop, monkeypatch, intent):
     from threading import Event, Thread
-    from runtime.semantic_service import request_semantics
+    from runtime.infra.semantic_service import request_semantics
     from test_inference_controlled_exit import blocked_http
 
     fixture = concept_fixture(closed_loop, 1)

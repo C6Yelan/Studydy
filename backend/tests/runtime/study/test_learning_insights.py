@@ -4,7 +4,7 @@ from fastapi.testclient import TestClient
 
 from assessment_fixtures import answer, concept_fixture, create, finish, supplement
 from product_fixtures import ORIGIN, _app, closed_loop
-from runtime.learner_session import register_account
+from runtime.accounts.learner_session import register_account
 
 
 def _base(fixture):

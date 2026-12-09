@@ -25,14 +25,14 @@ from uuid import uuid4
 from sqlalchemy import or_, select, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 
-from .local_ai_config import configured_lock
-from . import model_calls
-from .generation_jobs import WORKER_LEASE_TTL, JobCancelled, lease_is_current
-from .semantic_service import SemanticServiceError, request_semantics, semantic_client
+from .infra.local_ai_config import configured_lock
+from .infra import model_calls
+from .infra.generation_jobs import WORKER_LEASE_TTL, JobCancelled, lease_is_current
+from .infra.semantic_service import SemanticServiceError, request_semantics, semantic_client
 from .storage import knowledge_reads
 from .storage.database import database_session
 from .storage.tables import KnowledgeChapters, Material, MaterialProcessingRun
-from .text_budget import estimate_o200k_tokens, estimate_prompt_tokens
+from .infra.text_budget import estimate_o200k_tokens, estimate_prompt_tokens
 
 POLICY = "knowledge-chapters/v1"
 CONTEXT_LIMIT = 32768

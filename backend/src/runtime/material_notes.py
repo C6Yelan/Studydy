@@ -16,15 +16,16 @@ from sqlalchemy.dialects.postgresql import insert
 
 from content_identity import canonical_sha256
 
-from . import note_anchors, note_content, note_sections, model_calls
+from . import note_anchors, note_content, note_sections
+from .infra import model_calls
 from .errors import SourceError
-from .generation_jobs import JobCancelled, WORKER_LEASE_TTL, lease_is_current
-from .local_ai_config import configured_lock
-from .semantic_service import request_semantics, semantic_client, SemanticServiceError
+from .infra.generation_jobs import JobCancelled, WORKER_LEASE_TTL, lease_is_current
+from .infra.local_ai_config import configured_lock
+from .infra.semantic_service import request_semantics, semantic_client, SemanticServiceError
 from .storage.database import database_session
 from .storage import knowledge_reads, knowledge_structures
 from .storage.tables import Material, MaterialNotes, NoteAnnotation, KnowledgeStructure
-from .text_budget import estimate_o200k_tokens, estimate_prompt_tokens
+from .infra.text_budget import estimate_o200k_tokens, estimate_prompt_tokens
 
 BATCH_TOKENS = 12000
 

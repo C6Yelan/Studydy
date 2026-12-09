@@ -69,7 +69,7 @@ def test_full_original_blocks_control_capacity_even_when_claim_quotes_are_short(
     for episode in result:
         ids={e['evidence_id'] for c in episode['claims'] for e in c['evidence']}
         kept={key:{**page,'blocks':[b for b in page['blocks'] if b['evidence_id'] in ids]} for key,page in source.items()}
-        from runtime.text_budget import estimate_o200k_tokens
+        from runtime.infra.text_budget import estimate_o200k_tokens
         import json
         from runtime.podcast_script import script_input
         projected = script_input(episode['claims'], kept)

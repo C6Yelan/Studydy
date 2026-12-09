@@ -2,7 +2,7 @@
 
 - 檢查允許的查詢參數、空請求內容及冪等鍵。
 - 從 session cookie 解析使用者身分，分類未登入及儲存失敗。
-關係：各功能路由會呼叫本模組，session 解析交給 learner_session.py。
+關係：各功能路由會呼叫本模組，session 解析交給 runtime/accounts/learner_session.py。
 流程位置：HTTP 請求 → 輸入與身分核對 → 各功能服務。
 修改時要注意：冪等鍵的 UTF-8 長度需與服務層相容，HTTP 入口也會拒絕控制字元。
 """
@@ -12,7 +12,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 from uuid import UUID
 from fastapi import Request
-from ..learner_session import SessionError, TrustedLearner, resolve_session
+from ..accounts.learner_session import SessionError, TrustedLearner, resolve_session
 
 if TYPE_CHECKING:
     from .app import ApiSettings

@@ -12,10 +12,10 @@ from knowledge_map.structure import build_document_context, SemanticState
 from knowledge_map.independent_blocks import block_request, block_schema, project_block, merge_block
 from pdf_evidence.semantic_blocks import analyze_blocks
 from content_identity import canonical_sha256
-from runtime.material_runtime import validate_runtime_lock
-from runtime.local_ai_config import _runtime_lock
-from runtime.material_runtime import runtime_binding, same_material_runtime
-from runtime.semantic_service import SemanticServiceError
+from runtime.infra.material_runtime import validate_runtime_lock
+from runtime.infra.local_ai_config import _runtime_lock
+from runtime.infra.material_runtime import runtime_binding, same_material_runtime
+from runtime.infra.semantic_service import SemanticServiceError
 from test_knowledge_structure_v1 import _page, _block
 from test_material_pipeline_v1 import _settings
 
@@ -174,7 +174,7 @@ def test_local_schema_and_projection_keep_source_and_endpoint_boundaries():
 
 @pytest.mark.parametrize('length,expected',[(4096,True),(4097,False)])
 def test_independent_budget_counts_source_tokens_not_json_chars(monkeypatch,length,expected):
-    from runtime import semantic_service as service
+    from runtime.infra import semantic_service as service
     monkeypatch.setattr(service, '_token_count', lambda client, service, messages, *args: 900 + sum(len(e[3]) for section in json.loads(messages[-1]['content'].split('\nINPUT:\n', 1)[1])['sections'] for e in section['evidence']))
     request={'sections':[{'evidence':[[0,1,'paragraph','a'*(length-1)],[1,1,'paragraph','b']]}]}
     assert service.material_request_fits(None,_runtime_lock(),request) is expected

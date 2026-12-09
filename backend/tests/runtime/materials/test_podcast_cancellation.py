@@ -16,14 +16,15 @@ from runtime.workers import BackgroundWorker
 from runtime.storage.tables import Podcast, PodcastScenes, PodcastVideo
 from runtime.storage.database import database_session
 from test_podcast_process import provider_server, provider, wait_until, alive
-from runtime.generation_jobs import cancellable_job
+from runtime.infra.generation_jobs import cancellable_job
 
 
 # 講稿與集名在後端經 semantic_service 呼叫；以阻塞的模型 HTTP 驗證取消（不需 Gemma，直接走 vLLM 邊界）。
 @pytest.mark.parametrize('action', ['cancel', 'delete'])
 @pytest.mark.parametrize('stage', ['script', 'title'])
 def test_cancel_or_delete_running_text_job_unblocks_next(closed_loop, monkeypatch, action, stage):
-    from runtime import podcast_worker, semantic_service
+    from runtime import podcast_worker
+    from runtime.infra import semantic_service
     from test_inference_controlled_exit import blocked_http
     owner, _, _, _, dsn, _ = closed_loop
     identity = create(closed_loop)['podcast_id']

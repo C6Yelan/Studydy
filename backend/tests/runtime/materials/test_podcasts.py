@@ -17,7 +17,7 @@ import runtime.api.app as api
 from product_fixtures import closed_loop, seed_run, _structure, publish_fixture_structure
 from runtime import podcasts, podcast_script
 from runtime.audio import flac_to_wav
-from runtime.learner_session import register_account
+from runtime.accounts.learner_session import register_account
 from runtime.material_discard import request_material_discard
 from runtime.material_processing import claim_next_material_processing_run, _record_progress
 from runtime.storage.knowledge_structures import _prune_unreferenced_structures, read_knowledge_structure

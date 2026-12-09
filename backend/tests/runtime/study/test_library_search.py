@@ -6,7 +6,7 @@ from sqlalchemy import text
 
 from assessment_fixtures import concept_fixture
 from product_fixtures import ORIGIN, _app, closed_loop
-from runtime.learner_session import register_account
+from runtime.accounts.learner_session import register_account
 from runtime.storage import knowledge_reads
 from runtime.storage.database import database_session
 

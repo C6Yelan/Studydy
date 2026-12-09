@@ -170,7 +170,7 @@ def test_waiting_normalization_does_not_starve_new_search(closed_loop,monkeypatc
 def test_analysis_retry_updates_research_entry_atomically(revisions,monkeypatch):
     from runtime import material_processing as processing
     from runtime.source_revisions import retry_revision
-    from runtime.material_runtime import MaterialAnalysisError
+    from runtime.infra.material_runtime import MaterialAnalysisError
     learner,material,settings,dsn,_,_,execute,_,_,_=revisions;owner=learner.learner_id
     identity=ready(owner,material,dsn,monkeypatch)
     submitted=research.submit(owner,identity,settings,dsn=dsn)
@@ -531,7 +531,7 @@ def test_view_sends_only_learner_facing_fields(closed_loop,monkeypatch):
 def test_assessing_long_step_renews_lease_with_isolated_clock(closed_loop, monkeypatch):
     from datetime import UTC, datetime, timedelta
     from threading import Condition
-    from runtime import generation_jobs
+    from runtime.infra import generation_jobs
 
     learner, source, _, _, dsn, _ = closed_loop
     identity = create_confirmed_research(learner.learner_id, source.material_id, 'queue', 'lease', dsn=dsn)['research_id']

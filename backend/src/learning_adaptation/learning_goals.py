@@ -14,7 +14,7 @@ from zoneinfo import ZoneInfo
 from sqlalchemy import select, text
 
 from runtime.errors import SourceError
-from runtime.learner_session import TrustedLearner
+from runtime.accounts.learner_session import TrustedLearner
 from runtime.storage.database import database_session
 from runtime.storage.tables import LearningGoal, Material, KnowledgeStructure
 from .goal_metrics import load_goal_evidence, measure_targets, read_goal_metrics

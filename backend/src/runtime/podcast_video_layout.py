@@ -2,7 +2,7 @@
 
 import re
 
-from .json_schema import obj
+from .infra.json_schema import obj
 from .podcast_video_plan import (
     KEY_TERM_LIMIT,
     SAFE_BOTTOM,

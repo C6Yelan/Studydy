@@ -395,7 +395,7 @@ def test_incomplete_review_response_is_a_failure_not_a_pass(monkeypatch,broken):
 
 
 def test_review_contract_must_match_the_runtime_lock_before_any_model_call(monkeypatch):
-    from runtime import local_ai_config
+    from runtime.infra import local_ai_config
     calls=[]
     monkeypatch.setattr(provider,'generate',lambda *a,**k:calls.append(a) or candidate())
     lock=local_ai_config.configured_lock()
@@ -406,8 +406,8 @@ def test_review_contract_must_match_the_runtime_lock_before_any_model_call(monke
 
 def test_review_contract_validates_current_lock():
     from runtime import podcast_review
-    from runtime.local_ai_config import configured_lock
-    from runtime.material_runtime import validate_runtime_lock, MaterialAnalysisError
+    from runtime.infra.local_ai_config import configured_lock
+    from runtime.infra.material_runtime import validate_runtime_lock, MaterialAnalysisError
     current=configured_lock()
     assert current['podcast_script_review']=={'version':'podcast-script-review/v2','prompt':podcast_review.PROMPT}
     assert validate_runtime_lock(current)==current
@@ -672,7 +672,8 @@ def test_omitted_claim_identities_are_unique(monkeypatch):
 
 def test_parallel_review_rechecks_after_earlier_segment_changes(monkeypatch):
     from threading import Barrier
-    from runtime import podcast_review, model_calls
+    from runtime import podcast_review
+    from runtime.infra import model_calls
     from runtime.podcast_script_generation import compile_beats
     monkeypatch.setenv("STUDYDY_PODCAST_WORKERS", "2")
     request = body()

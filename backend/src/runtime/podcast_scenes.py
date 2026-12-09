@@ -10,11 +10,11 @@ from content_identity import canonical_sha256
 from .podcast_access import _locked
 from .errors import SourceError
 from .storage.tables import PodcastScenes as Scenes, Podcast, Material
-from . import model_calls
+from .infra import model_calls
 from .storage.database import database_session
 from .storage.knowledge_structures import _read_verified_document
-from .provider_http import provider
-from .generation_jobs import WORKER_LEASE_TTL, cancellable_job, lease_is_current
+from .infra.provider_http import provider
+from .infra.generation_jobs import WORKER_LEASE_TTL, cancellable_job, lease_is_current
 from .audio import episode_wav
 from .scene_alignment import normalized
 from .podcast_script import references, sources

@@ -10,7 +10,7 @@ from fastapi.testclient import TestClient
 from learning_adaptation import assessment_sets as sets
 from learning_adaptation.learner_progress import LearnerProgressError, apply_guidance, derive_learner_progress
 from product_fixtures import read_study_session
-from runtime.learner_session import TrustedLearner
+from runtime.accounts.learner_session import TrustedLearner
 from product_fixtures import HEADERS, ORIGIN, _app, closed_loop
 from assessment_fixtures import create_other, other_model, answer, finish, concept_fixture, create, read
 

@@ -38,7 +38,7 @@ from .storage.tables import (
     MaterialSourceSetItem,
     SourceNormalization,
 )
-from .generation_jobs import lease_is_current
+from .infra.generation_jobs import lease_is_current
 from .storage.database import database_session
 from .storage.materials import require_source_material
 
@@ -139,7 +139,7 @@ def upload_source(
         with database_session(dsn) as session:
             material = require_source_material(session, owner, material_id)
             if upload_lease is not None:
-                from .storage_usage import require_upload_lease
+                from .accounts.storage_usage import require_upload_lease
 
                 require_upload_lease(session, upload_lease)
             if research_attempt is not None:
@@ -173,7 +173,7 @@ def upload_source(
                 if bytes(existing.request_fingerprint) != fingerprint:
                     raise SourceError("IDEMPOTENCY_CONFLICT")
                 if upload_lease is not None:
-                    from .storage_usage import settle_upload
+                    from .accounts.storage_usage import settle_upload
 
                     settle_upload(session, upload_lease)
                 return existing.source_id
@@ -259,7 +259,7 @@ def upload_source(
                 )
             )
             if upload_lease is not None:
-                from .storage_usage import settle_upload
+                from .accounts.storage_usage import settle_upload
 
                 settle_upload(session, upload_lease)
             session.flush()
@@ -406,7 +406,7 @@ def normalize_next(*, dsn=None):
         claim
     )
     try:
-        from .generation_jobs import check_job
+        from .infra.generation_jobs import check_job
 
         if is_media(media):
             from .media_sources import normalize_media

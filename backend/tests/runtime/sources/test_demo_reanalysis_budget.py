@@ -8,7 +8,7 @@ from sqlalchemy.exc import IntegrityError
 
 from product_fixtures import closed_loop, seed_run
 from runtime.maintenance_reanalysis import reserve_call, semantic_call_for_revision
-from runtime.semantic_service import SemanticServiceError
+from runtime.infra.semantic_service import SemanticServiceError
 from runtime.storage.database import database_session
 from runtime.storage.tables import MaterialProcessingRun
 

@@ -10,11 +10,12 @@ from uuid import uuid4
 from sqlalchemy import or_, select
 
 from content_identity import canonical_sha256
-from . import card_design as design, model_calls
-from .local_ai_config import configured_lock
-from .generation_jobs import WORKER_LEASE_TTL, check_job, lease_is_current
-from .semantic_service import request_semantics, semantic_client, SemanticServiceError
-from .text_budget import estimate_o200k_tokens
+from . import card_design as design
+from .infra import model_calls
+from .infra.local_ai_config import configured_lock
+from .infra.generation_jobs import WORKER_LEASE_TTL, check_job, lease_is_current
+from .infra.semantic_service import request_semantics, semantic_client, SemanticServiceError
+from .infra.text_budget import estimate_o200k_tokens
 from .storage import card_sources, knowledge_reads
 from .storage.tables import CardSet, Material
 from .storage.database import database_session

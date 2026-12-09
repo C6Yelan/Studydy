@@ -625,7 +625,7 @@ def material_request_fits(
 def generate(prompt, schema, *, request=None, cancellation_check=None, cancelled=None):
     """共用具來源核對的文字任務，沿用模型設定、輸出預算與取消邊界。"""
     from .local_ai_config import configured_lock
-    from . import podcast_process
+    from .. import podcast_process
     from .provider_http import _cancellation
 
     lock = deepcopy(configured_lock())

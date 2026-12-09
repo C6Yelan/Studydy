@@ -7,7 +7,7 @@ from fastapi.testclient import TestClient
 import psycopg
 import pytest
 
-from runtime.learner_session import (
+from runtime.accounts.learner_session import (
     SessionError, login_account, refresh_session, register_account,
     resolve_session, revoke_session,
 )
@@ -93,7 +93,7 @@ def test_refresh_never_revives_expired_or_revoked_tokens(clean_database_dsn):
 # EmailStr 負責語法細節；此處驗證空值／非空錯誤轉成產品錯誤，且兩個入口都不碰儲存。
 @pytest.mark.parametrize("email", ["", "not-an-email"], ids=["empty", "invalid-syntax"])
 def test_invalid_email_is_rejected_before_storage(email, monkeypatch):
-    import runtime.learner_session as sessions
+    import runtime.accounts.learner_session as sessions
     monkeypatch.setattr(sessions, "database_session", lambda *_: pytest.fail("Invalid Email must not reach storage"))
     for action in (register_account, login_account):
         with pytest.raises(SessionError, match="REQUEST_INVALID"):
@@ -102,7 +102,7 @@ def test_invalid_email_is_rejected_before_storage(email, monkeypatch):
 
 @pytest.mark.parametrize("password", ["short", "x" * 129])
 def test_password_constraints_remain_enforced(password, monkeypatch):
-    import runtime.learner_session as sessions
+    import runtime.accounts.learner_session as sessions
     monkeypatch.setattr(sessions, "database_session", lambda *_: pytest.fail("Invalid password must not reach storage"))
     for action in (register_account, login_account):
         with pytest.raises(SessionError, match="REQUEST_INVALID"):

@@ -11,7 +11,7 @@ from fastapi.testclient import TestClient
 import psycopg
 import pytest
 
-from runtime.learner_session import (
+from runtime.accounts.learner_session import (
     LAST_USED_INTERVAL, PasswordAttemptLimiter, SessionError, change_password,
     device_label, login_account, register_account, resolve_session,
 )

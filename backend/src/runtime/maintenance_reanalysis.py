@@ -4,7 +4,7 @@ from functools import partial
 from uuid import UUID
 from sqlalchemy import select, text, func
 
-from .semantic_service import SemanticServiceError, request_semantics
+from .infra.semantic_service import SemanticServiceError, request_semantics
 from .storage.database import database_session
 from .storage.tables import KnowledgeStructure, MaterialProcessingRun, Material, MaterialNotes, KnowledgeChapters
 
@@ -147,7 +147,7 @@ def main():
     from .storage.database import configure_database
     configure_database(os.environ)
     if args.enqueue or args.resume_once:
-        from .local_ai_config import read_local_ai_config_from_environment
+        from .infra.local_ai_config import read_local_ai_config_from_environment
         operation = resume_once if args.resume_once else enqueue
         operation(read_local_ai_config_from_environment(os.environ))
     print(json.dumps(status(), ensure_ascii=False))

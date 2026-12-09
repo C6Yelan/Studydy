@@ -9,7 +9,7 @@ from uuid import uuid4
 from sqlalchemy import update
 from sqlalchemy.exc import SQLAlchemyError
 
-from .storage.tables import (
+from ..storage.tables import (
     Material,
     CardSet,
     Podcast,
@@ -21,9 +21,9 @@ from .storage.tables import (
     MaterialResearch,
     SourceNormalization,
 )
-from .storage.database import database_session
+from ..storage.database import database_session
 from .provider_http import generation_cancellation, provider_request
-from .errors import SourceError
+from ..errors import SourceError
 
 WORKER_LEASE_TTL = timedelta(minutes=15)
 

@@ -3,7 +3,7 @@ from copy import deepcopy
 
 from pdf_evidence import material_pipeline
 from runtime import material_processing as processing
-from runtime.local_ai_config import _runtime_lock
+from runtime.infra.local_ai_config import _runtime_lock
 from runtime.storage.analysis_archive import AnalysisArchive,_material_directory
 from backend.tests.runtime.sources.test_source_revisions import revisions
 from product_fixtures import closed_loop

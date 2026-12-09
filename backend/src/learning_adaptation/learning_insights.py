@@ -97,7 +97,7 @@ def _material_states(db, study, plan):
     from .learning_states import derive_learning_states
     from .assessment_state import unavailable_claims, completed_concepts
     from .inherited_progress import inherited_progress
-    from runtime.learner_session import TrustedLearner
+    from runtime.accounts.learner_session import TrustedLearner
 
     events = _read_events(db, study)
     inherited, inherited_cycles = inherited_progress(

@@ -9,7 +9,7 @@ import runtime.api.app as api
 from runtime.api.models import project_knowledge_structure
 from product_fixtures import closed_loop, seed_run, publish_fixture_structure
 from runtime import card_generation, card_sets
-from runtime.learner_session import register_account
+from runtime.accounts.learner_session import register_account
 from runtime.material_processing import claim_next_material_processing_run, _record_progress
 from runtime.storage import knowledge_structures
 from runtime.storage.knowledge_structures import read_knowledge_structure

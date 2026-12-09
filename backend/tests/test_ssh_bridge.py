@@ -7,7 +7,7 @@ import urllib.request
 
 import pytest
 
-from runtime.ssh_bridge import REMOTE, REPLY, SSHBridge
+from runtime.infra.ssh_bridge import REMOTE, REPLY, SSHBridge
 
 
 def test_bridge_preserves_body_and_does_not_replay_after_lost_reply(monkeypatch):

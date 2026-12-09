@@ -11,7 +11,7 @@ from types import SimpleNamespace
 import pytest
 
 from pdf_evidence.local_ai_process import LocalAIProcess
-from runtime.semantic_service import request_semantics, semantic_client
+from runtime.infra.semantic_service import request_semantics, semantic_client
 
 
 class Cancelled(RuntimeError):

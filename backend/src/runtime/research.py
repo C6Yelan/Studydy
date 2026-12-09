@@ -7,7 +7,8 @@ from uuid import UUID, uuid4
 import re
 from sqlalchemy import and_, or_, select, func, case
 from sqlalchemy.orm import object_session
-from . import research_sources, model_calls
+from . import research_sources
+from .infra import model_calls
 from .source_normalization import upload_source
 from .errors import SourceError
 from .source_revisions import create_revision
@@ -20,8 +21,8 @@ from .storage.tables import (
     KnowledgeStructure,
 )
 from .storage.database import database_session
-from .provider_http import provider
-from .generation_jobs import cancellable_job, lease_is_current
+from .infra.provider_http import provider
+from .infra.generation_jobs import cancellable_job, lease_is_current
 from . import research_workflow
 from . import research_documents
 

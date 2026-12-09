@@ -41,8 +41,8 @@ from document_normalization.converter import (
     render_transcript,
 )
 from .errors import SourceError
-from .generation_jobs import cancellable_job, check_job
-from .provider_http import generation_response, provider_request
+from .infra.generation_jobs import cancellable_job, check_job
+from .infra.provider_http import generation_response, provider_request
 from .storage.artifacts import _root, open_verified_artifact
 from .storage.database import database_session
 from .storage.materials import require_source_material
@@ -118,7 +118,7 @@ def accept_upload(entry, owner, material_id, key, size, intent, *, dsn=None):
     第一段代表重新開始，以新的宣告核准後取代舊保留。核准失敗時舊保留維持不變。
     """
     from datetime import UTC, datetime
-    from .storage_usage import (
+    from .accounts.storage_usage import (
         CHUNKED_UPLOAD_LEASE,
         SINGLE_UPLOAD_LEASE,
         UploadLease,
@@ -164,7 +164,7 @@ def accept_upload(entry, owner, material_id, key, size, intent, *, dsn=None):
 
 def accept_reference(owner, material_id, key, *, dsn=None):
     """YouTube 參照很小：驗證教材、辨識重送後，空間已滿即拒絕，不另保留。"""
-    from .storage_usage import lock_account, require_room
+    from .accounts.storage_usage import lock_account, require_room
 
     with database_session(dsn) as db:
         lock_account(db, owner)
@@ -250,7 +250,7 @@ def receive_chunk(owner, material_id, key, name, media, total, offset, chunk, *,
         received = part.stat().st_size if part.exists() else 0
         if received != offset:
             raise SourceError("UPLOAD_OFFSET_MISMATCH")
-        from .storage_usage import (
+        from .accounts.storage_usage import (
             CHUNKED_UPLOAD_LEASE,
             UploadLease,
             extend_upload,

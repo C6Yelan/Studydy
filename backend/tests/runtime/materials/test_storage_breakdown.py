@@ -4,7 +4,7 @@ from uuid import uuid4
 
 from sqlalchemy import text
 from product_fixtures import closed_loop
-from runtime import storage_usage
+from runtime.accounts import storage_usage
 from runtime.source_normalization import create_draft
 from runtime.storage.database import database_session
 from runtime.storage.artifacts import _root

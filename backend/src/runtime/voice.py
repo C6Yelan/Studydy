@@ -2,8 +2,9 @@
 
 from .storage.materials import require_material
 
-from .provider_http import provider
-from . import model_calls, voice_sentences
+from .infra.provider_http import provider
+from .infra import model_calls
+from . import voice_sentences
 from copy import deepcopy
 from datetime import UTC, datetime, timedelta
 from hashlib import sha256
@@ -24,7 +25,7 @@ from .storage.tables import (
 )
 from .storage.database import database_session
 from .audio import validate_audio
-from .generation_jobs import cancellable_job, lease_is_current, check_job, JobCancelled
+from .infra.generation_jobs import cancellable_job, lease_is_current, check_job, JobCancelled
 from . import retrieval, material_qa
 
 

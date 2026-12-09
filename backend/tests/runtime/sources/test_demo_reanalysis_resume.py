@@ -17,7 +17,7 @@ from runtime.storage.tables import MaterialProcessingRun, Material
 
 @pytest.fixture
 def failed_maintenance(maintained, monkeypatch):
-    import runtime.semantic_service as http
+    import runtime.infra.semantic_service as http
     owner, material, settings, dsn, execute, original, sent = maintained
     provider = http._post
     failed_calls = []
@@ -74,7 +74,7 @@ def test_resume_preserves_budget_identity_and_completes_with_same_run(failed_mai
 
 
 def test_second_failure_cannot_resume_or_reset_budget(failed_maintenance, monkeypatch):
-    import runtime.semantic_service as http
+    import runtime.infra.semantic_service as http
     _owner, material, settings, dsn, execute, original, sent, run_id, fail, failed_calls = failed_maintenance
     monkeypatch.setattr(http, '_post', fail)
     maintenance.resume_once(settings, dsn=dsn)

@@ -9,7 +9,7 @@
 
 from __future__ import annotations
 
-from runtime.material_runtime import MaterialAnalysisError, validate_runtime_lock
+from runtime.infra.material_runtime import MaterialAnalysisError, validate_runtime_lock
 
 import base64
 from functools import partial
@@ -33,7 +33,7 @@ from knowledge_map.structure import (
     build_document_context,
     build_structure_draft,
 )
-from runtime.semantic_service import (
+from runtime.infra.semantic_service import (
     material_request_fits,
     request_semantics,
     semantic_client,

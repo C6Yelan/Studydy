@@ -7,7 +7,7 @@ import json
 import pytest
 
 import runtime.material_processing as processing
-from runtime.material_runtime import lock_matches_binding, runtime_binding, same_material_runtime
+from runtime.infra.material_runtime import lock_matches_binding, runtime_binding, same_material_runtime
 from runtime.storage.analysis_archive import _material_directory
 from runtime.storage.tables import MaterialProcessingRun
 from runtime.storage.database import database_session
@@ -145,7 +145,7 @@ def test_unusable_prior_runtime_is_skipped_and_reanalysis_preserves_its_archive(
 @pytest.mark.parametrize('thinking', [True, False])
 def test_material_semantics_thinking_switch_is_the_only_generation_freedom(thinking):
     from pathlib import Path
-    from runtime.material_runtime import validate_runtime_lock
+    from runtime.infra.material_runtime import validate_runtime_lock
 
     lock = json.loads((Path(__file__).parents[4] / 'local_ai/runtime-lock.json').read_text())
     assert lock['material_review']['generation']['chat_template_kwargs'] == {'enable_thinking': False}

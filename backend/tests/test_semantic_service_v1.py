@@ -4,7 +4,7 @@ from pathlib import Path
 import httpx
 import pytest
 
-from runtime.semantic_service import (
+from runtime.infra.semantic_service import (
     SemanticServiceError,
     material_request_fits,
     preflight_semantic_service,
@@ -21,9 +21,9 @@ def _lock() -> dict:
 
 def test_gemma_64k_capacity_upgrade_preserves_old_binding_and_rejects_downgrade():
     from copy import deepcopy
-    from runtime.material_runtime import runtime_binding, runtime_binding_is_valid, same_material_runtime
-    from runtime.material_runtime import validate_runtime_lock
-    from runtime.local_ai_config import read_local_ai_config_from_environment
+    from runtime.infra.material_runtime import runtime_binding, runtime_binding_is_valid, same_material_runtime
+    from runtime.infra.material_runtime import validate_runtime_lock
+    from runtime.infra.local_ai_config import read_local_ai_config_from_environment
     old = read_local_ai_config_from_environment({})
     old['runtime_lock'] = _lock()
     new = deepcopy(old)
@@ -50,7 +50,7 @@ def test_gemma_64k_still_reserves_material_output_room(count, fits):
 @pytest.mark.parametrize('field', ['max_tokens', 'check_max_tokens'])
 @pytest.mark.parametrize('value', [0, -1, True, '16384', 32769])
 def test_assessment_budget_must_be_an_integer_within_context(field, value):
-    from runtime.material_runtime import MaterialAnalysisError, validate_runtime_lock
+    from runtime.infra.material_runtime import MaterialAnalysisError, validate_runtime_lock
 
     lock = _lock()
     lock['assessment'][field] = value
@@ -123,7 +123,7 @@ def test_tasks_share_configured_http_wire(task, budget):
     ('example/semantic-model', 32768, True, False),
 ])
 def test_preflight_checks_configured_model_and_service_identity(model, context, extra_model, accepted):
-    from runtime.material_runtime import validate_runtime_lock
+    from runtime.infra.material_runtime import validate_runtime_lock
 
     lock = _lock()
     lock["semantic_service"].update(model_id="example/semantic-model", revision="a" * 40)
@@ -190,7 +190,7 @@ def test_independent_packing_reserves_more_output_room_than_generation(count, fi
     ("http503", "SEMANTIC_SERVICE_UNAVAILABLE"),
 ])
 def test_offline_ai_requests_report_fixed_service_error(failure, reason, monkeypatch):
-    monkeypatch.setattr("runtime.semantic_service.SERVICE_WAIT_SECONDS", 0)
+    monkeypatch.setattr("runtime.infra.semantic_service.SERVICE_WAIT_SECONDS", 0)
     def respond(request):
         if failure == "offline":
             raise httpx.ConnectError("offline", request=request)
@@ -213,7 +213,7 @@ def test_offline_ai_requests_report_fixed_service_error(failure, reason, monkeyp
 ])
 def test_wrong_contract_is_rejected_by_lock_and_client_before_network(field, value):
     """模型身分不可為空；服務網路位置與能力限制仍在呼叫前檢查。"""
-    from runtime.material_runtime import MaterialAnalysisError, validate_runtime_lock
+    from runtime.infra.material_runtime import MaterialAnalysisError, validate_runtime_lock
     lock = _lock()
     validate_runtime_lock(lock)
     lock["semantic_service"][field] = value
@@ -229,7 +229,7 @@ def test_wrong_contract_is_rejected_by_lock_and_client_before_network(field, val
 @pytest.mark.parametrize('endpoint', ['http://gemma:8000', 'https://model.example.test'])
 def test_deployment_endpoint_routes_all_requests_without_rewriting_snapshot(monkeypatch, endpoint):
     from copy import deepcopy
-    from runtime.semantic_service import _headers
+    from runtime.infra.semantic_service import _headers
 
     lock = _lock()
     before = deepcopy(lock)
@@ -430,7 +430,7 @@ def test_truncation_retry_rejects_degenerate_result():
 
 
 def test_unavailable_service_waits_with_backoff_then_continues(monkeypatch):
-    import runtime.semantic_service as service
+    import runtime.infra.semantic_service as service
     clock = [0.0]
     monkeypatch.setattr(service.time, 'monotonic', lambda: clock[0])
     monkeypatch.setattr(service.time, 'sleep', lambda seconds: clock.__setitem__(0, clock[0] + seconds))
@@ -452,7 +452,7 @@ def test_unavailable_service_waits_with_backoff_then_continues(monkeypatch):
 
 
 def test_unavailable_service_gives_up_after_wait_ceiling(monkeypatch):
-    import runtime.semantic_service as service
+    import runtime.infra.semantic_service as service
     clock = [0.0]
     monkeypatch.setattr(service.time, 'monotonic', lambda: clock[0])
     monkeypatch.setattr(service.time, 'sleep', lambda seconds: clock.__setitem__(0, clock[0] + seconds))
@@ -519,7 +519,7 @@ def test_episode_and_review_requests_share_worker_limit(monkeypatch):
     from concurrent.futures import ThreadPoolExecutor
     from contextvars import copy_context
     from threading import Barrier, BoundedSemaphore, Lock
-    import runtime.semantic_service as service
+    import runtime.infra.semantic_service as service
     barrier, lock = Barrier(2), Lock()
     active = maximum = 0
     def once(*args, **kwargs):

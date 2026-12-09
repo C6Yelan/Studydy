@@ -14,10 +14,11 @@ from .material_processing import (
     execute_claimed_material_processing_run,
     recover_interrupted_material_runs,
 )
-from . import knowledge_chapters, model_calls
+from . import knowledge_chapters
+from .infra import model_calls
 from .material_discard import finish_material_discards
 from .media_sources import cleanup_stale_uploads
-from .storage_usage import release_stale_upload_reservations
+from .accounts.storage_usage import release_stale_upload_reservations
 from .export_cards import cleanup_stale_uploads as cleanup_exports
 
 from . import material_notes, material_review, version_moves
