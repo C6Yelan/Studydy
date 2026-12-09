@@ -3,7 +3,7 @@
 主要內容：
 - estimate_o200k_tokens 估算單段文字的 token 數。
 - estimate_prompt_tokens 將提示與 JSON 輸入一起估算，供呼叫端在送出前選取內容。
-關係：筆記、卡組、研究、問答及 Podcast 使用；估算依賴 tiktoken，送出時由 semantic_service 核算實際輸入容量。
+關係：教材章節、筆記、卡組、研究、問答及 Podcast 使用；估算依賴 tiktoken，送出時由 semantic_service 核算實際輸入容量。
 流程位置：功能準備提示與來源 → 估算並打包 → 由模型服務核算並生成。
 """
 
