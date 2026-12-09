@@ -389,6 +389,11 @@ def _review_segments(
     if missing:
         # 核對指出缺口時，保留生成端已找到的術語，不能用較泛的補查詞覆蓋它們。
         next_queries = list(dict.fromkeys([*generated_queries, *next_queries]))
+    checked = _checked_segments(review, segments, bound, review_indices)
+    return checked, next_queries, missing
+
+
+def _checked_segments(review, segments, bound, review_indices):
     items = review.get("items")
     if (
         not isinstance(items, list)
@@ -436,101 +441,51 @@ def _review_segments(
                     ],
                 }
             )
-    return checked, next_queries, missing
+    return checked
 
 
-def answer(
-    question,
-    history,
-    context,
-    *,
-    retrieve,
-    call,
-    catalog=(),
-    memory=None,
-    user_history=(),
-    spoken=False,
-    recognition=None,
-    on_stage=None,
-):
-    if on_stage:
-        on_stage("retrieval")
-    answer_prompt = ANSWER_PROMPT + (SPOKEN_STYLE if spoken else "")
-    review_prompt = REVIEW_PROMPT + (SPOKEN_STYLE if spoken else "")
-    original_question = question
-    metrics = {
-        "calls": 0,
-        "estimated_input_tokens": [],
-        "retrieval_rounds": 0,
-        "source_count": 0,
-        "summary_calls": 0,
-    }
-    history, memory_update = history_context(history, memory, call, metrics)
-    if memory and user_history:
-        # 摘要可能混淆原始設定與中途話題；只回查使用者原句，不把舊助教答案当新證據。
-        seen = {question}
-        prior = [
-            turn
-            for turn in user_history
-            if turn["question"] not in seen and not seen.add(turn["question"])
-        ]
-        ranked = [
-            index
-            for index, _ in rank_texts(
-                question, [turn["question"] for turn in prior], limit=8
-            )
-        ]
-        # 先保留最新更正與原始設定，再依相關性裝入；最後才按時間呈現，避免舊長問句擠掉新條件。
-        selected = list(dict.fromkeys([len(prior) - 1, 0, *ranked])) if prior else []
-        kept = []
-        for index in selected:
-            proposed = [prior[i] for i in sorted([*kept, index])]
-            candidate = deepcopy(history)
-            for turn in candidate["turns"][:-1]:
-                if (
-                    _count({**candidate, "recalled_user_turns": proposed})
-                    <= HISTORY_TOKENS
-                ):
-                    break
-                turn.pop("answer", None)
-                turn.pop("sources_for_search_only", None)
-            if _count({**candidate, "recalled_user_turns": proposed}) <= HISTORY_TOKENS:
-                kept.append(index)
-                history = candidate
-        recalled = [prior[i] for i in sorted(kept)]
-        if recalled:
-            history["recalled_user_turns"] = recalled
-        metrics["recalled_user_turns"] = len(recalled)
-        metrics["history_tokens"] = _count(history)
-    if context is not None and _count(context) > 1000:
-        kept = []
-        for turn in context.get("turns", []):
-            if _count([*kept, turn]) > 900:
-                break
-            kept.append(turn)
-        context = {
-            "turns": kept,
-            "note": "Podcast 指涉片段；知識依據仍由教材檢索取得。",
-        }
-    outline = []
-    catalog_query = question + " " + json.dumps(history, ensure_ascii=False)
-    catalog_order = [
+def _recall_user_turns(question, history, user_history, metrics):
+    # 摘要可能混淆原始設定與中途話題；只回查使用者原句，不把舊助教答案当新證據。
+    seen = {question}
+    prior = [
+        turn
+        for turn in user_history
+        if turn["question"] not in seen and not seen.add(turn["question"])
+    ]
+    ranked = [
         index
         for index, _ in rank_texts(
-            catalog_query,
-            [item["source"] + " " + " ".join(item["concepts"]) for item in catalog],
-            limit=len(catalog),
+            question, [turn["question"] for turn in prior], limit=8
         )
     ]
-    catalog_order.extend(
-        index for index in range(len(catalog)) if index not in catalog_order
-    )
-    for index in catalog_order:
-        item = catalog[index]
-        entry = {"source": item["source"], "concepts": item["concepts"][:8]}
-        if _count([*outline, entry]) > 1000:
-            break
-        outline.append(entry)
+    # 先保留最新更正與原始設定，再依相關性裝入；最後才按時間呈現，避免舊長問句擠掉新條件。
+    selected = list(dict.fromkeys([len(prior) - 1, 0, *ranked])) if prior else []
+    kept = []
+    for index in selected:
+        proposed = [prior[i] for i in sorted([*kept, index])]
+        candidate = deepcopy(history)
+        for turn in candidate["turns"][:-1]:
+            if (
+                _count({**candidate, "recalled_user_turns": proposed})
+                <= HISTORY_TOKENS
+            ):
+                break
+            turn.pop("answer", None)
+            turn.pop("sources_for_search_only", None)
+        if _count({**candidate, "recalled_user_turns": proposed}) <= HISTORY_TOKENS:
+            kept.append(index)
+            history = candidate
+    recalled = [prior[i] for i in sorted(kept)]
+    if recalled:
+        history["recalled_user_turns"] = recalled
+    metrics["recalled_user_turns"] = len(recalled)
+    metrics["history_tokens"] = _count(history)
+    return history
+
+
+def _retrieve_initial(
+    question, history, context, outline, spoken, recognition, retrieve, call, metrics
+):
     # 無前文指涉時先用原問題檢索；有段落不等於已答對，仍須生成、核對與必要補查。
     contextual = bool(
         history["turns"]
@@ -629,6 +584,70 @@ def answer(
             else:
                 queries = [question]
         passages = retrieve(list(dict.fromkeys(queries)))
+    return question, passages
+
+
+def answer(
+    question,
+    history,
+    context,
+    *,
+    retrieve,
+    call,
+    catalog=(),
+    memory=None,
+    user_history=(),
+    spoken=False,
+    recognition=None,
+    on_stage=None,
+):
+    if on_stage:
+        on_stage("retrieval")
+    answer_prompt = ANSWER_PROMPT + (SPOKEN_STYLE if spoken else "")
+    review_prompt = REVIEW_PROMPT + (SPOKEN_STYLE if spoken else "")
+    original_question = question
+    metrics = {
+        "calls": 0,
+        "estimated_input_tokens": [],
+        "retrieval_rounds": 0,
+        "source_count": 0,
+        "summary_calls": 0,
+    }
+    history, memory_update = history_context(history, memory, call, metrics)
+    if memory and user_history:
+        history = _recall_user_turns(question, history, user_history, metrics)
+    if context is not None and _count(context) > 1000:
+        kept = []
+        for turn in context.get("turns", []):
+            if _count([*kept, turn]) > 900:
+                break
+            kept.append(turn)
+        context = {
+            "turns": kept,
+            "note": "Podcast 指涉片段；知識依據仍由教材檢索取得。",
+        }
+    outline = []
+    catalog_query = question + " " + json.dumps(history, ensure_ascii=False)
+    catalog_order = [
+        index
+        for index, _ in rank_texts(
+            catalog_query,
+            [item["source"] + " " + " ".join(item["concepts"]) for item in catalog],
+            limit=len(catalog),
+        )
+    ]
+    catalog_order.extend(
+        index for index in range(len(catalog)) if index not in catalog_order
+    )
+    for index in catalog_order:
+        item = catalog[index]
+        entry = {"source": item["source"], "concepts": item["concepts"][:8]}
+        if _count([*outline, entry]) > 1000:
+            break
+        outline.append(entry)
+    question, passages = _retrieve_initial(
+        question, history, context, outline, spoken, recognition, retrieve, call, metrics
+    )
     accepted = []
     accepted_terms = []
     missing = ""
