@@ -91,6 +91,55 @@ def create_draft(owner, name, key, *, dsn=None):
         return row.material_id
 
 
+def _stage_source(
+    session, owner, material_id, data, name, media, analysis_scope, digest, fingerprint, upload_lease
+):
+    policy = _policy(media)
+    blob = write_blob(
+        session,
+        owner,
+        material_id,
+        data,
+        "original",
+        VIDEO_AUDIO_MIME if media in VIDEO_MIME.values() else media,
+    )
+    now = datetime.now(UTC)
+    identity = uuid4()
+    session.add(
+        MaterialSource(
+            source_id=identity,
+            learner_id=owner,
+            material_id=material_id,
+            original_artifact_id=blob.artifact_id,
+            original_name=name,
+            media_type=media,
+            analysis_scope=analysis_scope,
+            idempotency_key_sha256=digest,
+            request_fingerprint=fingerprint,
+            created_at=now,
+        )
+    )
+    session.flush()
+    session.add(
+        SourceNormalization(
+            normalization_id=uuid4(),
+            learner_id=owner,
+            material_id=material_id,
+            source_id=identity,
+            policy=policy,
+            status="pending",
+            created_at=now,
+            updated_at=now,
+        )
+    )
+    if upload_lease is not None:
+        from ..accounts.storage_usage import settle_upload
+
+        settle_upload(session, upload_lease)
+    session.flush()
+    return identity
+
+
 def upload_source(
     owner,
     material_id,
@@ -221,49 +270,10 @@ def upload_source(
                     ):
                         return duplicate.source_id
                 raise SourceError("DUPLICATE_SOURCE")
-            policy = _policy(media)
-            blob = write_blob(
-                session,
-                owner,
-                material_id,
-                data,
-                "original",
-                VIDEO_AUDIO_MIME if media in VIDEO_MIME.values() else media,
+            identity = _stage_source(
+                session, owner, material_id, data, name, media,
+                analysis_scope, digest, fingerprint, upload_lease,
             )
-            now = datetime.now(UTC)
-            identity = uuid4()
-            session.add(
-                MaterialSource(
-                    source_id=identity,
-                    learner_id=owner,
-                    material_id=material_id,
-                    original_artifact_id=blob.artifact_id,
-                    original_name=name,
-                    media_type=media,
-                    analysis_scope=analysis_scope,
-                    idempotency_key_sha256=digest,
-                    request_fingerprint=fingerprint,
-                    created_at=now,
-                )
-            )
-            session.flush()
-            session.add(
-                SourceNormalization(
-                    normalization_id=uuid4(),
-                    learner_id=owner,
-                    material_id=material_id,
-                    source_id=identity,
-                    policy=policy,
-                    status="pending",
-                    created_at=now,
-                    updated_at=now,
-                )
-            )
-            if upload_lease is not None:
-                from ..accounts.storage_usage import settle_upload
-
-                settle_upload(session, upload_lease)
-            session.flush()
         return identity
     finally:
         reconcile_new_artifacts(dsn=dsn)
@@ -360,6 +370,45 @@ def read_sources(owner, material_id, *, dsn=None):
         }
 
 
+def _publish_normalization(owner, material_id, identity, token, pdf, mapping, selected_scope, *, dsn):
+    with database_session(dsn) as session:
+        material = require_source_material(session, owner, material_id)
+        job = session.scalar(
+            select(SourceNormalization)
+            .where(
+                SourceNormalization.normalization_id == identity,
+            )
+            .with_for_update()
+        )
+        if (
+            job is None
+            or not lease_is_current(job, token)
+            or job.status != "running"
+        ):
+            return
+        normalized = write_blob(
+            session, owner, material_id, pdf, "normalized_pdf", "application/pdf"
+        )
+        metadata = write_blob(
+            session,
+            owner,
+            material_id,
+            canonical_bytes(mapping),
+            "source_mapping",
+            "application/json",
+        )
+        job.normalized_artifact_id = normalized.artifact_id
+        job.mapping_artifact_id = metadata.artifact_id
+        job.page_count = mapping["page_count"]
+        job.analysis_scope = selected_scope
+        job.status = "ready"
+        job.lease_token = job.lease_expires_at = None
+        job.updated_at = datetime.now(UTC)
+        # 保存教材代表 PDF；完整來源與頁碼由 SourceSet 綁定。
+        if material.source_artifact_id is None:
+            material.source_artifact_id = normalized.artifact_id
+
+
 def normalize_next(*, dsn=None):
     now = datetime.now(UTC)
     with database_session(dsn) as session:
@@ -435,42 +484,9 @@ def normalize_next(*, dsn=None):
                 selected_scope = locate_scope(pdf, selected_scope)
             except ValueError as error:
                 raise SourceError(str(error)) from None
-        with database_session(dsn) as session:
-            material = require_source_material(session, owner, material_id)
-            job = session.scalar(
-                select(SourceNormalization)
-                .where(
-                    SourceNormalization.normalization_id == identity,
-                )
-                .with_for_update()
-            )
-            if (
-                job is None
-                or not lease_is_current(job, token)
-                or job.status != "running"
-            ):
-                return True
-            normalized = write_blob(
-                session, owner, material_id, pdf, "normalized_pdf", "application/pdf"
-            )
-            metadata = write_blob(
-                session,
-                owner,
-                material_id,
-                canonical_bytes(mapping),
-                "source_mapping",
-                "application/json",
-            )
-            job.normalized_artifact_id = normalized.artifact_id
-            job.mapping_artifact_id = metadata.artifact_id
-            job.page_count = mapping["page_count"]
-            job.analysis_scope = selected_scope
-            job.status = "ready"
-            job.lease_token = job.lease_expires_at = None
-            job.updated_at = datetime.now(UTC)
-            # 保存教材代表 PDF；完整來源與頁碼由 SourceSet 綁定。
-            if material.source_artifact_id is None:
-                material.source_artifact_id = normalized.artifact_id
+        _publish_normalization(
+            owner, material_id, identity, token, pdf, mapping, selected_scope, dsn=dsn
+        )
     except Exception as error:
         with database_session(dsn) as session:
             job = session.scalar(

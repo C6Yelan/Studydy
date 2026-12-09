@@ -155,6 +155,95 @@ def _check_revision_intent(
     return material, None
 
 
+def _require_research_selection(
+    session, owner, material_id, research_id, base_revision, research_token, old_items, normalization_ids
+):
+    research = session.scalar(
+        select(MaterialResearch)
+        .where(
+            MaterialResearch.research_id == research_id,
+            MaterialResearch.learner_id == owner,
+            MaterialResearch.material_id == material_id,
+        )
+        .with_for_update()
+    )
+    if (
+        research is None
+        or research.status != "ready"
+        or research.base_revision != base_revision
+    ):
+        raise SourceError("SOURCE_NOT_READY")
+    if research_token is not None and not lease_is_current(
+        research, research_token
+    ):
+        raise SourceError("SOURCE_NOT_READY")
+    selected = {c["id"]: c for c in research.candidates}
+    if any(
+        selected[i]["state"] not in ("ready", "failed")
+        for i in research.selection
+    ):
+        raise SourceError("SOURCE_NOT_READY")
+    remaining_normalizations = list(
+        dict.fromkeys(
+            UUID(selected[i]["normalization_id"])
+            for i in research.selection
+            if selected[i]["state"] == "ready"
+            and selected[i].get("source_id")
+            not in {item["source_id"] for item in old_items}
+        )
+    )
+    if normalization_ids != remaining_normalizations:
+        raise SourceError("REQUEST_INVALID")
+    return research
+
+
+def _build_bundle(session, owner, material_id, items, manifest_hash, old_binding, normalization_ids):
+    pages = []
+    for item in items:
+        for normalized_page in selected_pages(item):
+            pages.append(
+                {
+                    "page": len(pages) + 1,
+                    "source_id": item["source_id"],
+                    "normalized_page": normalized_page,
+                }
+            )
+    bundle = {
+        "schema": "bundle-manifest/v2",
+        "source_set_digest": manifest_hash,
+        "processing_policy": "source-boundary-incremental/v1",
+        "pages": pages,
+        "source_names": [item["original_name"] for item in items],
+    }
+    # 選段展開會帶入相鄰原文；把已確認的學習範圍一併封存，避免它們變成額外必學主題。
+    learning_scopes = (
+        deepcopy(old_binding["bundle"].get("learning_scopes", {}))
+        if old_binding
+        else {}
+    )
+    added_sources = {
+        item["source_id"]
+        for item in items
+        if UUID(item["normalization_id"]) in normalization_ids
+    }
+    for work, topic in session.execute(
+        select(MaterialResearch, TopicScope)
+        .join(TopicScope, MaterialResearch.topic_id == TopicScope.topic_id)
+        .where(
+            MaterialResearch.learner_id == owner,
+            MaterialResearch.material_id == material_id,
+            TopicScope.learner_id == owner,
+            TopicScope.status == "approved",
+        )
+    ):
+        for candidate in work.candidates:
+            if candidate.get("source_id") in added_sources:
+                learning_scopes[candidate["source_id"]] = deepcopy(topic.proposal)
+    if learning_scopes:
+        bundle["learning_scopes"] = learning_scopes
+    return bundle
+
+
 def create_revision(
     owner,
     material_id,
@@ -241,42 +330,9 @@ def create_revision(
             return link_retry(session, existing)
         research = None
         if research_id is not None:
-            research = session.scalar(
-                select(MaterialResearch)
-                .where(
-                    MaterialResearch.research_id == research_id,
-                    MaterialResearch.learner_id == owner,
-                    MaterialResearch.material_id == material_id,
-                )
-                .with_for_update()
+            research = _require_research_selection(
+                session, owner, material_id, research_id, base_revision, research_token, old_items, normalization_ids
             )
-            if (
-                research is None
-                or research.status != "ready"
-                or research.base_revision != base_revision
-            ):
-                raise SourceError("SOURCE_NOT_READY")
-            if research_token is not None and not lease_is_current(
-                research, research_token
-            ):
-                raise SourceError("SOURCE_NOT_READY")
-            selected = {c["id"]: c for c in research.candidates}
-            if any(
-                selected[i]["state"] not in ("ready", "failed")
-                for i in research.selection
-            ):
-                raise SourceError("SOURCE_NOT_READY")
-            remaining_normalizations = list(
-                dict.fromkeys(
-                    UUID(selected[i]["normalization_id"])
-                    for i in research.selection
-                    if selected[i]["state"] == "ready"
-                    and selected[i].get("source_id")
-                    not in {item["source_id"] for item in old_items}
-                )
-            )
-            if normalization_ids != remaining_normalizations:
-                raise SourceError("REQUEST_INVALID")
         items = old_items
         for identity in normalization_ids:
             job = session.scalar(
@@ -326,49 +382,7 @@ def create_revision(
                     )
                 )
             session.flush()
-        pages = []
-        for item in items:
-            for normalized_page in selected_pages(item):
-                pages.append(
-                    {
-                        "page": len(pages) + 1,
-                        "source_id": item["source_id"],
-                        "normalized_page": normalized_page,
-                    }
-                )
-        bundle = {
-            "schema": "bundle-manifest/v2",
-            "source_set_digest": manifest_hash,
-            "processing_policy": "source-boundary-incremental/v1",
-            "pages": pages,
-            "source_names": [item["original_name"] for item in items],
-        }
-        # 選段展開會帶入相鄰原文；把已確認的學習範圍一併封存，避免它們變成額外必學主題。
-        learning_scopes = (
-            deepcopy(old_binding["bundle"].get("learning_scopes", {}))
-            if old_binding
-            else {}
-        )
-        added_sources = {
-            item["source_id"]
-            for item in items
-            if UUID(item["normalization_id"]) in normalization_ids
-        }
-        for work, topic in session.execute(
-            select(MaterialResearch, TopicScope)
-            .join(TopicScope, MaterialResearch.topic_id == TopicScope.topic_id)
-            .where(
-                MaterialResearch.learner_id == owner,
-                MaterialResearch.material_id == material_id,
-                TopicScope.learner_id == owner,
-                TopicScope.status == "approved",
-            )
-        ):
-            for candidate in work.candidates:
-                if candidate.get("source_id") in added_sources:
-                    learning_scopes[candidate["source_id"]] = deepcopy(topic.proposal)
-        if learning_scopes:
-            bundle["learning_scopes"] = learning_scopes
+        bundle = _build_bundle(session, owner, material_id, items, manifest_hash, old_binding, normalization_ids)
         row = MaterialProcessingRun(
             run_id=uuid4(),
             learner_id=owner,

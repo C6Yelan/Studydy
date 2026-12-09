@@ -24,37 +24,7 @@ from ..infra.material_runtime import lock_matches_binding
 from .source_transcript import transcript_metadata
 
 
-def _bound_input(session, owner, run):
-    """同一 DB snapshot 核對來源關係；不開啟尚未使用的檔案。"""
-    if run is None or run.learner_id != owner:
-        raise SourceError("RESOURCE_NOT_FOUND")
-    if run.input_source_set_id is None:
-        raise SourceError("SOURCE_BINDING_INVALID")
-    source_set = session.get(MaterialSourceSet, run.input_source_set_id)
-    if (
-        source_set is None
-        or source_set.learner_id != owner
-        or source_set.material_id != run.material_id
-    ):
-        raise SourceError("SOURCE_BINDING_INVALID")
-
-    manifest = deepcopy(source_set.manifest)
-    bundle = deepcopy(run.bundle_manifest)
-    members = session.scalars(
-        select(MaterialSourceSetItem)
-        .where(
-            MaterialSourceSetItem.source_set_id == source_set.source_set_id,
-        )
-        .order_by(MaterialSourceSetItem.ordinal)
-    ).all()
-    if (
-        bundle.get("source_set_digest") != source_set.digest
-        or len(members) != len(manifest["items"])
-        or not members
-        or bundle.get("schema") != "bundle-manifest/v2"
-    ):
-        raise SourceError("SOURCE_BINDING_INVALID")
-
+def _verify_members(session, owner, run, members, items):
     # 來源關係仍逐筆核對，但以批次查詢避免每份來源另開五次 DB 往返。
     jobs = {
         row.normalization_id: row
@@ -76,7 +46,7 @@ def _bound_input(session, owner, run):
     }
     artifact_ids = {
         UUID(item[f"{prefix}_artifact_id"])
-        for item in manifest["items"]
+        for item in items
         for prefix in ("original", "normalized", "mapping")
     }
     artifacts = {
@@ -87,7 +57,7 @@ def _bound_input(session, owner, run):
             )
         )
     }
-    for ordinal, (member, item) in enumerate(zip(members, manifest["items"]), 1):
+    for ordinal, (member, item) in enumerate(zip(members, items), 1):
         if (
             member.ordinal != ordinal
             or str(member.source_id) != item["source_id"]
@@ -130,6 +100,40 @@ def _bound_input(session, owner, run):
             owner, item, session
         ):
             raise SourceError("SOURCE_BINDING_INVALID")
+
+
+def _bound_input(session, owner, run):
+    """同一 DB snapshot 核對來源關係；不開啟尚未使用的檔案。"""
+    if run is None or run.learner_id != owner:
+        raise SourceError("RESOURCE_NOT_FOUND")
+    if run.input_source_set_id is None:
+        raise SourceError("SOURCE_BINDING_INVALID")
+    source_set = session.get(MaterialSourceSet, run.input_source_set_id)
+    if (
+        source_set is None
+        or source_set.learner_id != owner
+        or source_set.material_id != run.material_id
+    ):
+        raise SourceError("SOURCE_BINDING_INVALID")
+
+    manifest = deepcopy(source_set.manifest)
+    bundle = deepcopy(run.bundle_manifest)
+    members = session.scalars(
+        select(MaterialSourceSetItem)
+        .where(
+            MaterialSourceSetItem.source_set_id == source_set.source_set_id,
+        )
+        .order_by(MaterialSourceSetItem.ordinal)
+    ).all()
+    if (
+        bundle.get("source_set_digest") != source_set.digest
+        or len(members) != len(manifest["items"])
+        or not members
+        or bundle.get("schema") != "bundle-manifest/v2"
+    ):
+        raise SourceError("SOURCE_BINDING_INVALID")
+
+    _verify_members(session, owner, run, members, manifest["items"])
 
     first_source = manifest["items"][0]
     if str(run.source_artifact_id) != first_source["normalized_artifact_id"]:
