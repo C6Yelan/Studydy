@@ -267,8 +267,7 @@ def _seal(session, study, group, items):
     for item in items:
         if item.state == "verified":
             row = _assessment_row(study, item, item.prepared_document)
-            assessments._stored(row, expected_provenance)
-            assessments._validate_prepared_identity(row)
+            assessments._validate_prepared_identity(row, expected_provenance)
             session.add(row)
             session.flush()
             item.assessment_revision = row.assessment_revision

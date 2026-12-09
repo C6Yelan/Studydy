@@ -2,11 +2,10 @@
 
 主要內容：
 - 在交卷的交易中算出正誤並保存逐題事件。
-- 讀回時核對事件順序、所屬題目、選項及請求指紋。
+- 讀回時核對事件順序、會話範圍，以及所屬題目和選項。
 - 根據保存的答案提供作答回饋。
 關係：由 assessment_sets 寫入，assessment_state、learner_progress 及 goal_metrics 讀取；以 assessments 核對題目文件。
 流程位置：整組交卷 → 逐題保存及驗證（本模組） → 題組回饋、進度與目標計量。
-修改時要注意：作答指紋的欄位和序列化方式已綁定保存的事件。改公式會讓既有作答無法通過讀回核對。
 """
 
 from __future__ import annotations
@@ -132,13 +131,7 @@ def _event(
         or row.semantic_identity != assessment.semantic_identity
         or row.target_concept_id != assessment.target_concept_id
         or row.target_claim_id != assessment.target_claim_id
-        or row.mastery_qualified != assessment.mastery_qualified
         or row.selected_option_id not in option_ids
-        or row.is_correct
-        != (
-            row.selected_option_id
-            == assessment.private_answer_document["correct_option_id"]
-        )
     ):
         raise AnswerSubmissionError("ANSWER_EVENT_UNAVAILABLE")
     return StoredAnswerEvent(

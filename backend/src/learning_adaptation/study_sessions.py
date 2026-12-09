@@ -140,8 +140,6 @@ def _validate_ids(row, concept_ids, claim_ids):
         and row.current_concept_id not in concept_ids
         or not no_safe <= claim_ids
         or not deferred <= concept_ids
-        or len(row.no_safe_claim_ids) != len(no_safe)
-        or len(row.deferred_concept_ids) != len(deferred)
     ):
         raise StudySessionError("STUDY_SESSION_UNAVAILABLE")
 

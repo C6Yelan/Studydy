@@ -621,10 +621,9 @@ def _read_set(session, study, set_id, *, include_xp_award=False):
         "cycle": _cycle(session, study, cycle_root),
     }
     if include_xp_award:
-        receipts = group.action_receipts
         view["xp_award"] = (
-            receipts.get("xp_award")
-            if group.status == "completed" and isinstance(receipts, dict)
+            group.action_receipts.get("xp_award")
+            if group.status == "completed"
             else None
         )
     return view

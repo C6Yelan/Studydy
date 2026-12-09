@@ -3,7 +3,7 @@
 主要內容：
 - 檢查題幹、選項、引句和解析，交給模型獨立解題及判斷重複。
 - 產生公開題目、私有答案與生成來源三份文件。
-- 讀回時核對三份文件和建立題目時的題組設定。
+- 讀回時核對生成來源與題組設定，並投影公開題目。
 關係：由 assessment_sets 生成及發布題目，供 assessment_state 和 answer_events 讀取；模型呼叫沿用 runtime.semantic_service。
 流程位置：可檢測重點與原文 → 選題及文件核對（本模組） → 題組發布、作答及回饋。
 修改時要注意：題目 ID、選項 ID 及三份文件共用的 revision 已隨題目保存。變更計算方式會影響待發布題目的身分核對。
@@ -15,7 +15,6 @@ from copy import deepcopy
 from dataclasses import dataclass, field
 from hashlib import sha256
 import json
-import re
 from typing import Any
 import unicodedata
 from uuid import UUID
@@ -259,11 +258,12 @@ def _provenance_for_row(session, row, by_set):
     return by_set[group.set_id]
 
 
-def _validate_prepared_identity(row: Assessment) -> None:
+def _validate_prepared_identity(row: Assessment, expected_provenance: dict) -> None:
     """發布前以待發布文件重算身分，核對即將保存的題目。"""
     public = row.public_document
     private = row.private_answer_document
     provenance = row.generation_provenance
+    _require_set_provenance(provenance, expected_provenance)
     try:
         options = public["options"]
         option_texts = [option["text"] for option in options]
@@ -292,9 +292,16 @@ def _validate_prepared_identity(row: Assessment) -> None:
         raise AssessmentError("ASSESSMENT_UNAVAILABLE") from None
     if (
         revision != row.assessment_revision
+        or private.get("assessment_revision") != revision
+        or provenance.get("assessment_revision") != revision
+        or public.get("study_session_id") != str(row.study_session_id)
+        or public.get("knowledge_structure_revision") != row.knowledge_structure_revision
+        or public.get("target_concept_id") != row.target_concept_id
+        or public.get("target_claim_id") != row.target_claim_id
         or row.question_id != question_id
+        or private.get("question_id") != question_id
         or row.semantic_identity != semantic_identity
-        or any(option["option_id"] != _option_id(question_id, option["text"]) for option in options)
+        or any(option.get("option_id") != _option_id(question_id, option["text"]) for option in options)
         or bytes(row.request_fingerprint)
         != _fingerprint(
             row.study_session_id,
@@ -305,188 +312,28 @@ def _validate_prepared_identity(row: Assessment) -> None:
         raise AssessmentError("ASSESSMENT_UNAVAILABLE")
 
 
+def _require_set_provenance(provenance, expected_provenance):
+    if provenance.get("schema") != "assessment-generation-provenance/v1" or any(
+        provenance.get(key) != value for key, value in expected_provenance.items()
+    ):
+        raise AssessmentError("ASSESSMENT_UNAVAILABLE")
+
+
 def _stored(row: Assessment, expected_provenance: dict) -> StoredAssessment:
+    _require_set_provenance(row.generation_provenance, expected_provenance)
     public = row.public_document
-    private = row.private_answer_document
-    provenance = row.generation_provenance
-    if not all(isinstance(value, dict) for value in (public, private, provenance)):
-        raise AssessmentError("ASSESSMENT_UNAVAILABLE")
-    public_fields = {
-        "schema",
-        "assessment_revision",
-        "study_session_id",
-        "knowledge_structure_revision",
-        "question_id",
-        "target_concept_id",
-        "target_claim_id",
-        "source_evidence_ids",
-        "question_type",
-        "prompt",
-        "options",
+    public_document = {
+        key: deepcopy(public[key])
+        for key in (
+            "schema", "assessment_revision", "study_session_id", "knowledge_structure_revision",
+            "question_id", "target_concept_id", "target_claim_id", "source_evidence_ids",
+            "question_type", "prompt",
+        )
     }
-    private_fields = {
-        "schema",
-        "assessment_revision",
-        "question_id",
-        "correct_option_id",
-        "correct_answer",
-        "rationale",
-        "source_quote",
-    }
-    provenance_fields = {
-        "schema",
-        "assessment_revision",
-        "runtime_lock_sha256",
-        "model_id",
-        "model_revision",
-        "policy",
-        "source_evidence_ids",
-        "learning_angle",
-        "novelty",
-        "mastery_qualified",
-    }
-    provenance_fields.update(
-        {
-            "verification",
-            "quality_selection",
-            "compared_assessment_revisions",
-            "prompt_sha256",
-            "check_prompt_sha256",
-        }
-    )
-    # 以原題組保存的設定為準，避免改寫文件並重算 revision 後就能換掉生成來源。
-    if any(provenance.get(key) != value for key, value in expected_provenance.items()):
-        raise AssessmentError("ASSESSMENT_UNAVAILABLE")
-    try:
-        options = public["options"]
-        option_ids = [option["option_id"] for option in options]
-        option_texts = [option["text"] for option in options]
-    except (KeyError, TypeError, ValueError):
-        raise AssessmentError("ASSESSMENT_UNAVAILABLE") from None
-    if (
-        set(public) != public_fields
-        or set(private) != private_fields
-        or set(provenance) != provenance_fields
-        or public["schema"] != "single-choice-assessment/v1"
-        or private["schema"] != "single-choice-answer/v1"
-        or provenance["schema"] != "assessment-generation-provenance/v1"
-        or public["assessment_revision"] != row.assessment_revision
-        or private["assessment_revision"] != row.assessment_revision
-        or provenance["assessment_revision"] != row.assessment_revision
-        or public["study_session_id"] != str(row.study_session_id)
-        or public["knowledge_structure_revision"] != row.knowledge_structure_revision
-        or public["question_id"] != row.question_id
-        or private["question_id"] != row.question_id
-        or public["target_concept_id"] != row.target_concept_id
-        or re.fullmatch(r"concept:sha256:[0-9a-f]{64}", row.target_concept_id) is None
-        or public["target_claim_id"] != row.target_claim_id
-        or re.fullmatch(r"claim:sha256:[0-9a-f]{64}", row.target_claim_id) is None
-        or public["question_type"] != "single_choice"
-        or not isinstance(public["prompt"], str)
-        or not public["prompt"].strip()
-        or not isinstance(options, list)
-        or len(options) != 4
-        or any(
-            not isinstance(option, dict)
-            or set(option) != {"option_id", "text"}
-            or not isinstance(option["text"], str)
-            or not option["text"].strip()
-            for option in options
-        )
-        or option_ids != sorted(option_ids)
-        or len(option_ids) != len(set(option_ids))
-        or len(option_texts) != len(set(option_texts))
-        or private["correct_option_id"] not in option_ids
-        or private["correct_answer"]
-        != next(
-            option["text"]
-            for option in options
-            if option["option_id"] == private["correct_option_id"]
-        )
-        or not isinstance(private["rationale"], str)
-        or not private["rationale"].strip()
-        or private["correct_answer"] not in private["rationale"]
-        or not isinstance(public["source_evidence_ids"], list)
-        or not public["source_evidence_ids"]
-        or len(public["source_evidence_ids"]) != len(set(public["source_evidence_ids"]))
-        or any(
-            not isinstance(reference, str)
-            or re.fullmatch(r"evidence:sha256:[0-9a-f]{64}", reference) is None
-            for reference in public["source_evidence_ids"]
-        )
-        or provenance["source_evidence_ids"] != public["source_evidence_ids"]
-        or re.fullmatch(r"[0-9a-f]{64}", provenance["runtime_lock_sha256"]) is None
-        or not isinstance(provenance["model_id"], str)
-        or not provenance["model_id"]
-        or not isinstance(provenance["model_revision"], str)
-        or not provenance["model_revision"]
-        or provenance["policy"] != ASSESSMENT_POLICY
-        or not isinstance(private["source_quote"], str)
-        or not private["source_quote"].strip()
-        or provenance["learning_angle"] != row.learning_angle
-        or not isinstance(row.learning_angle, str)
-        or not row.learning_angle.strip()
-        or provenance["novelty"] not in {"distinct", "uncertain"}
-        or type(provenance["mastery_qualified"]) is not bool
-        or provenance["mastery_qualified"] != row.mastery_qualified
-        or len(bytes(row.request_idempotency_key_sha256)) != 32
-        or len(bytes(row.request_fingerprint)) != 32
-    ):
-        raise AssessmentError("ASSESSMENT_UNAVAILABLE")
-    verification = provenance["verification"]
-    if (
-        not isinstance(verification, dict)
-        or set(verification)
-        != {"options", "selected_option_index", "duplicate_prior_index"}
-        or verification["options"] != sorted(option_texts, key=_normalized)
-        or type(verification["selected_option_index"]) is not int
-        or not 0 <= verification["selected_option_index"] < 4
-        or verification["options"][verification["selected_option_index"]]
-        != private["correct_answer"]
-        or verification["duplicate_prior_index"] is not None
-        or row.mastery_qualified is not True
-    ):
-        raise AssessmentError("ASSESSMENT_UNAVAILABLE")
-    quality = provenance["quality_selection"]
-    compared = provenance["compared_assessment_revisions"]
-    if (
-        not isinstance(quality, dict)
-        or set(quality)
-        != {
-            "candidate_index",
-            "checked_candidate_count",
-            "safe_candidate_count",
-            "issues",
-        }
-        or any(
-            type(quality[key]) is not int
-            for key in (
-                "candidate_index",
-                "checked_candidate_count",
-                "safe_candidate_count",
-            )
-        )
-        or not 1
-        <= quality["safe_candidate_count"]
-        <= quality["checked_candidate_count"]
-        <= 3
-        or not 0 <= quality["candidate_index"] < quality["checked_candidate_count"]
-        or not _valid_quality_issues(quality["issues"])
-        or not isinstance(compared, list)
-        or len(compared) > _PRIOR_LIMIT
-        or any(
-            not isinstance(item, str)
-            or re.fullmatch(r"assessment:sha256:[0-9a-f]{64}", item) is None
-            for item in compared
-        )
-        or len(compared) != len(set(compared))
-        or any(
-            not isinstance(provenance[key], str)
-            or re.fullmatch(r"[0-9a-f]{64}", provenance[key]) is None
-            for key in ("prompt_sha256", "check_prompt_sha256")
-        )
-    ):
-        raise AssessmentError("ASSESSMENT_UNAVAILABLE")
+    public_document["options"] = [
+        {"option_id": option["option_id"], "text": option["text"]}
+        for option in public["options"]
+    ]
     return StoredAssessment(
         row.assessment_revision,
         row.study_session_id,
@@ -496,7 +343,7 @@ def _stored(row: Assessment, expected_provenance: dict) -> StoredAssessment:
         row.learning_angle,
         row.target_concept_id,
         row.target_claim_id,
-        deepcopy(row.public_document),
+        public_document,
         deepcopy(row.private_answer_document),
         deepcopy(row.generation_provenance),
         row.mastery_qualified,
