@@ -15,6 +15,8 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, EmailStr, Field, StrictInt
 
+from ..accounts.learner_session import PASSWORD_MAX_LENGTH, PASSWORD_MIN_LENGTH
+
 
 class _Closed(BaseModel):
     model_config = ConfigDict(extra="forbid", populate_by_name=True)
@@ -37,7 +39,7 @@ class ApiErrorView(_Closed):
 
 class AccountCredentials(_Closed):
     email: EmailStr = Field(max_length=254)
-    password: str = Field(min_length=15, max_length=128, repr=False)
+    password: str = Field(min_length=PASSWORD_MIN_LENGTH, max_length=PASSWORD_MAX_LENGTH, repr=False)
 
 
 class LearnerIdentityView(_Closed):
@@ -86,8 +88,8 @@ class LearnerProfileUpdate(_Closed):
 class PasswordChange(_Closed):
     schema_: Literal["password-change/v1"] = Field(alias="schema")
     # 目前密碼只限制大小，錯誤一律回 CURRENT_PASSWORD_INVALID；新密碼沿用註冊規則。
-    current_password: str = Field(min_length=1, max_length=128, repr=False)
-    new_password: str = Field(min_length=15, max_length=128, repr=False)
+    current_password: str = Field(min_length=1, max_length=PASSWORD_MAX_LENGTH, repr=False)
+    new_password: str = Field(min_length=PASSWORD_MIN_LENGTH, max_length=PASSWORD_MAX_LENGTH, repr=False)
 
 
 class AccountSessionView(_Closed):

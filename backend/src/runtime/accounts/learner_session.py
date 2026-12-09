@@ -20,6 +20,8 @@ from ..storage.database import database_session
 
 IDLE_LIFETIME = timedelta(days=7)
 ABSOLUTE_LIFETIME = timedelta(days=30)
+PASSWORD_MIN_LENGTH = 15
+PASSWORD_MAX_LENGTH = 128
 # 每次請求解析 session 時，距上次記錄超過這段時間才更新最後使用時間，避免每個請求都寫入。
 LAST_USED_INTERVAL = timedelta(minutes=5)
 _TOKEN_PATTERN = re.compile(r"^[A-Za-z0-9_-]{43}$")
@@ -109,11 +111,8 @@ def _encode_token(token_bytes: bytes) -> str:
 def _token_digest(raw_token: str | None) -> bytes | None:
     if not isinstance(raw_token, str) or _TOKEN_PATTERN.fullmatch(raw_token) is None:
         return None
-    try:
-        token_bytes = base64.urlsafe_b64decode(raw_token + "=")
-    except (ValueError, UnicodeError):
-        return None
-    if len(token_bytes) != 32 or _encode_token(token_bytes) != raw_token:
+    token_bytes = base64.urlsafe_b64decode(raw_token + "=")
+    if _encode_token(token_bytes) != raw_token:
         return None
     return sha256(token_bytes).digest()
 
@@ -148,7 +147,7 @@ def _credentials(email: str, password: str) -> str:
         email = _EMAIL_ADDRESS.validate_python(email).lower()
     except ValidationError:
         raise SessionError("REQUEST_INVALID") from None
-    if not isinstance(password, str) or not 15 <= len(password) <= 128:
+    if not isinstance(password, str) or not PASSWORD_MIN_LENGTH <= len(password) <= PASSWORD_MAX_LENGTH:
         raise SessionError("REQUEST_INVALID")
     return email
 
@@ -315,12 +314,8 @@ def refresh_session(
                 .where(LearnerSession.token_sha256 == token_digest)
                 .with_for_update()
             )
-            if stored is None:
-                return None
             now = _utc_now()
-            if stored.revoked_at is not None:
-                return None
-            if stored.idle_expires_at <= now or stored.absolute_expires_at <= now:
+            if not _active(stored, now):
                 return None
             stored.idle_expires_at = min(
                 max(stored.idle_expires_at, now + IDLE_LIFETIME),
@@ -534,7 +529,9 @@ def change_password(
         raise SessionError("SESSION_REQUIRED")
     if not isinstance(current_password, str) or not isinstance(new_password, str):
         raise SessionError("REQUEST_INVALID")
-    if not 15 <= len(new_password) <= 128 or len(current_password) > 128:
+    if not (
+        PASSWORD_MIN_LENGTH <= len(new_password) <= PASSWORD_MAX_LENGTH
+    ) or len(current_password) > PASSWORD_MAX_LENGTH:
         raise SessionError("REQUEST_INVALID")
     try:
         with database_session(dsn) as session:
