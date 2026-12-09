@@ -170,6 +170,12 @@ def _validate_material_contract(material, semantic):
 
 
 def _validate_assessment_contract(assessment_settings, semantic):
+    expected_generation = {
+        "temperature": 1.0,
+        "top_p": 0.95,
+        "top_k": 64,
+        "chat_template_kwargs": {"enable_thinking": True},
+    }
     if (
         set(assessment_settings)
         != {
@@ -201,15 +207,7 @@ def _validate_assessment_contract(assessment_settings, semantic):
         or (assessment_settings["option_count"] != 4)
         or (type(assessment_settings["max_tokens"]) is not int)
         or (not 1 <= assessment_settings["max_tokens"] <= semantic["max_model_len"])
-        or (
-            assessment_settings["generation"]
-            != {
-                "temperature": 1.0,
-                "top_p": 0.95,
-                "top_k": 64,
-                "chat_template_kwargs": {"enable_thinking": True},
-            }
-        )
+        or assessment_settings["generation"] != expected_generation
         or (not isinstance(assessment_settings["prompt"], str))
         or (not assessment_settings["prompt"])
         or (type(assessment_settings["check_max_tokens"]) is not int)
@@ -218,15 +216,7 @@ def _validate_assessment_contract(assessment_settings, semantic):
             <= assessment_settings["check_max_tokens"]
             <= semantic["max_model_len"]
         )
-        or (
-            assessment_settings["check_generation"]
-            != {
-                "temperature": 1.0,
-                "top_p": 0.95,
-                "top_k": 64,
-                "chat_template_kwargs": {"enable_thinking": True},
-            }
-        )
+        or assessment_settings["check_generation"] != expected_generation
         or (not isinstance(assessment_settings["check_prompt"], str))
         or (not assessment_settings["check_prompt"])
     ):
@@ -382,7 +372,6 @@ def runtime_binding(local_config: Any) -> dict[str, Any]:
 
 def validate_installed_local_runtime(local_config: Any) -> dict[str, Any]:
     binding = runtime_binding(local_config)
-    assert isinstance(local_config, dict)
     executable = _existing_path(
         local_config["python_executable"], directory=False, component="python_runtime"
     )
@@ -415,7 +404,6 @@ def validate_installed_local_runtime(local_config: Any) -> dict[str, Any]:
     if any(
         installed.get(name.replace("_", "-")) != version
         for name, version in expected.items()
-        if name != "backend"
     ):
         raise MaterialRuntimeError("ocr_package", "LOCAL_RUNTIME_VERSION_MISMATCH")
     return binding
@@ -435,7 +423,6 @@ def _prepare_runtime_root(value: str) -> None:
 
 def runtime_preflight(local_config: Any) -> dict[str, Any]:
     binding = validate_installed_local_runtime(local_config)
-    assert isinstance(local_config, dict)
     try:
         preflight_semantic_service(local_config["runtime_lock"])
     except SemanticServiceError as error:

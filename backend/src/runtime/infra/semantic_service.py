@@ -337,11 +337,9 @@ def _token_count(
             "messages": messages,
             "add_generation_prompt": True,
             "add_special_tokens": False,
-            "chat_template_kwargs": {"enable_thinking": True},
-            **(
-                {"chat_template_kwargs": chat_template_kwargs}
-                if chat_template_kwargs is not None
-                else {}
+            "chat_template_kwargs": (
+                {"enable_thinking": True}
+                if chat_template_kwargs is None else chat_template_kwargs
             ),
         },
         cancellation_check=cancellation_check,
@@ -493,8 +491,6 @@ def _request_semantics_once(
             cancellation_check=cancellation_check,
         )
         response.raise_for_status()
-    except SemanticServiceError:
-        raise
     except httpx.TimeoutException as error:
         raise SemanticServiceError("SEMANTIC_SERVICE_TIMEOUT") from error
     except (httpx.HTTPError, UnicodeError, ValueError) as error:
@@ -640,12 +636,10 @@ def generate(prompt, schema, *, request=None, cancellation_check=None, cancelled
         if cancellation_check is not None:
             cancellation_check()
 
-    diagnostics = []
     with semantic_client() as client:
         result = request_semantics(
             client, runtime_lock=lock, task="material_review",
             request=request or {}, response_schema=schema, cancellation_check=check,
-            diagnostics=diagnostics,
         )
     return result
 
