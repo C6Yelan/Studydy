@@ -1,8 +1,12 @@
 """圖片組、音訊、影片與 YouTube 來源。
 
+主要內容：
 - 大檔分段上傳：暫存在 artifact 磁碟的 `.media-work`，收齊後才建立來源。
-- 影片只保存抽出的音軌；YouTube 只保存影片參照，逐字稿與分析結果另存。
-- 轉檔工作沿用來源正規化的 lease；語音辨識送到本機 provider，不外送。
+- 上傳影片以抽出的音軌作為原始來源；YouTube 的原始來源是影片參照，逐字稿與分析結果另存。
+- 轉檔工作沿用來源正規化的租約，語音辨識由設定的媒體服務處理。
+關係：api/app.py 接受上傳及 YouTube 連結；workers.py 清理暫存；source_normalization.py 排入並執行轉檔。
+流程位置：上傳或貼上連結 → 接收媒體及取得逐字稿（本模組）→ document_normalization 產生 PDF 和來源對照。
+修改時要注意：影片抽出的音軌交由 source_normalization.upload_source 保存，原影片的媒體類型仍供來源清單與回查使用。
 """
 
 from __future__ import annotations
@@ -729,7 +733,7 @@ def _youtube_transcript(reference, work, job, check):
     else:
         audio = _download_audio(video_id, work, check)
         segments, detected, duration, provider = _transcribe(audio, work, job, check)
-        # 只保存逐字稿與分析結果；辨識完成立即刪除音軌。
+        # 辨識完成即刪除下載的暫存音軌，已保存的 YouTube 參照仍供回查播放。
         audio.unlink()
         media.update(transcript_source="whisper", language=detected, stt=provider)
     check()

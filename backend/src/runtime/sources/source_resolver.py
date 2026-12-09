@@ -1,4 +1,13 @@
-"""核對固定知識結構與工作版本，解析來源及 PDF 定位。"""
+"""核對固定知識結構與工作版本，解析來源及 PDF 定位。
+
+主要內容：
+- 核對工作與來源集合、轉檔設定、檔案資料列及教材頁碼的對應。
+- 將來源綁定寫入知識地圖，供發布與指定版本讀取時核對。
+- 發布時逐一開啟來源檔，核對實際檔案內容。
+關係：materials/material_processing.py 解析輸入並定稿；materials/knowledge_publication.py 與 storage/knowledge_structures.py 核對來源綁定。
+流程位置：source_revisions.py 封存來源 → 核對來源綁定（本模組）→ 分析、發布及指定版本讀取。
+修改時要注意：教材頁碼依 source_revisions.py 與 pdf_evidence/source_set.py 共用的選頁規則重建。
+"""
 
 from copy import deepcopy
 from uuid import UUID
@@ -25,7 +34,7 @@ from .source_transcript import transcript_metadata
 
 
 def _verify_members(session, owner, run, members, items):
-    # 來源關係仍逐筆核對，但以批次查詢避免每份來源另開五次 DB 往返。
+    # 先批次取得轉檔工作、來源和檔案資料列，再按封存順序逐筆核對。
     jobs = {
         row.normalization_id: row
         for row in session.scalars(
@@ -103,7 +112,7 @@ def _verify_members(session, owner, run, members, items):
 
 
 def _bound_input(session, owner, run):
-    """同一 DB snapshot 核對來源關係；不開啟尚未使用的檔案。"""
+    """在同一交易核對來源關係，媒體成員有封存逐字稿資料時才開啟其對照檔。"""
     if run is None or run.learner_id != owner:
         raise SourceError("RESOURCE_NOT_FOUND")
     if run.input_source_set_id is None:
@@ -125,6 +134,7 @@ def _bound_input(session, owner, run):
         )
         .order_by(MaterialSourceSetItem.ordinal)
     ).all()
+    # 用已保存的摘要比對分析工作和來源集合是否相符。
     if (
         bundle.get("source_set_digest") != source_set.digest
         or len(members) != len(manifest["items"])

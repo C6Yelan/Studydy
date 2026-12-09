@@ -1,4 +1,11 @@
-"""來源顯示投影；原檔名稱、來源 hash 與逐字稿保存契約不變。"""
+"""來源顯示投影；原檔名稱、來源 hash 與逐字稿保存契約不變。
+
+主要內容：
+- 由來源資料組成顯示名稱、類型及圖片數量。
+- 從媒體對照檔讀取可用的時間長度及逐字稿來源。
+關係：source_normalization.py 和 storage/materials.py 組成來源清單與教材庫；materials/material_run_summary.py 和 storage/knowledge_reads.py 組成工作摘要及 Evidence 回查資訊。
+流程位置：來源資料或已驗證的對照檔 → 顯示欄位（本模組）→ 清單、工作摘要及 Evidence 回查回應。
+"""
 import json
 
 from document_normalization.converter import AUDIO_MIME, VIDEO_MIME, YOUTUBE_MIME
@@ -31,6 +38,7 @@ def source_display(owner, source, job, session):
     if job.mapping_artifact_id and source.media_type in {*AUDIO_MIME.values(), *VIDEO_MIME.values(), YOUTUBE_MIME}:
         with open_verified_artifact(owner, job.mapping_artifact_id, session=session) as opened:
             mapping = json.load(opened.file)
+        # 開檔已核對對照檔本身，這裡再確認它屬於清單中的原檔與 PDF。
         original = session.get(Artifact, source.original_artifact_id)
         normalized = session.get(Artifact, job.normalized_artifact_id)
         if (mapping['original_sha256'] != bytes(original.sha256).hex()

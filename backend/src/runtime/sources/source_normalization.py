@@ -1,4 +1,12 @@
-"""保存原始來源與轉檔工作，由 revision 操作封存來源集合。"""
+"""保存原始來源與轉檔工作，由 revision 操作封存來源集合。
+
+主要內容：
+- 建立教材草稿、保存來源並排入轉檔。
+- 領取轉檔工作，保存 PDF 與來源對照；有研究選讀範圍時一併保存定位結果。
+- 提供來源清單、轉檔重試及未發布來源移除。
+關係：api/app.py 管理來源；research/topics.py 建立草稿；research/research.py 和 media_sources.py 保存來源；workers.py 執行轉檔。
+流程位置：教材上傳或研究取得資料 → 保存、轉檔（本模組）→ source_revisions.py 封存可分析的來源集合。
+"""
 
 from __future__ import annotations
 
@@ -94,6 +102,7 @@ def create_draft(owner, name, key, *, dsn=None):
 def _stage_source(
     session, owner, material_id, data, name, media, analysis_scope, digest, fingerprint, upload_lease
 ):
+    """同一交易建立來源和轉檔工作，有上傳保留時一併結算。"""
     policy = _policy(media)
     blob = write_blob(
         session,
@@ -380,6 +389,7 @@ def _publish_normalization(owner, material_id, identity, token, pdf, mapping, se
             )
             .with_for_update()
         )
+        # 轉檔期間可能已有程序接手，取得工作鎖後核對租約再寫入檔案。
         if (
             job is None
             or not lease_is_current(job, token)
@@ -412,6 +422,7 @@ def _publish_normalization(owner, material_id, identity, token, pdf, mapping, se
 def normalize_next(*, dsn=None):
     now = datetime.now(UTC)
     with database_session(dsn) as session:
+        # 略過已被其他程序鎖住的工作，讓多個轉檔程序可同時處理不同來源。
         job = session.scalar(
             select(SourceNormalization)
             .join(Material, Material.material_id == SourceNormalization.material_id)

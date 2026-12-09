@@ -1,4 +1,13 @@
-"""追加來源的短交易：封存有序集合、保存重播意圖；PDF 各自保存。"""
+"""追加來源的短交易：封存有序集合、保存重播意圖；PDF 各自保存。
+
+主要內容：
+- 選取已轉檔的來源，保存成員、順序及對應的教材頁碼。
+- 建立分析工作，保存當時的執行設定及追加意圖。
+- 重試時沿用原工作封存的來源順序及基底版本。
+關係：api/app.py 受理追加與重試；research/research.py 提交研究結果；materials/maintenance_reanalysis.py 啟動維護性重新分析。
+流程位置：就緒來源或先前分析工作 → 封存輸入並排入分析（本模組）→ materials/material_processing.py。
+修改時要注意：來源與頁碼的封存格式由 source_resolver.py 核對，pdf_evidence/source_set.py 依此分析，knowledge_map/structure_validation.py 驗證知識地圖的來源綁定。
+"""
 
 from copy import deepcopy
 from datetime import UTC, datetime
@@ -158,6 +167,7 @@ def _check_revision_intent(
 def _require_research_selection(
     session, owner, material_id, research_id, base_revision, research_token, old_items, normalization_ids
 ):
+    """鎖住研究工作，確認這次追加的來源符合其選取結果。"""
     research = session.scalar(
         select(MaterialResearch)
         .where(
