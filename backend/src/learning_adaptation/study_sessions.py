@@ -308,10 +308,33 @@ def set_current_study_concept(
         raise StudySessionError("STUDY_SESSION_STORAGE_FAILED") from None
 
 
+def _existing_start_set(db, study, target, by_id):
+    from .assessment_state import ACTIVE, _read_cycles
+    from runtime.storage.tables import AssessmentSet
+
+    selected = db.scalar(select(AssessmentSet).where(
+        AssessmentSet.study_session_id == study.study_session_id,
+        AssessmentSet.target_concept_id == target, AssessmentSet.status.in_(ACTIVE))
+        .order_by(AssessmentSet.created_at, AssessmentSet.set_id).limit(1)) if target else None
+    if selected is not None:
+        return selected, None
+    if target is None:
+        completed = db.scalar(select(AssessmentSet).where(
+            AssessmentSet.study_session_id == study.study_session_id, AssessmentSet.status == "completed")
+            .order_by(AssessmentSet.completed_at.desc(), AssessmentSet.set_id).limit(1))
+        return completed, None
+    state = by_id[target]
+    cycle = next((cycle for cycle in _read_cycles(db, study) if cycle["concept_id"] == target), None)
+    if cycle and state.status != "completed" and state.assessable_claim_ids:
+        previous = db.get(AssessmentSet, UUID(cycle["diagnostic_set_id"]))
+        if cycle["outcome"] == "needs_review" or (cycle["outcome"] == "incomplete" and previous.status == "failed"):
+            selected = previous
+    return selected, state
+
+
 def start_learning(learner, material_id, revision, idempotency_key, local_config,
                    *, current_concept_id=None, dsn=None):
     from .assessment_sets import create_set_in_transaction
-    from .assessment_state import ACTIVE, _read_cycles
     from .assessments import _key
     from .learning_insights import _material_states
     from content_identity import canonical_sha256
@@ -346,28 +369,13 @@ def start_learning(learner, material_id, revision, idempotency_key, local_config
             by_id = {state.concept_id: state for state in states}
             target = current_concept_id or next((identity for identity in plan["initial_learning_path"]
                 if by_id[identity].status != "completed" and by_id[identity].assessable_claim_ids), None)
-            selected = db.scalar(select(AssessmentSet).where(
-                AssessmentSet.study_session_id == study.study_session_id,
-                AssessmentSet.target_concept_id == target, AssessmentSet.status.in_(ACTIVE))
-                .order_by(AssessmentSet.created_at, AssessmentSet.set_id).limit(1)) if target else None
-            if selected is None:
-                if target is not None:
-                    state = by_id[target]
-                    cycle = next((cycle for cycle in _read_cycles(db, study) if cycle["concept_id"] == target), None)
-                    if cycle and state.status != "completed" and state.assessable_claim_ids:
-                        previous = db.get(AssessmentSet, UUID(cycle["diagnostic_set_id"]))
-                        if cycle["outcome"] == "needs_review" or (cycle["outcome"] == "incomplete" and previous.status == "failed"):
-                            selected = previous
-                    if selected is None:
-                        if not state.assessable_claim_ids:
-                            study.current_concept_id = target
-                        else:
-                            selected_id = create_set_in_transaction(db, study, context, target, "start-set:" + key, local_config, state=state)
-                            selected = db.get(AssessmentSet, selected_id)
+            selected, state = _existing_start_set(db, study, target, by_id)
+            if selected is None and target is not None:
+                if not state.assessable_claim_ids:
+                    study.current_concept_id = target
                 else:
-                    selected = db.scalar(select(AssessmentSet).where(
-                        AssessmentSet.study_session_id == study.study_session_id, AssessmentSet.status == "completed")
-                        .order_by(AssessmentSet.completed_at.desc(), AssessmentSet.set_id).limit(1))
+                    selected_id = create_set_in_transaction(db, study, context, target, "start-set:" + key, local_config, state=state)
+                    selected = db.get(AssessmentSet, selected_id)
             selected_id = selected.set_id if selected else None
             if selected is not None:
                 study.current_concept_id = selected.target_concept_id

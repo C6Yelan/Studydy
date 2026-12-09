@@ -76,6 +76,32 @@ def preferred_focus(session, owner, material_id, revision):
     return next(iter(matched_concepts)) if len(matched_concepts) == 1 else None
 
 
+def _matching_inherited_claims(previous, plan):
+    # 與 unchanged_claims 相同的一對一來源／文字簽章，簽章在發布時固定。
+    return {
+        tuple(origins[0]): tuple(plan["claim_signatures"][identity][0])
+        for identity, origins in previous["claim_signatures"].items()
+        if len(origins) == 1
+        and len(plan["claim_signatures"].get(identity, [])) == 1
+    }
+
+
+def _matching_inherited_concept(origin, previous_claims, matches, current_claims):
+    targets = [
+        matches.get((origin, claim)) for claim in previous_claims[origin]
+    ]
+    if not targets or any(target is None for target in targets):
+        return None
+    target_ids = {target[0] for target in targets}
+    if len(target_ids) != 1:
+        return None
+    target_id = next(iter(target_ids))
+    # 只有整個觀念的重點完整且唯一匹配，才能承接通過結果。
+    if {target[1] for target in targets} != current_claims[target_id]:
+        return None
+    return target_id
+
+
 def inherited_progress(session, learner, material_id, revision, plan, *, include_cycles=True):
     from runtime.storage.knowledge_reads import learning
     from .assessment_state import _cycle
@@ -132,13 +158,7 @@ def inherited_progress(session, learner, material_id, revision, plan, *, include
     }
     for session_id, previous_revision in previous_sessions:
         previous = learning(session, learner.learner_id, material_id, previous_revision)
-        # 與 unchanged_claims 相同的一對一來源／文字簽章，簽章在發布時固定。
-        matches = {
-            tuple(origins[0]): tuple(plan["claim_signatures"][identity][0])
-            for identity, origins in previous["claim_signatures"].items()
-            if len(origins) == 1
-            and len(plan["claim_signatures"].get(identity, [])) == 1
-        }
+        matches = _matching_inherited_claims(previous, plan)
         if not matches:
             continue
         previous_study = _row(session, learner.learner_id, session_id)
@@ -162,18 +182,10 @@ def inherited_progress(session, learner, material_id, revision, plan, *, include
                 for key, value in _cycle(session, previous_study, root).items()
                 if key not in ("points", "can_create_remediation")
             }
-            origin = cycle["concept_id"]
-            targets = [
-                matches.get((origin, claim)) for claim in previous_claims[origin]
-            ]
-            if not targets or any(target is None for target in targets):
-                continue
-            target_ids = {target[0] for target in targets}
-            if len(target_ids) != 1:
-                continue
-            target_id = next(iter(target_ids))
-            # 只有整個觀念的重點完整且唯一匹配，才能承接通過結果。
-            if {target[1] for target in targets} != current_claims[target_id]:
+            target_id = _matching_inherited_concept(
+                cycle["concept_id"], previous_claims, matches, current_claims
+            )
+            if target_id is None:
                 continue
             order = (root.created_at, str(root.set_id))
             if target_id in latest_cycles and latest_cycles[target_id][0] >= order:

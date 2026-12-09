@@ -95,6 +95,26 @@ def freeze_goal_day(db, owner, material_id):
     checked.add(key)
 
 
+def _over_limit_suggestions(goal, today, before, estimate_daily_points):
+    suggestions = []
+    remaining = max(0, _target(before['assessable_points'], goal.target_percent) - before['completed_points'])
+    minimum_days = (remaining + DAILY_LIMIT - 1) // DAILY_LIMIT
+    for days in range(max(1, _days_remaining(today, goal.target_date) + 1, minimum_days), remaining + 1):
+        target = today + timedelta(days=days-1)
+        daily = estimate_daily_points(target, goal.target_percent)
+        if daily <= DAILY_LIMIT:
+            suggestions.append({'kind':'extend_date', 'target_date':target,
+                'target_percent':goal.target_percent, 'daily_points':daily})
+            break
+    for percent in (80, 60):
+        if percent < goal.target_percent:
+            daily = estimate_daily_points(goal.target_date, percent)
+            if daily <= DAILY_LIMIT:
+                suggestions.append({'kind':'lower_target', 'target_date':goal.target_date,
+                    'target_percent':percent, 'daily_points':daily})
+    return suggestions
+
+
 def _project(db, material, goal, now, *, preview_offset=0, preview_days=7):
     today = now.astimezone(TIMEZONE).date()
     revision = material.head_revision
@@ -165,21 +185,7 @@ def _project(db, material, goal, now, *, preview_offset=0, preview_days=7):
             return max([plan['today_stage']['quota_points'], plan['today_stage']['scheduled_points'],
                         *(stage['scheduled_points'] for stage in plan['future_stages']),
                         *(stage['quota_points'] for stage in plan['future_stages'])])
-        remaining = max(0, _target(before['assessable_points'], goal.target_percent) - before['completed_points'])
-        minimum_days = (remaining + DAILY_LIMIT - 1) // DAILY_LIMIT
-        for days in range(max(1, _days_remaining(today, goal.target_date) + 1, minimum_days), remaining + 1):
-            target = today + timedelta(days=days-1)
-            daily = candidate(target, goal.target_percent)
-            if daily <= DAILY_LIMIT:
-                value['suggestions'].append({'kind':'extend_date', 'target_date':target,
-                    'target_percent':goal.target_percent, 'daily_points':daily})
-                break
-        for percent in (80, 60):
-            if percent < goal.target_percent:
-                daily = candidate(goal.target_date, percent)
-                if daily <= DAILY_LIMIT:
-                    value['suggestions'].append({'kind':'lower_target', 'target_date':goal.target_date,
-                        'target_percent':percent, 'daily_points':daily})
+        value['suggestions'] = _over_limit_suggestions(goal, today, before, candidate)
     result["goal"] = value
     return result
 

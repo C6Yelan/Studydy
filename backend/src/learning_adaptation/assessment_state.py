@@ -201,49 +201,7 @@ def read_plan(learner, sid, concept_id, *, dsn=None):
         }
 
 
-def _cycle(session, study, root):
-    """同一初篩及其補強的投影；AnswerEvent 是唯一作答事實，不保存閱讀確認或暫緩決定。"""
-    snapshot = session.info.get("read_snapshot")
-    cache = snapshot["cycles"] if snapshot is not None else None
-    key = (study.study_session_id, root.set_id)
-    if cache is not None and key in cache:
-        return cache[key]
-    family = list(
-        session.scalars(
-            select(AssessmentSet)
-            .where(
-                (AssessmentSet.set_id == root.set_id)
-                | (AssessmentSet.diagnostic_set_id == root.set_id)
-            )
-            .order_by(AssessmentSet.created_at, AssessmentSet.set_id)
-        )
-    )
-    groups = {group.set_id: group for group in family}
-    items = list(
-        session.scalars(
-            select(AssessmentSetItem).where(AssessmentSetItem.set_id.in_(groups))
-        )
-    )
-    by_revision = {
-        item.assessment_revision: item for item in items if item.assessment_revision
-    }
-    events = (
-        list(
-            session.scalars(
-                select(AnswerEvent)
-                .where(
-                    AnswerEvent.study_session_id == study.study_session_id,
-                    AnswerEvent.assessment_revision.in_(by_revision),
-                )
-                .order_by(AnswerEvent.event_number)
-            )
-        )
-        if by_revision
-        else []
-    )
-    by_claim = {}
-    for event in events:
-        by_claim.setdefault(event.target_claim_id, []).append(event)
+def _prior_cycle_events(session, study, root):
     prior_events = list(
         session.scalars(
             select(AnswerEvent)
@@ -287,6 +245,113 @@ def _cycle(session, study, root):
             + prior_events,
             key=lambda event: (event.created_at, str(event.answer_event_id)),
         )
+    return prior_events
+
+
+def _cycle_point_result(item, initial_answer, completion_history, latest_item, group):
+    unavailable = not latest_item.assessment_revision and (
+        latest_item.failure_reason == "NO_SAFE_ASSESSMENT"
+        or group.sealed_at is not None
+    )
+    if unavailable:
+        result = "unavailable"
+    elif initial_answer is None:
+        result = "unanswered" if item.assessment_revision else "unavailable"
+    elif claim_completion(completion_history)[0]:
+        result = "diagnostic_pass" if initial_answer.is_correct else "remediation_pass"
+    else:
+        result = "needs_review"
+    return result
+
+
+def _cycle_summary(study, root, points, active, other_active):
+    counts = {
+        name: sum(point["result"] == name for point in points)
+        for name in (
+            "diagnostic_pass",
+            "remediation_pass",
+            "needs_review",
+            "unanswered",
+            "unavailable",
+        )
+    }
+    pending = counts["needs_review"]
+    unavailable = counts["unavailable"] + len(root.target_plan["excluded"])
+    passed = counts["diagnostic_pass"] + counts["remediation_pass"]
+    if active:
+        outcome = "in_progress"
+    elif pending:
+        outcome = "needs_review"
+    elif passed > 0 and passed == len(points) - counts["unavailable"]:
+        outcome = "passed"
+    else:
+        outcome = "incomplete"
+    can_act = (
+        study.status in ("active", "no_safe")
+        and root.status == "completed"
+        and not active
+        and not other_active
+    )
+    return {
+        "diagnostic_set_id": str(root.set_id),
+        "concept_id": root.target_concept_id,
+        "set_version": root.set_version,
+        "outcome": outcome,
+        "active_set_id": str(active.set_id) if active else None,
+        "passed_count": passed,
+        "remediation_passed_count": counts["remediation_pass"],
+        "pending_count": pending,
+        "unanswered_count": counts["unanswered"],
+        "unavailable_count": unavailable,
+        "can_create_remediation": can_act and pending > 0,
+        "points": points,
+    }
+
+
+def _cycle(session, study, root):
+    """同一初篩及其補強的投影；AnswerEvent 是唯一作答事實，不保存閱讀確認或暫緩決定。"""
+    snapshot = session.info.get("read_snapshot")
+    cache = snapshot["cycles"] if snapshot is not None else None
+    key = (study.study_session_id, root.set_id)
+    if cache is not None and key in cache:
+        return cache[key]
+    family = list(
+        session.scalars(
+            select(AssessmentSet)
+            .where(
+                (AssessmentSet.set_id == root.set_id)
+                | (AssessmentSet.diagnostic_set_id == root.set_id)
+            )
+            .order_by(AssessmentSet.created_at, AssessmentSet.set_id)
+        )
+    )
+    groups = {group.set_id: group for group in family}
+    items = list(
+        session.scalars(
+            select(AssessmentSetItem).where(AssessmentSetItem.set_id.in_(groups))
+        )
+    )
+    by_revision = {
+        item.assessment_revision: item for item in items if item.assessment_revision
+    }
+    events = (
+        list(
+            session.scalars(
+                select(AnswerEvent)
+                .where(
+                    AnswerEvent.study_session_id == study.study_session_id,
+                    AnswerEvent.assessment_revision.in_(by_revision),
+                )
+                .order_by(AnswerEvent.event_number)
+            )
+        )
+        if by_revision
+        else []
+    )
+    by_claim = {}
+    for event in events:
+        by_claim.setdefault(event.target_claim_id, []).append(event)
+    prior_events = _prior_cycle_events(session, study, root)
     initial = {
         item.target_claim_id: item for item in items if item.set_id == root.set_id
     }
@@ -334,18 +399,7 @@ def _cycle(session, study, root):
         completion_history = history if claim_completion(prior)[0] else prior + history
         latest_item = latest_items[claim_id]
         group = groups[latest_item.set_id]
-        unavailable = not latest_item.assessment_revision and (
-            latest_item.failure_reason == "NO_SAFE_ASSESSMENT"
-            or group.sealed_at is not None
-        )
-        if unavailable:
-            result = "unavailable"
-        elif initial_answer is None:
-            result = "unanswered" if item.assessment_revision else "unavailable"
-        elif claim_completion(completion_history)[0]:
-            result = "diagnostic_pass" if initial_answer.is_correct else "remediation_pass"
-        else:
-            result = "needs_review"
+        result = _cycle_point_result(item, initial_answer, completion_history, latest_item, group)
         points.append(
             {
                 "claim_id": claim_id,
@@ -360,47 +414,7 @@ def _cycle(session, study, root):
                 ),
             }
         )
-    counts = {
-        name: sum(point["result"] == name for point in points)
-        for name in (
-            "diagnostic_pass",
-            "remediation_pass",
-            "needs_review",
-            "unanswered",
-            "unavailable",
-        )
-    }
-    pending = counts["needs_review"]
-    unavailable = counts["unavailable"] + len(root.target_plan["excluded"])
-    passed = counts["diagnostic_pass"] + counts["remediation_pass"]
-    if active:
-        outcome = "in_progress"
-    elif pending:
-        outcome = "needs_review"
-    elif passed > 0 and passed == len(points) - counts["unavailable"]:
-        outcome = "passed"
-    else:
-        outcome = "incomplete"
-    can_act = (
-        study.status in ("active", "no_safe")
-        and root.status == "completed"
-        and not active
-        and not other_active
-    )
-    result = {
-        "diagnostic_set_id": str(root.set_id),
-        "concept_id": root.target_concept_id,
-        "set_version": root.set_version,
-        "outcome": outcome,
-        "active_set_id": str(active.set_id) if active else None,
-        "passed_count": passed,
-        "remediation_passed_count": counts["remediation_pass"],
-        "pending_count": pending,
-        "unanswered_count": counts["unanswered"],
-        "unavailable_count": unavailable,
-        "can_create_remediation": can_act and pending > 0,
-        "points": points,
-    }
+    result = _cycle_summary(study, root, points, active, other_active)
     if cache is not None:
         cache[key] = result
     return result

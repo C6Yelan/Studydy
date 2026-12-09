@@ -269,6 +269,39 @@ def _seal(session, study, group, items):
     group.lease_token = group.lease_expires_at = None
 
 
+def _validate_set_submission(session, study, group, sid, by_revision):
+    from . import answer_events
+
+    items = [item for item in _items(session, group) if item.state == "published"]
+    if not items or set(by_revision) != {
+        item.assessment_revision for item in items
+    }:
+        raise AssessmentSetError("ASSESSMENT_SET_REQUEST_INVALID")
+    validated = []
+    provenance_by_set = {group.set_id: assessments._provenance(group)}
+    for item in items:
+        row = answer_events._assessment(
+            session, study, item.assessment_revision, provenance_by_set
+        )
+        answer = by_revision[row.assessment_revision]
+        if answer["question_id"] != row.question_id or answer[
+            "selected_option_id"
+        ] not in {option["option_id"] for option in row.public_document["options"]}:
+            raise AssessmentSetError("ASSESSMENT_SET_REQUEST_INVALID")
+        saved = session.scalar(
+            select(AnswerEvent).where(
+                AnswerEvent.study_session_id == sid,
+                AnswerEvent.assessment_revision == row.assessment_revision,
+            )
+        )
+        if saved is not None:
+            answer_events._event(saved, row, study)
+            if saved.selected_option_id != answer["selected_option_id"]:
+                raise AssessmentSetError("ASSESSMENT_SET_CONFLICT")
+        validated.append((item.ordinal, row, answer["selected_option_id"], saved))
+    return validated
+
+
 def submit_set_answers(
     learner, sid, set_id, answers, expected_version, idempotency_key, *, dsn=None
 ):
@@ -303,33 +336,7 @@ def submit_set_answers(
             or study.status not in ("active", "no_safe")
         ):
             raise AssessmentSetError("ASSESSMENT_SET_CONFLICT")
-        items = [item for item in _items(session, group) if item.state == "published"]
-        if not items or set(by_revision) != {
-            item.assessment_revision for item in items
-        }:
-            raise AssessmentSetError("ASSESSMENT_SET_REQUEST_INVALID")
-        validated = []
-        provenance_by_set = {group.set_id: assessments._provenance(group)}
-        for item in items:
-            row = answer_events._assessment(
-                session, study, item.assessment_revision, provenance_by_set
-            )
-            answer = by_revision[row.assessment_revision]
-            if answer["question_id"] != row.question_id or answer[
-                "selected_option_id"
-            ] not in {option["option_id"] for option in row.public_document["options"]}:
-                raise AssessmentSetError("ASSESSMENT_SET_REQUEST_INVALID")
-            saved = session.scalar(
-                select(AnswerEvent).where(
-                    AnswerEvent.study_session_id == sid,
-                    AnswerEvent.assessment_revision == row.assessment_revision,
-                )
-            )
-            if saved is not None:
-                answer_events._event(saved, row, study)
-                if saved.selected_option_id != answer["selected_option_id"]:
-                    raise AssessmentSetError("ASSESSMENT_SET_CONFLICT")
-            validated.append((item.ordinal, row, answer["selected_option_id"], saved))
+        validated = _validate_set_submission(session, study, group, sid, by_revision)
         from runtime.learning_activity import derive_xp, read_xp_records
 
         before_time = _now()
@@ -566,6 +573,47 @@ def _bounded_prior(prior, claim):
     return selected
 
 
+def _assessment_generation_inputs(session, study, group, claim):
+    prior = assessments._prior_questions(session, study, claim)
+    expected_provenance = assessments._provenance(group)
+    verified = [
+        row for row in _items(session, group) if row.state == "verified"
+    ]
+    staged = [
+        assessments._stored(
+            _assessment_row(study, row, row.prepared_document),
+            expected_provenance,
+        )
+        for row in verified
+    ]
+    used = set(
+        session.scalars(
+            select(Assessment.semantic_identity).where(
+                Assessment.study_session_id == study.study_session_id
+            )
+        )
+    )
+    used.update(row.semantic_identity for row in staged)
+    prior = _bounded_prior([*staged, *prior], claim)
+    return prior, used, expected_provenance
+
+
+def _save_set_work_result(work, prepared, reason, check_wait, *, dsn):
+    # commit 回應遺失時先重讀 lease／狀態；同一份已驗證結果最多補存一次，不再呼叫模型。
+    for _ in range(2):
+        try:
+            check_wait()
+            _commit_prepared(work, prepared, reason, dsn=dsn)
+            return
+        except AssessmentSetError:
+            return
+        except Exception:
+            logging.getLogger(__name__).warning(
+                "ASSESSMENT_SET_STORE_FAILED",
+                extra={"set_id": str(work.set_id)},
+            )
+
+
 def execute_set_work(work, *, dsn=None, semantic_call=request_semantics, shutdown=None):
     trace = None
     try:
@@ -604,27 +652,9 @@ def execute_set_work(work, *, dsn=None, semantic_call=request_semantics, shutdow
                     study_session_id=study.study_session_id,
                     knowledge_structure_revision=study.knowledge_structure_revision,
                 )
-                prior = assessments._prior_questions(session, study, claim)
-                expected_provenance = assessments._provenance(group)
-                verified = [
-                    row for row in _items(session, group) if row.state == "verified"
-                ]
-                staged = [
-                    assessments._stored(
-                        _assessment_row(study, row, row.prepared_document),
-                        expected_provenance,
-                    )
-                    for row in verified
-                ]
-                used = set(
-                    session.scalars(
-                        select(Assessment.semantic_identity).where(
-                            Assessment.study_session_id == study.study_session_id
-                        )
-                    )
+                prior, used, expected_provenance = _assessment_generation_inputs(
+                    session, study, group, claim
                 )
-                used.update(row.semantic_identity for row in staged)
-                prior = _bounded_prior([*staged, *prior], claim)
 
             def model(client, **kwargs):
                 check_wait()
@@ -686,19 +716,7 @@ def execute_set_work(work, *, dsn=None, semantic_call=request_semantics, shutdow
         finally:
             stop.set()
             heartbeat.join()
-        # commit 回應遺失時先重讀 lease／狀態；同一份已驗證結果最多補存一次，不再呼叫模型。
-        for _ in range(2):
-            try:
-                check_wait()
-                _commit_prepared(work, prepared, reason, dsn=dsn)
-                return
-            except AssessmentSetError:
-                return
-            except Exception:
-                logging.getLogger(__name__).warning(
-                    "ASSESSMENT_SET_STORE_FAILED",
-                    extra={"set_id": str(work.set_id)},
-                )
+        _save_set_work_result(work, prepared, reason, check_wait, dsn=dsn)
 
     finally:
         if trace is not None:
