@@ -1,7 +1,8 @@
+import { createHash } from "node:crypto";
 import { recordCardDrawing, cardDrawing, drawnText, expectCardTextFits } from "../fixtures/canvas-cards";
 import { visualCases, visualCase } from "../fixtures/visual-concept-cards";
 import { difficultyView } from "../fixtures/learning-diagnosis";
-import type { CardGeneration, CardTextEdit, CardDesign } from "../../src/api/contracts";
+import type { CardGeneration, CardDesign, ConceptCard } from "../../src/api/contracts";
 import { expect, test, type Page } from "@playwright/test";
 import { artifactId, materialId, runId, sessionId, structureRevision, structureView, mockKnowledgeMapApi, json } from "../fixtures/knowledge-map";
 
@@ -54,6 +55,24 @@ test("card difficulty stays bound to the saved card revision", async ({ page }) 
   await expect(page.locator(".card-source-drawer .concept-difficulty")).toContainText("答錯率 67%（2 / 3 題）");
 });
 
+function sourceDesign(card: ConceptCard, pageBodies = [card.claims.map(claim => claim.text).join("\n")]): CardDesign {
+  const sources = {
+    claim_ids: card.claims.map(claim => claim.claim_id),
+    relation_ids: [],
+    evidence_ids: [...new Set(card.claims.flatMap(claim => claim.evidence.map(evidence => evidence.evidence_id)))],
+  };
+  const pages: CardDesign["pages"] = pageBodies.map(text => ({
+    title: card.label, layout: "focus",
+    takeaway: { text: "核對教材重點。", ...sources },
+    blocks: [{ heading: "教材內容", text, icon: "book", ...sources }], links: [],
+  }));
+  return {
+    schema: "concept-card-design/v1", revision: "card-design:sha256:" + createHash("sha256").update(JSON.stringify(pages)).digest("hex"),
+    provider: { model_id: "synthetic", revision: "test", api_protocol: "test" },
+    details_claim_ids: [], pages,
+  };
+}
+
 async function mockCards(page: Page, { saved = false, long = false, many = false, count = 31, withProgress = false, title = "資料結構 · 核心概念", savedCount = null as number | null } = {}) {
   await recordCardDrawing(page);
   const view = structureView();
@@ -90,11 +109,11 @@ async function mockCards(page: Page, { saved = false, long = false, many = false
   let name = title;
   let exists = saved;
   let version = 1;
-  let cardCount = savedCount;
-  let pageCounts: Record<string, number> = {};
   let generation: CardGeneration | null = null;
-  let displayEdits: Record<string, CardTextEdit[]> = {};
   let designs: Record<string, CardDesign> = {};
+  const designFor = (card: ConceptCard) => designs[card.concept_id] ?? sourceDesign(card,
+    long && card.claims[0].text.startsWith("保留所有必要條件與符號。".repeat(2)) ? ["保留所有必要條件與符號。"] : undefined);
+  const selectedCards = () => selection.map(id => view.concepts.find(card => card.concept_id === id)!);
   const readyGeneration = (): CardGeneration => ({ status: "ready", stage: "complete", completed: selection.length, total: selection.length, error_code: null, retained_original: 0, cached: 0 });
   await page.route(`**/v1/card-sets/${cardSetId}/generation`, route => json(route, generation ?? readyGeneration()));
   await page.route(`**/v1/card-sets/${cardSetId}/generation/retry`, route => {
@@ -108,7 +127,8 @@ async function mockCards(page: Page, { saved = false, long = false, many = false
   });
   const summary = () => ({
     version, card_set_id: cardSetId, material_id: materialId, material_name: material.display_name,
-    knowledge_structure_revision: structureRevision, name, card_count: cardCount,
+    knowledge_structure_revision: structureRevision, name,
+    card_count: !generation || generation.status === "ready" ? savedCount ?? selectedCards().reduce((count, card) => count + designFor(card).pages.length, 0) : null,
     generation: generation ?? readyGeneration(),
     created_at: "2026-10-02T00:00:00Z", is_current_revision: !long, moved_to_card_set_id: null,
   });
@@ -118,13 +138,16 @@ async function mockCards(page: Page, { saved = false, long = false, many = false
     const ids = new Set([...selected, ...relations.flatMap(r => [r.source_concept_id, r.target_concept_id])]);
     const allEvidence = new Map(view.concepts.flatMap(c => c.claims.flatMap(claim => claim.evidence)).map(e => [e.evidence_id, e]));
     return { schema: 'card-batch/v1', card_set_id: cardSetId, version, offset, total: selection.length,
-      cards: selected.map(id => { const { concept_id, label, claims } = view.concepts.find(c => c.concept_id === id)!; return { concept_id, label, claims, display_edits: displayEdits[id] ?? [], design: designs[id] ?? null }; }),
+      cards: selected.map(id => { const { concept_id, label, claims } = view.concepts.find(c => c.concept_id === id)!; return { concept_id, label, claims, display_edits: [], design: designFor({ concept_id, label, claims }) }; }),
       context: { source_resolver: decodeURIComponent(view.source_resolver), status: view.status,
         concepts: view.concepts.filter(c => ids.has(c.concept_id)), relations,
         relation_evidence: [...new Set(relations.flatMap(r => r.evidence_refs))].flatMap(id => allEvidence.has(id) ? [allEvidence.get(id)!] : []) } };
   };
   const study = () => ({ schema: 'card-study/v1', ...summary(), source_resolver: decodeURIComponent(view.source_resolver), status: view.status,
-    navigation: selection.map(id => ({ concept_id: id, label: view.concepts.find(c => c.concept_id === id)!.label, page_count: pageCounts[id] ?? null })),
+    navigation: selectedCards().map(card => ({
+      concept_id: card.concept_id, label: card.label,
+      page_count: !generation || generation.status === "ready" ? designFor(card).pages.length : null,
+    })),
     batch: (generation ?? readyGeneration()).status === 'ready' ? batch() : null });
   await page.route(`**/v1/card-sets/${cardSetId}/study`, route => exists ? json(route, study())
     : json(route, { schema: 'api-error/v1', request_id: sessionId, reason_code: 'RESOURCE_NOT_FOUND', retryable: false, message: 'Request could not be completed.' }, 404));
@@ -133,29 +156,18 @@ async function mockCards(page: Page, { saved = false, long = false, many = false
     if (Number(query.get('version')) !== version) return json(route, { schema: 'api-error/v1', request_id: sessionId, reason_code: 'CARD_SET_CONFLICT', retryable: false, message: 'Request could not be completed.' }, 409);
     return json(route, batch(Number(query.get('offset'))));
   });
-  await page.route(`**/v1/card-sets/${cardSetId}/count`, route => {
-    const body = route.request().postDataJSON();
-    if (body.expected_version !== version) return json(route, { schema: "api-error/v1", request_id: sessionId, reason_code: "CARD_SET_CONFLICT", retryable: false, message: "Request could not be completed." }, 409);
-    if (body.concept_counts) {
-      pageCounts = { ...body.concept_counts, ...pageCounts };
-      if (selection.every(id => pageCounts[id] !== undefined)) cardCount = selection.reduce((sum, id) => sum + pageCounts[id], 0);
-    } else cardCount ??= body.card_count;
-    return json(route, summary());
-  });
   await page.route(`**/v1/materials/${materialId}/card-sets`, (route) => {
     const body = route.request().postDataJSON();
     requests.push({ key: route.request().headers()["idempotency-key"], body });
     selection = body.concept_ids;
     name = body.name;
     exists = true;
-    cardCount = null; pageCounts = {};
     return json(route, summary(), 201);
   });
   await page.route(`**/v1/card-sets/${cardSetId}/update`, (route) => {
     const body = route.request().postDataJSON();
     if (body.expected_version !== version) return json(route, { schema: "api-error/v1", request_id: sessionId, reason_code: "CARD_SET_CONFLICT", retryable: false, message: "Request could not be completed." }, 409);
     name = body.name;
-    if (body.concept_ids && JSON.stringify(selection) !== JSON.stringify(body.concept_ids)) { cardCount = null; pageCounts = {}; }
     selection = body.concept_ids ?? selection;
     version++;
     return json(route, summary());
@@ -167,9 +179,9 @@ async function mockCards(page: Page, { saved = false, long = false, many = false
       return json(route, { schema: "card-set-deleted/v1", card_set_id: cardSetId });
     }
     if (!exists) return json(route, { schema: "api-error/v1", request_id: sessionId, reason_code: "RESOURCE_NOT_FOUND", retryable: false, message: "Request could not be completed." }, 404);
-    return json(route, { ...summary(), schema: "card-set/v1", source_resolver: decodeURIComponent(view.source_resolver), status: view.status, excluded_pages: [], display_edits: displayEdits, generation: generation ?? readyGeneration(), cards: selection.map((id) => view.concepts.find((item) => item.concept_id === id)!).map(({ concept_id, label, claims }) => ({ concept_id, label, claims })) });
+    return json(route, { ...summary(), schema: "card-set/v1", source_resolver: decodeURIComponent(view.source_resolver), status: view.status, excluded_pages: [], display_edits: {}, generation: generation ?? readyGeneration(), cards: selection.map((id) => view.concepts.find((item) => item.concept_id === id)!).map(({ concept_id, label, claims }) => ({ concept_id, label, claims })) });
   });
-  return { requests, forbiddenMutations, material, view, summary, study, batch, setDesigns: (value: Record<string, CardDesign>) => { designs = value; }, setGeneration: (value: CardGeneration | null) => { generation = value; }, setEdits: (value: Record<string, CardTextEdit[]>) => { displayEdits = value; } };
+  return { requests, forbiddenMutations, material, view, summary, study, batch, setDesigns: (value: Record<string, CardDesign>) => { designs = value; }, setGeneration: (value: CardGeneration | null) => { generation = value; } };
 }
 
 async function openSavedCardManagement(page: Page) {
@@ -868,7 +880,7 @@ test('saved material card review keeps the chat entry in the material rail',asyn
 
 for (const sample of ["general", "prerequisite", "contrast", "part_of", "application", "example", "process-fallback", "code", "formula", "unresolved-evidence"] as const) {
   test(`visual concept card: ${sample} has grounded, portable desktop/mobile artwork`, async ({ page }) => {
-    const { view } = await mockCards(page, { saved: true });
+    const { view, setDesigns } = await mockCards(page, { saved: true });
     const [source, target] = view.concepts;
     const relation = view.relations[0];
     source.label = "堆疊（Stack）";
@@ -905,6 +917,12 @@ for (const sample of ["general", "prerequisite", "contrast", "part_of", "applica
     }
     source.claims[0].evidence[0].quote = source.claims[0].text;
     const expected = ["general", "process-fallback", "unresolved-evidence"].includes(sample) ? "structure" : sample;
+    if (!["structure", "code", "formula"].includes(expected)) {
+      const design = sourceDesign(source, [target.label]);
+      design.pages[0].takeaway.text = sample === "prerequisite" ? "學習先備" : sample === "contrast" ? "對照：" : "教材關係";
+      design.pages[0].blocks[0].relation_ids = [relation.relation_id];
+      setDesigns({ [source.concept_id]: design });
+    }
     await page.emulateMedia({ reducedMotion: "reduce" });
     for (const width of [1280, 390]) {
       await page.setViewportSize({ width, height: 900 });
@@ -991,8 +1009,11 @@ test("pending visual structure cannot restore a previous account's card", async 
 });
 
 test("visual labels remain inert text and long excerpts keep full conditions in details", async ({ page }) => {
-  const { view } = await mockCards(page, { saved: true, long: true });
+  const fixture = await mockCards(page, { saved: true, long: true });
+  const { view } = fixture;
   view.concepts[0].label = '<script>alert("x")</script> & <image href="https://invalid.test" />';
+  const card = view.concepts[0];
+  fixture.setDesigns({ [card.concept_id]: sourceDesign(card, ["保留所有必要條件與符號。", "最後一個條件不可遺漏：x != 0。"]) });
   await page.goto(`/materials/${materialId}/concept-cards/${cardSetId}`);
   await showCardBack(page);
   expect(await drawnText(page)).toContain("保留所有必要條件與符號。");
@@ -1005,11 +1026,13 @@ test("visual labels remain inert text and long excerpts keep full conditions in 
 });
 
 test("whole PNG card exports grounded content and preserves reading navigation", async ({ page }) => {
-  const { view } = await mockCards(page, { saved: true, long: true });
+  const fixture = await mockCards(page, { saved: true, long: true });
+  const { view } = fixture;
   const first = view.concepts[0];
   first.claims.push(...Array.from({ length: 4 }, (_, i) => ({ ...structuredClone(first.claims[0]), claim_id: `claim:sha256:${(i + 7).toString(16).repeat(64)}`, text: `重點 ${i + 1}：` + "長英文 ABCD 與中文條件。".repeat(20) })));
   first.claims[0].evidence[0].source_name = "資料結構講義.pdf";
   first.claims[0].evidence[0].normalized_page = 7;
+  fixture.setDesigns({ [first.concept_id]: sourceDesign(first, ["保留所有必要條件與符號。", "最後一個條件不可遺漏：x != 0。"]) });
   await page.goto(`/concept-cards/${cardSetId}`);
   await showCardBack(page);
   const image = page.locator("canvas.visual-concept-card");
@@ -1069,16 +1092,19 @@ test("sparse PNG card keeps review status without inventing points", async ({ pa
 });
 
 for (const sample of visualCases) {
-  test(`v2 layout ${sample}: local text regions, semantic fidelity and mobile display`, async ({ page }) => {
-    const { view } = await mockCards(page, { saved: true });
+  test(`designed card ${sample}: local text regions, semantic fidelity and mobile display`, async ({ page }) => {
+    const { view, setDesigns } = await mockCards(page, { saved: true });
     Object.assign(view, visualCase(sample));
+    const card = view.concepts[0];
+    if (sample === 'many') {
+      const text = card.claims.map(claim => claim.text);
+      setDesigns({ [card.concept_id]: sourceDesign(card, [text.slice(0, 4).join("\n"), text.slice(4).join("\n")]) });
+    }
     await page.setViewportSize({ width: 1536, height: 960 });
     await page.goto(`/materials/${materialId}/concept-cards/${cardSetId}`);
     await showCardBack(page);
     const image = page.locator("canvas.visual-concept-card");
-    const family = ['code', 'formula'].includes(sample) ? 'technical' : sample === 'long' ? 'text' : ['three', 'four', 'many'].includes(sample) ? 'points' : 'sparse';
     await showCardBack(page);
-    await expect(image).toHaveAttribute('data-layout', family);
     await showCardBack(page);
     await expectCardTextFits(page);
     if (sample === 'two') expect((await cardDrawing(page)).iconStrokes).toBeGreaterThan(0);
@@ -1092,10 +1118,9 @@ for (const sample of visualCases) {
       for (const claim of view.concepts[0].claims.slice(4)) expect(await drawnText(page)).toContain(claim.text);
     }
     if (sample === 'code' || sample === 'formula') {
-      const positions = (await cardDrawing(page)).texts.filter(line => line.font.includes('monospace'));
-      expect(positions.map(line => line.text)).toEqual(view.concepts[0].claims[0].text.split('\n'));
-      const step = positions[1].y - positions[0].y;
-      positions.slice(1).forEach((line, i) => expect(line.y - positions[i].y).toBeCloseTo(step, 2));
+      const original = card.claims[0].text.split("\n").map(line => line.trim()).filter(Boolean);
+      const text = (await drawnText(page)).replace(/\s/g, '');
+      for (const line of original) expect(text).toContain(line.replace(/\s/g, ''));
     }
     const counterBeforeResize = await page.locator('.card-dock-count').innerText();
     await page.setViewportSize({ width: 390, height: 844 });
@@ -1108,10 +1133,15 @@ for (const sample of visualCases) {
   });
 }
 
-test('v2 relation ranking keeps all original reasons and sources in details', async ({ page }) => {
-  const { view } = await mockCards(page, { saved: true });
+test('relation details keep all original reasons and sources', async ({ page }) => {
+  const fixture = await mockCards(page, { saved: true });
+  const { view } = fixture;
   const original = view.relations[0];
   view.relations.push({ ...original, relation_id: `relation:sha256:${'9'.repeat(64)}`, type: 'part_of', learner_reason: '合成案例：A 是 B 的組成部分。' });
+  const card = view.concepts[0];
+  const design = sourceDesign(card, [`整體：${view.concepts[1].label}\n組成部分：${card.label}`]);
+  design.pages[0].blocks[0].relation_ids = view.relations.map(relation => relation.relation_id);
+  fixture.setDesigns({ [card.concept_id]: design });
   await page.goto(`/materials/${materialId}/concept-cards/${cardSetId}`);
   await showCardBack(page);
   const text = await drawnText(page);
@@ -1162,7 +1192,7 @@ test("PNG encoding preserves the pixels drawn on Canvas", async ({ page }) => {
   expect(await page.evaluate(() => (window as Window & { pngPixelsMatch?: boolean }).pngPixelsMatch)).toBe(true);
 });
 
-test('v2 prose preserves paragraph gaps and avoids orphan Chinese punctuation', async ({ page }) => {
+test('designed prose preserves paragraph gaps and avoids orphan Chinese punctuation', async ({ page }) => {
   const { view } = await mockCards(page, { saved: true });
   view.relations = [];
   view.concepts[0].label = '段落閱讀';
@@ -1170,14 +1200,14 @@ test('v2 prose preserves paragraph gaps and avoids orphan Chinese punctuation', 
   view.concepts[0].claims[0].evidence[0].quote = view.concepts[0].claims[0].text;
   await page.goto(`/materials/${materialId}/concept-cards/${cardSetId}`);
   await showCardBack(page);
-  const lines = (await cardDrawing(page)).texts.filter(line => line.y > 175 && line.text !== "原文節錄");
+  const lines = (await cardDrawing(page)).texts.filter(line => ['這是第一段。', '', '第二段保留空白分隔。'].includes(line.text));
   expect(lines.map(l => l.text)).toEqual(['這是第一段。', '', '第二段保留空白分隔。']);
   expect(lines[1].y - lines[0].y).toBeGreaterThan(0);
   expect(lines[2].y - lines[0].y).toBeCloseTo(2 * (lines[1].y - lines[0].y), 2);
 });
 
 
-test("catalog icons are compact, embedded in downloads and keep sources in details", async ({ page }) => {
+test("designed icons are compact, embedded in downloads and keep sources in details", async ({ page }) => {
   const { view } = await mockCards(page, { saved: true });
   view.relations = [];
   view.concepts[0].label = "印表機";
@@ -1222,7 +1252,6 @@ test("relation artwork shows three source claims beside the diagram without an o
   concept.claims.push(...[7,8].map(n => ({ ...structuredClone(concept.claims[0]), claim_id: `claim:sha256:${String(n).repeat(64)}`, text: `教材重點 ${n}：保留原文的條件與來源。` })));
   await page.goto(`/materials/${materialId}/concept-cards/${cardSetId}`);
   await showCardBack(page);
-  await expect(page.locator("canvas.visual-concept-card")).toHaveAttribute('data-layout', 'relation');
   await showCardBack(page);
   const text = await drawnText(page);
   for (const claim of concept.claims) expect(text).toContain(claim.text);
@@ -1233,7 +1262,8 @@ test("relation artwork shows three source claims beside the diagram without an o
 
 test("short and detailed cards keep a fixed canvas and navigation position", async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 1050 });
-  const { view } = await mockCards(page, { saved: true });
+  const fixture = await mockCards(page, { saved: true });
+  const { view } = fixture;
   const relations = view.relations;
   const concept = view.concepts[0]; concept.label = "概念";
   concept.claims = [concept.claims[0]];
@@ -1252,9 +1282,9 @@ test("short and detailed cards keep a fixed canvas and navigation position", asy
   await showCardBack(page);
   expect(await drawnText(page)).toContain(concept.claims[0].text);
   view.relations = relations;
+  fixture.setDesigns({ [concept.concept_id]: sourceDesign(concept, [`${concept.claims[0].text}\n${view.concepts[1].label}`]) });
   await page.reload();
   await showCardBack(page);
-  await expect(image).toHaveAttribute('data-layout', 'relation');
   expect(Number(await image.getAttribute('height'))).toBe(760);
   const after = await page.getByRole("button", { name: "下一張", exact: true }).boundingBox();
   expect(after).toEqual(before);
@@ -1270,21 +1300,27 @@ test("short and detailed cards keep a fixed canvas and navigation position", asy
 
 for (const scenario of [
   { label: "格式示例", kind: "table", lines: ["Input: abc", "Count: 3", "Result: xyz"], check: "xyz" },
-  { label: "回應分類", kind: "table", lines: ["來源中的分類", "2xx", "完成", "5xx", "需要確認原因"], check: "5xx" },
+  { label: "回應分類", kind: "classification", lines: ["來源中的分類", "2xx", "完成", "5xx", "需要確認原因"], check: "5xx" },
   { label: "訊息分區", kind: "fields", lines: ["訊息分區", "控制資訊  |  內容資料"], check: "內容資料" },
   { label: "交換步驟", kind: "sequence", lines: ["依來源順序交换。", "1 甲端 → 乙端", "START", "17", "2 乙端 → 甲端", "READY", "18", "不增加其他步驟。"], check: "READY" },
-]) test(`source structure ${scenario.label} is preserved as a complete ${scenario.kind} graphic`, async ({ page }) => {
-  const { view } = await mockCards(page, { saved: true });
+]) test(`source structure ${scenario.label} is preserved on a designed card`, async ({ page }) => {
+  const fixture = await mockCards(page, { saved: true });
+  const { view } = fixture;
   view.relations = [];
   const card = view.concepts[0], claim = card.claims[0], template = structuredClone(claim.evidence[0]);
   card.label = scenario.label;
   claim.text = scenario.lines.join(" ");
   claim.evidence = scenario.lines.map((quote, index) => ({ ...structuredClone(template), evidence_id: `evidence:sha256:${(index + 100).toString(16).padStart(64, "0")}`, quote, kind: "paragraph" }));
+  const text = scenario.kind === "sequence"
+    ? [scenario.lines[0], scenario.lines.slice(1, 4).join(" "), scenario.lines.slice(4, 7).join(" "), scenario.lines[7]].join("\n")
+    : scenario.kind === "classification"
+      ? [scenario.lines[0], scenario.lines.slice(1, 3).join(" "), scenario.lines.slice(3).join(" ")].join("\n")
+      : scenario.lines.join("\n");
+  fixture.setDesigns({ [card.concept_id]: sourceDesign(card, [text]) });
   await page.goto(`/materials/${materialId}/concept-cards/${cardSetId}`);
   await showCardBack(page);
   const image = page.locator("canvas.visual-concept-card");
   await showCardBack(page);
-  await expect(image).toHaveAttribute('data-layout', scenario.kind);
   await showCardBack(page);
   expect(await drawnText(page)).toContain(scenario.check);
   await showCardBack(page);
@@ -1305,10 +1341,13 @@ for (const scenario of [
 
 test("concept canvases share the deck navigation, counter and export", async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 1050 });
-  const { view } = await mockCards(page, { saved: true });
+  const fixture = await mockCards(page, { saved: true });
+  const { view } = fixture;
   view.relations = [];
   const concept = view.concepts[0];
   concept.claims = Array.from({ length: 7 }, (_, i) => ({ ...structuredClone(concept.claims[0]), claim_id: `claim:sha256:${(i + 100).toString(16).padStart(64, "0")}`, text: `這是教材的第 ${i + 1} 則重點。` }));
+  const texts = concept.claims.map(claim => claim.text);
+  fixture.setDesigns({ [concept.concept_id]: sourceDesign(concept, [texts.slice(0, 4).join("\n"), texts.slice(4).join("\n")]) });
   await page.goto(`/materials/${materialId}/concept-cards/${cardSetId}`);
   await showCardBack(page);
   const image = page.locator("canvas.visual-concept-card");
@@ -1347,22 +1386,28 @@ test("concept canvases share the deck navigation, counter and export", async ({ 
 });
 
 test("a long paragraph continues until its final condition is visible", async ({ page }) => {
-  const { view } = await mockCards(page, { saved: true, long: true });
+  const fixture = await mockCards(page, { saved: true, long: true });
+  const { view } = fixture;
   view.relations = [];
   const claim = view.concepts[0].claims[0];
   claim.evidence[0].quote = claim.text;
+  const card = view.concepts[0];
+  const chars = Array.from(claim.text);
+  const pageLength = Math.ceil(chars.length / 3);
+  const bodies = [0, 1, 2].map(index => chars.slice(index * pageLength, (index + 1) * pageLength).join(""));
+  fixture.setDesigns({ [card.concept_id]: sourceDesign(card, bodies) });
   await page.goto(`/materials/${materialId}/concept-cards/${cardSetId}`);
   await showCardBack(page);
   const image = page.locator("canvas.visual-concept-card");
   await showCardBack(page);
   await expect(image).toHaveAttribute('data-image-index', '1');
   const count = Number(await image.getAttribute('data-image-count'));
-  expect(count).toBeGreaterThan(1);
+  expect(count).toBe(bodies.length);
   let text = '';
   for (let i = 0; i < count; i++) {
     await showCardBack(page);
     expect(await drawnText(page)).not.toContain("原文節錄");
-    text += (await cardDrawing(page)).texts.filter(line => line.y > 175 && !/^第 .* 張圖$/.test(line.text)).map(line => line.text).join('');
+    text += (await cardDrawing(page)).texts.filter(line => !["核對教材重點。", "教材內容", card.label].includes(line.text) && !/^第 .* 張圖$/.test(line.text)).map(line => line.text).join('');
     if (i < count - 1) { await page.getByRole('button', { name: '下一張', exact: true }).click(); await showCardBack(page); }
   }
   expect(text.replace(/\s/g, '')).toBe(claim.text.replace(/\s/g, ''));
@@ -1370,20 +1415,15 @@ test("a long paragraph continues until its final condition is visible", async ({
 
 
 test("selection counts concepts while saved library and study count generated pages", async ({ page }) => {
-  const { view } = await mockCards(page, { saved: true });
+  const fixture = await mockCards(page, { saved: true });
+  const { view } = fixture;
   view.relations = [];
   const concept = view.concepts[0];
   concept.claims = Array.from({ length: 7 }, (_, i) => ({ ...structuredClone(concept.claims[0]), claim_id: `claim:sha256:${(i + 100).toString(16).padStart(64, "0")}`, text: `第 ${i + 1} 則教材重點。` }));
-  let failed = true;
-  await page.route(`**/v1/card-sets/${cardSetId}/study`, route => failed
-    ? json(route, { schema: "api-error/v1", request_id: sessionId, reason_code: "STORAGE_UNAVAILABLE", retryable: true, message: "Request could not be completed." }, 503)
-    : route.fallback());
+  const texts = concept.claims.map(claim => claim.text);
+  fixture.setDesigns({ [concept.concept_id]: sourceDesign(concept, [texts.slice(0, 4).join("\n"), texts.slice(4).join("\n")]) });
   await page.goto('/concept-cards');
   const metadata = page.locator('.library-item .library-metadata');
-  await expect(metadata).toContainText('張數計算或保存失敗');
-  await expect(metadata).not.toContainText('2 張卡片');
-  failed = false;
-  await metadata.getByRole('button', { name: '重試', exact: true }).click();
   await expect(metadata).toContainText('3 張卡片');
   await page.getByRole('button', { name: '開始翻卡', exact: true }).click();
   await expect(page.locator('.card-dock-count')).toContainText('1 / 3');
@@ -1409,26 +1449,6 @@ test("saved card counts load without card bodies, knowledge structures or artwor
   await page.reload();
   await expect(page.locator('.library-metadata')).toContainText('1267 張卡片');
   expect(expensive).toEqual([]);
-});
-
-test("first page count survives reload and a failed save remains retryable", async ({ page }) => {
-  const fixture = await mockCards(page, { saved: true, long: true });
-  let failSave = true;
-  await page.route(`**/v1/card-sets/${cardSetId}/count`, route => failSave
-    ? json(route, { schema: 'api-error/v1', request_id: sessionId, reason_code: 'STORAGE_UNAVAILABLE', retryable: true, message: 'Request could not be completed.' }, 503)
-    : route.fallback());
-  await page.goto('/concept-cards');
-  await expect(page.locator('.library-metadata')).toContainText('張數計算或保存失敗');
-  expect(fixture.summary().card_count).toBeNull();
-  failSave = false;
-  await page.getByRole('button', { name: '重試', exact: true }).click();
-  await expect(page.locator('.library-metadata')).toContainText(/\d+ 張卡片/);
-  const count = fixture.summary().card_count;
-  expect(count).toBeGreaterThan(2);
-  await page.route(`**/v1/card-sets/${cardSetId}`, route => route.abort());
-  await page.route('**/knowledge-structures/**', route => route.abort());
-  await page.reload();
-  await expect(page.locator('.library-metadata')).toContainText(`${count} 張卡片`);
 });
 
 test("PNG download failure does not hide the canvas and can be retried", async ({ page }) => {
@@ -1590,13 +1610,19 @@ test("canvas cache evicts old pages instead of keeping every image", async ({ pa
 });
 
 test("next and previous preserve continuation pages across batch boundaries", async ({ page }) => {
-  const { view } = await mockCards(page, { saved: true, many: true });
+  const fixture = await mockCards(page, { saved: true, many: true });
+  const { view } = fixture;
   view.relations = [];
   for (const index of [7, 23]) {
     const concept = view.concepts[index];
     concept.claims = Array.from({ length: 7 }, (_, i) => ({ ...structuredClone(concept.claims[0]),
       claim_id: `claim:sha256:${(index * 100 + i).toString(16).padStart(64, '0')}`, text: `教材第 ${i + 1} 則重點。` }));
   }
+  fixture.setDesigns(Object.fromEntries([7, 23].map(index => {
+    const card = view.concepts[index];
+    const texts = card.claims.map(claim => claim.text);
+    return [card.concept_id, sourceDesign(card, [texts.slice(0, 4).join("\n"), texts.slice(4).join("\n")])];
+  })));
   await page.goto(`/materials/${materialId}/concept-cards/${cardSetId}`);
   const canvas = page.locator('canvas.visual-concept-card');
   await showCardList(page);
@@ -1669,7 +1695,7 @@ test("card generation restores stages after reload, retries failure and keeps fu
   await page.getByRole("button", { name: "重試未完成部分" }).click();
   await expect(page.getByRole("heading", { name: "正在生成概念卡" })).toBeVisible();
   const card = controls.view.concepts[0];
-  controls.setEdits({ [card.concept_id]: [{ source: card.claims[0].text, text: "堆疊：後進先出（LIFO）。" }] });
+  controls.setDesigns({ [card.concept_id]: sourceDesign(card, ["堆疊：後進先出（LIFO）。"]) });
   controls.setGeneration({ ...state, status: "ready", stage: "complete", completed: 2, retained_original: 1 });
   await showCardBack(page);
   await expect(page.locator(".visual-concept-card").first()).toBeVisible();
@@ -2160,6 +2186,8 @@ test("strengthening previous crosses to the last face of the preceding concept",
   fixture.view.relations = [];
   const concept = fixture.view.concepts[0];
   concept.claims = Array.from({ length: 7 }, (_, index) => ({ ...structuredClone(concept.claims[0]), claim_id: `claim:sha256:${(index + 100).toString(16).padStart(64, "0")}`, text: `第 ${index + 1} 則教材重點。` }));
+  const texts = concept.claims.map(claim => claim.text);
+  fixture.setDesigns({ [concept.concept_id]: sourceDesign(concept, [texts.slice(0, 4).join("\n"), texts.slice(4).join("\n")]) });
   await mockMarks(page, fixture.view, { marked: { 0: "forgot", 1: "forgot" } });
   await page.goto("/concept-cards/review");
   await showCardList(page);
@@ -2171,26 +2199,24 @@ test("strengthening previous crosses to the last face of the preceding concept",
 });
 
 
-test("saved text page identities still name and download every larger-font page", async ({page}) => {
-  const fixture=await mockCards(page,{saved:true,long:true,savedCount:5});
+test("saved design page identities still name and download every larger-font page", async ({page}) => {
+  const fixture=await mockCards(page,{saved:true,long:true,savedCount:4});
   fixture.view.relations=[];
   fixture.view.concepts[0].claims[0].evidence[0].quote=fixture.view.concepts[0].claims[0].text;
-  await page.route(`**/v1/card-sets/${cardSetId}/study`,route=>{
-    const study=fixture.study();
-    study.navigation.forEach((entry,index)=>{entry.page_count=index===0?4:1;});
-    return json(route,study);
-  });
+  const card = fixture.view.concepts[0];
+  const pages = ["保留所有必要條件與符號。", "檢查教材列出的限制。", "最後一個條件不可遺漏：x != 0。"];
+  fixture.setDesigns({ [card.concept_id]: sourceDesign(card, pages) });
   await page.goto(`/materials/${materialId}/concept-cards/${cardSetId}`);
   await showCardBack(page);
-  await expect(page.locator('canvas.visual-concept-card')).toHaveAttribute('data-image-count','4');
-  for(let index=0;index<4;index++){
+  await expect(page.locator('canvas.visual-concept-card')).toHaveAttribute('data-image-count','3');
+  for(let index=0;index<pages.length;index++){
     await showCardBack(page);
     expect(await drawnText(page)).not.toContain('原文節錄');
     const download=page.waitForEvent('download');
     await openSources(page);
     await page.getByRole('button',{name:'下載 PNG',exact:true}).click();
     expect(await(await download).failure()).toBeNull();
-    if(index<3)await page.getByRole('button',{name:'下一張',exact:true}).click();
+    if(index<pages.length-1)await page.getByRole('button',{name:'下一張',exact:true}).click();
   }
 });
 

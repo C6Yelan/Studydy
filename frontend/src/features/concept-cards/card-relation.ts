@@ -1,5 +1,5 @@
 import type { ConceptCard, EvidenceView, ConceptCardContext, RelationType } from "../../api/contracts";
-import { textUnits, wrapCardText } from "./card-text.ts";
+import { textUnits } from "./card-text.ts";
 
 export function hasCardEvidence(evidence: EvidenceView) {
   return !!evidence.quote.trim() && evidence.page > 0 && !!evidence.source_locator.block_id;
@@ -22,12 +22,6 @@ export function cardSourceIndex(structure: ConceptCardContext) {
     sourceIndexes.set(structure.concepts, index);
   }
   return index;
-}
-
-// 只承接原文明示的比較面向；缺少結構化比較軸時寧可不畫對照圖。
-function comparisonAxis(reason: string) {
-  return reason.match(/(?:比較|對照)(?:軸|的是|面向)[：:\s]*([^。；;\n]+)/u)?.[1]?.trim()
-    ?? reason.match(/comparison (?:axis|dimension):\s*([^.;\n]+)/i)?.[1]?.trim() ?? null;
 }
 
 const typeOrder: Record<RelationType, number> = { part_of: 0, example: 1, application: 2, contrast: 3, prerequisite: 4 };
@@ -61,21 +55,11 @@ export function cardRelations(card: ConceptCard, structure: ConceptCardContext) 
     const target = concepts.get(relation.target_concept_id);
     if (!source || !target || !relation.evidence_refs.length || !relation.evidence_refs.every(id => evidence.has(id) && hasCardEvidence(evidence.get(id)!))) return [];
     if (relation.type === "part_of" && contradictsPartDirection(relation.learner_reason, source.label, target.label)) return [];
-    return [{ relation, source, target, presentation: relationPresentation(relation.learner_reason, relation.type), evidence: relation.evidence_refs.map(id => evidence.get(id)!), axis: comparisonAxis(relation.learner_reason) }];
+    return [{ relation, source, target, presentation: relationPresentation(relation.learner_reason, relation.type), evidence: relation.evidence_refs.map(id => evidence.get(id)!) }];
   }).sort((a, b) =>
-    // 先選本卡作為起點的關係，再按圖像可表達性及文字容量排序；同分用 canonical ID。
+    // 先列本卡作為起點的關係，再依關係類別和說明長度排序；同分用 canonical ID。
     Number(a.source.concept_id !== card.concept_id) - Number(b.source.concept_id !== card.concept_id)
     || typeOrder[a.relation.type] - typeOrder[b.relation.type]
     || textUnits(a.relation.learner_reason) - textUnits(b.relation.learner_reason)
     || (a.relation.relation_id < b.relation.relation_id ? -1 : a.relation.relation_id > b.relation.relation_id ? 1 : 0));
-}
-
-export function cardRelation(card: ConceptCard, structure: ConceptCardContext) {
-  return cardRelations(card, structure).find(({ relation, source, target, axis }) =>
-    (relation.type !== "contrast" || axis !== null)
-    && [source.label, target.label].every(label => {
-      const fit = wrapCardText(label, relation.type === "application" ? 9 : 11, textUnits);
-      return !fit.overflow && fit.lines.length <= 3;
-    })
-    && textUnits(relation.learner_reason) <= 105) ?? null;
 }

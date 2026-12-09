@@ -130,7 +130,7 @@ def read(owner, identity, *, dsn=None):
             if turn.mode not in ("text", "voice") or turn.status == "draft":
                 raise SourceError("MATERIAL_FORMAT_UNSUPPORTED")
             answer = deepcopy(turn.answer)
-            if answer and answer.get("schema") not in {"material-answer/v2", "material-answer/v3"}:
+            if answer is not None and answer.get("schema") != "material-answer/v3":
                 raise SourceError("MATERIAL_FORMAT_UNSUPPORTED")
             answers[turn.turn_id] = answer
         return {

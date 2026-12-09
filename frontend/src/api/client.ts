@@ -515,21 +515,6 @@ export class StudydyApiClient {
       (value): value is CardBatch => validate.cardBatch(value) && value.card_set_id === id && value.version === version && value.offset === offset);
   }
 
-  saveConceptCounts(id: string, version: number, counts: Record<string, number>): Promise<CardSetSummary> {
-    return this.json(`/v1/card-sets/${encodeURIComponent(id)}/count`, {
-      method: "POST", headers: { "Content-Type": "application/json", Origin: origin() },
-      body: JSON.stringify({ expected_version: version, concept_counts: counts, layout_policy: "visual-concept-card/v4" }),
-    }, (value): value is CardSetSummary => validate.cardSetSummary(value) && value.card_set_id === id && value.version === version);
-  }
-
-  saveCardCount(id: string, version: number, count: number): Promise<CardSetSummary> {
-    return this.json(`/v1/card-sets/${encodeURIComponent(id)}/count`, {
-      method: "POST", headers: { "Content-Type": "application/json", Origin: origin() },
-      body: JSON.stringify({ expected_version: version, card_count: count, layout_policy: "visual-concept-card/v4" }),
-    }, (value): value is CardSetSummary => validate.cardSetSummary(value) && value.card_set_id === id
-      && value.version === version && value.card_count !== null);
-  }
-
   retryCardGeneration(id: string): Promise<CardGeneration> {
     return this.json(`/v1/card-sets/${encodeURIComponent(id)}/generation/retry`, {
       method: "POST", headers: { Origin: origin() },

@@ -6,7 +6,7 @@ export function CardExports({ api, view }: { api: StudydyApiClient; view: CardSt
   return <ExportControls label="下載整組卡片" options={[
     { value: "apkg", label: "Anki（.apkg）" }, { value: "pdf", label: "可列印 PDF" }, { value: "zip", label: "全部卡面 PNG（ZIP）" },
   ]} download={async format => {
-    const { conceptCardPages, conceptCardCanvas } = await import("../concept-cards/ConceptCardArtwork");
+    const { conceptCardCanvas } = await import("../concept-cards/ConceptCardArtwork");
     await document.fonts.ready;
     const base = `/v1/card-sets/${view.card_set_id}/exports`;
     const { upload_id } = await api.studyTools<{ upload_id: string }>(base, { version: view.version, format });
@@ -21,7 +21,7 @@ export function CardExports({ api, view }: { api: StudydyApiClient; view: CardSt
       for (let offset = 0; offset < view.navigation.length; offset += 8) {
         const batch = await api.getCardBatch(view.card_set_id, view.version, offset);
         for (const card of batch.cards) {
-          const pages = conceptCardPages(card, batch.context);
+          const pages = card.design.pages;
           for (let page = 0; page < pages.length; page++) {
             const canvas = await conceptCardCanvas(card, batch.context, pages[page], page, pages.length, api);
             images.push({ concept_id: card.concept_id, page, png: canvas.toDataURL("image/png").split(",")[1] });

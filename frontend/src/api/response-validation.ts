@@ -654,7 +654,6 @@ function cardEdits(value: unknown): boolean {
 }
 
 function cardDesign(value: unknown, card: ConceptCard, context: CardBatch["context"]): boolean {
-  if (value === undefined || value === null) return true;
   const design = object(value), provider = object(design?.provider);
   if (!design || design.schema !== "concept-card-design/v1" || !revision(design.revision, "card-design")
     || !provider || ![provider.model_id, provider.revision, provider.api_protocol].every(v => typeof v === "string" && v.length > 0)

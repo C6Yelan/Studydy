@@ -13,6 +13,7 @@ from sqlalchemy import case, or_, select
 
 from content_identity import canonical_sha256
 from runtime import model_calls
+from runtime.material_runtime import ASSESSMENT_POLICY
 from runtime.semantic_service import request_semantics, semantic_client
 from runtime.storage.tables import (
     Assessment,
@@ -75,7 +76,7 @@ OPTION_MAX_LENGTH = 500
 RATIONALE_MAX_LENGTH = 2000
 
 
-def assessment_response_schema(policy="source-span-single-choice/v3") -> dict[str, Any]:
+def assessment_response_schema() -> dict[str, Any]:
     candidate = {
         "type": "object",
         "additionalProperties": False,
@@ -87,6 +88,8 @@ def assessment_response_schema(policy="source-span-single-choice/v3") -> dict[st
             "correct_answer",
             "supporting_evidence_ids",
             "distractors",
+            "source_quote",
+            "rationale",
         ],
         "properties": {
             "learning_angle": {"type": "string", "minLength": 1},
@@ -105,14 +108,10 @@ def assessment_response_schema(policy="source-span-single-choice/v3") -> dict[st
             },
             "novelty": {"type": "string", "enum": ["distinct", "uncertain"]},
             "safety": {"type": "string", "enum": ["safe", "reject"]},
-        },
-    }
-    if policy in {"source-span-single-choice/v2", "source-span-single-choice/v3"}:
-        candidate["required"].extend(["source_quote", "rationale"])
-        candidate["properties"].update({
             "source_quote": {"type": "string", "minLength": 1},
             "rationale": {"type": "string", "minLength": 1, "maxLength": RATIONALE_MAX_LENGTH},
-        })
+        },
+    }
     return {
         "type": "object",
         "additionalProperties": False,
@@ -181,6 +180,8 @@ def _provenance(group):
         raise AssessmentError("ASSESSMENT_UNAVAILABLE")
     try:
         service, settings = lock["semantic_service"], lock["assessment"]
+        if settings["policy"] != ASSESSMENT_POLICY:
+            raise AssessmentError("ASSESSMENT_UNAVAILABLE")
         if any(
             not isinstance(service[k], str) or not service[k].strip()
             for k in ("model_id", "revision")
@@ -248,9 +249,8 @@ def _stored(row: Assessment, expected_provenance: dict) -> StoredAssessment:
         "correct_option_id",
         "correct_answer",
         "rationale",
+        "source_quote",
     }
-    if provenance.get("policy") in {"source-span-single-choice/v2", "source-span-single-choice/v3"}:
-        private_fields.add("source_quote")
     provenance_fields = {
         "schema",
         "assessment_revision",
@@ -380,10 +380,9 @@ def _stored(row: Assessment, expected_provenance: dict) -> StoredAssessment:
         or not provenance["model_id"]
         or not isinstance(provenance["model_revision"], str)
         or not provenance["model_revision"]
-        or provenance["policy"] not in {"source-span-single-choice/v1", "source-span-single-choice/v2", "source-span-single-choice/v3"}
-        or (provenance["policy"] in {"source-span-single-choice/v2", "source-span-single-choice/v3"} and (
-            not isinstance(private["source_quote"], str) or not private["source_quote"].strip()
-        ))
+        or provenance["policy"] != ASSESSMENT_POLICY
+        or not isinstance(private["source_quote"], str)
+        or not private["source_quote"].strip()
         or provenance["learning_angle"] != row.learning_angle
         or not isinstance(row.learning_angle, str)
         or not row.learning_angle.strip()
@@ -553,7 +552,6 @@ def _prior_questions(
 
 def _candidate(
     candidate: Any, claim: ClaimContext, used_identities: set[str],
-    *, policy="source-span-single-choice/v3",
 ) -> dict[str, Any] | None:
     fields = {
         "learning_angle",
@@ -563,10 +561,9 @@ def _candidate(
         "correct_answer",
         "supporting_evidence_ids",
         "distractors",
+        "source_quote",
+        "rationale",
     }
-    translated = policy in {"source-span-single-choice/v2", "source-span-single-choice/v3"}
-    if translated:
-        fields.update({"source_quote", "rationale"})
     if (
         not isinstance(candidate, dict)
         or set(candidate) != fields
@@ -578,8 +575,8 @@ def _candidate(
         angle = _clean(candidate["learning_angle"], 256)
         prompt = _clean(candidate["prompt"])
         correct = _exact(candidate["correct_answer"])
-        source_quote = _exact(candidate["source_quote"]) if translated else correct
-        rationale = _clean(candidate["rationale"]) if translated else None
+        source_quote = _exact(candidate["source_quote"])
+        rationale = _clean(candidate["rationale"])
     except AssessmentError:
         return None
     evidence = {item.evidence_id: item.quote for item in claim.evidence}
@@ -592,7 +589,7 @@ def _candidate(
         or len(references) != len(set(references))
         or any(reference not in evidence for reference in references)
         or not any(source_quote in evidence[reference] for reference in references)
-        or (translated and correct not in rationale)
+        or correct not in rationale
         or not isinstance(distractors, list)
         or len(distractors) != 3
         or any(reference in prompt for reference in evidence)
@@ -621,7 +618,8 @@ def _candidate(
         "novelty": candidate["novelty"],
         "prompt": prompt,
         "correct_answer": correct,
-        **({"source_quote": source_quote, "rationale": rationale} if translated else {}),
+        "source_quote": source_quote,
+        "rationale": rationale,
         "supporting_evidence_ids": references,
         "options": options,
         "semantic_identity": semantic_identity,
@@ -859,16 +857,9 @@ def _documents(
         "question_id": question_id,
         "correct_option_id": correct_option_id,
         "correct_answer": candidate["correct_answer"],
-        "rationale": candidate["rationale"]
-        if runtime_lock["assessment"]["policy"] in {"source-span-single-choice/v2", "source-span-single-choice/v3"}
-        else " ".join(
-            evidence.quote
-            for evidence in claim.evidence
-            if evidence.evidence_id in candidate["supporting_evidence_ids"]
-        ),
+        "rationale": candidate["rationale"],
+        "source_quote": candidate["source_quote"],
     }
-    if runtime_lock["assessment"]["policy"] in {"source-span-single-choice/v2", "source-span-single-choice/v3"}:
-        private_core["source_quote"] = candidate["source_quote"]
     service = runtime_lock["semantic_service"]
     provenance_core = {
         "schema": "assessment-generation-provenance/v1",
@@ -925,7 +916,7 @@ def prepare_assessment(
             runtime_lock=runtime_lock,
             task="assessment",
             request=_request(study, concept, claim, prior),
-            response_schema=assessment_response_schema(runtime_lock["assessment"]["policy"]),
+            response_schema=assessment_response_schema(),
         )
         if (
             not isinstance(response, dict)
@@ -938,9 +929,7 @@ def prepare_assessment(
         candidates = [
             projected
             for item in response["candidates"]
-            if (projected := _candidate(
-                item, claim, used_identities, policy=runtime_lock["assessment"]["policy"]
-            )) is not None
+            if (projected := _candidate(item, claim, used_identities)) is not None
         ]
         return _checked_candidate(
             http, runtime_lock, claim, candidates, prior, semantic_call

@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
-import type { ConceptCard, ConceptCardContext } from "../../api/contracts";
+import type { DesignedConceptCard, ConceptCardContext, CardDesignPage } from "../../api/contracts";
 type ArtworkModule = typeof import("./ConceptCardArtwork");
 let cachedArtwork: ArtworkModule | null = null;
 
@@ -24,12 +24,12 @@ export function useConceptArtwork() {
 type SourceLayerProps = { pageRef: string; details: ReactNode };
 type SourceLayerState = { open: boolean; onOpenChange: (open: boolean) => void };
 export function VisualConceptCard({ card, structure, pageIndex, cacheOwner, pageRef, details, downloadName }: {
-  card: ConceptCard; structure: ConceptCardContext; pageIndex: number; cacheOwner: object; downloadName: () => Promise<string>;
+  card: DesignedConceptCard; structure: ConceptCardContext; pageIndex: number; cacheOwner: object; downloadName: () => Promise<string>;
 } & SourceLayerProps) {
   const { artworkModule, loadFailed } = useConceptArtwork();
   // 載入前後的來源面板位於不同元件，開啟狀態留在此處，避免圖卡到達後自動關閉。
   const [sourcesOpen, setSourcesOpen] = useState(false);
-  const pages = useMemo(() => artworkModule?.conceptCardPages(card, structure) ?? [], [artworkModule, card, structure]);
+  const pages = card.design.pages;
   if (!artworkModule) return <><div className="visual-card"><p role="status">{loadFailed ? "圖卡載入失敗，重新整理後再試。仍可從右下角查看完整重點。" : "正在載入圖卡…"}</p></div>
     <SourceLayer open={sourcesOpen} onOpenChange={setSourcesOpen} pageRef={pageRef} details={details} download={<DownloadButton disabled />} /></>;
   // 複習時由卡組的單一導覽控制目前頁。
@@ -55,8 +55,8 @@ function SourceLayer({ pageRef, details, download, open, onOpenChange }: SourceL
 }
 
 function CardImage({ card, structure, cacheOwner, artworkModule, pages, pageIndex, pageRef, details, downloadName, open, onOpenChange }: {
-  card: ConceptCard; structure: ConceptCardContext; cacheOwner: object; downloadName: () => Promise<string>;
-  artworkModule: ArtworkModule; pages: ReturnType<ArtworkModule["conceptCardPages"]>; pageIndex: number;
+  card: DesignedConceptCard; structure: ConceptCardContext; cacheOwner: object; downloadName: () => Promise<string>;
+  artworkModule: ArtworkModule; pages: CardDesignPage[]; pageIndex: number;
 } & SourceLayerProps & SourceLayerState) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const artwork = useMemo(() => ({ card, layout: pages[pageIndex], pageIndex }), [card, pages, pageIndex]);
@@ -128,7 +128,7 @@ function CardImage({ card, structure, cacheOwner, artworkModule, pages, pageInde
     onScroll={event => { const element = event.currentTarget; setMoreBelow(element.scrollHeight - element.scrollTop - element.clientHeight > 4); }}>
     <canvas ref={canvas} className="visual-concept-card" width={1200} height={760} hidden={!ready}
       role="img" aria-label={`${card.label}視覺化概念卡`} title={`${card.label}｜概念卡${pages.length > 1 ? ` · ${pageIndex + 1}/${pages.length}` : ""}`}
-      data-layout={artwork.layout.family} data-image-index={pageIndex + 1} data-image-count={pages.length} />
+      data-layout="designed" data-image-index={pageIndex + 1} data-image-count={pages.length} />
     {!ready && <div className="concept-card-placeholder">
       {failed ? <><p role="alert">圖卡繪製失敗，請再試一次。</p><button type="button" className="secondary-button" onClick={() => setAttempt(value => value + 1)}>重試圖卡</button></>
         : <p role="status">正在繪製圖卡…</p>}

@@ -213,9 +213,8 @@ export function VoicePanel({api,materialId,revision,podcastContext,podcastMedia,
     </div>}
     {id&&!view&&!showOutgoing&&<p className="voice-inline-note" role="status">正在讀取對話…</p>}
     {turns.map(turn=>{
-     const citations=turn.answer?.schema==='material-answer/v3'
-       ? turn.answer.citations.map(citation=>({...citation,evidence:answerSources({...turn.answer!,citations:[citation]}).sources}))
-       : answerSources(turn.answer).sources.map(evidence=>({passage_id:evidence.evidence_id,text:evidence.quote,evidence:[evidence]}));
+     const answer=turn.answer;
+     const citations=answer?.citations.map(citation=>({...citation,evidence:answerSources({...answer,citations:[citation]}).sources}))??[];
      if(turn.status==='cancelled'&&!turn.answer)return <article className="voice-turn voice-cancelled" key={turn.turn_id}><small>已取消這次提問</small></article>;
      const waiting=pending.has(turn.status);
      const waitingLabel=(waiting?stageLabels[turn.stage??'']:undefined)??labels[turn.status]??'正在處理…';
@@ -224,8 +223,8 @@ export function VoicePanel({api,materialId,revision,podcastContext,podcastMedia,
       <div className="voice-reply"><img className="voice-avatar" src={mascot} alt=""/>
        <div className="voice-response" aria-label="教材回答">
         {turn.answer&&<>
-         {turn.answer.schema==='material-answer/v3' && turn.answer.paragraphs ? turn.answer.paragraphs.map((paragraph,index)=><p key={index} className="voice-answer"><MathText text={paragraph.text}/>{paragraph.citation_ids.map(id=>{const number=citations.findIndex(c=>c.passage_id===id)+1;const citation=citations[number-1];return citation?.evidence.map(evidence=><SourceButton key={`${id}:${evidence.evidence_id}`} apiClient={api} resolver={view!.source_resolver} evidence={evidence} reference={{number,quote:evidence.quote}}/>);})}</p>) : <p className="voice-answer"><MathText text={turn.answer.text}/></p>}
-         <div className="voice-reference-sources" aria-label="回答來源"><strong>來源</strong><AnswerSourceList apiClient={api} resolver={view!.source_resolver} citations={turn.answer.schema==='material-answer/v3'?turn.answer.citations:turn.answer.citations.flatMap(citation=>citation.evidence.map(evidence=>({evidence:[evidence]})))}/>{!citations.length&&<small>教材沒有足夠依據。</small>}</div>
+         {turn.answer.paragraphs.map((paragraph,index)=><p key={index} className="voice-answer"><span className="voice-answer-text"><MathText text={paragraph.text}/></span>{paragraph.citation_ids.map(id=>{const number=citations.findIndex(c=>c.passage_id===id)+1;const citation=citations[number-1];return citation?.evidence.map(evidence=><SourceButton key={`${id}:${evidence.evidence_id}`} apiClient={api} resolver={view!.source_resolver} evidence={evidence} reference={{number,quote:evidence.quote}}/>);})}</p>)}
+         <div className="voice-reference-sources" aria-label="回答來源"><strong>來源</strong><AnswerSourceList apiClient={api} resolver={view!.source_resolver} citations={turn.answer.citations}/>{!citations.length&&<small>教材沒有足夠依據。</small>}</div>
          {(turn.audio_url||!!turn.audio_sentences?.length)&&<div className="voice-answer-actions"><VoiceAnswerAudio src={turn.audio_url} sentences={turn.audio_sentences} status={turn.status} activeAudio={activeAnswer} autoPlay={mode==='voice'&&autoPlayTurnId===turn.turn_id} onAutoPlayAttempt={()=>setAutoPlayTurnId(previous=>previous===turn.turn_id?null:previous)} register={element=>audios.current.add(element)} onPlay={element=>pauseMedia(element)}/></div>}
         </>}
         {waiting&&!turn.answer&&<p className="voice-typing"><span aria-hidden="true"><i/><i/><i/></span>{waitingLabel}</p>}

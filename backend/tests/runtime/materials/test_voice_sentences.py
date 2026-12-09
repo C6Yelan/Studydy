@@ -101,7 +101,6 @@ def test_legacy_verified_audio_failure_can_retry_without_blocking_queue(closed_l
     with database_session(dsn) as db:
         db.execute(delete(VoiceSentence).where(VoiceSentence.turn_id==turn))
         saved=db.get(VoiceTurn,turn)
-        saved.answer={**saved.answer,'schema':'material-answer/v2'}
         saved.stage=saved.timings=None
     before=deepcopy(voice.read(owner,cid,dsn=dsn)['turns'][0]['answer'])
     voice.action(owner,cid,turn,'retry',dsn=dsn)

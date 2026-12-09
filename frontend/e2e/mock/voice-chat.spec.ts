@@ -13,7 +13,9 @@ async function mockVoice(page:Page) {
  const conversations:VoiceView[]=[],actions:{action:string;question?:string;turnId:string}[]=[],questions:string[]=[];
  const recorded:VoiceTurn[]=[];const browserIds:string[]=[];let deletes=0;
  const behavior={audio:false,status:'ready'};
- const answer:NonNullable<VoiceTurn['answer']>={schema:'material-answer/v2',text:'堆疊採用後進先出。最後放入的資料會最先取出。',supported:true,citations:[{passage_id:"passage:sha256:"+"a".repeat(64),text:structure.concepts[0].claims[0].text,evidence:structure.concepts[0].claims[0].evidence}]};
+ const passageId='passage:sha256:'+'a'.repeat(64);
+ const text='堆疊採用後進先出。最後放入的資料會最先取出。';
+ const answer:NonNullable<VoiceTurn['answer']>={schema:'material-answer/v3',text,supported:true,paragraphs:[{text,citation_ids:[passageId]}],citations:[{passage_id:passageId,text:structure.concepts[0].claims[0].text,evidence:structure.concepts[0].claims[0].evidence}]};
  const finishAudio=(c:VoiceView,t:VoiceTurn)=>{t.status='ready';t.error_code=null;t.audio_url=`/v1/voice-conversations/${c.conversation_id}/turns/${t.turn_id}/audio`;};
  const reply=(c:VoiceView,t:VoiceTurn)=>{t.answer={...answer};t.status=t.mode==='text'?'ready':behavior.status;t.error_code=t.status==='failed'?'VOICE_PROVIDER_FAILED':null;if(t.mode!=='text'&&behavior.audio&&t.status==='ready')finishAudio(c,t);};
  const add=()=>{const c:VoiceView={conversation_id:next(),material_id:materialId,knowledge_structure_revision:structureRevision,title:`已保存的對話 ${counter}`,created_at:'2026-10-06T00:00:00Z',is_current_revision:true,source_resolver:structure.source_resolver,turns:[]};conversations.push(c);return c;};
@@ -91,7 +93,7 @@ test('compact widget has one entry, chat bubbles, secondary sources and a growin
  await input.fill('堆疊是什麼？');await page.getByRole('button',{name:'送出問題',exact:true}).click();await expect(page.locator('.voice-answer')).toContainText(mock.answer.text);await expect(input).toHaveValue('');expect(mock.questions).toEqual(['堆疊是什麼？']);
  const user=(await page.locator('.voice-question').boundingBox())!,assistant=(await page.locator('.voice-response').boundingBox())!;expect(user.x).toBeGreaterThan(assistant.x);
  await expect(page.locator('.voice-question > span')).toHaveCount(0);
- // 舊回答保留來源清單；位置與名稱直接顯示，可在右側回查原文。
+ // 來源清單直接顯示位置與名稱，可在右側回查原文。
  const chip=page.locator('.voice-reference-sources').getByRole('button').first();await expect(chip).toContainText('p.1');await chip.click();const sourcePanel=page.getByRole('dialog',{name:'教材來源'});await expect(sourcePanel).toBeVisible();
  for(const width of [1440,390]){
   await page.setViewportSize({width,height:width===390?844:900});
@@ -150,13 +152,13 @@ test('audio retry preserves unsent text and switching conversations clears the c
 
 test('long conversations scroll independently without stealing reading position and audio excludes other media',async({page})=>{
  const mock=await mockVoice(page),conversation=mock.add();
- for(let i=0;i<24;i++){const t=mock.turn(conversation,`問題 ${i+1}`,'ready',i===0);t.answer!.text=`回答 ${i+1}：`+'完整教材說明。'.repeat(35);}
+ for(let i=0;i<24;i++){const t=mock.turn(conversation,`問題 ${i+1}`,'ready',i===0);const text=`回答 ${i+1}：`+'完整教材說明。'.repeat(35);t.answer={...mock.answer,text,paragraphs:[{...mock.answer.paragraphs[0],text}]};}
  const pending=mock.turn(conversation,'最後的提問','answering');
  await page.goto(mapPath);await open(page);await choose(page,conversation.conversation_id);
  const stream=page.locator('.voice-turns');await expect(page.locator('.voice-turn')).toHaveCount(25);
  await expect.poll(()=>stream.evaluate(el=>el.scrollHeight-el.scrollTop-el.clientHeight)).toBeLessThan(2);
  const header=(await page.locator('.voice-header').boundingBox())!,composer=(await page.locator('.voice-composer').boundingBox())!;
- await stream.evaluate(el=>{el.scrollTop=0;});await expect.poll(()=>stream.evaluate(el=>el.scrollTop)).toBe(0);pending.status='ready';pending.answer={...mock.answer,text:'最後一則完成的回答'};
+ await stream.evaluate(el=>{el.scrollTop=0;});await expect.poll(()=>stream.evaluate(el=>el.scrollTop)).toBe(0);pending.status='ready';pending.answer={...mock.answer,text:'最後一則完成的回答',paragraphs:[{...mock.answer.paragraphs[0],text:'最後一則完成的回答'}]};
  await expect(page.locator('.voice-answer').last()).toContainText('最後一則完成的回答');expect(await stream.evaluate(el=>el.scrollTop)).toBe(0);
  expect((await page.locator('.voice-header').boundingBox())!.y).toBeCloseTo(header.y,0);expect((await page.locator('.voice-composer').boundingBox())!.y).toBeCloseTo(composer.y,0);
  await page.getByRole('button',{name:'播放回答語音',exact:true}).click();const audio=page.locator('.answer-audio audio').first();await expect.poll(()=>audio.evaluate((el:HTMLAudioElement)=>el.paused)).toBe(false);
@@ -357,11 +359,12 @@ test('continuous voice supports typed questions, barge-in and microphone cleanup
 
 test('sources use structured references without rewriting numeric literals and history truncates long titles',async({page})=>{
  const mock=await mockVoice(page),conversation=mock.add();conversation.title='非常長的教材問題'.repeat(20);
- const t=mock.turn(conversation,'來源測試'),citation=t.answer!.citations[0];
- t.answer!.text='保留向量 [0,3] 與 values[0]。';
- t.answer!.citations.push(citation);
+ const t=mock.turn(conversation,'來源測試'),citation=mock.answer.citations[0];
+ const secondCitation={...citation,passage_id:'passage:sha256:'+'b'.repeat(64)};
+ const text='保留向量 [0,3] 與 values[0]。';
+ t.answer={...mock.answer,text,paragraphs:[{text,citation_ids:[citation.passage_id,secondCitation.passage_id]}],citations:[citation,secondCitation]};
  await page.goto(mapPath);await open(page);await choose(page,conversation.conversation_id);
- await expect(page.locator('.voice-answer')).toHaveText(t.answer!.text);
+ await expect(page.locator('.voice-answer-text')).toHaveText(t.answer!.text);
  await expect(page.locator('.voice-reference-sources .source-reference-button')).toHaveCount(1);
  await page.getByRole('button',{name:'對話紀錄',exact:true}).click();
  const entry=page.locator('.voice-history-list button > span');expect(await entry.evaluate(el=>getComputedStyle(el).textOverflow)).toBe('ellipsis');
@@ -556,7 +559,7 @@ test('verified sentences play in order, wait for the next ready sentence and ret
  expect(stream.requests.some(path=>path.endsWith('/audio'))).toBe(false);
  stream.complete();await expect(page.getByRole('slider',{name:'回答語音進度'})).toBeVisible();
  expect(await page.evaluate(()=>(window as any).sentencePlays)).toEqual(['0','1']);
- await expect(page.locator('.voice-answer')).toHaveText(stream.mock.answer.text);
+ await expect(page.locator('.voice-answer-text')).toHaveText(stream.mock.answer.text);
 });
 
 test('switching to text during a sentence gap prevents late autoplay and manual play resumes the next sentence',async({page})=>{
@@ -575,14 +578,14 @@ test('failed sentence generation keeps verified text and retry resumes after the
  await page.getByRole('button',{name:'重試語音',exact:true}).click();await expect.poll(()=>stream.mock.actions.length).toBe(1);
  stream.turn.stage='tts_queued';stream.turn.audio_sentences![1].status='pending';stream.ready();stream.complete();
  await expect.poll(()=>page.evaluate(()=>(window as any).sentencePlays)).toEqual(['0','0','1']);
- await expect(page.locator('.voice-answer')).toHaveText(stream.mock.answer.text);
+ await expect(page.locator('.voice-answer-text')).toHaveText(stream.mock.answer.text);
 });
 
 test('cancelling while waiting for a sentence keeps the answer and stops automatic continuation',async({page})=>{
  const stream=await streamingReply(page);await page.getByRole('button',{name:'取消這次提問',exact:true}).click();
  await expect.poll(()=>stream.mock.actions.some(action=>action.action==='cancel')).toBe(true);stream.turn.stage='cancelled';stream.turn.audio_sentences![1].status='cancelled';
  await expect(page.locator('.voice-turn-status')).toContainText('已取消');
- await expect(page.locator('.voice-answer')).toHaveText(stream.mock.answer.text);
+ await expect(page.locator('.voice-answer-text')).toHaveText(stream.mock.answer.text);
  expect(await page.evaluate(()=>(window as any).sentencePlays)).toEqual(['0']);
  expect(stream.requests.some(path=>path.endsWith('/audio/1'))).toBe(false);
 });

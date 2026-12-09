@@ -36,9 +36,17 @@ function cardSetView() {
 function cardStudyView() {
   const old = cardSetView(), structure = structureView();
   const batch = { schema: 'card-batch/v1', card_set_id: setId, version: 1, offset: 0, total: old.cards.length,
-    cards: old.cards.map(card => ({ ...card, display_edits: [] })),
+    cards: old.cards.map(card => {
+      const sources = { claim_ids: [card.claims[0].claim_id], relation_ids: [], evidence_ids: [card.claims[0].evidence[0].evidence_id] };
+      return { ...card, display_edits: [], design: {
+        schema: "concept-card-design/v1", revision: "card-design:sha256:" + "a".repeat(64),
+        provider: { model_id: "synthetic", revision: "test", api_protocol: "test" }, details_claim_ids: [],
+        pages: [{ title: card.label, layout: "focus", takeaway: { text: card.label, ...sources },
+          blocks: [{ heading: "教材內容", text: card.claims[0].text, icon: "book", ...sources }], links: [] }],
+      } };
+    }),
     context: { source_resolver: old.source_resolver, status: old.status, concepts: structure.concepts, relations: structure.relations, relation_evidence: [] } };
-  return { ...old, schema: 'card-study/v1', navigation: old.cards.map(card => ({ concept_id: card.concept_id, label: card.label, page_count: null })), batch };
+  return { ...old, schema: 'card-study/v1', navigation: old.cards.map(card => ({ concept_id: card.concept_id, label: card.label, page_count: 1 })), batch };
 }
 
 test("card study rejects foreign batches, wrong versions and invalid source context", async () => {
@@ -58,18 +66,14 @@ test("card study rejects foreign batches, wrong versions and invalid source cont
   }
 });
 
-test("card batches and partial page counts stay bound to the selected version", async () => {
+test("card batches stay bound to the selected version", async () => {
   const study = cardStudyView();
   const client = new StudydyApiClient(async (url, init) => {
-    if (init.method === 'GET') {
-      assert.equal(url, `/v1/card-sets/${setId}/cards?offset=0&version=1`);
-      return Response.json(study.batch);
-    }
-    assert.deepEqual(JSON.parse(init.body), { expected_version: 1, concept_counts: { [conceptId]: 3 }, layout_policy: 'visual-concept-card/v4' });
-    return Response.json({ ...study, card_count: null });
+    assert.equal(init.method, 'GET');
+    assert.equal(url, `/v1/card-sets/${setId}/cards?offset=0&version=1`);
+    return Response.json(study.batch);
   });
   assert.equal((await client.getCardBatch(setId, 1, 0)).offset, 0);
-  assert.equal((await client.saveConceptCounts(setId, 1, { [conceptId]: 3 })).card_count, null);
 });
 
 test("saved cards reject foreign identities, version-mismatched sources and invalid contents", async () => {
@@ -108,14 +112,6 @@ test("card_count is the persisted page count, independent of concept count", asy
     const view = { ...cardSetView(), card_count: count };
     assert.equal((await new StudydyApiClient(async () => Response.json(view)).getCardSet(setId)).card_count, count);
   }
-  const view = { ...cardSetView(), card_count: 17 };
-  const client = new StudydyApiClient(async (url, init) => {
-    assert.equal(url, `/v1/card-sets/${setId}/count`);
-    assert.equal(init.method, "POST");
-    assert.deepEqual(JSON.parse(init.body), { expected_version: 1, card_count: 17, layout_policy: "visual-concept-card/v4" });
-    return Response.json(view);
-  });
-  assert.equal((await client.saveCardCount(setId, 1, 17)).card_count, 17);
 });
 
 function apiErrorResponse(reasonCode, status, retryable = false) {

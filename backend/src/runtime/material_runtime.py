@@ -12,6 +12,9 @@ from content_identity import canonical_sha256
 from .semantic_service import SemanticServiceError, preflight_semantic_service
 
 
+ASSESSMENT_POLICY = "source-span-single-choice/v3"
+
+
 _CONFIG_KEYS = {
     "private_runtime_root",
     "runtime_lock",
@@ -193,7 +196,7 @@ def _validate_assessment_contract(assessment_settings, semantic):
             assessment_settings["provenance_schema"]
             != "assessment-generation-provenance/v1"
         )
-        or (assessment_settings["policy"] not in {"source-span-single-choice/v1", "source-span-single-choice/v2", "source-span-single-choice/v3"})
+        or assessment_settings["policy"] != ASSESSMENT_POLICY
         or (assessment_settings["candidate_count"] != 3)
         or (assessment_settings["option_count"] != 4)
         or (type(assessment_settings["max_tokens"]) is not int)

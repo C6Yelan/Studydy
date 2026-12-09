@@ -1,5 +1,6 @@
 import { expect,test,type Page } from '@playwright/test';
 import {artifactId,materialId,runId,structureRevision,structureView,mockKnowledgeMapApi,json} from '../fixtures/knowledge-map';
+import type { VoiceTurn } from '../../src/features/material-tools/types';
 const mapPath=`/materials/${materialId}/runs/${runId}/knowledge-structures/${encodeURIComponent(structureRevision)}`;
 const cid='55555555-5555-4555-8555-555555555555';
 const tid='66666666-6666-4666-8666-666666666666';
@@ -11,17 +12,20 @@ const researchSummary = (work: { research_id:string; query:string; status:string
 
 test('material voice text flow saves, cites, reopens and closes',async({page})=>{
  const structure=structureView();await mockKnowledgeMapApi(page,structure);
- let saved=false;let turns:unknown[]=[];
+ const text='堆疊遵循後進先出。',passageId='passage:sha256:'+'a'.repeat(64),claim=structure.concepts[0].claims[0];
+ const answer:NonNullable<VoiceTurn['answer']>={schema:'material-answer/v3',text,supported:true,
+  paragraphs:[{text,citation_ids:[passageId]}],citations:[{passage_id:passageId,text:claim.text,evidence:claim.evidence}]};
+ let saved=false;let turns:VoiceTurn[]=[];
  await page.route('**/v1/materials/*/voice-conversations',r=>{if(r.request().method()==='POST'){saved=true;return json(r,conversation,201);}return json(r,{conversations:saved?[conversation]:[]});});
  await page.route(`**/v1/voice-conversations/${cid}`,r=>json(r,{...conversation,is_current_revision:true,source_resolver:structure.source_resolver,turns}));
- await page.route(`**/v1/voice-conversations/${cid}/turns`,r=>{turns=[{turn_id:tid,question:r.request().postDataJSON().question,answer:{text:'堆疊遵循後進先出。',supported:true,citations:[structure.concepts[0].claims[0]]},status:'ready',audio_url:null,error_code:null}];return json(r,{turn_id:tid},202);});
+ await page.route(`**/v1/voice-conversations/${cid}/turns`,r=>{turns=[{turn_id:tid,mode:'text',question:r.request().postDataJSON().question,answer,status:'ready',audio_url:null,error_code:null}];return json(r,{turn_id:tid},202);});
  await page.goto(mapPath);await page.getByRole('button',{name:'問小幫手',exact:true}).click();
  await page.getByLabel('問題／辨識文字').fill('堆疊是什麼？');await page.getByRole('button',{name:'送出問題',exact:true}).click();
- await expect(page.locator('.voice-answer')).toHaveText('堆疊遵循後進先出。');
+ await expect(page.locator('.voice-answer-text')).toHaveText('堆疊遵循後進先出。');
  await expect(page.locator('.voice-reference-sources').getByRole('button')).toContainText('p.1');
  await page.locator('.voice-reference-sources').getByRole('button').first().click();await expect(page.getByRole('dialog',{name:'教材來源'})).toBeVisible();await page.keyboard.press('Escape');await expect(page.getByRole('dialog',{name:'教材來源'})).toHaveCount(0);await expect(page.getByRole('dialog',{name:'小幫手'})).toBeVisible();
  await page.getByRole('button',{name:'關閉',exact:true}).click();await expect(page.getByLabel('問題／辨識文字')).toHaveCount(0);await expect(page.getByRole('button',{name:'問小幫手',exact:true})).toBeFocused();
- await page.getByRole('button',{name:'問小幫手',exact:true}).click();await page.getByRole('button',{name:'對話紀錄',exact:true}).click();await page.locator(`[data-conversation-id="${cid}"]`).click();await expect(page.locator('.voice-answer')).toHaveText('堆疊遵循後進先出。');
+ await page.getByRole('button',{name:'問小幫手',exact:true}).click();await page.getByRole('button',{name:'對話紀錄',exact:true}).click();await page.locator(`[data-conversation-id="${cid}"]`).click();await expect(page.locator('.voice-answer-text')).toHaveText('堆疊遵循後進先出。');
  await page.keyboard.press('Escape');await expect(page.getByRole('dialog',{name:'小幫手'})).toHaveCount(0);await expect(page.getByRole('button',{name:'問小幫手',exact:true})).toBeFocused();
 });
 
@@ -54,9 +58,16 @@ test('research preserves arbitrary source selection and requires irreversible co
 
 test('closing a conversation releases every private audio element',async({page})=>{
  const structure=structureView();await mockKnowledgeMapApi(page,structure);
+ const text='合成回答';
+ const answer:NonNullable<VoiceTurn['answer']>={schema:'material-answer/v3',text,supported:false,paragraphs:[{text,citation_ids:[]}],citations:[]};
+ const turns:VoiceTurn[]=[0,1].map(i=>{
+  const turnId=`66666666-6666-4666-8666-66666666666${i}`,audioUrl=`/v1/voice-conversations/${cid}/turns/${turnId}/audio`;
+  return {turn_id:turnId,mode:'voice',question:'合成問題',answer,status:'ready',error_code:null,audio_url:audioUrl,
+   audio_sentences:[{index:0,text,status:'ready',duration_seconds:4,audio_url:audioUrl+'/0'}]};
+ });
  const wav=Buffer.alloc(44+24000*2*4);wav.write('RIFF',0);wav.writeUInt32LE(wav.length-8,4);wav.write('WAVEfmt ',8);wav.writeUInt32LE(16,16);wav.writeUInt16LE(1,20);wav.writeUInt16LE(1,22);wav.writeUInt32LE(24000,24);wav.writeUInt32LE(48000,28);wav.writeUInt16LE(2,32);wav.writeUInt16LE(16,34);wav.write('data',36);wav.writeUInt32LE(wav.length-44,40);
  await page.route('**/v1/materials/*/voice-conversations',r=>json(r,{conversations:[conversation]}));
- await page.route(`**/v1/voice-conversations/${cid}`,r=>json(r,{...conversation,is_current_revision:true,source_resolver:structure.source_resolver,turns:[0,1].map(i=>({turn_id:`turn-${i}`,question:'合成問題',answer:{text:'合成回答',supported:false,citations:[]},status:'ready',error_code:null,audio_url:`/v1/voice-conversations/${cid}/turns/${i}/audio`}))}));
+ await page.route(`**/v1/voice-conversations/${cid}`,r=>json(r,{...conversation,is_current_revision:true,source_resolver:structure.source_resolver,turns}));
  await page.route(`**/v1/voice-conversations/${cid}/turns/*/audio`,r=>r.fulfill({status:200,contentType:'audio/wav',body:wav}));
  await page.goto(mapPath);await page.getByRole('button',{name:'問小幫手',exact:true}).click();await page.getByRole('button',{name:'對話紀錄',exact:true}).click();await page.locator(`[data-conversation-id="${cid}"]`).click();await expect(page.locator('.voice-turn audio')).toHaveCount(2);
  await page.evaluate(async()=>{const clips=Array.from(document.querySelectorAll<HTMLAudioElement>('.voice-turn audio'));(window as any).__clips=clips;for(const a of clips)await a.play();});

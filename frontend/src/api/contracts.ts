@@ -491,10 +491,12 @@ export type ConceptCardContext = Pick<KnowledgeStructureView, "source_resolver" 
   relation_evidence?: EvidenceView[];
 };
 
+export type DesignedConceptCard = ConceptCard & { design: CardDesign };
+
 export type CardBatch = {
   schema: "card-batch/v1";
   card_set_id: string; version: number; offset: number; total: number;
-  cards: ConceptCard[]; context: ConceptCardContext;
+  cards: DesignedConceptCard[]; context: ConceptCardContext;
 };
 
 export type CardStudyView = CardSetSummary & {

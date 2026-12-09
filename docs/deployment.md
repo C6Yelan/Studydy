@@ -145,7 +145,7 @@ docker inspect --format '{{.Name}} {{.Image}}' studydy-frontend-1 studydy-backen
 
 ## 前後端、provider 與 migration 的配套
 
-- 後端回應的 schema 版本升級時（例如 `learning-activity/v4`＋`xp-rules/v5`＋`badge-rules/v8`、`account-sessions/v2`、`account-storage/v2`、`learning-goal/v2`、`learning-diagnosis/v2`、`material-notes/v3`、`material-answer/v3`、`version-move-preview/v2`），前端只接受對應版本，前後端必須同批上線、退回時也一起退回；只更新一邊會讓頁首等級、成就、個人檔案、帳號空間或筆記等畫面讀不到資料。舊資料（例如 v2 回答）仍依原格式讀取。
+- 後端回應的 schema 版本升級時（例如 `learning-activity/v4`＋`xp-rules/v5`＋`badge-rules/v8`、`account-sessions/v2`、`account-storage/v2`、`learning-goal/v2`、`learning-diagnosis/v2`、`material-notes/v3`、`material-answer/v3`、`version-move-preview/v2`），前端只接受對應版本，前後端必須同批上線、退回時也一起退回；只更新一邊會讓頁首等級、成就、個人檔案、帳號空間或筆記等畫面讀不到資料。小幫手只讀取 `material-answer/v3` 回答。
 - runtime lock 有變更時，先建立同一版本的 provider bundle 並切換 provider，再部署 backend；部署前先清空舊 lock 的教材分析佇列。提示變更即使 schema 版本不變也會改變 lock hash，新 run 不沿用不相容的舊 checkpoint，已封存的 hash 不改寫。
 - Podcast 講稿、核對與分鏡由 backend 呼叫文字模型，影片由 provider 分 prepare／render 兩段；backend 與 provider 介面改變時須在同一停機時段一起更新。重啟 provider 前等正在執行的 Podcast／影片／問答工作完成，不以取消使用者工作當作例行清理。
 - 筆記公式匯出需要 `backend/pyproject.toml`／`uv.lock` 鎖定的 `matplotlib` 與映像內的 `fonts-noto-cjk`；首次排版會在 `$HOME/.config/matplotlib`（backend HOME 為 /tmp tmpfs）建立字型快取。部署後核對套件版本，並匯出一份含公式的筆記。學習資料匯出另依賴 `genanki`、`python-docx`、`fonttools` 與 PyAV 的 libmp3lame。

@@ -266,26 +266,19 @@ def test_same_answer_to_a_different_attribute_is_not_automatically_duplicate():
     assert selected["compared_assessment_revisions"] == [prior[0].assessment_revision]
 
 
-@pytest.mark.parametrize("policy", ["source-span-single-choice/v1", "source-span-single-choice/v2", "source-span-single-choice/v3"])
-def test_saved_policy_keeps_generation_and_stored_answers_readable(policy):
+def test_saved_policy_keeps_generation_and_stored_answers_readable():
     from learning_adaptation.assessments import (
         _fingerprint, _normalized, _stored, assessment_response_schema,
     )
     lock = json.loads((Path(__file__).parents[2] / "local_ai/runtime-lock.json").read_text())
-    lock["assessment"]["policy"] = policy
-    translated = policy in {"source-span-single-choice/v2", "source-span-single-choice/v3"}
     proposal = _proposal()
-    if translated:
-        proposal.update(
-            prompt="依教材，陣列有多大？", correct_answer="8 位元組",
-            source_quote="8 bytes", rationale="教材指出陣列大小為 8 位元組。",
-        )
-    else:
-        proposal.pop("source_quote")
-        proposal.pop("rationale")
-    schema = assessment_response_schema(policy)["properties"]["candidates"]["items"]
+    proposal.update(
+        prompt="依教材，陣列有多大？", correct_answer="8 位元組",
+        source_quote="8 bytes", rationale="教材指出陣列大小為 8 位元組。",
+    )
+    schema = assessment_response_schema()["properties"]["candidates"]["items"]
     assert set(schema["required"]) == set(proposal)
-    candidate = _candidate(proposal, _claim(), set(), policy=policy)
+    candidate = _candidate(proposal, _claim(), set())
     assert candidate is not None
     options = sorted(candidate["options"], key=_normalized)
     candidate.update(
@@ -305,16 +298,12 @@ def test_saved_policy_keeps_generation_and_stored_answers_readable(policy):
         mastery_qualified=True, request_idempotency_key_sha256=b"x" * 32,
         request_fingerprint=_fingerprint(study.study_session_id, study.knowledge_structure_revision, _claim().claim_id),
     )
-    stored = _stored(row, {"policy": policy})
+    stored = _stored(row, {"policy": lock["assessment"]["policy"]})
     assert stored.private_answer_document == private
     assert "source_quote" not in public
-    if translated:
-        assert private["source_quote"] == "8 bytes"
-        assert private["rationale"] == "教材指出陣列大小為 8 位元組。"
-        assert private["correct_answer"] not in _claim().evidence[0].quote
-    else:
-        assert "source_quote" not in private
-        assert private["rationale"] == _claim().evidence[0].quote
+    assert private["source_quote"] == "8 bytes"
+    assert private["rationale"] == "教材指出陣列大小為 8 位元組。"
+    assert private["correct_answer"] not in _claim().evidence[0].quote
 
     from learning_adaptation.answer_events import _feedback
     event = SimpleNamespace(
@@ -325,7 +314,7 @@ def test_saved_policy_keeps_generation_and_stored_answers_readable(policy):
     )
     for include_answer_key in (False, True):
         feedback = _feedback(event, row, include_answer_key=include_answer_key)
-        assert feedback.rationale == ("教材指出陣列大小為 8 位元組。" if translated else "")
+        assert feedback.rationale == "教材指出陣列大小為 8 位元組。"
 
 
 def test_assessment_schema_bounds_free_text():

@@ -47,12 +47,6 @@ test("history includes published results and resumes selected group", async ({ p
   await expect(page.locator(".assessment-cycle")).toBeVisible();
 });
 
-test("legacy v1 feedback with empty rationale keeps the original claim", async ({ page }) => {
-  const fixture = await studyLayoutFixture(page, "completed", { emptyRationale: true });
-  await fixture.open();
-  await expect(page.locator(".feedback-evidence").first()).toContainText(fixture.knowledgeStructure.concepts[0].claims[0].text);
-});
-
 test("result shows each non-zero xp source with the total", async ({ page }) => {
   const fixture = await studyLayoutFixture(page, "completed", {
     xpAward: { answers: 23, concepts: 30, cards: 0, podcast: 0, goals: 15, difficulties: 20 },
