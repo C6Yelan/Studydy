@@ -1,5 +1,11 @@
 """帳號空間：5 GiB 是「接受新增工作」的門檻。
 
+- 彙整帳號總用量、分類細項和用量最高的教材。
+- 在接受教材上傳或 Podcast 生成前核對空間，管理額度保留及釋放。
+關係：帳號 API 用來讀取空間，教材上傳和 Podcast 用來管理保留，維護工作清除過期的上傳保留。
+流程位置：新增工作 → 鎖住帳號並核對空間 → 保留額度 → 成品寫入時改計實際用量。
+修改時要注意：上傳保留 ID 由既有請求欄位推得，變更公式會讓重送請求找不到原本的保留紀錄。
+
 已用＝該帳號全部 artifacts 的 size_bytes＋`analysis/<learner>/` 目錄＋`storage_reservations` 的保留額度；
 artifacts 與保留在同一個 SQL 敘述（同一快照）加總。已接受工作的實際成品（可能大於估值）、衍生檔與
 補充學習匯入照常完成，計入已用並擋住之後的新增，不會中途中斷。
@@ -92,6 +98,7 @@ def lock_account(db, owner: UUID) -> None:
     key = int.from_bytes(
         sha256(b"studydy-account-storage:" + owner.bytes).digest()[:8], "big", signed=True
     )
+    # 用儲存點隔離取鎖失敗，讓逾時能回報 STORAGE_BUSY，並由呼叫端正常結束交易。
     try:
         with db.begin_nested():
             db.execute(text("SELECT pg_advisory_xact_lock(:key)"), {"key": key})
@@ -122,7 +129,7 @@ def episode_estimates(db) -> dict:
 
 
 def _usage(db, owner: UUID, *, exclude=None) -> dict:
-    # 同一SQL快照分類artifacts與保留，不能先各查一次再重查總量。
+    # 用同一份 SQL 快照計算檔案與保留額度，避免背景工作把保留換成成品時漏算或重複計入。
     rows = db.execute(text("""
         WITH usage AS (
             SELECT material_id,
@@ -153,6 +160,7 @@ def _usage(db, owner: UUID, *, exclude=None) -> dict:
         item['used_bytes'] += size
     analysis = _analysis_usage(_root() / 'analysis' / owner.hex)
     breakdown['analysis_bytes'] = sum(analysis.values())
+    # 找不到對應教材的分析檔仍占帳號空間，教材排行只列目前找得到的教材。
     for directory, size in analysis.items():
         if directory in materials:
             materials[directory]['used_bytes'] += size
@@ -173,6 +181,7 @@ def account_usage(owner: UUID, *, dsn=None) -> dict:
 
 def require_room(db, owner: UUID, incoming_bytes: int, *, exclude=None) -> None:
     """呼叫端已取得帳號鎖：「已用（含保留）＋本次 > 上限」就拒絕；大小未知時至少算 1 byte。"""
+    # 重開同一筆上傳時，先排除即將被取代的保留額度，避免同一份檔案算兩次。
     used = _usage(db, owner, exclude=exclude)["used_bytes"]
     if used + max(incoming_bytes, 1) > ACCOUNT_STORAGE_LIMIT_BYTES:
         raise StorageQuotaError(used, ACCOUNT_STORAGE_LIMIT_BYTES)

@@ -1,3 +1,13 @@
+"""處理帳號註冊、密碼驗證與登入狀態。
+
+- 註冊或登入成功後發出 token，資料庫只保存 token 的雜湊。
+- 從請求的 token 確認帳號身分，並提供登入續期及登出。
+- 列出本人的登入裝置，支援撤銷其他登入，並限制修改密碼時的錯誤嘗試。
+關係：由 api/app.py 的帳號路由與 api/request_context.py 的身分檢查呼叫，讀寫 learners 和 learner_sessions。
+流程位置：帳密或登入 cookie → 核對帳號與登入狀態 → 簽發登入 cookie 或把已確認的身分交給 API 路由。
+修改時要注意：舊密碼雜湊須能核對後再升級。密碼長度由 api/models.py 共用，調整時也要同步 AccountPage.tsx 的表單限制與提示。
+"""
+
 from __future__ import annotations
 
 import base64
@@ -34,7 +44,7 @@ _SCRYPT_MAXMEM = {
 
 
 class SessionError(RuntimeError):
-    """Session 儲存失敗；訊息不含 token、DSN 或 SQL。"""
+    """帳號驗證、登入管理或儲存操作失敗，訊息只帶錯誤碼。"""
 
 
 @dataclass(frozen=True)
@@ -112,6 +122,7 @@ def _token_digest(raw_token: str | None) -> bytes | None:
     if not isinstance(raw_token, str) or _TOKEN_PATTERN.fullmatch(raw_token) is None:
         return None
     token_bytes = base64.urlsafe_b64decode(raw_token + "=")
+    # 尾端未使用的位元即使不同也可能解出相同資料，重新編碼以確認是原先簽發的 token 字串。
     if _encode_token(token_bytes) != raw_token:
         return None
     return sha256(token_bytes).digest()
@@ -317,6 +328,7 @@ def refresh_session(
             now = _utc_now()
             if not _active(stored, now):
                 return None
+            # 提前續期不縮短原本的期限，延長仍受這次登入的最長有效時間約束。
             stored.idle_expires_at = min(
                 max(stored.idle_expires_at, now + IDLE_LIFETIME),
                 stored.absolute_expires_at,

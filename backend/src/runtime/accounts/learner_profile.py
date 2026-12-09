@@ -1,4 +1,11 @@
-"""個人顯示名稱：只存學生自己設定的名稱，未設定時維持 NULL。"""
+"""個人顯示名稱：只存學生自己設定的名稱，未設定時維持 NULL。
+
+- 讀取目前帳號的顯示名稱，提供給個人檔案頁。
+- 更新前整理 Unicode 字元和空白，接受清除名稱。
+關係：由 api/app.py 的個人檔案路由傳入已確認的帳號身分，讀寫 learners.display_name。
+流程位置：個人檔案請求 → 讀取名稱或正規化後寫入 → 回傳已保存的名稱。
+修改時要注意：名稱長度同時受資料庫的 learners_display_name_check 和前端的 response-validation.ts 約束。
+"""
 
 from __future__ import annotations
 
@@ -19,6 +26,7 @@ def normalize_display_name(value: str | None) -> str | None:
     name = unicodedata.normalize("NFC", value).strip()
     if not name:
         return None
+    # 字數按實際保存的名稱計算，避免首尾空白或同一字的分解形式影響判斷。
     if len(name) > DISPLAY_NAME_MAX or any(
         unicodedata.category(char) in {"Cc", "Zl", "Zp"} for char in name
     ):
