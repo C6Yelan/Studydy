@@ -4,7 +4,7 @@
 - 接續已保存的進度，必要時重辨識 OCR 區塊，再完成語意分析。
 關係：由 runtime/material_processing.py 呼叫，擷取交給來源集合與頁面模組，語意批次交給 semantic_blocks.py。
 流程位置：來源集合與分析設定 → 擷取、續跑及語意分析 → runtime 綁定來源並發布。
-修改時要注意：頁面 ID 的摘要涵蓋 input_binding（含執行設定摘要），續跑會依整份保存內容核對 ID。
+修改時要注意：頁面 ID 的摘要涵蓋 input_binding（含執行設定摘要），封存層會核對續跑檔案內容。
 """
 
 from __future__ import annotations
@@ -179,7 +179,7 @@ def _page_evidence(
             cached = load_page(page_number) if load_page is not None else None
             if cached is not None:
                 # 封存層先依來源和執行設定挑出可重用的工作。
-                # 這裡再核對快照是否屬於這個來源的同一頁，以及頁面內容是否完整。
+                # 這裡再核對快照是否屬於這個來源的同一頁。
                 cached_binding = (
                     cached.get("input_binding") if isinstance(cached, dict) else None
                 )
@@ -191,11 +191,6 @@ def _page_evidence(
                     or cached.get("page_number") != page_number
                     or cached_binding.get("source_sha256") != source_sha256
                     or cached_binding.get("page") != page_number
-                    or cached.get("page_evidence_id")
-                    != "page-evidence:sha256:"
-                    + canonical_sha256(
-                        {k: v for k, v in cached.items() if k != "page_evidence_id"}
-                    )
                 ):
                     raise MaterialAnalysisError("ANALYSIS_CHECKPOINT_INVALID")
                 if save_page is not None:

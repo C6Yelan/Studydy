@@ -176,8 +176,7 @@ def source_metadata(session, owner, material_id, revision):
     from ..material_runtime import lock_matches_binding
 
     if (
-        canonical_sha256(value) != index.content_sha256
-        or binding is None
+        binding is None
         or binding[0] != value["output_binding"]
         or dict(
             zip(
@@ -211,7 +210,7 @@ def metadata(session, owner, material_id, revision):
         is None
     ):
         raise KnowledgeStructureStoreError("KNOWLEDGE_STRUCTURE_UNAVAILABLE")
-    # metadata 本身有雜湊，並核對已發布 run、revision 與來源集合的綁定。
+    # 核對已發布 run、revision 與來源集合的綁定。
     value = source_metadata(session, owner, material_id, revision)
     if cache is not None:
         cache[key] = value
@@ -225,25 +224,18 @@ def _read(session, owner, material_id, revision, name):
     key = (owner, material_id, revision, name)
     if cache is not None and key in cache:
         return cache[key]
-    row = session.execute(
-        select(
-            getattr(KnowledgeReadIndex, name),
-            getattr(KnowledgeReadIndex, name + "_sha256"),
-        ).where(
+    value = session.execute(
+        select(getattr(KnowledgeReadIndex, name)).where(
             KnowledgeReadIndex.learner_id == owner,
             KnowledgeReadIndex.material_id == material_id,
             KnowledgeReadIndex.structure_revision == revision,
         )
-    ).one_or_none()
-    if (
-        row is None
-        or canonical_sha256(row[0]) != row[1]
-        or row[0]["knowledge_structure_revision"] != revision
-    ):
+    ).scalar_one_or_none()
+    if value is None:
         raise KnowledgeStructureStoreError("KNOWLEDGE_STRUCTURE_UNAVAILABLE")
     if cache is not None:
-        cache[key] = row[0]
-    return row[0]
+        cache[key] = value
+    return value
 
 
 def outline(session, owner, material_id, revision):
@@ -312,10 +304,8 @@ def evidence_source(session, owner, material_id, revision, evidence_id):
     )
     if reference is None:
         raise SourceError("RESOURCE_NOT_FOUND")
-    if canonical_sha256(reference.payload) != reference.content_sha256:
-        raise SourceError("SOURCE_BINDING_INVALID")
-    row = session.execute(
-        select(MaterialSourceSet.manifest, MaterialSourceSet.digest)
+    manifest = session.execute(
+        select(MaterialSourceSet.manifest)
         .join(
             MaterialProcessingRun,
             MaterialProcessingRun.input_source_set_id
@@ -330,13 +320,13 @@ def evidence_source(session, owner, material_id, revision, evidence_id):
             KnowledgeStructure.material_id == material_id,
             KnowledgeStructure.structure_revision == revision,
         )
-    ).one_or_none()
-    if row is None or canonical_sha256(row[0]) != row[1]:
+    ).scalar_one_or_none()
+    if manifest is None:
         raise SourceError("SOURCE_BINDING_INVALID")
     source = next(
         (
             item
-            for item in row[0]["items"]
+            for item in manifest["items"]
             if item["source_id"] == reference.payload["source_id"]
         ),
         None,
@@ -394,9 +384,7 @@ def read_concepts(
         )
         .order_by(CardSourceConcept.position)
     ).all()
-    if (not allow_missing and len(rows) != len(identities)) or any(
-        canonical_sha256(row.payload) != row.content_sha256 for row in rows
-    ):
+    if not allow_missing and len(rows) != len(identities):
         raise KnowledgeStructureStoreError("KNOWLEDGE_STRUCTURE_UNAVAILABLE")
     return rows
 

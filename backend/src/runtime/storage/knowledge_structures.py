@@ -7,10 +7,7 @@ from uuid import UUID
 
 from sqlalchemy import select
 
-from knowledge_map.structure import (
-    _view_from_validated_document,
-    validate_knowledge_structure,
-)
+from knowledge_map.structure import _view_from_validated_document
 
 from .tables import KnowledgeStructure, MaterialProcessingRun
 from .database import database_session
@@ -188,10 +185,10 @@ def _prune_unreferenced_structures(session, owner, material_id, head):
 def _read_verified_document(
     session, learner_id, material_id, *, run_id=None, revision=None, lock=False
 ):
-    """在呼叫者 snapshot 驗證結構、執行快照及來源關係；不掃描原檔。"""
+    """在呼叫者的讀取快照核對已發布版本、執行設定及來源綁定。"""
     if (run_id is None) == (revision is None):
         raise KnowledgeStructureStoreError("KNOWLEDGE_STRUCTURE_UNAVAILABLE")
-    # 僅在呼叫者明確建立的唯讀一致 snapshot 內共用，跨請求仍重新驗證。
+    # 僅在呼叫者明確建立的唯讀一致 snapshot 內共用，跨請求仍核對綁定。
     snapshot = session.info.get("read_snapshot")
     cache = snapshot["documents"] if snapshot is not None and not lock else None
     key = (learner_id, material_id, run_id, revision)
@@ -229,8 +226,7 @@ def _read_verified_document(
     if document.get("input_binding", {}).get("schema") != "structure-input-binding/v2":
         raise KnowledgeStructureStoreError("MATERIAL_FORMAT_UNSUPPORTED")
     if (
-        not validate_knowledge_structure(document)
-        or document["revision"] != stored_revision
+        document["revision"] != stored_revision
         or document.get("run_id") != str(run.run_id)
         or run.output_binding != _binding(document)
     ):

@@ -82,30 +82,17 @@ def test_set_list_query_count_does_not_grow_per_set(closed_loop, record_property
     assert len({queries for _, queries in counts}) == 1, counts
 
 
-def test_progress_validates_structure_once_and_keeps_a_consistent_snapshot(closed_loop, monkeypatch):
-    import runtime.storage.knowledge_structures as storage
-    import knowledge_map.structure as structure
-
+def test_progress_keeps_a_consistent_snapshot(closed_loop):
     fixture = concept_fixture(closed_loop, 2)
     root = create(fixture)
     finish(fixture)
-    checks = []
-    validate = structure.validate_knowledge_structure
-
-    def counted(document):
-        checks.append(document["revision"])
-        return validate(document)
-
-    for module in (storage, structure):
-        monkeypatch.setattr(module, "validate_knowledge_structure", counted)
     with progress_snapshot(
         fixture["learner"], fixture["study"].study_session_id, dsn=fixture["dsn"],
     ) as (db, study, document, before):
-        assert checks == []
         assert before.event_watermark == 0
         with ThreadPoolExecutor(max_workers=1) as pool:
             pool.submit(answer, fixture, root, {1}).result(timeout=15)
-        # 新答案已 commit，舊讀取仍維持相同時點，不再靠完整重算兩次來猜是否一致。
+        # 新答案已 commit，既有快照仍應維持原本的讀取時點。
         assert _list_sets(db, study)[0]["answered_count"] == 0
         assert before.assessment_cycles[0]["outcome"] == "in_progress"
 

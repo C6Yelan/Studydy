@@ -324,9 +324,6 @@ def apply_guidance(
                     stored.status = "completed"
                     stored.completed_at = datetime.now(UTC)
                 stored.last_applied_guidance_revision = guidance_revision
-                stored.last_applied_progress_sha256 = canonical_sha256(
-                    before.model_dump(mode="json")
-                )
     except LearnerProgressError:
         raise
     except Exception:

@@ -31,7 +31,6 @@ def test_outline_detail_search_and_workspace_do_not_read_the_full_document(close
     def expensive(*args, **kwargs):
         raise AssertionError('Page reads must use the published indexes')
     monkeypatch.setattr(storage, '_read_verified_document', expensive)
-    monkeypatch.setattr(storage, 'validate_knowledge_structure', expensive)
     outline = client.get(base + '/outline')
     assert outline.status_code == 200, outline.json()
     assert len(outline.json()['concepts']) == len(full['concepts'])
@@ -66,28 +65,6 @@ def test_outline_detail_search_and_workspace_do_not_read_the_full_document(close
     assert client.get(base.replace(str(mid), str(uuid4())) + '/outline').status_code == 404
     client.cookies.clear()
     assert client.get(base + '/outline').status_code == 401
-
-
-@pytest.mark.parametrize('part', ['outline', 'learning', 'concept'])
-def test_corrupted_read_projection_is_rejected(closed_loop, part):
-    owner, source, _, document, dsn, _ = closed_loop
-    mid, rev = source.material_id, document['revision']
-    with database_session(dsn) as db:
-        if part == 'concept':
-            row = db.get(CardSourceConcept, (owner.learner_id, mid, rev, document['concepts'][0]['concept_id']))
-            changed = deepcopy(row.payload)
-            changed['concept']['claims'][0]['text'] = 'tampered'
-            row.payload = changed
-        else:
-            row = db.get(KnowledgeReadIndex, (owner.learner_id, mid, rev))
-            changed = deepcopy(getattr(row, part)); changed['run_id'] = str(uuid4())
-            setattr(row, part, changed)
-    from runtime.storage.knowledge_structures import KnowledgeStructureStoreError
-    with database_session(dsn) as db, pytest.raises(KnowledgeStructureStoreError):
-        if part == 'concept':
-            knowledge_reads.concept_context(db, owner.learner_id, mid, rev, [document['concepts'][0]['concept_id']])
-        else:
-            getattr(knowledge_reads, part)(db, owner.learner_id, mid, rev)
 
 
 def test_backfill_recreates_only_missing_projection_without_changing_canonical_data(closed_loop):

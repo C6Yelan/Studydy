@@ -136,7 +136,7 @@ def create_set_in_transaction(session, study, context, concept_id, idempotency_k
     study.status, study.completed_at = "active", None
     lock = deepcopy(validate_runtime_lock(local_config["runtime_lock"]))
     study.current_concept_id = concept_id
-    study.last_applied_guidance_revision = study.last_applied_progress_sha256 = None
+    study.last_applied_guidance_revision = None
     group = _create_group(session, study, plan, lock=lock, key=key, fingerprint=fingerprint)
     return group.set_id
 
@@ -268,6 +268,7 @@ def _seal(session, study, group, items):
         if item.state == "verified":
             row = _assessment_row(study, item, item.prepared_document)
             assessments._stored(row, expected_provenance)
+            assessments._validate_prepared_identity(row)
             session.add(row)
             session.flush()
             item.assessment_revision = row.assessment_revision

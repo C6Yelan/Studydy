@@ -239,7 +239,6 @@ def ensure_study_session_in_transaction(
             no_safe_claim_ids=[],
             deferred_concept_ids=[],
             last_applied_guidance_revision=None,
-            last_applied_progress_sha256=None,
             status="active",
             idempotency_key_sha256=key,
             request_fingerprint=fingerprint,
@@ -289,7 +288,6 @@ def set_current_study_concept(
             if stored.status != "completed":
                 stored.status = "active"
             stored.last_applied_guidance_revision = None
-            stored.last_applied_progress_sha256 = None
             return _stored(stored)
     except StudySessionError:
         raise
@@ -372,6 +370,6 @@ def start_learning(learner, material_id, revision, idempotency_key, local_config
                 study.current_concept_id = selected.target_concept_id
             study.start_receipts = {**study.start_receipts, key: {
                 "fingerprint": fingerprint, "set_id": str(selected_id) if selected_id else None}}
-            study.last_applied_guidance_revision = study.last_applied_progress_sha256 = None
+            study.last_applied_guidance_revision = None
         return {"schema": "study-start/v2", "session": _stored(study),
                 "selected_set_id": selected_id}

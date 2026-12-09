@@ -6,7 +6,7 @@
 - 讀回時核對三份文件和建立題目時的題組設定。
 關係：由 assessment_sets 生成及發布題目，供 assessment_state 和 answer_events 讀取；模型呼叫沿用 runtime.semantic_service。
 流程位置：可檢測重點與原文 → 選題及文件核對（本模組） → 題組發布、作答及回饋。
-修改時要注意：題目 ID、選項 ID 及三份文件共用的 revision 已隨題目保存。變更計算方式會讓既有題目的讀回核對失敗。
+修改時要注意：題目 ID、選項 ID 及三份文件共用的 revision 已隨題目保存。變更計算方式會影響待發布題目的身分核對。
 """
 
 from __future__ import annotations
@@ -259,6 +259,52 @@ def _provenance_for_row(session, row, by_set):
     return by_set[group.set_id]
 
 
+def _validate_prepared_identity(row: Assessment) -> None:
+    """發布前以待發布文件重算身分，核對即將保存的題目。"""
+    public = row.public_document
+    private = row.private_answer_document
+    provenance = row.generation_provenance
+    try:
+        options = public["options"]
+        option_texts = [option["text"] for option in options]
+        question_id = _question_id(
+            row, row.target_concept_id, row.target_claim_id, public["prompt"], option_texts
+        )
+        semantic_identity = "assessment-semantic:sha256:" + canonical_sha256(
+            {
+                "prompt": _normalized(public["prompt"]),
+                "correct": _normalized(private["correct_answer"]),
+            }
+        )
+        public_core = {
+            key: value for key, value in public.items() if key != "assessment_revision"
+        }
+        private_core = {
+            key: value for key, value in private.items() if key != "assessment_revision"
+        }
+        provenance_core = {
+            key: value
+            for key, value in provenance.items()
+            if key != "assessment_revision"
+        }
+        revision = _assessment_revision(public_core, private_core, provenance_core)
+    except (KeyError, TypeError, ValueError):
+        raise AssessmentError("ASSESSMENT_UNAVAILABLE") from None
+    if (
+        revision != row.assessment_revision
+        or row.question_id != question_id
+        or row.semantic_identity != semantic_identity
+        or any(option["option_id"] != _option_id(question_id, option["text"]) for option in options)
+        or bytes(row.request_fingerprint)
+        != _fingerprint(
+            row.study_session_id,
+            row.knowledge_structure_revision,
+            row.target_claim_id,
+        )
+    ):
+        raise AssessmentError("ASSESSMENT_UNAVAILABLE")
+
+
 def _stored(row: Assessment, expected_provenance: dict) -> StoredAssessment:
     public = row.public_document
     private = row.private_answer_document
@@ -315,27 +361,6 @@ def _stored(row: Assessment, expected_provenance: dict) -> StoredAssessment:
         options = public["options"]
         option_ids = [option["option_id"] for option in options]
         option_texts = [option["text"] for option in options]
-        question_id = _question_id(
-            row, row.target_concept_id, row.target_claim_id, public["prompt"], option_texts
-        )
-        semantic_identity = "assessment-semantic:sha256:" + canonical_sha256(
-            {
-                "prompt": _normalized(public["prompt"]),
-                "correct": _normalized(private["correct_answer"]),
-            }
-        )
-        public_core = {
-            key: value for key, value in public.items() if key != "assessment_revision"
-        }
-        private_core = {
-            key: value for key, value in private.items() if key != "assessment_revision"
-        }
-        provenance_core = {
-            key: value
-            for key, value in provenance.items()
-            if key != "assessment_revision"
-        }
-        revision = _assessment_revision(public_core, private_core, provenance_core)
     except (KeyError, TypeError, ValueError):
         raise AssessmentError("ASSESSMENT_UNAVAILABLE") from None
     if (
@@ -345,20 +370,13 @@ def _stored(row: Assessment, expected_provenance: dict) -> StoredAssessment:
         or public["schema"] != "single-choice-assessment/v1"
         or private["schema"] != "single-choice-answer/v1"
         or provenance["schema"] != "assessment-generation-provenance/v1"
-        or revision != row.assessment_revision
-        or public["assessment_revision"] != revision
-        or private["assessment_revision"] != revision
-        or provenance["assessment_revision"] != revision
-        or re.fullmatch(r"assessment:sha256:[0-9a-f]{64}", revision) is None
+        or public["assessment_revision"] != row.assessment_revision
+        or private["assessment_revision"] != row.assessment_revision
+        or provenance["assessment_revision"] != row.assessment_revision
         or public["study_session_id"] != str(row.study_session_id)
         or public["knowledge_structure_revision"] != row.knowledge_structure_revision
-        or public["question_id"] != question_id
-        or private["question_id"] != question_id
-        or row.question_id != question_id
-        or re.fullmatch(r"question:sha256:[0-9a-f]{64}", question_id) is None
-        or row.semantic_identity != semantic_identity
-        or re.fullmatch(r"assessment-semantic:sha256:[0-9a-f]{64}", semantic_identity)
-        is None
+        or public["question_id"] != row.question_id
+        or private["question_id"] != row.question_id
         or public["target_concept_id"] != row.target_concept_id
         or re.fullmatch(r"concept:sha256:[0-9a-f]{64}", row.target_concept_id) is None
         or public["target_claim_id"] != row.target_claim_id
@@ -373,7 +391,6 @@ def _stored(row: Assessment, expected_provenance: dict) -> StoredAssessment:
             or set(option) != {"option_id", "text"}
             or not isinstance(option["text"], str)
             or not option["text"].strip()
-            or option["option_id"] != _option_id(question_id, option["text"])
             for option in options
         )
         or option_ids != sorted(option_ids)
@@ -414,12 +431,6 @@ def _stored(row: Assessment, expected_provenance: dict) -> StoredAssessment:
         or provenance["mastery_qualified"] != row.mastery_qualified
         or len(bytes(row.request_idempotency_key_sha256)) != 32
         or len(bytes(row.request_fingerprint)) != 32
-        or bytes(row.request_fingerprint)
-        != _fingerprint(
-            row.study_session_id,
-            row.knowledge_structure_revision,
-            row.target_claim_id,
-        )
     ):
         raise AssessmentError("ASSESSMENT_UNAVAILABLE")
     verification = provenance["verification"]

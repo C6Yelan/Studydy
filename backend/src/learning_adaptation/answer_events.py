@@ -139,13 +139,6 @@ def _event(
             row.selected_option_id
             == assessment.private_answer_document["correct_option_id"]
         )
-        or bytes(row.request_fingerprint)
-        != _fingerprint(
-            row.study_session_id,
-            row.assessment_revision,
-            row.question_id,
-            row.selected_option_id,
-        )
     ):
         raise AnswerSubmissionError("ANSWER_EVENT_UNAVAILABLE")
     return StoredAnswerEvent(

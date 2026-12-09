@@ -601,7 +601,7 @@ def execute_version_move(
                     knowledge_structure_revision=to_revision,
                     current_concept_id=study["current"], no_safe_claim_ids=[],
                     deferred_concept_ids=[], last_applied_guidance_revision=None,
-                    last_applied_progress_sha256=None, status="active",
+                    status="active",
                     idempotency_key_sha256=_derived_key(key, "study"),
                     request_fingerprint=study_fingerprint(material_id, to_revision, study["current"]),
                     started_at=now, completed_at=None, last_event_number=0,

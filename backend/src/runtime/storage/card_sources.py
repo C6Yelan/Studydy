@@ -19,8 +19,6 @@ def navigation(row, meta):
 
 
 def batch(session, row, meta, offset, limit):
-    from ..card_design import checked_design
-
     identities = row.concept_ids[offset : offset + limit]
     selected = read_concepts(
         session,
@@ -66,7 +64,7 @@ def batch(session, row, meta, offset, limit):
                     for key in ("concept_id", "label", "claims")
                 },
                 "display_edits": results.get(identity, {}).get("edits", []),
-                "design": checked_design(results.get(identity, {}).get("design")),
+                "design": results.get(identity, {}).get("design"),
             }
             for identity in identities
         ],

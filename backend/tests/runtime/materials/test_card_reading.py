@@ -12,9 +12,7 @@ from runtime import card_generation, card_sets
 from runtime.learner_session import register_account
 from runtime.material_processing import claim_next_material_processing_run, _record_progress
 from runtime.storage import knowledge_structures
-from runtime.storage.knowledge_structures import read_knowledge_structure, KnowledgeStructureStoreError
-from runtime.storage.tables import CardSourceConcept
-from runtime.storage.database import database_session
+from runtime.storage.knowledge_structures import read_knowledge_structure
 
 
 def large_deck(fixture):
@@ -86,9 +84,9 @@ def test_batches_preserve_neighbor_context_without_reloading_document(closed_loo
     assert card_sets.list_card_sets(owner.learner_id, dsn=dsn)['card_sets'][0]['card_count'] == 38
 
 
-def test_batch_api_ownership_version_and_corrupt_projection(closed_loop, monkeypatch):
-    owner, _, settings, _, dsn, token = closed_loop
-    identity, document, ids = large_deck(closed_loop)
+def test_batch_api_ownership_and_version(closed_loop, monkeypatch):
+    _, _, settings, _, dsn, token = closed_loop
+    identity, _, _ = large_deck(closed_loop)
     monkeypatch.setattr(api, 'runtime_binding', lambda _: {})
     origin = 'http://127.0.0.1:4183'
     client = TestClient(api.create_app(api.ApiSettings(profile='local', public_origin=origin, secure_cookie=False,
@@ -107,9 +105,3 @@ def test_batch_api_ownership_version_and_corrupt_projection(closed_loop, monkeyp
     client.cookies.set('studydy_session', stranger.raw_token)
     assert client.get(url + '/study').status_code == 404
     assert client.get(url + '/cards?offset=8&version=1').status_code == 404
-    with database_session(dsn) as db:
-        item = db.get(CardSourceConcept, (owner.learner_id, closed_loop[1].material_id, document['revision'], ids[0]))
-        corrupted = deepcopy(item.payload); corrupted['concept']['claims'][0]['text'] = 'tampered'
-        item.payload = corrupted
-    with pytest.raises(KnowledgeStructureStoreError, match='KNOWLEDGE_STRUCTURE_UNAVAILABLE'):
-        card_sets.read_card_study(owner.learner_id, identity, dsn=dsn)
