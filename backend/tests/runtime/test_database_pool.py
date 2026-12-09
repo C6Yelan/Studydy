@@ -1,7 +1,8 @@
 import pytest
 from sqlalchemy import text
 
-from runtime.storage.database import database_ready, database_session, dispose_database_engine
+from conftest import dispose_database_engine
+from runtime.storage.database import database_ready, database_session
 
 
 def test_sessions_reuse_connection_without_sharing_transactions(clean_database_dsn):

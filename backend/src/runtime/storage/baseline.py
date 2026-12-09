@@ -29,7 +29,7 @@ def read_marker(connection):
     ):
         return None
     rows = connection.execute(
-        "SELECT baseline_id,prefix_sha256,method,legacy_ledger,verification FROM schema_baseline"
+        "SELECT baseline_id,prefix_sha256,method FROM schema_baseline"
     ).fetchall()
     if len(rows) != 1:
         raise BaselineError("BASELINE_MARKER_INVALID")

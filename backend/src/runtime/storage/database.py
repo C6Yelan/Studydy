@@ -102,15 +102,6 @@ def _database_engine(resolved: str) -> Engine:
         return engine
 
 
-def dispose_database_engine(dsn: str) -> None:
-    """釋放指定環境的池；隔離測試刪除自己的 DB 前呼叫。"""
-    resolved = resolve_database_dsn(dsn)
-    with _database_engine_lock:
-        engine = _database_engines.pop(resolved, None)
-    if engine is not None:
-        engine.dispose()
-
-
 @contextmanager
 def database_session(dsn: str | None = None) -> Generator[Session, None, None]:
     engine = _database_engine(resolve_database_dsn(dsn))

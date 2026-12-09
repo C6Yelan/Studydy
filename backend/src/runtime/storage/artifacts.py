@@ -15,6 +15,8 @@ from uuid import UUID, uuid4
 from sqlalchemy import select, text
 from sqlalchemy.orm import Session
 
+from document_normalization.converter import MAX_AUDIO_BYTES, MAX_FILE_BYTES
+
 from .tables import Artifact
 from .database import database_session
 
@@ -228,10 +230,11 @@ def write_blob(
     session, learner_id, material_id, data: bytes, kind: str, media_type: str
 ):
     # 只有音訊原檔（含影片抽出的音軌）可到 300 MiB，其餘維持 100 MiB。
+    # Migration 0016 的資料庫約束使用相同上限。
     limit = (
-        300 * 1024 * 1024
+        MAX_AUDIO_BYTES
         if kind == "original" and media_type.startswith("audio/")
-        else 100 * 1024 * 1024
+        else MAX_FILE_BYTES
     )
     if not data or len(data) > limit:
         raise ArtifactError("ARTIFACT_TOO_LARGE")

@@ -10,7 +10,6 @@ from collections import OrderedDict, defaultdict
 from threading import Lock
 from .knowledge_structures import (
     KnowledgeStructureStoreError,
-    _read_verified_document,
     _view,
     _binding,
 )
@@ -31,16 +30,12 @@ from ..errors import SourceError
 
 
 def prepare_concept_index(
-    session, owner, material_id, revision, *, document=None, rebuild=False
+    session, owner, material_id, revision, *, document, rebuild=False
 ):
     key = (owner, material_id, revision)
     index = session.get(CardSourceIndex, key)
     if index is not None and not rebuild:
         return index
-    # 新卡組沿用建立時已驗證的文件；升級前的卡組只補建一次，不呼叫模型。
-    document = document or _read_verified_document(
-        session, owner, material_id, revision=revision
-    )
     view = _view(document, material_id)
     # 與地圖 API 的公開投影一致，不把內部推論／confidence 欄位送到卡片。
     view["concepts"] = [

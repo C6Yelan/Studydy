@@ -257,7 +257,7 @@ def read_material_library(
             duration = display["duration_seconds"]
             total["media_seconds"] = None if duration is None else total["media_seconds"] + duration
         sources[source.material_id] = {
-            **presentation[source.source_id],
+            **display,
             "source_id": source.source_id,
             "normalization_id": normalization.normalization_id,
             "original_artifact_id": source.original_artifact_id,
@@ -278,7 +278,6 @@ def read_material_library(
             "source_count": counts[row["material_id"]],
             "source_totals": totals[row["material_id"]],
             "source": sources.get(row["material_id"]),
-            "display_name": row["display_name"],
             "latest_attempt": latest.get(row["material_id"]),
             "available_structures": published[row["material_id"]],
             "study_sessions": sessions[row["material_id"]],

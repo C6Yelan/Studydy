@@ -26,6 +26,17 @@ class DatabaseDsn(str):
         return "<redacted database DSN>"
 
 
+def dispose_database_engine(dsn: str) -> None:
+    """隔離測試重開連線或刪除資料庫前，釋放指定的連線池。"""
+    from runtime.storage import database
+
+    resolved = database.resolve_database_dsn(dsn)
+    with database._database_engine_lock:
+        engine = database._database_engines.pop(resolved, None)
+    if engine is not None:
+        engine.dispose()
+
+
 def _run_docker(*arguments: str) -> str:
     try:
         completed = subprocess.run(
@@ -204,7 +215,6 @@ def clean_database_dsn(postgres_dsn: str):
             ).fetchone() == (0,)
         yield case_dsn
     finally:
-        from runtime.storage.database import dispose_database_engine
         dispose_database_engine(case_dsn)
         with psycopg.connect(postgres_dsn, autocommit=True) as connection:
             connection.execute(
