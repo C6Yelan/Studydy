@@ -5,7 +5,8 @@
 - 列出本人的登入裝置，支援撤銷其他登入，並限制修改密碼時的錯誤嘗試。
 關係：由 api/app.py 的帳號路由與 api/request_context.py 的身分檢查呼叫，讀寫 learners 和 learner_sessions。
 流程位置：帳密或登入 cookie → 核對帳號與登入狀態 → 簽發登入 cookie 或把已確認的身分交給 API 路由。
-修改時要注意：舊密碼雜湊須能核對後再升級。密碼長度由 api/models.py 共用，調整時也要同步 AccountPage.tsx 的表單限制與提示。
+修改時要注意：舊密碼雜湊須能核對後再升級。密碼長度由 api/models.py 共用，調整時也要同步
+前端 AccountPage.tsx（註冊與登入）和 AccountSettings.tsx（修改密碼）的長度限制與提示。
 """
 
 from __future__ import annotations
@@ -122,7 +123,7 @@ def _token_digest(raw_token: str | None) -> bytes | None:
     if not isinstance(raw_token, str) or _TOKEN_PATTERN.fullmatch(raw_token) is None:
         return None
     token_bytes = base64.urlsafe_b64decode(raw_token + "=")
-    # 尾端未使用的位元即使不同也可能解出相同資料，重新編碼以確認是原先簽發的 token 字串。
+    # 重新編碼以拒絕同一組位元組的非標準寫法。是否已簽發且仍有效，由後續查詢登入紀錄確認。
     if _encode_token(token_bytes) != raw_token:
         return None
     return sha256(token_bytes).digest()
