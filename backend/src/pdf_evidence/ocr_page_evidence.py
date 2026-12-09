@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from content_identity import canonical_bytes, canonical_sha256
+from content_identity import canonical_bytes, canonical_sha256, evidence_block_id
 
 import hashlib
 import math
@@ -608,14 +608,7 @@ def _build_page_evidence(
         except ValueError:
             has_rejected_block = True
             continue
-        block_id = _ref(
-            "block",
-            {
-                "page_ref": page["page_ref"],
-                "reading_order": reading_order,
-                "region": region,
-            },
-        )
+        block_id = evidence_block_id(page["page_ref"], reading_order, region)
         kind = _kind(ocr_type)
         identity = {
             "page_ref": page["page_ref"],

@@ -13,6 +13,8 @@ from copy import deepcopy
 import re
 from typing import Any
 
+from content_identity import evidence_block_id
+
 from .structure_rules import _CODE_OR_FORMULA, _id
 
 
@@ -77,13 +79,8 @@ def _ordered_pages(pages: Any) -> list[dict[str, Any]]:
                 or not isinstance(locator.get("region"), list)
             ):
                 raise ValueError("DOCUMENT_EVIDENCE_INVALID")
-            block_id = _id(
-                "block",
-                {
-                    "page_ref": page["page_ref"],
-                    "reading_order": block["reading_order"],
-                    "region": locator["region"],
-                },
+            block_id = evidence_block_id(
+                page["page_ref"], block["reading_order"], locator["region"]
             )
             expected_evidence_id = _id(
                 "evidence",

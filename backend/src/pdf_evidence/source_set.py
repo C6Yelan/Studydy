@@ -2,7 +2,7 @@
 
 from copy import deepcopy
 
-from content_identity import canonical_sha256
+from content_identity import canonical_sha256, evidence_block_id
 from .source_pdf import snapshot_pdf_source
 from .analysis_scope import selected_pages, scoped_page
 
@@ -11,9 +11,13 @@ def _ref(kind, value):
     return f"{kind}:sha256:{canonical_sha256(value)}"
 
 
+def _collection_page_ref(digest, number):
+    return _ref("page", {"source_sha256": digest, "page_number": number})
+
+
 def rebase_page(page, digest, number):
     result = deepcopy(page)
-    page_ref = _ref("page", {"source_sha256": digest, "page_number": number})
+    page_ref = _collection_page_ref(digest, number)
     result.update(
         material_id=f"material:sha256:{digest}",
         material_revision=_ref("material-revision", {"source_sha256": digest}),
@@ -22,14 +26,7 @@ def rebase_page(page, digest, number):
     )
     for block in result["evidence_blocks"]:
         region = block["locator"]["region"]
-        block_id = _ref(
-            "block",
-            {
-                "page_ref": page_ref,
-                "reading_order": block["reading_order"],
-                "region": region,
-            },
-        )
+        block_id = evidence_block_id(page_ref, block["reading_order"], region)
         block["block_id"] = block_id
         block["locator"] = {"page": number, "block_id": block_id, "region": region}
         block["evidence_id"] = _ref(
@@ -110,13 +107,7 @@ def collect_source_set(
                     excluded.append(
                         {
                             **deepcopy(prior),
-                            "page_ref": _ref(
-                                "page",
-                                {
-                                    "source_sha256": digest,
-                                    "page_number": number,
-                                },
-                            ),
+                            "page_ref": _collection_page_ref(digest, number),
                         }
                     )
                 report("evidence", number, total_pages)
@@ -160,13 +151,7 @@ def collect_source_set(
                     {
                         **failure,
                         "page": number,
-                        "page_ref": _ref(
-                            "page",
-                            {
-                                "source_sha256": digest,
-                                "page_number": number,
-                            },
-                        ),
+                        "page_ref": _collection_page_ref(digest, number),
                     }
                 )
         offset += page_count
