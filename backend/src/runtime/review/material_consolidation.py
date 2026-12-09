@@ -59,12 +59,10 @@ def _response_schema(operation, payload, model):
     """將本批 handle 範圍寫入 schema，請求、修正與保存另由 runner 負責。"""
     schema = model.model_json_schema()
     if operation == "consolidation_rewrite":
-        schema["$defs"]["Concept"]["properties"]["concepts"]["items"]["enum"] = [
-            c["h"] for c in payload["concepts"]
-        ]
-        schema["$defs"]["Concept"]["properties"]["title_from"]["enum"] = [
-            c["h"] for c in payload["concepts"]
-        ]
+        handles = [c["h"] for c in payload["concepts"]]
+        concepts = schema["$defs"]["Concept"]["properties"]
+        concepts["concepts"]["items"]["enum"] = handles
+        concepts["title_from"]["enum"] = handles.copy()
         schema["$defs"]["Claim"]["properties"]["claims"]["items"]["enum"] = [
             q["h"] for q in payload["claims"]
         ]
@@ -159,7 +157,6 @@ def consolidate_structure(
     audit = {
         "policy": merge.POLICY,
         "source_revision": document["revision"],
-        "changes": [],
         "blocked_changes": [],
         "split_batches": [],
     }
@@ -390,11 +387,9 @@ def consolidate_structure(
                         }
                     )
                     completed += 1
-                    rescheduled = True
-                    projected = None
-                    break
-                middle = len(components) // 2
-                batches[0:0] = [components[:middle], components[middle:]]
+                else:
+                    middle = len(components) // 2
+                    batches[0:0] = [components[:middle], components[middle:]]
                 rescheduled = True
                 projected = None
                 break

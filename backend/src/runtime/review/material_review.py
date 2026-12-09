@@ -75,6 +75,7 @@ def review_inputs(document, *, preserved_concept_ids=frozenset()):
     units = []
     source_digest = canonical_sha256(view) if chunks else None
     for source, pages, concepts in chunks:
+        first_page, last_page = min(pages), max(pages)
         cited_pages = {
             e["page"] for c in concepts for q in c["claims"] for e in q["evidence"]
         }
@@ -82,7 +83,7 @@ def review_inputs(document, *, preserved_concept_ids=frozenset()):
             e
             for e in evidence.values()
             if e["page"] in cited_pages
-            or (e["source_id"] == source and min(pages) <= e["page"] <= max(pages))
+            or (e["source_id"] == source and first_page <= e["page"] <= last_page)
         ]
         title = f"{context[0]['source_name']}：第 {min(e['normalized_page'] for e in context if e['source_id'] == source)}–{max(e['normalized_page'] for e in context if e['source_id'] == source)} 頁"
         unit = _pack_review(view, concepts, context, title, source_digest=source_digest)
@@ -428,12 +429,11 @@ def _checked_review(
         archive.save_review(f"{name}/wire-response", value)
         # 固定欄位承載概念身分，不靠陣列順序或替模型修正重複編號。
         try:
-            decoded = _decode_review_response(value)
+            value = _decode_review_response(value)
         except ReviewError:
             if rejection_code is None:
                 rejected, rejection_code = deepcopy(value), "REVIEW_RESPONSE_INVALID"
             raise
-        value = decoded
         uncertain_claims = _uncertain_claim_ids(unit, value["assignments"])
         edits = value.get("claim_edits")
         retained = []
