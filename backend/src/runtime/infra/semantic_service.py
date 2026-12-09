@@ -440,22 +440,9 @@ def _request_semantics_once(
     read_cap = 8192 if task == "material_review" and request.get("task") == "read" else None
     service = _service(runtime_lock)
     try:
-        task_lock = runtime_lock["assessment" if task == "assessment_check" else task]
-        prefix = "check_" if task == "assessment_check" else ""
-        prompt = task_lock[prefix + "prompt"]
-        max_tokens = task_lock[prefix + "max_tokens"]
-        if (
-            task not in MIN_OUTPUT_TOKENS
-            or not isinstance(prompt, str)
-            or not prompt
-            or type(max_tokens) is not int
-            or not 1 <= max_tokens <= service["max_model_len"]
-            or not isinstance(request, dict)
-            or not isinstance(response_schema, dict)
-        ):
-            raise SemanticServiceError("SEMANTIC_SERVICE_CONFIG_INVALID")
-        messages = _messages(prompt, request)
-        generation = deepcopy(task_lock[prefix + "generation"])
+        messages, generation, max_tokens = _semantic_request_inputs(
+            runtime_lock, task, request, response_schema, service
+        )
         input_tokens = _token_count(
             client,
             service,
@@ -495,6 +482,30 @@ def _request_semantics_once(
         raise SemanticServiceError("SEMANTIC_SERVICE_TIMEOUT") from error
     except (httpx.HTTPError, UnicodeError, ValueError) as error:
         raise SemanticServiceError("SEMANTIC_SERVICE_UNAVAILABLE") from error
+    return _parse_semantic_response(response, task, input_tokens, max_tokens, usage, diagnostic)
+
+
+def _semantic_request_inputs(runtime_lock, task, request, response_schema, service):
+    task_lock = runtime_lock["assessment" if task == "assessment_check" else task]
+    prefix = "check_" if task == "assessment_check" else ""
+    prompt = task_lock[prefix + "prompt"]
+    max_tokens = task_lock[prefix + "max_tokens"]
+    if (
+        task not in MIN_OUTPUT_TOKENS
+        or not isinstance(prompt, str)
+        or not prompt
+        or type(max_tokens) is not int
+        or not 1 <= max_tokens <= service["max_model_len"]
+        or not isinstance(request, dict)
+        or not isinstance(response_schema, dict)
+    ):
+        raise SemanticServiceError("SEMANTIC_SERVICE_CONFIG_INVALID")
+    messages = _messages(prompt, request)
+    generation = deepcopy(task_lock[prefix + "generation"])
+    return messages, generation, max_tokens
+
+
+def _parse_semantic_response(response, task, input_tokens, max_tokens, usage, diagnostic):
     if not response.content or len(response.content) > MAX_RESPONSE_BYTES:
         raise SemanticServiceError("SEMANTIC_RESPONSE_INVALID")
     content = None
