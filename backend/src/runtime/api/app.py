@@ -1,3 +1,14 @@
+"""建立 Studydy 的 FastAPI 應用並註冊各功能的 HTTP 路由。
+
+- 管理背景工作程序的啟停與就緒狀態。
+- 在分派路由前檢查請求，將例外轉成固定的 API 錯誤。
+- 提供帳號與教材來源入口，並產出包含標頭及媒體契約的 OpenAPI。
+關係：由 runtime/local_app.py 建立應用，再呼叫各 *_routes 模組註冊領域入口。
+流程位置：啟動設定與瀏覽器請求 → API 裝配與請求邊界 → 各功能服務。
+修改時要注意：路由註冊順序及邊界檢查順序會影響路由匹配與先回傳的錯誤。
+新增需要冪等鍵的 POST 入口時，同步更新 OpenAPI 的 idempotent_paths。
+"""
+
 from __future__ import annotations
 
 
@@ -535,6 +546,7 @@ def _describe_openapi_media(path: str, method: str, operation: dict[str, Any]) -
 def _install_openapi(app: FastAPI) -> None:
     """補上來源上傳、原檔下載、PDF 預覽與 cookie/header 的固定契約。"""
 
+    # 有些標頭由 middleware 或處理函式直接讀取，FastAPI 產生規格時需要在這裡補上。
     idempotent_paths = {
         "/v1/materials/{material_id}/podcasts",
         "/v1/materials/{material_id}/card-sets",
@@ -661,6 +673,7 @@ def _install_openapi(app: FastAPI) -> None:
 def _install_request_boundary(app: FastAPI, settings: ApiSettings) -> None:
     @app.middleware("http")
     async def enforce_transport_boundary(request: Request, call_next: Callable):
+        # 先分辨路徑不存在與方法不支援，再檢查身分標頭及寫入來源。
         partial_match = False
         for route in app.routes:
             match, _ = route.matches(request.scope)
@@ -1306,6 +1319,7 @@ def _install_original_artifact_routes(app: FastAPI, settings: ApiSettings) -> No
             f'attachment; filename="material{extension}"; '
             f"filename*=UTF-8''{quote(download_name, safe='')}"
         )
+        # 串流迭代器持有已開啟的檔案，送完內容或關閉迭代器時才釋放。
         return StreamingResponse(
             _verified_source_iterator(context, source),
             media_type=media,

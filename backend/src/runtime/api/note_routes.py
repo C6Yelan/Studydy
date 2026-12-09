@@ -1,3 +1,11 @@
+"""提供教材筆記、註記與醒目標記的 HTTP 路由。
+
+- 依教材版本與筆記種類讀取筆記或要求生成。
+- 在段落或選取的字句上保存註記，管理醒目標記。
+關係：由 app.py 註冊，筆記與醒目標記分別交給 material_notes.py 和 note_highlights.py。
+流程位置：筆記頁 → 身分與請求格式核對 → 筆記或標記操作。
+"""
+
 from typing import Literal
 from uuid import UUID
 from fastapi import Request
@@ -25,6 +33,7 @@ class Annotation(_Closed):
 
     @model_validator(mode="after")
     def anchor_complete(self):
+        # 整段註記可省略四個定位欄位，圈選字句時則須一併提供，才能核對原文。
         if len({v is None for v in (self.block_path, self.start, self.end, self.quote)}) != 1:
             raise ValueError("annotation anchor requires block_path, start, end and quote together")
         return self
@@ -71,5 +80,6 @@ def install(app, settings):
 
     @app.delete(path + "/highlights/{highlight_id}", status_code=204, tags=["notes"])
     def delete_highlight(request: Request, material_id: UUID, revision: str, kind: Kind, highlight_id: UUID):
+        # 同一標記可重新定位到新版筆記，刪除依使用者、教材、筆記種類及標記 ID。
         note_highlights.remove(request_context.owner_id(request, settings), material_id, kind, highlight_id, dsn=settings.dsn)
         return Response(status_code=204)

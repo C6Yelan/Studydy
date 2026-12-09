@@ -1,4 +1,11 @@
-"""知識閱讀、學習進度與評量的 HTTP 契約。"""
+"""知識閱讀、學習進度與評量的 HTTP 契約。
+
+- 讀取知識地圖及學習概況，管理教材的學習目標。
+- 組裝學習工作區及焦點進度。
+- 建立、讀取和提交題組。
+關係：由 app.py 註冊，讀取交給教材儲存層與工作區，目標及題組交給 learning_adaptation。
+流程位置：學習畫面 → 身分核對與學習路由 → 教材、進度或題組的公開回應。
+"""
 
 from __future__ import annotations
 
@@ -61,6 +68,7 @@ def _install_learning_goal_routes(app, settings):
         request_context.require_query(request, {"preview_offset", "preview_days"})
         learner = request_context.trusted_learner(request, settings)
         with database_session(settings.dsn) as db:
+            # 同一個讀取快照同時涵蓋目標和作答進度。每次最多預覽 31 天以限制回傳的計畫範圍。
             db.execute(text("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY"))
             db.info["read_snapshot"] = {"documents": {}, "inherited": {}, "cycles": {}}
             return learning_goals.read_goal(db, learner.learner_id, material_id,
@@ -89,6 +97,7 @@ def _install_learning_goal_routes(app, settings):
     def learning_goal_list(request: Request):
         request_context.require_query(request, set())
         learner = request_context.trusted_learner(request, settings)
+        # 清單內各教材的目標概況沿用同一份讀取快照。
         with database_session(settings.dsn) as db:
             db.execute(text("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY"))
             db.info["read_snapshot"] = {"documents": {}, "inherited": {}, "cycles": {}}
@@ -375,6 +384,7 @@ def install(app, settings):
         focused = project_learner_progress(progress).model_dump(
             mode="json", by_alias=True
         )
+        # 總數維持整份教材的範圍，詳細狀態與弱點只回傳工作區焦點。
         focused.update(
             schema="study-progress/v2",
             concept_count=len(progress.concept_states),
@@ -532,6 +542,7 @@ def install(app, settings):
     def apply_set_action(request, study_session_id, set_id, body, action):
         request_context.require_query(request, set())
         learner = request_context.trusted_learner(request, settings)
+        # 題組版號擋下過期的操作，冪等鍵讓同一次重送沿用原操作的結果。
         assessment_sets.change_set(
             learner,
             study_session_id,

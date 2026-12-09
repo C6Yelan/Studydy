@@ -1,3 +1,11 @@
+"""提供主題規劃、批准及依選定來源建立教材的入口。
+
+- 建立及查閱主題規劃，管理規劃的重試與取消。
+- 提交批准內容、學習目標與後續要使用的來源。
+關係：由 app.py 註冊，規劃狀態、研究與新教材交給 topics.py。
+流程位置：主題規劃畫面 → 批准規劃 → 研究來源與建立教材。
+"""
+
 from . import request_context
 from typing import Literal
 from datetime import date
@@ -66,6 +74,7 @@ def install(app, settings):
 
     @app.post("/v1/topics/{identity}/approve")
     def approve(request: Request, identity: UUID, body: Approve):
+        # 省略目標欄位與明確傳入 null 是不同的批准意圖，服務會一併納入重送核對。
         return topics.approve(
             owner(request),
             identity,
@@ -78,6 +87,7 @@ def install(app, settings):
 
     @app.post("/v1/topics/{identity}/material", status_code=202)
     def material(request: Request, identity: UUID, body: Sources):
+        # 由服務核對規劃已批准，再用選定的研究來源建立教材。
         return topics.create_material(
             owner(request), identity, body.selected, dsn=settings.dsn
         )

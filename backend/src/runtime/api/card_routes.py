@@ -1,4 +1,10 @@
-"""概念卡管理、生成進度與閱讀的 HTTP 契約。"""
+"""概念卡管理、生成進度與閱讀的 HTTP 契約。
+
+- 建立及編輯卡組，查詢卡組生成進度。
+- 分批讀取指定版本的卡片，保存使用者的熟悉度標記。
+關係：由 app.py 註冊，卡組與複習紀錄分別交給 card_sets.py 和 card_reviews.py。
+流程位置：概念卡畫面 → 身分核對與卡組路由 → 卡片內容或操作結果。
+"""
 
 from __future__ import annotations
 
@@ -61,6 +67,7 @@ def install(app, settings):
     )
     def submit_card_review_route(request: Request, card_set_id: UUID, body: CardReviewSubmit):
         owner = request_context.owner_id(request, settings)
+        # 預期複習次數防止舊分頁覆蓋新標記，冪等鍵把同一次重送當成原操作。
         return card_reviews.submit_review(
             owner,
             card_set_id,
@@ -122,6 +129,7 @@ def install(app, settings):
     ):
         request_context.require_query(request, {"offset", "version"})
         owner = request_context.trusted_learner(request, settings).learner_id
+        # 每批沿用起始頁的卡組版本，避免卡組在翻頁期間編輯而混入兩版卡片。
         return card_sets.read_card_study(
             owner,
             card_set_id,
@@ -161,6 +169,7 @@ def install(app, settings):
     async def delete_card_set_route(request: Request, card_set_id: UUID):
         request_context.require_query(request, set())
         await request_context.require_empty_body(request)
+        # async 路由先驗請求內容，同步的身分查詢和刪除交給工作執行緒。
         owner = (
             await run_in_threadpool(request_context.trusted_learner, request, settings)
         ).learner_id

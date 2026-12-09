@@ -1,4 +1,10 @@
-"""私人匯出入口：沿用各領域讀取的擁有者與固定版本核對。"""
+"""私人匯出入口：沿用各領域讀取的擁有者與固定版本核對。
+
+- 將筆記、知識地圖及診斷結果轉成下載檔。
+- 接收概念卡圖像並組成匯出檔，提供 Podcast 逐字稿、音訊與影片的下載。
+關係：由 app.py 註冊，內容由各功能服務讀取，檔案由匯出模組組裝。
+流程位置：瀏覽器匯出請求 → 核對身分與版本 → 產檔或串流既有影片。
+"""
 from typing import Literal
 import re
 from urllib.parse import quote
@@ -106,6 +112,7 @@ def install(app, settings):
 
     def card_download_file(request: Request, identity: UUID, upload_id: UUID):
         learner = request_context.owner_id(request, settings)
+        # 產檔名額在路由函式結束時歸還，臨時檔仍由這個相依函式鎖到傳送結束。
         with export_cards.finish(learner, identity, upload_id, dsn=settings.dsn) as result:
             record_export(learner, 'cards', dsn=settings.dsn)
             yield result
@@ -123,6 +130,7 @@ def install(app, settings):
         from .. import export_map
         from sqlalchemy import text
         learner = request_context.owner_id(request, settings)
+        # 大綱、重點和分區用同一份讀取快照組合，避免匯出混入不同時點的資料。
         with database_session(settings.dsn) as db:
             db.execute(text('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY'))
             outline = knowledge_reads.outline(db, learner, material_id, revision)
@@ -162,6 +170,7 @@ def install(app, settings):
             raise request_context.ApiFailure('RESOURCE_NOT_FOUND')
         episode = view['episodes'][index]
         filename = f'{view["name"]}-第{index + 1}集.{format}'
+        # Markdown 依賴目前分集的對齊結果，MP3 需要轉碼，MP4 直接串流已產出的檔案。
         if format == 'md':
             try:
                 timeline = load_timeline(learner, identity, index, dsn=settings.dsn)

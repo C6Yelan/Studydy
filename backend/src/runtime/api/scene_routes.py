@@ -1,3 +1,11 @@
+"""提供 Podcast 逐字稿時間軸與字幕。
+
+- 依分集來源決定沿用影片的時間軸，或從獨立的對齊結果建立時間軸。
+- 回傳供逐字稿使用的資料及播放器讀取的 WebVTT 字幕。
+關係：由 app.py 註冊，與匯出路由共用時間軸讀取，並向節目、影片及對齊服務取資料。
+流程位置：分集講稿與對齊結果 → 核對來源及時間 → 逐字稿、字幕與匯出。
+"""
+
 from . import request_context
 from uuid import UUID
 from fastapi import HTTPException, Request, Response
@@ -8,6 +16,7 @@ from ..podcast_timeline import build_timeline, webvtt, with_source_ranges
 
 
 def load_timeline(learner, identity, index, *, dsn=None):
+    # 刪除影片檔時仍會保留時間軸，讀取後須再和目前這集的來源核對。
     video = podcast_videos.timeline_manifest(
         learner, identity, index, dsn=dsn
     )

@@ -1,3 +1,12 @@
+"""定義 HTTP 請求及回應模型，將服務結果整理成公開欄位。
+
+- 驗證帳號、教材、學習、媒體等功能的請求格式。
+- 從內部教材、知識地圖及學習狀態建立回應。
+關係：由 app.py 及各功能路由使用，FastAPI 也用這些模型產生 OpenAPI。
+流程位置：HTTP 輸入與服務結果 → 模型驗證或投影 → JSON 與 API 規格。
+修改時要注意：公開欄位有變動時，同步核對前端 api/contracts.ts 和 response-validation.ts。
+"""
+
 from __future__ import annotations
 
 from datetime import date as date_type, datetime
@@ -1081,6 +1090,7 @@ class StudyWorkspaceView(_Closed):
 def project_material_run(run: Any) -> MaterialProcessingRunView:
     from ..storage.analysis_archive import has_analysis_checkpoint
 
+    # 失敗工作才顯示能否續跑。輸出綁定只公開客戶端定位知識地圖所需的欄位。
     return MaterialProcessingRunView.model_validate(
         {
             **run.display_summary,
@@ -1161,6 +1171,7 @@ def project_knowledge_structure(view: dict[str, Any]) -> KnowledgeStructureView:
 
 
 def project_study_session(session: Any) -> StudySessionView:
+    # 以最後保存的事件編號標示這份回應所反映的學習進度。
     return StudySessionView.model_validate(
         {
             "schema": "study-session/v1",
@@ -1423,6 +1434,7 @@ class EvidenceSourceView(SourcePresentation):
     preview_url: str
     normalized_page: int
     accuracy: Literal["exact", "ambiguous", "unavailable"]
+    # 依來源格式回傳原檔位置，有可播放的媒體時另附時間範圍及播放器需要的資訊。
     origin_locators: list[
         PdfOrigin | SlideOrigin | DocumentOrigin | TextOrigin | ImageOrigin | MediaOrigin
     ]

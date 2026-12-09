@@ -1,4 +1,10 @@
-"""Podcast 管理與音訊的 HTTP 契約。"""
+"""Podcast 管理與音訊的 HTTP 契約。
+
+- 建立及管理節目，讀寫收聽進度。
+- 核對分集狀態後串流已保存的音訊。
+關係：由 app.py 註冊，節目及進度由 podcasts.py 和 podcast_progress.py 管理，音訊由 media.py 串流。
+流程位置：Podcast 頁面 → 節目、進度或音訊路由 → 私有資料與播放回應。
+"""
 
 from __future__ import annotations
 
@@ -108,6 +114,7 @@ def install(app, settings):
     async def delete_podcast_route(request: Request, podcast_id: UUID):
         request_context.require_query(request, set())
         await request_context.require_empty_body(request)
+        # 驗完請求內容後，將會讀寫儲存層的身分查詢及刪除移交工作執行緒。
         owner = (
             await run_in_threadpool(request_context.trusted_learner, request, settings)
         ).learner_id
@@ -123,6 +130,7 @@ def install(app, settings):
         view = podcasts.read_podcast(owner, podcast_id, dsn=settings.dsn)
         if view["status"] != "ready" or not 0 <= episode_index < len(view["episodes"]):
             raise request_context.ApiFailure("RESOURCE_NOT_FOUND")
+        # 以已就緒分集的資料取出音訊 ID，開檔時再核對擁有者和儲存類型。
         artifact_id = UUID(view["episodes"][episode_index]["audio"]["artifact_id"])
         return artifact_response(
             request,
