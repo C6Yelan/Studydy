@@ -1,4 +1,13 @@
-"""保存卡組選材；固定版本的 KS 仍是概念及重點的唯一來源。"""
+"""保存卡組的選材，並從固定版本的知識地圖讀取概念與重點。
+
+主要內容：
+- 建立、編輯及刪除卡組，保留重送請求所需的資訊。
+- 查詢生成進度，讓失敗的卡組接著生成。
+- 組裝卡組摘要、導覽與指定版本的閱讀批次。
+關係：卡組由 api/card_routes.py 操作，card_reviews 共用擁有者核對，export_cards 共用分批閱讀，來源由 storage 提供。
+流程位置：選取教材版本與概念 → 保存卡組與生成狀態 → 分批供翻卡與匯出讀取。
+修改時要注意：materials/version_moves.py 也用 discard_card_contents 清除卡組內容，改清除欄位時須核對承接流程。
+"""
 
 from ..storage.materials import (
     require_material,
@@ -174,6 +183,7 @@ def update_card_set(
             raise CardSetError("CARD_SET_CONFLICT")
         if not unchanged:
             if row.concept_ids != ordered:
+                # 沿用仍被選取的生成結果，交給新一輪生成重算頁數，並撤銷舊工作租約。
                 row.card_count = None
                 row.page_counts = {}
                 results = {
@@ -233,6 +243,7 @@ def generation_status(owner, card_set_id, *, retry=False, dsn=None):
         row, _ = _owned_card(session, owner, card_set_id, read=not retry)
         if retry and row.status == "failed":
             state = deepcopy(row.generation)
+            # 舊流程可能停在尚未略過的核對失敗概念，重試時照現行規則處理該概念。
             if state.get("error_code") == "CARD_DESIGN_REVIEW_FAILED":
                 card_generation.skip_rejected(state, row.concept_ids)
             row.generation = {**state, "error_code": None, "luna_attempt": str(uuid4())}

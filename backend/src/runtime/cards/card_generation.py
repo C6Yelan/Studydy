@@ -1,4 +1,13 @@
-"""可續接的整卡內容與版面設計；使用 Gemma 共通語意入口。"""
+"""可續接的整卡內容與版面設計，使用 Gemma 共通語意入口。
+
+主要內容：
+- 領取生成工作並保存各階段進度，核對租約後才接受結果。
+- 重用符合條件的卡面，逐一設計與核對其餘概念。
+- 保存實際修稿候選與目前回饋，最後按通過的卡面計算張數。
+關係：workers.py 執行背景步驟，card_sets 使用初始狀態、進度與重試處理，materials/version_moves 沿用初始狀態及模型身分。
+流程位置：建立或重排卡組 → 取固定版本來源 → 設計與核對 → 保存生成狀態及卡面。
+修改時要注意：卡組編輯與承接都會沿用生成結果。改狀態或重用條件時，須一起核對兩條路徑。
+"""
 
 from copy import deepcopy
 from datetime import UTC, datetime
@@ -124,6 +133,7 @@ def _save(claim, state, status, dsn):
             select(CardSet).where(CardSet.card_set_id == claim["id"]).with_for_update()
         )
         material = db.get(Material, claim["material_id"])
+        # 編輯、刪除或重新領取後，原執行者即使已收到模型回應，也可能失去保存資格。
         if (
             row is None
             or row.deleted_at is not None
@@ -133,6 +143,7 @@ def _save(claim, state, status, dsn):
             or material.discard_requested_at is not None
         ):
             return
+        # 開放閱讀前把選材縮成通過的概念，讓導航與頁數使用同一批卡面。
         if status == "ready" and state.get("skipped"):
             state["selected_concept_ids"] = list(row.concept_ids)
             row.concept_ids = [identity for identity in row.concept_ids
@@ -164,6 +175,7 @@ def _inputs(claim, identity, dsn):
 
 
 def _prepare(claim, state, dsn):
+    # 同一帳號的同教材版本才能直接重用來源引用，跨版本承接另行對應識別碼。
     with database_session(dsn) as db:
         cached = (
             []
@@ -314,6 +326,7 @@ def _advance(claim, state, dsn, call):
         current["source_digest"] = digest
         state["stage"] = "checking"
     elif state["stage"] == "checking":
+        # 核對可能由另一輪背景工作接手，來源必須和候選卡面生成時一致。
         if digest != current["source_digest"]:
             raise design.CardDesignError("CARD_SOURCE_CHANGED")
         review = _request(
@@ -363,6 +376,7 @@ def step(*, dsn=None, call=None):
     claim = _claim(dsn)
     if claim is None:
         return False
+    # 生成過程修改獨立副本，保存失敗時仍能從領取當下的進度記錄錯誤。
     state = deepcopy(claim["state"])
     if state.get("policy") != design.POLICY:
         previous_attempt = state["luna_attempt"]

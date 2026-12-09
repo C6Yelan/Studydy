@@ -1,4 +1,13 @@
-"""整個概念的卡面設計；模型安排重點與圖解，原文與 Evidence 保留不動。"""
+"""整個概念的卡面設計，由模型安排重點與圖解，保留原文與 Evidence。
+
+主要內容：
+- 將概念的 Claim、相關關係與 Evidence 組成帶編號的模型輸入。
+- 定義設計與審查提示，驗證卡面版型、連線及核心來源覆蓋。
+- 將局部引用還原成教材識別碼，生成可核對的卡面版本。
+關係：card_generation 生成並重用卡面，materials/version_moves 也用同一套來源編號與版本檢查來承接卡面。
+流程位置：固定版本的概念與來源 → 模型設計與核對 → 解析引用 → 保存卡面。
+修改時要注意：已存卡面的結構也是 API 與前端契約，變更時須核對 api/models.py、前端 API 契約與卡面繪製。
+"""
 
 from copy import deepcopy
 from ..infra.json_schema import obj
@@ -132,6 +141,7 @@ concept 是導覽標籤，不是新增知識的依據。來源沒提供的定義
 def source_input(card, context):
     sources, bindings, evidence, indices = [], [], [], {}
 
+    # 同一 Evidence 可能引了不同片段，引用同一片段時才共用 E 編號。
     def refs(items):
         result = []
         for item in items:
@@ -142,6 +152,7 @@ def source_input(card, context):
             result.append(indices[key])
         return result
 
+    # Claim 放在來源表前段，讓驗證器能用前段編號確認核心內容都有去處。
     for claim in card["claims"]:
         sources.append(
             {
@@ -307,6 +318,7 @@ def validate_plan(value, source_count, primary_count):
                 references(link["source_refs"])
             if kind == "flow" and len(pairs) != count - 1:
                 raise ValueError()
+        # 核心 Claim 可以顯示在卡面，也可以留在詳情供讀者回查。
         references(value["details_refs"], empty=True)
         if not set(range(primary_count)) <= used:
             raise ValueError(
@@ -359,6 +371,7 @@ def resolve_plan(plan, bindings, provider):
 
 
 def checked_design(value):
+    """重用或承接已存卡面前，核對設計政策與內容版本。"""
     if value is None:
         return None
     if (

@@ -1,7 +1,11 @@
-"""概念卡學習標記：學生自己把卡片標成不熟或熟悉（forgot／remembered）。
+"""概念卡學習標記，讓學生自己把卡片標成不熟或熟悉（forgot／remembered）。
 
-不排程、不設到期日；標成不熟的卡片列入「需要加強」。每次標記另存事件，
-供經驗值、今日任務與徽章統計。卡片內容仍讀自卡組固定版本的已驗證來源。
+主要內容：
+- 保存最新標記及每次標記事件，讓同一請求可安全重送。
+- 依卡組統計標記，「需要加強」按上次標記時間排列，沒有排程或到期日。
+關係：api/card_routes.py 提供標記與查詢入口，卡片內容來自固定版本的讀取投影，標記事件供學習計量。
+流程位置：使用者翻卡並標記熟悉度 → 更新標記與事件 → 顯示加強清單與統計。
+修改時要注意：learning/learning_activity.py 的今日卡片任務也用 _CARDS 計算可標記張數，卡組篩選會同時影響兩處。
 """
 
 from datetime import UTC, datetime
@@ -43,8 +47,9 @@ def submit_review(owner, card_set_id, concept_id, rating, expected_review_count,
         "rating": rating, "expected_review_count": expected_review_count,
     }))
     with database_session(dsn) as session:
-        # 先鎖教材與卡組，與卡組編輯、刪除及教材清除使用同一順序。
+        # 先鎖教材再讀卡組，與卡組編輯、刪除及教材清除使用同一把教材鎖。
         row, _ = _owned_card(session, owner, card_set_id)
+        # 優先重播已完成的標記事件，選材或標記次數之後改變也能回傳原結果。
         existing = session.scalar(select(CardReviewEvent).where(
             CardReviewEvent.learner_id == owner,
             CardReviewEvent.idempotency_key_sha256 == digest,
