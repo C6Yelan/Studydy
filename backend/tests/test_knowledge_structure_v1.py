@@ -50,6 +50,22 @@ def test_only_bound_v1_is_a_publishable_structure():
         finalize_knowledge_structure(draft, mismatch)
 
 
+def test_non_object_document_tree_section_is_rejected():
+    context = build_document_context(
+        [_page(1, [_block(1, 0, "paragraph", "A stack uses LIFO.")])],
+        page_count=1,
+    )
+    document = build_knowledge_structure(
+        context, SemanticState(), source_sha256="1" * 64, run_id=RUN_ID,
+        produced_at=PRODUCED_AT, runtime_lock_sha256="0" * 64,
+        model_id="google/gemma-4-31B-it-qat-w4a16-ct",
+        model_revision=MODEL_REVISION, semantic_calls=1, ocr_calls=0,
+    )
+    document["document_tree"]["sections"] = [None]
+    document["revision"] = _revision(document)
+    assert validate_knowledge_structure(document) is False
+
+
 def _compact_response(response, context):
     handles = {item["evidence_id"]: index for index, item in enumerate(context["evidence"])}
     def span(reference):

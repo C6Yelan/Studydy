@@ -382,9 +382,11 @@ def _validate_document_tree(document):
     ):
         return False
     sections = tree["sections"]
-    if not isinstance(sections, list) or [
-        section.get("order") for section in sections
-    ] != list(range(len(sections))):
+    if (
+        not isinstance(sections, list)
+        or any(not isinstance(section, dict) for section in sections)
+        or [section.get("order") for section in sections] != list(range(len(sections)))
+    ):
         return False
     tree_concepts = [
         concept_id
