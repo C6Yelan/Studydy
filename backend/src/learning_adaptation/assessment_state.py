@@ -1,4 +1,12 @@
-"""題組的授權範圍、公開投影與完成狀態；讀取不依賴生成工作。"""
+"""題組的授權範圍、公開投影與完成狀態；讀取不依賴生成工作。
+
+主要內容：
+- 核對題組所屬的使用者、學習紀錄和教材版本。
+- 整理題組清單、作答回饋及可進行的操作。
+- 合併初篩及其補強結果，提供已完成與暫時無法出題的範圍。
+關係：供學習路由、題組服務、工作區及進度計算使用；依賴保存的題組和作答事件。
+流程位置：題組與作答紀錄 → 授權及狀態投影（本模組） → 學習頁、導覽和目標計量。
+"""
 
 from sqlalchemy import select, text
 
@@ -609,6 +617,7 @@ def _read_set(session, study, set_id, *, include_xp_award=False):
             stored = assessments._stored(assessment, expected_provenance)
             public, created = stored.public_document, assessment.created_at
             if event is not None:
+                # 未交完整組也可能已有逐題作答。保留回饋，等整組完成才附上正解選項。
                 feedback = _feedback(
                     _event(event, assessment, study), assessment,
                     include_answer_key=(group.status == "completed"),

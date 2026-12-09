@@ -1,3 +1,14 @@
+"""從題組與作答推導學習進度，並套用仍然有效的導覽動作。
+
+主要內容：
+- 在同一讀取快照整理本版進度與承接結果。
+- 計算弱點、可前往的概念與下一步。
+- 更新學習焦點或完成狀態，讓重送同一導覽可沿用結果。
+關係：由學習路由及 runtime.study_workspace 呼叫；依賴 study_sessions、assessment_state 及 learning_states。
+流程位置：學習紀錄、題組與作答 → 進度和導覽版本（本模組） → 學習介面與導覽套用。
+修改時要注意：導覽版本綁定會影響下一步的輸入。變更公式會影響尚未套用的版本核對，重播仍以保存的已套用版本為準。
+"""
+
 from __future__ import annotations
 
 from uuid import UUID
@@ -163,6 +174,7 @@ def _snapshot(
     path = [identity for identity in context["initial_learning_path"]
             if by_id[identity].status != "completed" and by_id[identity].assessable_claim_ids]
     action = _next_action(context, session, by_id, cycles, learning_path=path)
+    # 把會影響下一步的狀態和路徑納入版本，避免沿用過期的導覽動作。
     identity = {
         "study_session_id": str(session.study_session_id),
         "knowledge_structure_revision": session.knowledge_structure_revision,
@@ -253,6 +265,7 @@ def progress_snapshot(learner: TrustedLearner, study_session_id: UUID, *, dsn=No
             )
             current_cycles = {cycle["concept_id"] for cycle in cycles}
             weak = {state.concept_id for state in states if state.weak_claim_ids}
+            # 本版已有題組或仍有弱點時，避免舊版通過結果蓋掉目前要處理的內容。
             cycles += [
                 cycle
                 for cycle in inherited_cycles

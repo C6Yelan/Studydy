@@ -1,4 +1,12 @@
-"""單一觀念的持久題組：短交易保留工作，交易外出題，逐題檢查後原子發布。"""
+"""單一觀念的持久題組：短交易保留工作，交易外出題，逐題檢查後原子發布。
+
+主要內容：
+- 建立初篩或補強題組，並保存建立時的模型設定。
+- 讓背景工作逐題準備、核對及發布，處理過期工作、重試和部分發布。
+- 在同一交易完成整組交卷。
+關係：由學習路由、study_sessions 及題組 worker 呼叫；依賴 assessment_state 核對題組，並交由 assessments 選題、answer_events 保存答案。
+流程位置：開始學習或要求補強 → 建立、生成及交卷（本模組） → 題組狀態、作答及里程碑。
+"""
 
 from copy import deepcopy
 from dataclasses import dataclass
@@ -255,6 +263,7 @@ def _seal(session, study, group, items):
     from .learning_goals import freeze_goal_day
     freeze_goal_day(session, study.learner_id, study.material_id)
     expected_provenance = assessments._provenance(group)
+    # 部分發布也保留題組原本涵蓋的重點，日後才能區分哪些重點尚未檢測。
     for item in items:
         if item.state == "verified":
             row = _assessment_row(study, item, item.prepared_document)
@@ -339,6 +348,7 @@ def submit_set_answers(
         validated = _validate_set_submission(session, study, group, sid, by_revision)
         from runtime.learning_activity import derive_xp, read_xp_records
 
+        # 以交卷前後的累計差額算這次獲得的 XP。計量失敗時仍可完成交卷。
         before_time = _now()
         before = None
         try:
@@ -479,6 +489,7 @@ def claim_set_work(*, dsn=None):
                 ):
                     continue
                 rows = _items(session, group)
+                # 舊租約已失效，正在生成的題目列為中斷，這次只領尚未處理的題目。
                 for item in rows:
                     if item.state == "generating":
                         item.state, item.failure_reason = (
@@ -576,6 +587,7 @@ def _bounded_prior(prior, claim):
 def _assessment_generation_inputs(session, study, group, claim):
     prior = assessments._prior_questions(session, study, claim)
     expected_provenance = assessments._provenance(group)
+    # 同組未發布的題目也納入比較，避免題組內先生成的題目到發布時才被察覺重複。
     verified = [
         row for row in _items(session, group) if row.state == "verified"
     ]
@@ -656,6 +668,7 @@ def execute_set_work(work, *, dsn=None, semantic_call=request_semantics, shutdow
                     session, study, group, claim
                 )
 
+            # 等待模型時不持有鎖，收到結果後再確認工作仍由原租約持有。
             def model(client, **kwargs):
                 check_wait()
                 with database_session(dsn) as session:

@@ -1,4 +1,12 @@
-"""將歷次地圖中未變 Claim 的作答證據投影到指定版本。"""
+"""將歷次地圖中未變 Claim 的作答證據投影到指定版本。
+
+主要內容：
+- 舊焦點唯一對應到新版概念時，提供開始學習的落點。
+- 將舊版作答對應到未改變的重點。
+- 整個概念的重點完整對應時，沿用可承接的題組通過結果。
+關係：供 study_sessions、learner_progress、learning_insights 和 goal_metrics 使用；依賴各版已發布的學習索引與作答。
+流程位置：舊版學習紀錄及新版地圖 → 比對與承接（本模組） → 新版焦點、進度及目標證據。
+"""
 
 from dataclasses import dataclass
 from datetime import datetime
@@ -73,6 +81,7 @@ def preferred_focus(session, owner, material_id, revision):
         ).items()
         if origin[0] == previous_study.current_concept_id
     }
+    # 舊焦點若拆到多個新概念，就無法選出唯一的接續位置。
     return next(iter(matched_concepts)) if len(matched_concepts) == 1 else None
 
 
@@ -204,6 +213,7 @@ def inherited_progress(session, learner, material_id, revision, plan, *, include
                 }
             if inherited_cycle is not None:
                 latest_cycles[target_id] = (order, inherited_cycle)
+        # 作答可按未變的重點逐筆承接，即使整個概念無法承接通過結果。
         for event in _read_events(session, previous_study):
             target = matches.get((event.target_concept_id, event.target_claim_id))
             if target is not None:

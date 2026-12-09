@@ -1,3 +1,14 @@
+"""保存逐題作答，並核對題組回饋與進度使用的事件。
+
+主要內容：
+- 在交卷的交易中算出正誤並保存逐題事件。
+- 讀回時核對事件順序、所屬題目、選項及請求指紋。
+- 根據保存的答案提供作答回饋。
+關係：由 assessment_sets 寫入，assessment_state、learner_progress 及 goal_metrics 讀取；以 assessments 核對題目文件。
+流程位置：整組交卷 → 逐題保存及驗證（本模組） → 題組回饋、進度與目標計量。
+修改時要注意：作答指紋的欄位和序列化方式已綁定保存的事件。改公式會讓既有作答無法通過讀回核對。
+"""
+
 from __future__ import annotations
 
 from dataclasses import dataclass, field
@@ -192,6 +203,7 @@ def record_answer(session, study, assessment, selected_option_id, idempotency_ke
         study_session_id, assessment_revision, question_id, selected_option_id
     )
     from .learning_goals import freeze_goal_day
+    # 先固定日初基準，讓即將寫入的答案算進今天的成果。
     freeze_goal_day(session, study.learner_id, study.material_id)
     study.last_event_number += 1
     record_set_answer(session, assessment)

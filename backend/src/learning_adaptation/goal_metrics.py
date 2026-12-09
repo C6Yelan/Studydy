@@ -1,4 +1,11 @@
-"""目標的逐重點計數；不以概念完成標記取代作答證據，不建立學習紀錄。"""
+"""目標的逐重點計數；不以概念完成標記取代作答證據，不建立學習紀錄。
+
+主要內容：
+- 整理本版作答與先前版本可承接的證據。
+- 依指定可測範圍統計已完成重點、剩餘重點及需手動複習的差額。
+關係：由 learning_goals 用於目標設定、重排與讀取；依賴 answer_events、inherited_progress 及 learning_states。
+流程位置：學習計畫及作答證據 → 逐重點計量（本模組） → 目標基準、關卡與學習進度。
+"""
 from __future__ import annotations
 
 from dataclasses import dataclass
@@ -25,6 +32,7 @@ def measure_targets(plan, events, unavailable=(), *, through=None, completed_con
     concepts = []
     for concept in plan["concepts"]:
         eligible = complete = 0
+        # 同一可檢測重點只計一點，所涵蓋的 Claim 有任一不可測時就略過整點。
         for target in concept["targets"]:
             covered = set(target["covered_claim_ids"])
             if covered.intersection(unavailable):

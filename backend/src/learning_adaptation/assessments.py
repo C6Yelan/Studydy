@@ -1,3 +1,14 @@
+"""從模型候選題選出有原文依據的題目，並核對保存的題目文件。
+
+主要內容：
+- 檢查題幹、選項、引句和解析，交給模型獨立解題及判斷重複。
+- 產生公開題目、私有答案與生成來源三份文件。
+- 讀回時核對三份文件和建立題目時的題組設定。
+關係：由 assessment_sets 生成及發布題目，供 assessment_state 和 answer_events 讀取；模型呼叫沿用 runtime.semantic_service。
+流程位置：可檢測重點與原文 → 選題及文件核對（本模組） → 題組發布、作答及回饋。
+修改時要注意：題目 ID、選項 ID 及三份文件共用的 revision 已隨題目保存。變更計算方式會讓既有題目的讀回核對失敗。
+"""
+
 from __future__ import annotations
 
 from copy import deepcopy
@@ -297,6 +308,7 @@ def _stored(row: Assessment, expected_provenance: dict) -> StoredAssessment:
             "check_prompt_sha256",
         }
     )
+    # 以原題組保存的設定為準，避免改寫文件並重算 revision 後就能換掉生成來源。
     if any(provenance.get(key) != value for key, value in expected_provenance.items()):
         raise AssessmentError("ASSESSMENT_UNAVAILABLE")
     try:
@@ -780,6 +792,7 @@ def _checked_candidate(client, runtime_lock, claim, candidates, prior, semantic_
             **verdict,
             "quality_issues": list(dict.fromkeys(verdict["quality_issues"])),
         }
+    # 先留下獨立解出同一正解、且在比較範圍內未被判為重複的題目，再依品質選題。
     safe = []
     for index, candidate in enumerate(candidates):
         verdict = checked[index]
@@ -848,6 +861,7 @@ def _documents(
         "prompt": candidate["prompt"],
         "options": option_documents,
     }
+    # 原文引句、解析及正解選項隨私有答案保存，公開題目可在交卷前送出。
     private_core = {
         "schema": "single-choice-answer/v1",
         "question_id": question_id,

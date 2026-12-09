@@ -1,3 +1,13 @@
+"""建立與接續指定教材版本的學習紀錄。
+
+主要內容：
+- 對同一使用者、教材與版本取得或建立一份學習紀錄。
+- 保存目前概念，回傳開始或接續時要開啟的題組。
+- 以開始學習的收據識別重送，沿用先前選擇。
+關係：由學習路由呼叫；依賴 map_context 核對版本，並透過 assessment_sets 建立題組。
+流程位置：開始學習或指定焦點 → 學習紀錄與題組選擇（本模組） → 作答或繼續閱讀。
+"""
+
 from __future__ import annotations
 
 from dataclasses import dataclass, field
@@ -184,6 +194,7 @@ def ensure_study_session_in_transaction(
             StudySession.idempotency_key_sha256 == key,
         )
     )
+    # 同一請求鍵只能重送原本的建立條件，即使兩次會落在同一份學習紀錄。
     if (
         initial_intent is not None
         and bytes(initial_intent.request_fingerprint) != fingerprint
@@ -309,6 +320,7 @@ def set_current_study_concept(
 
 
 def _existing_start_set(db, study, target, by_id):
+    """優先接續活動題組，再找待補強或生成失敗的初篩。沒有目標時讀最近完成結果。"""
     from .assessment_state import ACTIVE, _read_cycles
     from runtime.storage.tables import AssessmentSet
 
@@ -356,6 +368,7 @@ def start_learning(learner, material_id, revision, idempotency_key, local_config
         # session 可能已存在，所有進一步決策與交卷共用 Material → Study 鎖序。
         study = db.scalar(select(StudySession).where(StudySession.study_session_id == study.study_session_id)
                           .with_for_update().execution_options(populate_existing=True))
+        # 重送沿用當時的題組選擇，當時沒有題組也要照原結果回傳。
         receipt = study.start_receipts.get(key)
         if receipt is not None:
             if receipt["fingerprint"] != fingerprint:

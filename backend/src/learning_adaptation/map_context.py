@@ -1,3 +1,12 @@
+"""將已驗證的知識地圖整理成出題及學習所需的資料。
+
+主要內容：
+- 保存概念、重點和對應引文的順序。
+- 把先備關係放入需要先備的概念。
+關係：由教材發布、study_sessions 及 assessment_state 呼叫，輸入為已驗證的地圖文件。
+流程位置：已驗證知識地圖 → 學習脈絡（本模組） → 固定的學習計畫、學習紀錄及題組。
+"""
+
 from __future__ import annotations
 
 from dataclasses import dataclass
@@ -42,6 +51,7 @@ def _context_from_validated_document(
     prerequisites: dict[str, list[str]] = {
         concept["concept_id"]: [] for concept in document["concepts"]
     }
+    # 先備關係從先學概念指向後學概念，將來源收在目標底下供導覽查詢。
     for relation in document["relations"]:
         if relation["type"] == "prerequisite":
             prerequisites[relation["target_concept_id"]].append(
@@ -51,6 +61,7 @@ def _context_from_validated_document(
     for concept in document["concepts"]:
         claims = []
         for claim in concept["claims"]:
+            # 同一筆 Evidence 可引用多個片段，按原片段次序合併，再依重點的引用清單取出。
             quotes: dict[str, list[str]] = {}
             for span in claim["source_spans"]:
                 quotes.setdefault(span["evidence_id"], []).append(span["quote"])
