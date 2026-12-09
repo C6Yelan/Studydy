@@ -7,6 +7,7 @@ from uuid import uuid4
 import psycopg
 import pytest
 from fastapi.testclient import TestClient
+from materials.test_card_generation import finish as finish_cards, response as card_response
 from sqlalchemy import select
 
 import runtime.api.app as api
@@ -212,44 +213,6 @@ def test_add_remove_concepts_and_concurrent_edit_conflict(closed_loop):
     assert [c["concept_id"] for c in card_sets.read_card_set(owner.learner_id, identity, dsn=dsn)["cards"]] == reversed_ids
 
 
-def test_count_persists_without_structure_reads_and_respects_version_and_owner(closed_loop, monkeypatch):
-    owner, _, settings, _, dsn, token = closed_loop
-    saved = create(closed_loop)
-    identity = saved['card_set_id']
-    assert saved['card_count'] is None
-    monkeypatch.setattr(api, 'runtime_binding', lambda _: {})
-    origin = 'http://127.0.0.1:4183'
-    client = TestClient(api.create_app(api.ApiSettings(profile='local', public_origin=origin,
-                        secure_cookie=False, local_config=settings, dsn=dsn)), base_url=origin)
-    url = f'/v1/card-sets/{identity}/count'
-    body = {'expected_version': 1, 'card_count': 7, 'layout_policy': 'visual-concept-card/v4'}
-    assert client.post(url, headers={'Origin': origin}, json=body).status_code == 401
-    client.cookies.set('studydy_session', token)
-    assert client.post(url, json=body).status_code == 403
-    assert client.post(url, headers={'Origin': origin}, json=body).status_code == 409  # 尚未生成完成
-    with database_session(dsn) as db:
-        db.get(CardSet, identity).status = 'ready'
-    for change in ({'card_count': 0}, {'card_count': True}, {'layout_policy': 'obsolete'}):
-        assert client.post(url, headers={'Origin': origin}, json={**body, **change}).status_code == 400
-    with monkeypatch.context() as patch:
-        patch.setattr(card_sets, '_read_verified_document', lambda *a, **kw: pytest.fail('count/list must not load structure'))
-        response = client.post(url, headers={'Origin': origin}, json=body)
-        assert response.status_code == 200 and response.json()['card_count'] == 7
-        assert response.json()['version'] == 1
-        assert client.post(url, headers={'Origin': origin}, json=body).json() == response.json()
-        assert client.get('/v1/card-sets').json()['card_sets'][0]['card_count'] == 7
-    # 改名不影響排版，仍保留張數；舊版本寫入不得覆蓋新狀態。
-    renamed = card_sets.update_card_set(owner.learner_id, identity, '改名', 1, dsn=dsn)
-    assert renamed['card_count'] == 7 and renamed['version'] == 2
-    assert client.post(url, headers={'Origin': origin}, json=body).status_code == 409
-    stranger = register_account('count-other@example.com', 'Synthetic other password 42', dsn=dsn)
-    client.cookies.set('studydy_session', stranger.raw_token)
-    assert client.post(url, headers={'Origin': origin}, json={**body, 'expected_version': 2}).status_code == 404
-    client.cookies.set('studydy_session', token)
-    card_sets.delete_card_set(owner.learner_id, identity, dsn=dsn)
-    assert client.post(url, headers={'Origin': origin}, json={**body, 'expected_version': 2}).status_code == 404
-
-
 def test_deleting_an_unfinished_set_ends_its_generation(closed_loop):
     owner, _, _, _, dsn, _ = closed_loop
     identity = create(closed_loop)["card_set_id"]
@@ -264,7 +227,11 @@ def test_deleting_an_unfinished_set_ends_its_generation(closed_loop):
 def test_create_and_rename_enforce_forty_character_names(closed_loop):
     owner, _, _, _, dsn, _ = closed_loop
     saved = create(closed_loop, name="字" * 40)
+    finish_cards(dsn, card_response)
+    ready = card_sets.read_card_study(owner.learner_id, saved["card_set_id"], dsn=dsn)
     renamed = card_sets.update_card_set(owner.learner_id, saved["card_set_id"], "🐍" * 40, saved["version"], dsn=dsn)
     assert renamed["name"] == "🐍" * 40
+    assert renamed["card_count"] == ready["card_count"] == len(ready["navigation"])
+    assert renamed["version"] == saved["version"] + 1
     with pytest.raises(MaterialLibraryError, match="REQUEST_INVALID"):
         card_sets.update_card_set(owner.learner_id, saved["card_set_id"], "字" * 41, renamed["version"], dsn=dsn)

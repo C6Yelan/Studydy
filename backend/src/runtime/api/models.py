@@ -655,14 +655,6 @@ class ConceptCardView(_Closed):
     claims: list[ClaimView]
 
 
-class CardCountSave(_Closed):
-    expected_version: int = Field(ge=1, strict=True)
-    card_count: int | None = Field(default=None, ge=1, le=1_000_000, strict=True)
-    concept_counts: dict[str, StrictInt] = Field(default_factory=dict)
-    # 分頁規則更新時須同步此政策與前端，並以 migration 清除舊張數。
-    layout_policy: Literal["visual-concept-card/v4"]
-
-
 class CardTextEdit(_Closed):
     source: str
     text: str

@@ -10,7 +10,6 @@ from . import request_context
 from .models import (
     CardSetCreate,
     CardSetUpdate,
-    CardCountSave,
     CardStudyView,
     CardBatchView,
     CardSetSummary,
@@ -112,24 +111,6 @@ def install(app, settings):
             body.name,
             body.expected_version,
             body.concept_ids,
-            dsn=settings.dsn,
-        )
-
-    @app.post(
-        "/v1/card-sets/{card_set_id}/count",
-        response_model=CardSetSummary,
-        operation_id="saveCardCount",
-        tags=["cards"],
-    )
-    def save_card_count_route(request: Request, card_set_id: UUID, body: CardCountSave):
-        request_context.require_query(request, set())
-        owner = request_context.trusted_learner(request, settings).learner_id
-        return card_sets.save_card_count(
-            owner,
-            card_set_id,
-            body.card_count,
-            body.expected_version,
-            concept_counts=body.concept_counts,
             dsn=settings.dsn,
         )
 

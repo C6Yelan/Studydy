@@ -280,35 +280,6 @@ def generation_status(owner, card_set_id, *, retry=False, dsn=None):
     return result
 
 
-def save_card_count(
-    owner, card_set_id, count, expected_version, *, concept_counts=None, dsn=None
-):
-    """保存擁有者瀏覽器的排版結果；舊選材或未完成精簡的張數不得寫入。"""
-    with database_session(dsn) as session:
-        row, material = _owned_card(session, owner, card_set_id)
-        if row.version != expected_version or row.status != "ready":
-            raise CardSetError("CARD_SET_CONFLICT")
-        if concept_counts:
-            if not set(concept_counts) <= set(row.concept_ids) or any(
-                type(n) is not int or not 1 <= n <= 1_000_000
-                for n in concept_counts.values()
-            ):
-                raise CardSetError("REQUEST_INVALID")
-            merged = {**concept_counts, **row.page_counts}
-            if sum(merged.values()) > 1_000_000:
-                raise CardSetError("REQUEST_INVALID")
-            row.page_counts = merged
-            if len(merged) == len(row.concept_ids):
-                row.card_count = sum(merged.values())
-            return _summary(row, material)
-        if type(count) is not int or not len(row.concept_ids) <= count <= 1_000_000:
-            raise CardSetError("REQUEST_INVALID")
-        # 同版本的第一份排版結果為準；重送不修改卡組版本，也不覆蓋已保存張數。
-        if row.card_count is None:
-            row.card_count = count
-        return _summary(row, material)
-
-
 def read_card_study(owner, card_set_id, *, offset=0, expected_version=None, dsn=None):
     with database_session(dsn) as session:
         row, material = _owned_card(session, owner, card_set_id)

@@ -593,7 +593,6 @@ def _install_openapi(app: FastAPI) -> None:
                     response_codes.add(429)
                 if path.endswith("/resume") or path in {
                     "/v1/card-sets/{card_set_id}/update",
-                    "/v1/card-sets/{card_set_id}/count",
                     "/v1/podcasts/{podcast_id}/actions",
                 }:
                     response_codes.add(409)
