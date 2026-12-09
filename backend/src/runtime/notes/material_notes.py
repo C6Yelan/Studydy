@@ -108,17 +108,13 @@ def generate(owner, material_id, revision, kind, expected_generation, *, dsn=Non
         _material(db, owner, material_id, lock=True)
         knowledge_reads.metadata(db, owner, material_id, revision)
         row = db.get(MaterialNotes, (owner, material_id, revision, kind), with_for_update=True)
-        if row is None:
-            if expected_generation != 0:
-                raise SourceError("REVISION_CONFLICT")
-            enqueue(db, owner, material_id, revision, kind)
-        elif row.status in ("pending", "running"):
-            # 同一生成按鈕／網路重送不排第二份工作。
-            if expected_generation != row.generation:
-                raise SourceError("REVISION_CONFLICT")
-        elif expected_generation != row.generation:
+        generation = row.generation if row is not None else 0
+        if expected_generation != generation:
             raise SourceError("REVISION_CONFLICT")
-        else:
+        if row is None:
+            enqueue(db, owner, material_id, revision, kind)
+        # 同一生成按鈕／網路重送不排第二份工作。
+        elif row.status not in ("pending", "running"):
             current_lock = configured_lock()
             contract_changed = (
                 row.runtime_lock.get("material_notes") != current_lock["material_notes"]

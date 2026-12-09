@@ -15,9 +15,11 @@ from ..storage.tables import MaterialNotes, NoteHighlight
 
 def resolve(view, rows):
     """依目前可見筆記內容產生回應；無法對應的標記位置為 None，其餘資料保留。"""
-    result = []
+    if not rows:
+        return []
+    targets, result = note_anchors.targets(view["paragraphs"], view["sections"]), []
     for h in rows:
-        found = note_anchors.locate(note_anchors.targets(view["paragraphs"], view["sections"]), {
+        found = note_anchors.locate(targets, {
             "original_revision": h.structure_revision, "paragraph_id": h.paragraph_id,
             "anchor": h.paragraph_snapshot["anchor"], "block_path": h.block_path,
             "start": h.start_offset, "end": h.end_offset, "quote": h.quote, "original_generation": h.generation},

@@ -91,8 +91,8 @@ def plan(document, concepts, regions):
         page = pages[item["page"] - 1]
         return source_order[page["source_id"]], page["normalized_page"], item["block_order"]
 
-    for identity, claim in sorted(claims.items(), key=lambda item: min(position(ref) for ref in item[1]["evidence"])):
-        first = min(claim["evidence"], key=position)
+    first_by_claim = {identity: min(claim["evidence"], key=position) for identity, claim in claims.items()}
+    for identity, first in sorted(first_by_claim.items(), key=lambda item: position(item[1])):
         section_id = evidence[first["evidence_id"]]["section_id"]
         destination[section_id]["claim_ids"].append(identity)
     return result
