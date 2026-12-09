@@ -437,6 +437,29 @@ def _verified_source_iterator(context: Any, source: Any) -> Iterator[bytes]:
         context.__exit__(None, None, None)
 
 
+def _upload_name_header(request: Request) -> str:
+    names = request.headers.getlist("x-material-name")
+    if len(names) != 1 or len(names[0]) > 2400:
+        raise request_context.ApiFailure("REQUEST_INVALID")
+    return names[0]
+
+
+def _decode_upload_name(value: str) -> str:
+    try:
+        return unquote(value, encoding="utf-8", errors="strict")
+    except UnicodeError:
+        raise request_context.ApiFailure("REQUEST_INVALID") from None
+
+
+async def _read_upload_body(request: Request, max_bytes: int) -> bytearray:
+    data = bytearray()
+    async for chunk in request.stream():
+        if len(data) + len(chunk) > max_bytes:
+            raise request_context.ApiFailure("MATERIAL_TOO_LARGE")
+        data.extend(chunk)
+    return data
+
+
 def _install_openapi(app: FastAPI) -> None:
     """補上來源上傳、原檔下載、PDF 預覽與 cookie/header 的固定契約。"""
 
@@ -771,9 +794,8 @@ def create_app(settings: ApiSettings) -> FastAPI:
         tags=["session"],
     )
     def read_identity_route(request: Request) -> LearnerIdentityView:
-        request_context.require_query(request, set())
         return LearnerIdentityView(
-            learner_id=request_context.trusted_learner(request, settings).learner_id
+            learner_id=request_context.owner_id(request, settings)
         )
 
     @app.get(
@@ -1023,8 +1045,7 @@ def create_app(settings: ApiSettings) -> FastAPI:
 
     @app.post("/v1/materials", status_code=201, response_model=MaterialDraftView)
     def create_material_draft(request: Request, body: MaterialDraftCreate):
-        request_context.require_query(request, set())
-        owner = request_context.trusted_learner(request, settings).learner_id
+        owner = request_context.owner_id(request, settings)
         return MaterialDraftView(
             material_id=create_draft(
                 owner,
@@ -1045,18 +1066,8 @@ def create_app(settings: ApiSettings) -> FastAPI:
             await run_in_threadpool(request_context.trusted_learner, request, settings)
         ).learner_id
         key = request_context.idempotency_key(request)
-        names = request.headers.getlist("x-material-name")
-        if len(names) != 1 or len(names[0]) > 2400:
-            raise request_context.ApiFailure("REQUEST_INVALID")
-        try:
-            name = unquote(names[0], encoding="utf-8", errors="strict")
-        except UnicodeError:
-            raise request_context.ApiFailure("REQUEST_INVALID") from None
-        data = bytearray()
-        async for chunk in request.stream():
-            if len(data) + len(chunk) > settings.upload_max_bytes:
-                raise request_context.ApiFailure("MATERIAL_TOO_LARGE")
-            data.extend(chunk)
+        name = _decode_upload_name(_upload_name_header(request))
+        data = await _read_upload_body(request, settings.upload_max_bytes)
         media = request.headers.get("content-type")
         if media == YOUTUBE_MIME:
             raise request_context.ApiFailure("UNSUPPORTED_MEDIA_TYPE")
@@ -1097,13 +1108,11 @@ def create_app(settings: ApiSettings) -> FastAPI:
             await run_in_threadpool(request_context.trusted_learner, request, settings)
         ).learner_id
         key = request_context.idempotency_key(request)
-        names = request.headers.getlist("x-material-name")
+        name_header = _upload_name_header(request)
         offsets = request.headers.getlist("x-upload-offset")
         totals = request.headers.getlist("x-upload-total")
         if (
-            len(names) != 1
-            or len(names[0]) > 2400
-            or len(offsets) != 1
+            len(offsets) != 1
             or len(totals) != 1
             or not offsets[0].isdigit()
             or not totals[0].isdigit()
@@ -1111,16 +1120,9 @@ def create_app(settings: ApiSettings) -> FastAPI:
             or len(totals[0]) > 12
         ):
             raise request_context.ApiFailure("REQUEST_INVALID")
-        try:
-            name = unquote(names[0], encoding="utf-8", errors="strict")
-        except UnicodeError:
-            raise request_context.ApiFailure("REQUEST_INVALID") from None
+        name = _decode_upload_name(name_header)
         media = request.headers.get("content-type")
-        data = bytearray()
-        async for chunk in request.stream():
-            if len(data) + len(chunk) > settings.upload_max_bytes:
-                raise request_context.ApiFailure("MATERIAL_TOO_LARGE")
-            data.extend(chunk)
+        data = await _read_upload_body(request, settings.upload_max_bytes)
         progress = await run_in_threadpool(
             receive_chunk,
             owner,
@@ -1144,8 +1146,7 @@ def create_app(settings: ApiSettings) -> FastAPI:
         request: Request, material_id: UUID, body: YoutubeSourceCreate
     ):
         """只核對影片可用性與限制；字幕或語音辨識在背景轉換工作中進行。"""
-        request_context.require_query(request, set())
-        owner = request_context.trusted_learner(request, settings).learner_id
+        owner = request_context.owner_id(request, settings)
         if not media_available():
             raise request_context.ApiFailure("NORMALIZER_UNAVAILABLE")
         key = request_context.idempotency_key(request)
@@ -1161,14 +1162,12 @@ def create_app(settings: ApiSettings) -> FastAPI:
     def get_source_transcript(request: Request, material_id: UUID, normalization_id: UUID):
         from ..source_transcript import read_transcript
 
-        request_context.require_query(request, set())
-        owner = request_context.trusted_learner(request, settings).learner_id
+        owner = request_context.owner_id(request, settings)
         return read_transcript(owner, material_id, normalization_id, dsn=settings.dsn)
 
     @app.get("/v1/materials/{material_id}/sources", response_model=SourceListView)
     def get_material_sources(request: Request, material_id: UUID):
-        request_context.require_query(request, set())
-        owner = request_context.trusted_learner(request, settings).learner_id
+        owner = request_context.owner_id(request, settings)
         return read_sources(owner, material_id, dsn=settings.dsn)
 
     @app.post(
@@ -1179,8 +1178,7 @@ def create_app(settings: ApiSettings) -> FastAPI:
     def retry_material_source(
         request: Request, material_id: UUID, normalization_id: UUID
     ):
-        request_context.require_query(request, set())
-        owner = request_context.trusted_learner(request, settings).learner_id
+        owner = request_context.owner_id(request, settings)
         retry_normalization(owner, material_id, normalization_id, dsn=settings.dsn)
         return read_sources(owner, material_id, dsn=settings.dsn)
 
@@ -1192,8 +1190,7 @@ def create_app(settings: ApiSettings) -> FastAPI:
     def create_material_revision(
         request: Request, material_id: UUID, body: RevisionCreate
     ):
-        request_context.require_query(request, set())
-        owner = request_context.trusted_learner(request, settings).learner_id
+        owner = request_context.owner_id(request, settings)
         return project_material_run(
             create_revision(
                 owner,
@@ -1213,8 +1210,7 @@ def create_app(settings: ApiSettings) -> FastAPI:
     def cancel_material_revision(request: Request, run_id: UUID, body: RevisionCancel):
         from ..material_processing import request_material_processing_cancellation
 
-        request_context.require_query(request, set())
-        owner = request_context.trusted_learner(request, settings).learner_id
+        owner = request_context.owner_id(request, settings)
         run = read_material_processing_run(owner, run_id, dsn=settings.dsn)
         if run.base_revision != body.base_revision:
             raise request_context.ApiFailure("REQUEST_INVALID")
@@ -1287,8 +1283,7 @@ def create_app(settings: ApiSettings) -> FastAPI:
     def retry_material_revision(request: Request, run_id: UUID):
         from ..source_revisions import retry_revision
 
-        request_context.require_query(request, set())
-        owner = request_context.trusted_learner(request, settings).learner_id
+        owner = request_context.owner_id(request, settings)
         return project_material_run(
             retry_revision(
                 owner,
@@ -1305,8 +1300,7 @@ def create_app(settings: ApiSettings) -> FastAPI:
         dependencies=[Depends(request_context.require_empty_body)],
     )
     def remove_material_source(request: Request, material_id: UUID, source_id: UUID):
-        request_context.require_query(request, set())
-        owner = request_context.trusted_learner(request, settings).learner_id
+        owner = request_context.owner_id(request, settings)
         remove_staged_source(owner, material_id, source_id, dsn=settings.dsn)
         return read_sources(owner, material_id, dsn=settings.dsn)
 
@@ -1317,8 +1311,7 @@ def create_app(settings: ApiSettings) -> FastAPI:
     def evidence_source(
         request: Request, material_id: UUID, revision: str, evidence_id: str
     ):
-        request_context.require_query(request, set())
-        owner = request_context.trusted_learner(request, settings).learner_id
+        owner = request_context.owner_id(request, settings)
         return resolve_evidence_source(
             owner,
             material_id,
@@ -1329,8 +1322,7 @@ def create_app(settings: ApiSettings) -> FastAPI:
 
     @app.get("/v1/artifacts/{artifact_id}/download", response_class=StreamingResponse)
     def original_artifact(request: Request, artifact_id: UUID):
-        request_context.require_query(request, set())
-        owner = request_context.trusted_learner(request, settings).learner_id
+        owner = request_context.owner_id(request, settings)
         with database_session(settings.dsn) as session:
             artifact = session.get(Artifact, artifact_id)
             if (
@@ -1374,8 +1366,7 @@ def create_app(settings: ApiSettings) -> FastAPI:
     @app.get("/v1/artifacts/{artifact_id}/media", response_class=StreamingResponse)
     def original_media(request: Request, artifact_id: UUID):
         """來源回查從指定時間播放原音訊（影片為抽出的音軌），支援 Range。"""
-        request_context.require_query(request, set())
-        owner = request_context.trusted_learner(request, settings).learner_id
+        owner = request_context.owner_id(request, settings)
         with database_session(settings.dsn) as session:
             artifact = session.get(Artifact, artifact_id)
             if (

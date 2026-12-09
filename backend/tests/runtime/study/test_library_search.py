@@ -33,8 +33,7 @@ def test_library_search_ranks_concepts_and_stays_owner_scoped(closed_loop, tmp_p
     assert body["concepts_truncated"] is False
 
     # 完全相符排在部分相符之前。
-    with database_session(fixture["dsn"]) as db:
-        ranked = knowledge_reads.search_library(db, fixture["learner"].learner_id, "signals")
+    ranked = client.get("/v1/search", params={"q": "signals"}).json()
     assert [c["label"] for c in ranked["concepts"]][0] == "Signals"
     assert client.get("/v1/search", params={"q": "%"}).json()["concepts"] == []
     assert client.get("/v1/search", params={"q": "_"}).json()["concepts"] == []

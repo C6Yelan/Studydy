@@ -60,25 +60,21 @@ def browser_id(request):
 
 
 def install(app, settings):
-    def owner(request):
-        request_context.require_query(request, set())
-        return request_context.trusted_learner(request, settings).learner_id
-
     @app.put("/v1/materials/{material_id}/assessment-presence")
     def presence(request: Request, material_id: UUID, body: Presence):
         return assessment_presence.update(
-            owner(request), material_id, browser_id(request), body.assessment_set_id,
+            request_context.owner_id(request, settings), material_id, browser_id(request), body.assessment_set_id,
             body.active, dsn=settings.dsn,
         )
 
     @app.get("/v1/materials/{material_id}/voice-conversations")
     def listing(request: Request, material_id: UUID):
-        return voice.listing(owner(request), material_id, dsn=settings.dsn)
+        return voice.listing(request_context.owner_id(request, settings), material_id, dsn=settings.dsn)
 
     @app.post("/v1/materials/{material_id}/voice-conversations", status_code=201)
     def create(request: Request, material_id: UUID, body: Create | None = None):
         return voice.create(
-            owner(request),
+            request_context.owner_id(request, settings),
             material_id,
             request_context.idempotency_key(request),
             revision=body.knowledge_structure_revision if body else None,
@@ -87,15 +83,15 @@ def install(app, settings):
 
     @app.get("/v1/voice-conversations/{identity}")
     def read(request: Request, identity: UUID):
-        return voice.read(owner(request), identity, dsn=settings.dsn)
+        return voice.read(request_context.owner_id(request, settings), identity, dsn=settings.dsn)
 
     @app.delete("/v1/voice-conversations/{identity}")
     def remove(request: Request, identity: UUID):
-        return voice.remove(owner(request), identity, dsn=settings.dsn)
+        return voice.remove(request_context.owner_id(request, settings), identity, dsn=settings.dsn)
 
     @app.post("/v1/voice-conversations/{identity}/turns", status_code=202)
     def question(request: Request, identity: UUID, body: Question):
-        learner = owner(request)
+        learner = request_context.owner_id(request, settings)
         voice.require_question_allowed(learner, identity, browser_id(request), dsn=settings.dsn)
         return voice.add_turn(
             learner,
@@ -109,7 +105,7 @@ def install(app, settings):
 
     @app.post("/v1/voice-conversations/{identity}/recordings", status_code=202)
     async def recording(request: Request, identity: UUID):
-        learner = await run_in_threadpool(owner, request)
+        learner = await run_in_threadpool(request_context.owner_id, request, settings)
         browser = browser_id(request)
         await run_in_threadpool(voice.require_question_allowed, learner, identity, browser, dsn=settings.dsn)
         request_key = request_context.idempotency_key(request)
@@ -143,7 +139,7 @@ def install(app, settings):
 
     @app.post("/v1/voice-conversations/{identity}/turns/{turn_id}/actions")
     def action(request: Request, identity: UUID, turn_id: UUID, body: Action):
-        learner = owner(request)
+        learner = request_context.owner_id(request, settings)
         if body.action == "retry":
             voice.require_question_allowed(learner, identity, browser_id(request), dsn=settings.dsn)
         return voice.action(
@@ -152,12 +148,19 @@ def install(app, settings):
 
     @app.get("/v1/voice-conversations/{identity}/turns/{turn_id}/audio/{index}")
     def sentence_audio(request: Request, identity: UUID, turn_id: UUID, index: int):
-        return bytes_response(request, voice.audio(owner(request), identity, turn_id, index=index, dsn=settings.dsn), "audio/wav")
+        return bytes_response(
+            request,
+            voice.audio(
+                request_context.owner_id(request, settings), identity, turn_id,
+                index=index, dsn=settings.dsn,
+            ),
+            "audio/wav",
+        )
 
     @app.get("/v1/voice-conversations/{identity}/turns/{turn_id}/audio")
     def audio(request: Request, identity: UUID, turn_id: UUID):
         return bytes_response(
             request,
-            voice.audio(owner(request), identity, turn_id, dsn=settings.dsn),
+            voice.audio(request_context.owner_id(request, settings), identity, turn_id, dsn=settings.dsn),
             "audio/wav",
         )

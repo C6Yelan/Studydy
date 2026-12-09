@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-from copy import deepcopy
 from typing import Literal
 from uuid import UUID
 from fastapi import Request, Query, Depends
@@ -165,7 +164,8 @@ def install(app, settings):
         limit: int | None = Query(default=None, ge=1, le=30),
     ):
         request_context.require_query(request, {"q", "category", "offset", "limit"})
-        if not q.strip():
+        q = q.strip()
+        if not q:
             raise request_context.ApiFailure("REQUEST_INVALID")
         learner = request_context.trusted_learner(request, settings)
         with database_session(settings.dsn) as db:
@@ -458,7 +458,7 @@ def install(app, settings):
             study_session_id,
             body.target_concept_id,
             request_context.idempotency_key(request),
-            deepcopy(settings.local_config),
+            settings.local_config,
             dsn=settings.dsn,
         )
         return read_set_view(learner, study_session_id, set_id)
@@ -521,7 +521,7 @@ def install(app, settings):
             set_id,
             body.expected_set_version,
             request_context.idempotency_key(request),
-            deepcopy(settings.local_config),
+            settings.local_config,
             dsn=settings.dsn,
         )
         return read_set_view(learner, study_session_id, created)

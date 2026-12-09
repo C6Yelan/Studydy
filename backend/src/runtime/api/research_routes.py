@@ -19,26 +19,22 @@ class Confirm(BaseModel):
 
 
 def install(app, settings):
-    def owner(request):
-        request_context.require_query(request, set())
-        return request_context.trusted_learner(request, settings).learner_id
-
     @app.get("/v1/materials/{material_id}/research")
     def listing(request: Request, material_id: UUID):
-        return research.listing(owner(request), material_id, dsn=settings.dsn)
+        return research.listing(request_context.owner_id(request, settings), material_id, dsn=settings.dsn)
 
     @app.get("/v1/research/{identity}")
     def read(request: Request, identity: UUID):
-        return research.read(owner(request), identity, dsn=settings.dsn)
+        return research.read(request_context.owner_id(request, settings), identity, dsn=settings.dsn)
 
     @app.delete("/v1/research/{identity}")
     def delete(request: Request, identity: UUID):
-        return research.delete(owner(request), identity, dsn=settings.dsn)
+        return research.delete(request_context.owner_id(request, settings), identity, dsn=settings.dsn)
 
     @app.post("/v1/research/{identity}/actions")
     def action(request: Request, identity: UUID, body: Action):
         return research.action(
-            owner(request),
+            request_context.owner_id(request, settings),
             identity,
             body.action,
             body.selected,
@@ -48,5 +44,5 @@ def install(app, settings):
     @app.post("/v1/research/{identity}/submit", status_code=202)
     def submit(request: Request, identity: UUID, body: Confirm):
         return research.submit(
-            owner(request), identity, deepcopy(settings.local_config), dsn=settings.dsn
+            request_context.owner_id(request, settings), identity, deepcopy(settings.local_config), dsn=settings.dsn
         )

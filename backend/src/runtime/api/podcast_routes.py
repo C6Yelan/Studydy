@@ -29,8 +29,7 @@ def install(app, settings):
         tags=["podcasts"],
     )
     def create_podcast_route(request: Request, material_id: UUID, body: PodcastCreate):
-        request_context.require_query(request, set())
-        owner = request_context.trusted_learner(request, settings).learner_id
+        owner = request_context.owner_id(request, settings)
         return podcasts.create_podcast(
             owner,
             material_id,
@@ -45,17 +44,15 @@ def install(app, settings):
 
     @app.get("/v1/podcasts", response_model=PodcastListView, tags=["podcasts"])
     def list_podcasts_route(request: Request):
-        request_context.require_query(request, set())
         return podcasts.list_podcasts(
-            request_context.trusted_learner(request, settings).learner_id,
+            request_context.owner_id(request, settings),
             dsn=settings.dsn,
         )
 
     @app.get("/v1/podcasts/{podcast_id}", response_model=PodcastView, tags=["podcasts"])
     def read_podcast_route(request: Request, podcast_id: UUID):
-        request_context.require_query(request, set())
         return podcasts.read_podcast(
-            request_context.trusted_learner(request, settings).learner_id,
+            request_context.owner_id(request, settings),
             podcast_id,
             dsn=settings.dsn,
         )
@@ -66,9 +63,8 @@ def install(app, settings):
         tags=["podcasts"],
     )
     def read_podcast_progress_route(request: Request, podcast_id: UUID):
-        request_context.require_query(request, set())
         return podcast_progress.read_progress(
-            request_context.trusted_learner(request, settings).learner_id,
+            request_context.owner_id(request, settings),
             podcast_id,
             dsn=settings.dsn,
         )
@@ -79,9 +75,8 @@ def install(app, settings):
         tags=["podcasts"],
     )
     def save_podcast_progress_route(request: Request, podcast_id: UUID, body: PodcastProgressUpdate):
-        request_context.require_query(request, set())
         return podcast_progress.save_progress(
-            request_context.trusted_learner(request, settings).learner_id,
+            request_context.owner_id(request, settings),
             podcast_id,
             body.episode_index,
             body.position_seconds,
@@ -96,9 +91,8 @@ def install(app, settings):
         tags=["podcasts"],
     )
     def podcast_action_route(request: Request, podcast_id: UUID, body: PodcastAction):
-        request_context.require_query(request, set())
         return podcasts.change_podcast(
-            request_context.trusted_learner(request, settings).learner_id,
+            request_context.owner_id(request, settings),
             podcast_id,
             body.action,
             body.expected_version,
@@ -113,8 +107,7 @@ def install(app, settings):
     )
     async def delete_podcast_route(request: Request, podcast_id: UUID):
         request_context.require_query(request, set())
-        if await request.body():
-            raise request_context.ApiFailure("REQUEST_INVALID")
+        await request_context.require_empty_body(request)
         owner = (
             await run_in_threadpool(request_context.trusted_learner, request, settings)
         ).learner_id
@@ -126,8 +119,7 @@ def install(app, settings):
         "/v1/podcasts/{podcast_id}/episodes/{episode_index}/audio", tags=["podcasts"]
     )
     def podcast_audio_route(request: Request, podcast_id: UUID, episode_index: int):
-        request_context.require_query(request, set())
-        owner = request_context.trusted_learner(request, settings).learner_id
+        owner = request_context.owner_id(request, settings)
         view = podcasts.read_podcast(owner, podcast_id, dsn=settings.dsn)
         if view["status"] != "ready" or not 0 <= episode_index < len(view["episodes"]):
             raise request_context.ApiFailure("RESOURCE_NOT_FOUND")

@@ -178,6 +178,18 @@ class StructureChanges(_Closed):
     after: StructureCounts
 
 
+MaterialRunStatus = Literal["pending", "running", "succeeded", "partial", "failed", "cancelled"]
+MaterialProgressStage = Literal[
+    "queued",
+    "evidence",
+    "semantics",
+    "review",
+    "indexing",
+    "publishing",
+    "completed",
+]
+
+
 class MaterialProcessingRunView(_Closed):
     auto_retry_count: Literal[0, 1] = 0
     auto_retry_reason: str | None = None
@@ -198,16 +210,8 @@ class MaterialProcessingRunView(_Closed):
     run_id: UUID
     material_id: UUID
     source_artifact_id: UUID
-    status: Literal["pending", "running", "succeeded", "partial", "failed", "cancelled"]
-    progress_stage: Literal[
-        "queued",
-        "evidence",
-        "semantics",
-        "review",
-        "indexing",
-        "publishing",
-        "completed",
-    ]
+    status: MaterialRunStatus
+    progress_stage: MaterialProgressStage
     completed_pages: int
     total_pages: int | None
     completed_units: int | None = None
@@ -225,16 +229,8 @@ class MaterialAttemptView(_Closed):
         default=None, exclude_if=lambda value: value is None
     )
     run_id: UUID
-    status: Literal["pending", "running", "succeeded", "partial", "failed", "cancelled"]
-    progress_stage: Literal[
-        "queued",
-        "evidence",
-        "semantics",
-        "review",
-        "indexing",
-        "publishing",
-        "completed",
-    ]
+    status: MaterialRunStatus
+    progress_stage: MaterialProgressStage
     completed_pages: int
     total_pages: int | None
     error_code: str | None
@@ -1183,9 +1179,7 @@ def project_study_session(session: Any) -> StudySessionView:
 
 
 def project_learner_progress(progress: Any) -> LearnerProgressView:
-    document = progress.model_dump()
-    document["schema"] = document.pop("schema_")
-    return LearnerProgressView.model_validate(document)
+    return LearnerProgressView.model_validate(progress.model_dump())
 
 
 class MaterialDraftCreate(_Closed):

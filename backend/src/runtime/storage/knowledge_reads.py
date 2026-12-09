@@ -571,9 +571,11 @@ def chapter_regions(path, source_regions, chapters):
     return regions, groups
 
 
-def regions(session, owner, material_id, revision):
-    view = outline(session, owner, material_id, revision)
-    path = learning_path(view)
+def regions(session, owner, material_id, revision, *, outline_view=None):
+    """可沿用同一交易內已核對擁有者與版本的大綱。"""
+    if outline_view is None:
+        outline_view = outline(session, owner, material_id, revision)
+    path = learning_path(outline_view)
     basis, grouped = group_regions(
         path, concept_sources(session, owner, material_id, revision, path)
     )
@@ -614,10 +616,7 @@ LIBRARY_SEARCH_MATERIALS = 10
 
 
 def search_library(session, owner, query, *, category=None, offset=0, limit=None):
-    """搜尋本人未刪除的教材、目前版本概念、卡組及 Podcast。"""
-    query = query.strip()
-    if not query:
-        raise ValueError("REQUEST_INVALID")
+    """用已去除頭尾空白的查詢字串搜尋本人的教材、目前版本概念、卡組及 Podcast。"""
     escaped = query.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
     values = {"owner": owner, "exact": query.lower(), "prefix": escaped + "%", "pattern": "%" + escaped + "%"}
     queries = {

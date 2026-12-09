@@ -31,8 +31,7 @@ def install(app, settings):
         tags=["cards"],
     )
     def create_card_set_route(request: Request, material_id: UUID, body: CardSetCreate):
-        request_context.require_query(request, set())
-        owner = request_context.trusted_learner(request, settings).learner_id
+        owner = request_context.owner_id(request, settings)
         return card_sets.create_card_set(
             owner,
             material_id,
@@ -61,8 +60,7 @@ def install(app, settings):
         tags=["cards"],
     )
     def submit_card_review_route(request: Request, card_set_id: UUID, body: CardReviewSubmit):
-        request_context.require_query(request, set())
-        owner = request_context.trusted_learner(request, settings).learner_id
+        owner = request_context.owner_id(request, settings)
         return card_reviews.submit_review(
             owner,
             card_set_id,
@@ -80,8 +78,7 @@ def install(app, settings):
         tags=["cards"],
     )
     def list_card_sets_route(request: Request):
-        request_context.require_query(request, set())
-        owner = request_context.trusted_learner(request, settings).learner_id
+        owner = request_context.owner_id(request, settings)
         return card_sets.list_card_sets(owner, dsn=settings.dsn)
 
     @app.post(
@@ -91,8 +88,7 @@ def install(app, settings):
         tags=["cards"],
     )
     def update_card_set_route(request: Request, card_set_id: UUID, body: CardSetUpdate):
-        request_context.require_query(request, set())
-        owner = request_context.trusted_learner(request, settings).learner_id
+        owner = request_context.owner_id(request, settings)
         return card_sets.update_card_set(
             owner,
             card_set_id,
@@ -109,8 +105,7 @@ def install(app, settings):
         tags=["cards"],
     )
     def card_study_route(request: Request, card_set_id: UUID):
-        request_context.require_query(request, set())
-        owner = request_context.trusted_learner(request, settings).learner_id
+        owner = request_context.owner_id(request, settings)
         return card_sets.read_card_study(owner, card_set_id, dsn=settings.dsn)
 
     @app.get(
@@ -142,8 +137,7 @@ def install(app, settings):
         tags=["cards"],
     )
     def card_generation_route(request: Request, card_set_id: UUID):
-        request_context.require_query(request, set())
-        owner = request_context.trusted_learner(request, settings).learner_id
+        owner = request_context.owner_id(request, settings)
         return card_sets.generation_status(owner, card_set_id, dsn=settings.dsn)
 
     @app.post(
@@ -153,8 +147,7 @@ def install(app, settings):
         tags=["cards"],
     )
     def retry_card_generation_route(request: Request, card_set_id: UUID):
-        request_context.require_query(request, set())
-        owner = request_context.trusted_learner(request, settings).learner_id
+        owner = request_context.owner_id(request, settings)
         return card_sets.generation_status(
             owner, card_set_id, retry=True, dsn=settings.dsn
         )
@@ -167,8 +160,7 @@ def install(app, settings):
     )
     async def delete_card_set_route(request: Request, card_set_id: UUID):
         request_context.require_query(request, set())
-        if await request.body():
-            raise request_context.ApiFailure("REQUEST_INVALID")
+        await request_context.require_empty_body(request)
         owner = (
             await run_in_threadpool(request_context.trusted_learner, request, settings)
         ).learner_id

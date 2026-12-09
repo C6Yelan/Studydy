@@ -69,14 +69,10 @@ class CardExportBatch(_Closed):
 def install(app, settings):
     app.state.export_slots = asyncio.Semaphore(2)
 
-    def owner(request, query=set()):
-        request_context.require_query(request, query)
-        return request_context.trusted_learner(request, settings).learner_id
-
     @app.get('/v1/materials/{material_id}/knowledge-structures/{revision}/notes/{kind}/export/{format}', tags=['exports'], dependencies=[Depends(export_slot, scope="function")])
     def note(request: Request, material_id: UUID, revision: str,
              kind: Literal['summary', 'full'], format: Literal['md', 'pdf', 'docx']):
-        learner = owner(request)
+        learner = request_context.owner_id(request, settings)
         view = material_notes.read(learner, material_id, revision, kind, dsn=settings.dsn)
         if view['content_generation'] is None:
             raise request_context.ApiFailure('RESOURCE_NOT_FOUND')
@@ -98,18 +94,18 @@ def install(app, settings):
 
     @app.post('/v1/card-sets/{identity}/exports', tags=['exports'], dependencies=[Depends(export_slot, scope="function")])
     def start_cards(request: Request, identity: UUID, body: CardExportCreate):
-        return export_cards.create(owner(request), identity, body.version, body.format, dsn=settings.dsn)
+        return export_cards.create(request_context.owner_id(request, settings), identity, body.version, body.format, dsn=settings.dsn)
 
     @app.put('/v1/card-sets/{identity}/exports/{upload_id}', tags=['exports'], dependencies=[Depends(export_slot, scope="function")])
     def upload_cards(request: Request, identity: UUID, upload_id: UUID, body: CardExportBatch):
-        return export_cards.append(owner(request), identity, upload_id, body.offset, body.images, dsn=settings.dsn)
+        return export_cards.append(request_context.owner_id(request, settings), identity, upload_id, body.offset, body.images, dsn=settings.dsn)
 
     @app.delete('/v1/card-sets/{identity}/exports/{upload_id}', tags=['exports'], dependencies=[Depends(export_slot, scope="function")])
     def cancel_cards(request: Request, identity: UUID, upload_id: UUID):
-        return export_cards.cancel(owner(request), identity, upload_id)
+        return export_cards.cancel(request_context.owner_id(request, settings), identity, upload_id)
 
     def card_download_file(request: Request, identity: UUID, upload_id: UUID):
-        learner = owner(request)
+        learner = request_context.owner_id(request, settings)
         with export_cards.finish(learner, identity, upload_id, dsn=settings.dsn) as result:
             record_export(learner, 'cards', dsn=settings.dsn)
             yield result
@@ -126,15 +122,15 @@ def install(app, settings):
         from ..storage import knowledge_reads
         from .. import export_map
         from sqlalchemy import text
-        learner = owner(request)
+        learner = request_context.owner_id(request, settings)
         with database_session(settings.dsn) as db:
             db.execute(text('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY'))
-            view = knowledge_reads.outline(db, learner, material_id, revision)
+            outline = knowledge_reads.outline(db, learner, material_id, revision)
             details = {row.concept_id: row.payload['concept'] for row in knowledge_reads.read_concepts(
-                db, learner, material_id, revision, [c['concept_id'] for c in view['concepts']])}
-            view = {**view, 'material_name': material_name(db, learner, material_id),
-                    'concepts': [{**c, 'claims':details[c['concept_id']]['claims']} for c in view['concepts']]}
-            regions = knowledge_reads.regions(db, learner, material_id, revision)
+                db, learner, material_id, revision, [c['concept_id'] for c in outline['concepts']])}
+            view = {**outline, 'material_name': material_name(db, learner, material_id),
+                    'concepts': [{**c, 'claims':details[c['concept_id']]['claims']} for c in outline['concepts']]}
+            regions = knowledge_reads.regions(db, learner, material_id, revision, outline_view=outline)
         name = file_stem(view['material_name'], '概念大綱')
         response = download(export_map.markdown(view, regions), f'{name}.md', 'md')
         record_export(learner, 'map', dsn=settings.dsn)
@@ -145,7 +141,7 @@ def install(app, settings):
         from ..storage.database import database_session
         from learning_adaptation.learning_insights import read_diagnosis
         from sqlalchemy import text
-        learner = owner(request)
+        learner = request_context.owner_id(request, settings)
         with database_session(settings.dsn) as db:
             db.execute(text('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY'))
             view = read_diagnosis(db, learner, material_id, revision)
@@ -160,7 +156,7 @@ def install(app, settings):
         from .scene_routes import load_timeline
         from ..storage.artifacts import open_verified_artifact
         from .media import artifact_response
-        learner = owner(request)
+        learner = request_context.owner_id(request, settings)
         view = podcasts.read_podcast(learner, identity, dsn=settings.dsn)
         if view['status'] != 'ready' or not 0 <= index < len(view['episodes']):
             raise request_context.ApiFailure('RESOURCE_NOT_FOUND')

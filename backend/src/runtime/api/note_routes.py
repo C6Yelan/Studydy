@@ -41,39 +41,35 @@ class Highlight(_Closed):
 
 
 def install(app, settings):
-    def owner(request):
-        request_context.require_query(request, set())
-        return request_context.trusted_learner(request, settings).learner_id
-
     path = "/v1/materials/{material_id}/knowledge-structures/{revision}/notes/{kind}"
 
     @app.get(path, response_model=MaterialNotesView, tags=["notes"])
     def read(request: Request, material_id: UUID, revision: str, kind: Kind):
-        return material_notes.read(owner(request), material_id, revision, kind, dsn=settings.dsn)
+        return material_notes.read(request_context.owner_id(request, settings), material_id, revision, kind, dsn=settings.dsn)
 
     @app.post(path, status_code=202, response_model=MaterialNotesView, tags=["notes"])
     def generate(request: Request, material_id: UUID, revision: str, kind: Kind, body: Generate):
-        return material_notes.generate(owner(request), material_id, revision, kind,
+        return material_notes.generate(request_context.owner_id(request, settings), material_id, revision, kind,
             body.expected_generation, dsn=settings.dsn)
 
     @app.put(path + "/annotations/{annotation_id}", response_model=MaterialNotesView, tags=["notes"])
     def annotate(request: Request, material_id: UUID, revision: str, kind: Kind,
                  annotation_id: UUID, body: Annotation):
-        return material_notes.annotate(owner(request), material_id, revision, kind,
+        return material_notes.annotate(request_context.owner_id(request, settings), material_id, revision, kind,
             annotation_id, body.body, body.paragraph_id, body.expected_generation,
             selection=None if body.quote is None else (body.block_path, body.start, body.end, body.quote),
             dsn=settings.dsn)
 
     @app.get(path + "/highlights", response_model=NoteHighlightListView, tags=["notes"])
     def highlights(request: Request, material_id: UUID, revision: str, kind: Kind):
-        return {"highlights": note_highlights.listing(owner(request), material_id, revision, kind, dsn=settings.dsn)}
+        return {"highlights": note_highlights.listing(request_context.owner_id(request, settings), material_id, revision, kind, dsn=settings.dsn)}
 
     @app.post(path + "/highlights", status_code=201, response_model=NoteHighlightView, tags=["notes"])
     def add_highlight(request: Request, material_id: UUID, revision: str, kind: Kind, body: Highlight):
-        return note_highlights.add(owner(request), material_id, revision, kind, body.expected_generation,
+        return note_highlights.add(request_context.owner_id(request, settings), material_id, revision, kind, body.expected_generation,
             body.paragraph_id, body.block_path, body.start, body.end, body.quote, body.style, dsn=settings.dsn)
 
     @app.delete(path + "/highlights/{highlight_id}", status_code=204, tags=["notes"])
     def delete_highlight(request: Request, material_id: UUID, revision: str, kind: Kind, highlight_id: UUID):
-        note_highlights.remove(owner(request), material_id, kind, highlight_id, dsn=settings.dsn)
+        note_highlights.remove(request_context.owner_id(request, settings), material_id, kind, highlight_id, dsn=settings.dsn)
         return Response(status_code=204)

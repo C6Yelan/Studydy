@@ -39,12 +39,8 @@ def load_timeline(learner, identity, index, *, dsn=None):
 
 
 def install(app, settings):
-    def owner(request):
-        request_context.require_query(request, set())
-        return request_context.trusted_learner(request, settings).learner_id
-
     def timeline(request, identity, index):
-        return load_timeline(owner(request), identity, index, dsn=settings.dsn)
+        return load_timeline(request_context.owner_id(request, settings), identity, index, dsn=settings.dsn)
 
     @app.get("/v1/podcasts/{identity}/episodes/{index}/timeline")
     def read_timeline(request: Request, identity: UUID, index: int):

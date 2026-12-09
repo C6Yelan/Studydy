@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from typing import TYPE_CHECKING
+from uuid import UUID
 from fastapi import Request
 from ..learner_session import SessionError, TrustedLearner, resolve_session
 
@@ -48,6 +49,11 @@ def trusted_learner(request: Request, settings: ApiSettings) -> TrustedLearner:
     if learner is None:
         raise ApiFailure("SESSION_REQUIRED")
     return learner
+
+
+def owner_id(request: Request, settings: ApiSettings) -> UUID:
+    require_query(request, set())
+    return trusted_learner(request, settings).learner_id
 
 
 async def require_empty_body(request: Request) -> None:
