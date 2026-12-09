@@ -310,11 +310,10 @@ def store_upload(owner, material_id, path, name, media, key, *, dsn=None, upload
             # 原影片不保存；只把音軌交給 artifact store。
             with media_step("extract", path, work_dir=work_root()) as output:
                 data = (output / "audio.m4a").read_bytes()
-        elif media in AUDIO_MIME.values():
-            with media_step("probe", path, work_dir=work_root()):
-                pass
-            data = path.read_bytes()
         else:
+            if media in AUDIO_MIME.values():
+                with media_step("probe", path, work_dir=work_root()):
+                    pass
             data = path.read_bytes()
     except NormalizationError as error:
         raise SourceError(str(error)) from None

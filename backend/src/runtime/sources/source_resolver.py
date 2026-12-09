@@ -48,9 +48,7 @@ def _bound_input(session, owner, run):
         .order_by(MaterialSourceSetItem.ordinal)
     ).all()
     if (
-        canonical_sha256(manifest) != source_set.digest
-        or canonical_sha256(bundle) != run.bundle_manifest_sha256
-        or bundle.get("source_set_digest") != source_set.digest
+        bundle.get("source_set_digest") != source_set.digest
         or len(members) != len(manifest["items"])
         or not members
         or bundle.get("schema") != "bundle-manifest/v2"

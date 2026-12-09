@@ -224,9 +224,7 @@ def create_revision(
         old_binding = deepcopy(before.document["input_binding"]) if before else None
         if old_binding and old_binding.get("schema") != "structure-input-binding/v2":
             raise SourceError("MATERIAL_FORMAT_UNSUPPORTED")
-        if not normalization_ids and (
-            not old_binding or old_binding["schema"] != "structure-input-binding/v2"
-        ):
+        if not normalization_ids and not old_binding:
             raise SourceError("REQUEST_INVALID")
     old_items = deepcopy(old_binding["manifest"]["items"]) if old_binding else []
     runtime = runtime_binding(config)

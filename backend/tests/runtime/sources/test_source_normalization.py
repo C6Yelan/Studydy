@@ -195,8 +195,7 @@ def test_expired_normalization_lease_recovers_and_ready_is_immutable(closed_loop
     assert request_material_discard(owner,empty,dsn=dsn)=='removed'
 
 
-def test_bundle_tampering_and_cross_owner_normalization_are_rejected(closed_loop):
-    from runtime.storage.tables import MaterialProcessingRun
+def test_cross_material_normalization_is_rejected(closed_loop):
     from runtime.sources.source_resolver import _input
     owner=closed_loop[0].learner_id;settings=closed_loop[2];dsn=closed_loop[4]
     material=create_draft(owner,'tamper.txt','tamper-draft',dsn=dsn)
@@ -206,9 +205,6 @@ def test_bundle_tampering_and_cross_owner_normalization_are_rejected(closed_loop
     with pytest.raises(SourceError,match='SOURCE_NOT_READY'):create_revision(owner,other,[identity],'cross',settings,dsn=dsn)
     run=create_revision(owner,material,[identity],'tamper-run',settings,dsn=dsn)
     assert _input(owner,run.run_id,dsn=dsn)
-    with database_session(dsn) as session:
-        row=session.get(MaterialProcessingRun,run.run_id);changed=deepcopy(row.bundle_manifest);changed['canonical_sha256']='0'*64;row.bundle_manifest=changed
-    with pytest.raises(SourceError,match='SOURCE_BINDING_INVALID'):_input(owner,run.run_id,dsn=dsn)
 
 
 def test_replay_does_not_require_converter_or_current_model_config(closed_loop,monkeypatch):

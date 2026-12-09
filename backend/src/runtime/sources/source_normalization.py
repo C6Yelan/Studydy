@@ -118,9 +118,10 @@ def upload_source(
         limit = min(upload_limit(name, media), MAX_AUDIO_BYTES)
     if not data or len(data) > limit:
         raise SourceError("MATERIAL_TOO_LARGE")
+    content_digest = sha256(data).digest()
     if analysis_scope is not None and (
         research_attempt is None
-        or analysis_scope.get("source_sha256") != sha256(data).hexdigest()
+        or analysis_scope.get("source_sha256") != content_digest.hex()
         or analysis_scope.get("schema") != "source-analysis-scope/v1"
     ):
         raise SourceError("SOURCE_SCOPE_INVALID")
@@ -128,7 +129,7 @@ def upload_source(
     fingerprint = bytes.fromhex(
         canonical_sha256(
             {
-                "sha256": sha256(data).hexdigest(),
+                "sha256": content_digest.hex(),
                 "name": name,
                 "media_type": media,
                 "analysis_scope": analysis_scope,
@@ -186,7 +187,7 @@ def upload_source(
                 .where(
                     MaterialSource.material_id == material_id,
                     MaterialSource.removed_at.is_(None),
-                    Artifact.sha256 == sha256(data).digest(),
+                    Artifact.sha256 == content_digest,
                 )
             )
             if duplicate is not None:
