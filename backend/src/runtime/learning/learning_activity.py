@@ -342,21 +342,7 @@ def _reached(dates, target):
     return min(len(dates), target), (dates[target - 1] if len(dates) >= target else None)
 
 
-def derive_special_badges(*, events, answers, active, questions, research, card_sets, podcasts,
-                          correct=None, card_days=(), listening=None, completed=None, pages=None, reviews=None,
-                          daily_xp=None, episodes=(), features=None):
-    """特殊與挑戰成就（規則 badge-rules/v8）。
-
-    events 為依時間排序的作答 (台灣時間 datetime, 是否答對, 教材, 目標概念)；answers 為 {日期: 作答數}；
-    active 為有學習活動的日期；questions、research 為 {日期: 次數}；card_sets、podcasts 為完成日期清單。
-    挑戰成就另用：correct {日期: 答對數}、card_days 有標記卡片的日期、listening {日期: 收聽秒數}、
-    completed {教材: 完成日期}、pages {教材: 頁數}、reviews {教材: 標記該教材卡片的日期清單}、
-    daily_xp {日期: 當天 XP}、episodes 每集第一次聽完的日期清單；
-    features 為 FEATURE_SPECIALS 各自依序達成的日期清單（all_media 是各種來源第一次上傳的日期）。
-    取得日期是第一次達到門檻的那天；進度不超過門檻。
-    """
-    correct, listening = correct or {}, listening or {}
-    completed, pages, reviews, daily_xp = completed or {}, pages or {}, reviews or {}, daily_xp or {}
+def _answer_event_badges(events):
     combos, run, best_run = {}, 0, 0
     comeback, previous = [], None
     explored, seen = [], set()
@@ -366,7 +352,6 @@ def derive_special_badges(*, events, answers, active, questions, research, card_
     misses, persisted, settled = {}, [], set()
     # 一日三島：每天作答過的教材。
     islands = {}
-    # 迴圈變數不可沿用 correct（那是 {日期: 答對數}），否則之後的「完美的一天」判定會讀到布林值。
     for at, is_correct, material, concept in events:
         day = at.date()
         run = run + 1 if is_correct else 0
@@ -398,6 +383,36 @@ def derive_special_badges(*, events, answers, active, questions, research, card_
             elif key in wrong:
                 fixed.add(key)
                 corrected.append(day)
+    hopping = sorted(day for day, materials in islands.items() if len(materials) >= 3)
+    return {
+        **{f"combo_{target}": (min(best_run, target), combos.get(target)) for target in (10, 25, 50)},
+        "comeback_20": _reached(comeback, 20),
+        "explorer_5": _reached(explored, 5),
+        "explorer_10": _reached(explored, 10),
+        "night_owl": _reached(night, 10),
+        "early_bird": _reached(early, 10),
+        "corrected_5": _reached(corrected, 5),
+        "never_give_up": _reached(persisted, 1),
+        "three_islands": (min(max((len(m) for m in islands.values()), default=0), 3), hopping[0] if hopping else None),
+    }
+
+
+def derive_special_badges(*, events, answers, active, questions, research, card_sets, podcasts,
+                          correct=None, card_days=(), listening=None, completed=None, pages=None, reviews=None,
+                          daily_xp=None, episodes=(), features=None):
+    """特殊與挑戰成就（規則 badge-rules/v8）。
+
+    events 為依時間排序的作答 (台灣時間 datetime, 是否答對, 教材, 目標概念)；answers 為 {日期: 作答數}；
+    active 為有學習活動的日期；questions、research 為 {日期: 次數}；card_sets、podcasts 為完成日期清單。
+    挑戰成就另用：correct {日期: 答對數}、card_days 有標記卡片的日期、listening {日期: 收聽秒數}、
+    completed {教材: 完成日期}、pages {教材: 頁數}、reviews {教材: 標記該教材卡片的日期清單}、
+    daily_xp {日期: 當天 XP}、episodes 每集第一次聽完的日期清單；
+    features 為 FEATURE_SPECIALS 各自依序達成的日期清單（all_media 是各種來源第一次上傳的日期）。
+    取得日期是第一次達到門檻的那天；進度不超過門檻。
+    """
+    correct, listening = correct or {}, listening or {}
+    completed, pages, reviews, daily_xp = completed or {}, pages or {}, reviews or {}, daily_xp or {}
+    answer_badges = _answer_event_badges(events)
     busy = {target: sorted(day for day, count in answers.items() if count >= target) for target in (50, 100)}
     days = sorted(active)
     weekends = [day for day in days if day.weekday() == 6 and day - timedelta(days=1) in active]
@@ -428,37 +443,26 @@ def derive_special_badges(*, events, answers, active, questions, research, card_
     heavy = sorted(day for day, value in daily_xp.items() if value >= 300)
     finished_per_day = _per_day(episodes)
     binges = sorted(day for day, count in finished_per_day.items() if count >= 3)
-    hopping = sorted(day for day, materials in islands.items() if len(materials) >= 3)
     new_years = sorted(day for day in active if (day.month, day.day) == (1, 1))
     values = {
-        **{
-            f"combo_{target}": (min(best_run, target), combos.get(target)) for target in (10, 25, 50)
-        },
-        "comeback_20": _reached(comeback, 20),
+        **answer_badges,
         **{
             f"daily_{target}": (min(most_answers, target), busy[target][0] if busy[target] else None)
             for target in (50, 100)
         },
-        "explorer_5": _reached(explored, 5),
-        "explorer_10": _reached(explored, 10),
-        "night_owl": _reached(night, 10),
-        "early_bird": _reached(early, 10),
         "weekend": _reached(weekends, 1),
         "return": _reached(returns, 1),
         "curious_10": _reached(asked, 10),
         "curious_50": _reached(asked, 50),
         "researcher": _reached(added, 1),
         "creator": (len(made), max(made) if len(made) == 2 else None),
-        "corrected_5": _reached(corrected, 5),
         "first_try_material": _reached(sorted(first_tries), 1),
         "perfect_day": _reached(perfect_days, 1),
         "all_round_day": _reached(all_round, 1),
         "thousand_pages": _reached(big, 1),
         "revisit": _reached(revisits, 1),
         "xp_day_300": (min(max(daily_xp.values(), default=0), 300), heavy[0] if heavy else None),
-        "never_give_up": _reached(persisted, 1),
         "binge_3": (min(max(finished_per_day.values(), default=0), 3), binges[0] if binges else None),
-        "three_islands": (min(max((len(m) for m in islands.values()), default=0), 3), hopping[0] if hopping else None),
         "new_year": _reached(new_years, 1),
         **{badge_id: _reached(sorted((features or {}).get(badge_id, ())), target)
            for badge_id, target in SPECIAL_BADGES if badge_id in FEATURE_SPECIALS},
@@ -994,20 +998,7 @@ def derive_xp(records, *, now):
                 achieved=achieved, overcome=overcome)
 
 
-def learning_activity(session, owner, *, now=None):
-    zone = ZoneInfo(TIMEZONE)
-    now = (now or datetime.now(zone)).astimezone(zone)
-    today = now.date()
-    start = datetime.combine(today, time(), zone)
-    end = start + timedelta(days=1)
-    values = {"owner": owner, "zone": TIMEZONE}
-    records = read_xp_records(session, owner, now=now)
-    answers, cards, listening, active = (records[key] for key in ("answers", "cards", "listening", "active"))
-    xp = derive_xp(records, now=now)
-    concept_times, concepts = records["concept_times"], xp["concepts"]
-    completed = {material: day for material, day in _material_completions(session, owner, zone).items() if day <= today}
-    materials = _per_day(completed.values())
-    streak = streak_days(active, today)
+def _read_badge_learning_records(session, values, today):
     # 零失誤題組：至少 3 題、每題第一次作答都答對的完成題組，依完成日期計數。
     perfect_sets = _per_day(day for (day,) in session.execute(text(
         """
@@ -1041,7 +1032,6 @@ def learning_activity(session, owner, *, now=None):
         WHERE learner_id = :owner AND completed_at IS NOT NULL
         """
     ), values).all() if day <= today)
-    episodes_per_day = _per_day(episodes)
     pages = dict(session.execute(text(
         """
         SELECT material_id, max(total_pages) FROM material_processing_runs
@@ -1060,16 +1050,10 @@ def learning_activity(session, owner, *, now=None):
     ), values).all():
         if day <= today:
             reviews.setdefault(material, []).append(day)
-    answer_events = records["answer_events"]
-    events = [row[:4] for row in answer_events]
-    feature_metrics, feature_specials = _feature_records(
-        session, owner, zone, today, overcome=xp["overcome"], concept_times=concept_times,
-        reviews=reviews, stages=xp["stages"], achieved=xp["achieved"],
-    )
-    sources, daily_xp = xp["sources"], xp["daily_xp"]
-    total = sum(sources.values())
-    today_xp = daily_xp.get(today, 0)
-    level, level_xp, level_target = level_for(total)
+    return perfect_sets, sets, episodes, pages, reviews
+
+
+def _read_badge_content_records(session, values):
     questions = dict(session.execute(text(
         """
         SELECT (t.created_at AT TIME ZONE :zone)::date AS day, count(*)
@@ -1097,6 +1081,36 @@ def learning_activity(session, owner, *, now=None):
         WHERE learner_id = :owner AND status = 'ready'
         """
     ), values).all()]
+    return questions, research, card_sets, podcasts
+
+
+def learning_activity(session, owner, *, now=None):
+    zone = ZoneInfo(TIMEZONE)
+    now = (now or datetime.now(zone)).astimezone(zone)
+    today = now.date()
+    start = datetime.combine(today, time(), zone)
+    end = start + timedelta(days=1)
+    values = {"owner": owner, "zone": TIMEZONE}
+    records = read_xp_records(session, owner, now=now)
+    answers, cards, listening, active = (records[key] for key in ("answers", "cards", "listening", "active"))
+    xp = derive_xp(records, now=now)
+    concept_times, concepts = records["concept_times"], xp["concepts"]
+    completed = {material: day for material, day in _material_completions(session, owner, zone).items() if day <= today}
+    materials = _per_day(completed.values())
+    streak = streak_days(active, today)
+    perfect_sets, sets, episodes, pages, reviews = _read_badge_learning_records(session, values, today)
+    episodes_per_day = _per_day(episodes)
+    answer_events = records["answer_events"]
+    events = [row[:4] for row in answer_events]
+    feature_metrics, feature_specials = _feature_records(
+        session, owner, zone, today, overcome=xp["overcome"], concept_times=concept_times,
+        reviews=reviews, stages=xp["stages"], achieved=xp["achieved"],
+    )
+    sources, daily_xp = xp["sources"], xp["daily_xp"]
+    total = sum(sources.values())
+    today_xp = daily_xp.get(today, 0)
+    level, level_xp, level_target = level_for(total)
+    questions, research, card_sets, podcasts = _read_badge_content_records(session, values)
     answer_counts = {day: count for day, (count, _) in answers.items()}
     badges = derive_badges(
         answers=answer_counts,
