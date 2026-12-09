@@ -31,6 +31,7 @@ from . import material_qa
 
 
 ACTIVE = ("transcribing", "pending", "answering", "speaking")
+MAX_RECORDING_BYTES = 12 * 1024 * 1024
 # 對話標題在第一個問題送出（或語音辨識完成）時取代預設名稱，之後不再改。
 NEW_CONVERSATION_TITLE = "新的教材問答"
 
@@ -127,14 +128,6 @@ def read(owner, identity, *, dsn=None):
                 "audio_url":f"/v1/voice-conversations/{identity}/turns/{item.turn_id}/audio/{item.index}" if item.status=="ready" else None})
         from ..podcast.podcast_generation import live_progress
         live = live_progress([(t.turn_id,t.lease_token) for t in turns if t.status=="speaking"])
-        answers = {}
-        for turn in turns:
-            if turn.mode not in ("text", "voice") or turn.status == "draft":
-                raise SourceError("MATERIAL_FORMAT_UNSUPPORTED")
-            answer = deepcopy(turn.answer)
-            if answer is not None and answer.get("schema") != "material-answer/v3":
-                raise SourceError("MATERIAL_FORMAT_UNSUPPORTED")
-            answers[turn.turn_id] = answer
         return {
             **_summary(row),
             "is_current_revision": row.knowledge_structure_revision
@@ -148,14 +141,13 @@ def read(owner, identity, *, dsn=None):
                             "turn_id",
                             "mode",
                             "question",
-                            "answer",
                             "status",
                             "error_code",
                             "context",
                             "transcription",
                         )
                     },
-                    "answer": answers[t.turn_id],
+                    "answer": deepcopy(t.answer),
                     "stage": ("tts_synthesizing" if live.get((str(t.turn_id),str(t.lease_token)),{}).get("status")=="running" else t.stage),
                     "timings": {key:(t.timings or {}).get(key) for key in voice_sentences.TIMING_KEYS},
                     "audio_sentences": sentences[t.turn_id],
@@ -268,7 +260,7 @@ def add_turn(
 ):
     if not recording and (not question.strip() or len(question) > 4000):
         raise SourceError("REQUEST_INVALID")
-    if recording and len(recording) > 12 * 1024 * 1024:
+    if recording and len(recording) > MAX_RECORDING_BYTES:
         raise SourceError("MATERIAL_TOO_LARGE")
     _key_digest(key)
     fingerprint = sha256(recording if recording else question.encode()).hexdigest()

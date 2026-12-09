@@ -324,7 +324,7 @@ Podcast 依選定概念及關係規劃分集，透過同一索引取得各集引
 
 超過每日20點時，goal.suggestions 只提供經現行完整概念排程驗證可達的延後日期／降低比例。每個建議提供實際 target_date／target_percent／daily_points，前端使用既有PUT套用；單一概念本身超過20點而無可行方案時不提供假建議，不改出題或拆點規則。
 
-問答只讀取和保存 `material-answer/v3` 回答。`paragraphs`（`text`、`citation_ids`）的來源關係取自核對通過的段落。
+新回答保存為 `material-answer/v3`。`paragraphs`（`text`、`citation_ids`）的來源關係取自核對通過的段落。
 
 確認範圍時，POST /v1/topics/{id}/approve 可保存learning_goal：未傳欄位保留建立時設定，明確null清除。設定、proposal與搜尋意圖同交易保存；相同key／expected_version重送需相同確認內容，否則TOPIC_CONFLICT。確認改設定後，舊POST /v1/topics建立請求若重送原設定，依既有規則回IDEMPOTENCY_CONFLICT；不新增建立指紋，建立時的網路重試與之後確認分開處理。補充既有教材仍拒絕非空新設定，不覆蓋教材原值。
 

@@ -133,7 +133,7 @@ def install(app, settings):
                 raise SourceError("REQUEST_INVALID") from None
         data = bytearray()
         async for chunk in request.stream():
-            if len(data) + len(chunk) > 12 * 1024 * 1024:
+            if len(data) + len(chunk) > voice.MAX_RECORDING_BYTES:
                 raise SourceError("MATERIAL_TOO_LARGE")
             data.extend(chunk)
         if not data:
