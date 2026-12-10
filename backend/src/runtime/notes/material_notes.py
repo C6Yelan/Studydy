@@ -366,7 +366,7 @@ def _write(request, identities, part, mode, call, diagnostics):
                 response = original
             if mode == "summary":
                 return _summary_references(response, identities, part, diagnostics)
-            return note_content.validate(canonical_response(response, identities), part, mode)
+            return note_content.validate(canonical_response(response, identities), part)
         except (ValueError, TypeError, KeyError) as error:
             reference_error = isinstance(error, note_content.ReferenceInvalid)
             formula_error = isinstance(error, note_content.note_latex.FormulaInvalid)
@@ -462,7 +462,7 @@ def _summary_references(response, identities, part, diagnostics):
     if not kept:
         raise ValueError("NOTE_REFERENCE_INVALID")
     try:
-        return note_content.validate({"paragraphs": kept}, part, "summary")
+        return note_content.validate({"paragraphs": kept}, part)
     except note_content.note_latex.FormulaInvalid as error:
         error.paragraph_index = kept_indices[error.paragraph_index]
         raise
@@ -690,11 +690,11 @@ def _select_batch(batch, call):
         }}
 
 
-def finalize(paragraphs, concepts, kind):
+def finalize(paragraphs, concepts):
     if not paragraphs:
         return []
     checked = note_content.validate({"paragraphs": [{k: p[k] for k in note_content.Paragraph.model_fields}
-        for p in paragraphs]}, concepts, kind)
+        for p in paragraphs]}, concepts)
     return [{**p, "_explained_claim_ids": original.get("_explained_claim_ids", [])}
         for p, original in zip(checked, paragraphs)]
 
@@ -829,7 +829,7 @@ def complete_sections(concepts, plan, call, results, on_part, diagnostics=None, 
                 diagnostics.extend(log)
         if errors:
             raise errors[0]
-    return finalize([p for part in results for p in part], concepts, kind)
+    return finalize([p for part in results for p in part], concepts)
 
 
 def section_progress(row):
@@ -986,7 +986,7 @@ def step(*, dsn=None, call=None, stop=None):
     except Exception as error:
         code = error.reason_code if isinstance(error, SemanticServiceError) else str(error)
         if code not in {"NOTE_FORMAT_INVALID", "NOTE_REFERENCE_INVALID", "NOTE_TABLE_INVALID", "NOTE_FORMULA_INVALID",
-            "NOTE_INPUT_TOO_LARGE", "NOTE_SOURCE_EMPTY", "NOTE_CONTRACT_INVALID", "NOTE_SECTION_PLAN_INVALID", "NOTE_SELECTION_INVALID", "NOTE_REVIEW_INVALID"} and not isinstance(error, SemanticServiceError):
+            "NOTE_INPUT_TOO_LARGE", "NOTE_SOURCE_EMPTY", "NOTE_CONTRACT_INVALID", "NOTE_SELECTION_INVALID", "NOTE_REVIEW_INVALID"} and not isinstance(error, SemanticServiceError):
             code = "NOTE_GENERATION_FAILED"
         summary = {"code": code, "error_type": type(error).__name__, "events": diagnostics}
         model_calls.rejected({"reason": str(error), "diagnostics": diagnostics})

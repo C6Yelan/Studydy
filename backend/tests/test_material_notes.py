@@ -68,7 +68,7 @@ def summary(values, call, budget, diagnostics=None):
 def check_written_paragraphs(values, kind, model, diagnostics=None):
     """合法結構稿直接進共用核對邊界，逐項測原始位置的刪除與來源保存。"""
     request, identities = mn.model_request(values, kind)
-    draft = nc.validate(mn.canonical_response(model(request), identities), values, kind)
+    draft = nc.validate(mn.canonical_response(model(request), identities), values)
     return mn._check_paragraphs(draft, values, model, [] if diagnostics is None else diagnostics, kind=kind)
 
 
@@ -127,12 +127,12 @@ def test_saved_page_headers_are_explicit_citations_without_cross_source_or_page_
     assert request['concepts'][0]['claims'][0]['context_evidence_ids']==['E2']
     raw=response(request)
     raw['paragraphs'][0]['evidence_ids'].append('E2')
-    result=nc.validate(mn.canonical_response(raw,mapping),enriched,'full')
+    result=nc.validate(mn.canonical_response(raw,mapping),enriched)
     assert [e['evidence_id'] for e in result[0]['evidence']]==['e0','header']
     assert result[0]['evidence'][1]['quote']=='原文欄名'
     raw['paragraphs'][0]['evidence_ids']=['E2']
     with pytest.raises(nc.ReferenceInvalid):
-        nc.validate(mn.canonical_response(raw,mapping),enriched,'full')
+        nc.validate(mn.canonical_response(raw,mapping),enriched)
     empty={**document,'evidence':[document['evidence'][0]]}
     assert nc.with_page_context(values,empty)[0]['claims'][0]['context_evidence']==[]
     same_block=deepcopy(empty)
@@ -141,7 +141,7 @@ def test_saved_page_headers_are_explicit_citations_without_cross_source_or_page_
     request,mapping=mn.model_request(expanded,'full')
     assert request['concepts'][0]['claims'][0]['evidence_ids']==['E1']
     assert request['concepts'][0]['claims'][0]['context_evidence_ids']==['E1']
-    result=nc.validate(mn.canonical_response(response(request),mapping),expanded,'full')
+    result=nc.validate(mn.canonical_response(response(request),mapping),expanded)
     assert {e['quote'] for e in result[0]['evidence']}=={'原文 0','同區塊表頭：原文 0'}
 
 
@@ -151,7 +151,7 @@ def test_review_rejects_invalid_missing_reference_selection(failure):
     values=concepts()
     claim=values[0]['claims'][0]
     claim['context_evidence']=[{**claim['evidence'][0],'evidence_id':'header','quote':'表頭'}]
-    paragraph=nc.validate(response({'concepts':values}),values,'full')[0]
+    paragraph=nc.validate(response({'concepts':values}),values)[0]
     def model(request):
         result=response(request)
         result['checks'][1].update(supported=failure=='supported',reason='缺引用',
@@ -169,7 +169,7 @@ def test_invalid_model_output_is_not_published(failure):
     if failure == "foreign_evidence": value["paragraphs"][0]["evidence_ids"] = ["foreign"]
     if failure == "wrong_claim_evidence": value["paragraphs"][0]["evidence_ids"] = ["e1"]
     if failure == "ragged_table": value["paragraphs"][0]["blocks"].append({"type": "table", "caption": None, "headers": ["a", "b"], "rows": [["only one"]]})
-    with pytest.raises(ValueError): nc.validate(value, concepts(), "full")
+    with pytest.raises(ValueError): nc.validate(value, concepts())
 
 
 
@@ -250,7 +250,7 @@ def test_shared_claim_is_explained_once_with_all_its_concept_links():
     values = concepts()
     values.append({"concept_id": "c2", "label": "另一概念", "claims": [deepcopy(values[0]["claims"][0])]})
     canonical = response({"concepts": values[:1]})
-    result = nc.validate(canonical, values, "full")
+    result = nc.validate(canonical, values)
     assert [c["concept_id"] for c in result[0]["concepts"]] == ["c1", "c2"]
     request, identities = mn.model_request(values, "full")
     assert len(request["evidence"]) == 3
@@ -266,21 +266,21 @@ def test_same_evidence_distinct_quotes_stay_complete_and_anchor_survives_order_i
     for i,q in enumerate(values[0]['claims']):
         q['evidence'][0].update(evidence_id='shared',source_id='immutable-source',normalized_page=1,quote=f'quote {i}')
     raw={'paragraphs':[para('共同來源','兩個重點各有原文依據。',['q0','q1'],['shared'])]}
-    original=nc.validate(raw,values,'full')[0]
+    original=nc.validate(raw,values)[0]
     assert {e['quote'] for e in original['evidence']}=={'quote 0','quote 1'}
     reordered=deepcopy(values)
     reordered[0]['claims'].reverse()
     reversed_raw=deepcopy(raw)
     reversed_raw['paragraphs'][0]['claim_ids'].reverse()
-    assert nc.validate(reversed_raw,reordered,'full')[0]['anchor']==original['anchor']
+    assert nc.validate(reversed_raw,reordered)[0]['anchor']==original['anchor']
     rebased=deepcopy(values)
     for i,q in enumerate(rebased[0]['claims']):
         q['claim_id']=f'new-q{i}'
         q['evidence'][0].update(evidence_id='rebased-shared',page=99,page_ref='new-page')
     new_raw=deepcopy(raw)
     new_raw['paragraphs'][0].update(claim_ids=['new-q0','new-q1'],evidence_ids=['rebased-shared'])
-    assert nc.validate(new_raw,rebased,'full')[0]['anchor']==original['anchor']
-    script='import json,sys; from runtime.notes.note_content import validate; v=json.load(sys.stdin); print(validate(v["raw"],v["concepts"],"full")[0]["anchor"])'
+    assert nc.validate(new_raw,rebased)[0]['anchor']==original['anchor']
+    script='import json,sys; from runtime.notes.note_content import validate; v=json.load(sys.stdin); print(validate(v["raw"],v["concepts"])[0]["anchor"])'
     for seed in ('1','3'):
         result=subprocess.check_output([sys.executable,'-c',script],input=json.dumps({'raw':raw,'concepts':values}).encode(),env={**os.environ,'PYTHONHASHSEED':seed})
         assert result.decode().strip()==original['anchor']
@@ -290,7 +290,7 @@ def test_same_evidence_distinct_quotes_stay_complete_and_anchor_survives_order_i
 @pytest.mark.parametrize('bad_response', ['missing_part','duplicate_part','string_boolean','empty_checks'])
 def test_content_review_rejects_missing_or_malformed_verdicts(bad_response):
     raw=response({'concepts':concepts()})
-    paragraph=nc.validate(raw,concepts(),'full')[0]
+    paragraph=nc.validate(raw,concepts())[0]
     def model(request):
         checks=[{'part':p,'missing_evidence': [], 'supported':True,'reason':''} for p in request['parts']]
         if bad_response=='missing_part':checks.pop()
@@ -309,7 +309,7 @@ def test_content_review_sees_only_cited_original_and_keeps_all_table_rows():
     first=raw['paragraphs'][0]
     raw['paragraphs'][0]=para(first['heading'],text_of(first),first['claim_ids'],first['evidence_ids'],
         formula=r'y=\text{原文公式}',table={'headers':['項目','內容'],'rows':[['甲','原文甲'],['乙','原文乙']]})
-    p=nc.validate(raw,values,'full')[0]
+    p=nc.validate(raw,values)[0]
     seen=[]
     def model(request):
         seen.append(request)
@@ -328,7 +328,7 @@ def test_content_review_sees_only_cited_original_and_keeps_all_table_rows():
 def test_coverage_requires_each_claim_and_actual_note_locations(failure):
     values=concepts();raw=response({'concepts':values})
     raw['paragraphs'][0]['blocks'].append({'type':'table','caption':None,'headers':['名稱'],'rows':[['值']]})
-    p=nc.validate(raw,values,'full')[0]
+    p=nc.validate(raw,values)[0]
     def model(request):
         verdict=response(request)
         if failure=='missing':verdict['coverage']=[]
@@ -354,7 +354,7 @@ def test_writer_and_checker_keep_source_page_block_order_and_geometry():
     source=request['evidence'][0]
     assert source['source_id']=='source-a' and source['page']==2 and source['block_order']==4
     assert source['region']==[12.35,24.57,102.79,48.9]
-    paragraph=nc.validate(response({'concepts':values}),values,'full')[0]
+    paragraph=nc.validate(response({'concepts':values}),values)[0]
     checks=[]
     def model(request):
         checks.append(request)
@@ -519,7 +519,7 @@ def structured_paragraph():
 
 def test_every_bullet_row_formula_and_callout_is_a_located_review_part():
     values=concepts()
-    p=nc.validate({'paragraphs':[structured_paragraph()]},values,'summary')[0]
+    p=nc.validate({'paragraphs':[structured_paragraph()]},values)[0]
     seen=[]
     def model(request):
         seen.append(request)
@@ -538,7 +538,7 @@ def test_every_bullet_row_formula_and_callout_is_a_located_review_part():
 @pytest.mark.parametrize('label',['blocks.1.caption','blocks.3.callout'])
 def test_table_caption_or_callout_label_alone_is_not_an_explanation(label):
     values=concepts()
-    p=nc.validate({'paragraphs':[structured_paragraph()]},values,'summary')[0]
+    p=nc.validate({'paragraphs':[structured_paragraph()]},values)[0]
     def model(request):
         verdict=response(request)
         verdict['coverage'][0]['note_parts']=[label]
@@ -692,7 +692,7 @@ def test_resumed_notes_keep_passed_parts_and_bound_prior_body_context():
 @pytest.mark.parametrize('text', ['如原教材第 3 節所定義。', '請見 rfc9213.pdf 第 3 節。', '字面值 `如第 3 節` 保留。', '詳見第三節課的教材。'])
 def test_explicit_source_sections_and_literals_keep_their_original_numbers(text):
     values=concepts();values[0]['claims']=values[0]['claims'][:1]
-    paragraph=nc.validate({'paragraphs':[para('來源說明',text,['q0'],['e0'])]},values,'full')[0]
+    paragraph=nc.validate({'paragraphs':[para('來源說明',text,['q0'],['e0'])]},values)[0]
     calls=[]
     assert nc.review_paragraph(paragraph,lambda r:calls.append(r) or response(r),
         claims={'q0':values[0]['claims'][0]},kind='full')==[]
@@ -748,7 +748,7 @@ def test_column_label_guard_does_not_cite_unrelated_context(difference):
     if difference == 'unrelated': header['quote'] = '別的欄名'
     raw = para('比較', '投入：低成本', ['q0'], ['e0'])
     if difference == 'already_cited': raw['evidence_ids'].append('left-header')
-    paragraph = nc.validate({'paragraphs': [raw]}, values, 'summary')[0]
+    paragraph = nc.validate({'paragraphs': [raw]}, values)[0]
     assert nc.review_paragraph(paragraph, response, claims={'q0': claim}, kind='summary') == []
 
 
@@ -772,7 +772,7 @@ def test_column_label_occurring_inside_cited_body_does_not_replace_header_citati
     values = labeled_sources()
     claim = values[0]['claims'][0]
     claim['evidence'][0]['quote'] = '這個投入很低'
-    paragraph = nc.validate({'paragraphs': [para('比較', '投入：很低', ['q0'], ['e0'])]}, values, 'summary')[0]
+    paragraph = nc.validate({'paragraphs': [para('比較', '投入：很低', ['q0'], ['e0'])]}, values)[0]
     issues = nc.review_paragraph(paragraph, response, claims={'q0': claim}, kind='summary')
     assert issues[0]['missing_evidence_ids'] == ['left-header']
 
@@ -784,7 +784,7 @@ def test_cited_current_header_does_not_import_previous_table_header():
     current = claim['context_evidence'][0]
     claim['context_evidence'].append({**current, 'evidence_id': 'previous-table',
         'source_locator': {'region': [20, 0, 70, 5]}})
-    paragraph = nc.validate({'paragraphs': [para('比較', '投入：低成本', ['q0'], ['e0', 'left-header'])]}, values, 'summary')[0]
+    paragraph = nc.validate({'paragraphs': [para('比較', '投入：低成本', ['q0'], ['e0', 'left-header'])]}, values)[0]
     assert nc.review_paragraph(paragraph, response, claims={'q0': claim}, kind='summary') == []
 
 
@@ -961,7 +961,7 @@ def test_unexplained_claim_preserves_supported_text_and_real_citations(kind):
     assert all(p["_explained_claim_ids"] == [] for p in result)
     assert [text_of(p) for p in result] == ["第 0 個重點", "第 1 個重點", "第 2 個重點"]
     assert len(calls) == 4
-    omitted = nc.validate(response({"concepts": [{**values[0], "claims": values[0]["claims"][:1]}]}), values, kind)
+    omitted = nc.validate(response({"concepts": [{**values[0], "claims": values[0]["claims"][:1]}]}), values)
     assert omitted[0]["claim_ids"] == ["q0"]
 
 
@@ -1075,7 +1075,7 @@ def test_column_label_uses_nearest_matching_header_not_an_earlier_table():
     claim = values[0]["claims"][0]
     current = claim["context_evidence"][0]
     claim["context_evidence"].append({**current, "evidence_id": "previous-table", "source_locator": {"region": [20, 0, 70, 5]}})
-    paragraph = nc.validate({"paragraphs": [para("比較", "投入：低成本", ["q0"], ["e0"])]}, values, "summary")[0]
+    paragraph = nc.validate({"paragraphs": [para("比較", "投入：低成本", ["q0"], ["e0"])]}, values)[0]
     issues = nc.review_paragraph(paragraph, response, claims={"q0": claim}, kind="summary")
     assert issues[0]["missing_evidence_ids"] == ["left-header"]
 

@@ -600,7 +600,7 @@ def _source_identity(evidence):
             "quote": evidence["quote"]}
 
 
-def validate(response, concepts, kind):
+def validate(response, concepts):
     paragraphs = Response.model_validate(response).model_dump()["paragraphs"]
     claims = {c["claim_id"]: (concept, c) for concept in concepts for c in concept["claims"]}
     concepts_by_claim = {}
