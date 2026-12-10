@@ -372,13 +372,12 @@ def step(*, dsn=None, call=None):
         return False
     # 生成過程修改獨立副本，保存失敗時仍能從領取當下的進度記錄錯誤。
     state = deepcopy(claim["state"])
-    if state.get("policy") != design.POLICY:
-        previous_attempt = state["luna_attempt"]
-        state = {**initial(previous=state), "luna_attempt": previous_attempt}
     trace = model_calls.start(
         "cards", claim["id"], state["luna_attempt"], claim["material_id"], claim["owner"]
     )
     try:
+        if state.get("policy") != design.POLICY:
+            raise design.CardDesignError("CARD_DESIGN_INVALID")
         _advance(claim, state, dsn, call)
         _save(claim, state, "ready" if state["stage"] == "complete" else "pending", dsn)
     except Exception as error:
