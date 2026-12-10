@@ -112,8 +112,6 @@ def _claim(dsn):
         if row is None:
             return None
         row.status = "running"
-        if "luna_attempt" not in row.generation:
-            row.generation = {**row.generation, "luna_attempt": str(uuid4())}
         row.lease_token = uuid4()
         row.lease_expires_at = now + WORKER_LEASE_TTL
         return {
