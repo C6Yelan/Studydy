@@ -114,6 +114,102 @@ def _pdf_document(data, url):
     }
 
 
+def _read_html_entry(data, final, media, queue, declared):
+    from trafilatura.utils import load_html
+
+    tree = load_html(data)
+    if tree is not None:
+        title_nodes = tree.xpath('//meta[@name="citation_title"]/@content')
+        source_title = (
+            title_nodes[0]
+            if title_nodes
+            else " ".join(tree.xpath("(//h1)[1]//text()"))
+        ).strip()
+        source_title = (
+            source_title
+            or " ".join(tree.xpath("//title/text()"))
+            .split(" | ")[0]
+            .strip()
+        )
+        source_title = re.sub(
+            r"^(?:View of|PDF viewer[:：]?)\s+",
+            "",
+            source_title,
+            flags=re.I,
+        )
+        # 原站自己公布的全文與 feed 入口；依序嘗試，不使用搜尋摘要假裝正文。
+        fulltext = [
+            urljoin(final, href)
+            for href in tree.xpath(
+                '//meta[@name="citation_pdf_url"]/@content | //link[@rel="alternate" and @type="application/pdf"]/@href'
+            )
+        ]
+        for element in tree.xpath(
+            "//iframe[@src] | //embed[@src] | //object[@data]"
+        ):
+            href = element.get("src") or element.get("data")
+            if not href:
+                continue
+            link = urljoin(final, href)
+            if element.get(
+                "type", ""
+            ).lower() == "application/pdf" or urlsplit(
+                link
+            ).path.lower().endswith(".pdf"):
+                fulltext.append(link)
+        for element in tree.xpath("//a[@href]"):
+            label = " ".join(" ".join(element.itertext()).split())
+            if element.get(
+                "type", ""
+            ).lower() == "application/pdf" or re.search(
+                r"^PDF$|\bdownload\s+PDF\b|下載\s*PDF|下载\s*PDF",
+                label,
+                re.I,
+            ):
+                fulltext.append(urljoin(final, element.get("href")))
+        for link in fulltext:
+            link = canonical_url(link) or link
+            declared[link] = source_title
+            queue.append((link, "pdf"))
+        queue.extend(
+            (urljoin(final, href), "rss")
+            for href in tree.xpath(
+                '//link[@rel="alternate" and (@type="application/rss+xml" or @type="application/atom+xml")]/@href'
+            )
+        )
+    doc = html_document(data, final, media)
+    if (
+        tree is not None
+        and not fulltext
+        and not doc.get("paper_body")
+        and tree.xpath('//meta[@name="citation_title"]')
+    ):
+        # 有 Word 全文附件的論文介紹頁不是正文；目前研究讀取只處理 PDF／HTML。
+        word_files = [
+            urljoin(final, link.get("href"))
+            for link in tree.xpath("//a[@href]")
+            if urlsplit(link.get("href")).path.lower().endswith(".docx")
+        ]
+        if word_files:
+            doc.update(
+                access_method="landing_page",
+                fulltext_unavailable=True,
+                fulltext_error="RESEARCH_FORMAT_UNSUPPORTED",
+            )
+    has_declared_pdf = tree is not None and bool(fulltext)
+    if has_declared_pdf:
+        # 優先保留原 PDF 的圖表與排版；正文 HTML 是 PDF 不可取得時的補救。
+        doc["_html_fallback"] = bool(
+            not tree.xpath(
+                '//meta[starts-with(@name,"citation_")] | //iframe[@src] | //embed[@src] | //object[@data]'
+            )
+            and tree.xpath(
+                "//p[not(ancestor::nav or ancestor::footer)] | //pre | //table"
+            )
+        )
+    return doc, has_declared_pdf
+
+
 def read_public_document(url, *, attempts=None, entries=None):
     attempts = attempts if attempts is not None else []
     # 每個已知入口在這次閱讀只試一次；失敗紀錄與延後時間由持久研究工作保存。
@@ -181,97 +277,10 @@ def read_public_document(url, *, attempts=None, entries=None):
                             }
                         )
             else:
-                from trafilatura.utils import load_html
-
-                tree = load_html(data)
-                if tree is not None:
-                    title_nodes = tree.xpath('//meta[@name="citation_title"]/@content')
-                    source_title = (
-                        title_nodes[0]
-                        if title_nodes
-                        else " ".join(tree.xpath("(//h1)[1]//text()"))
-                    ).strip()
-                    source_title = (
-                        source_title
-                        or " ".join(tree.xpath("//title/text()"))
-                        .split(" | ")[0]
-                        .strip()
-                    )
-                    source_title = re.sub(
-                        r"^(?:View of|PDF viewer[:：]?)\s+",
-                        "",
-                        source_title,
-                        flags=re.I,
-                    )
-                    # 原站自己公布的全文與 feed 入口；依序嘗試，不使用搜尋摘要假裝正文。
-                    fulltext = [
-                        urljoin(final, href)
-                        for href in tree.xpath(
-                            '//meta[@name="citation_pdf_url"]/@content | //link[@rel="alternate" and @type="application/pdf"]/@href'
-                        )
-                    ]
-                    for element in tree.xpath(
-                        "//iframe[@src] | //embed[@src] | //object[@data]"
-                    ):
-                        href = element.get("src") or element.get("data")
-                        if not href:
-                            continue
-                        link = urljoin(final, href)
-                        if element.get(
-                            "type", ""
-                        ).lower() == "application/pdf" or urlsplit(
-                            link
-                        ).path.lower().endswith(".pdf"):
-                            fulltext.append(link)
-                    for element in tree.xpath("//a[@href]"):
-                        label = " ".join(" ".join(element.itertext()).split())
-                        if element.get(
-                            "type", ""
-                        ).lower() == "application/pdf" or re.search(
-                            r"^PDF$|\bdownload\s+PDF\b|下載\s*PDF|下载\s*PDF",
-                            label,
-                            re.I,
-                        ):
-                            fulltext.append(urljoin(final, element.get("href")))
-                    for link in fulltext:
-                        link = canonical_url(link) or link
-                        declared[link] = source_title
-                        queue.append((link, "pdf"))
-                    queue.extend(
-                        (urljoin(final, href), "rss")
-                        for href in tree.xpath(
-                            '//link[@rel="alternate" and (@type="application/rss+xml" or @type="application/atom+xml")]/@href'
-                        )
-                    )
-                doc = html_document(data, final, media)
-                if (
-                    tree is not None
-                    and not fulltext
-                    and not doc.get("paper_body")
-                    and tree.xpath('//meta[@name="citation_title"]')
-                ):
-                    # 有 Word 全文附件的論文介紹頁不是正文；目前研究讀取只處理 PDF／HTML。
-                    word_files = [
-                        urljoin(final, link.get("href"))
-                        for link in tree.xpath("//a[@href]")
-                        if urlsplit(link.get("href")).path.lower().endswith(".docx")
-                    ]
-                    if word_files:
-                        doc.update(
-                            access_method="landing_page",
-                            fulltext_unavailable=True,
-                            fulltext_error="RESEARCH_FORMAT_UNSUPPORTED",
-                        )
-                if tree is not None and fulltext:
-                    # 優先保留原 PDF 的圖表與排版；正文 HTML 是 PDF 不可取得時的補救。
-                    doc["_html_fallback"] = bool(
-                        not tree.xpath(
-                            '//meta[starts-with(@name,"citation_")] | //iframe[@src] | //embed[@src] | //object[@data]'
-                        )
-                        and tree.xpath(
-                            "//p[not(ancestor::nav or ancestor::footer)] | //pre | //table"
-                        )
-                    )
+                doc, has_declared_pdf = _read_html_entry(
+                    data, final, media, queue, declared
+                )
+                if has_declared_pdf:
                     landing = doc
                     attempts.append(
                         {
@@ -313,6 +322,75 @@ def read_public_document(url, *, attempts=None, entries=None):
         landing.update(access_method="landing_page", fulltext_unavailable=True)
         return landing
     raise last_error or SourceError("RESEARCH_DOWNLOAD_FAILED")
+
+
+def _record_candidate_reading(row, candidate, doc, attempts, importable):
+    row["eligible"] = importable
+    if doc:
+        attempts.extend(doc.get("license_attempts", []))
+    row["access"] = {
+        "attempts": candidate.get("access", {}).get("attempts", []) + attempts,
+        "status": "read" if doc else "unavailable",
+    }
+    if doc:
+        if doc["access_method"] == "pdf" and doc.get("original_sha256"):
+            row["inspection_sha256"] = doc["original_sha256"]
+        row["_reading_text"] = doc["text"]
+        row["inspection_text_sha256"] = sha256(doc["text"].encode()).hexdigest()
+        row["access"].update(
+            method=doc["access_method"],
+            url=doc["access_url"],
+            characters=len(doc["text"]),
+        )
+        if doc.get("title"):
+            row["access"]["actual_title"] = doc["title"]
+            if row["title"] == row["url"]:
+                row["title"] = doc["title"]
+                row["authors"] = doc.get("authors") or row.get("authors")
+        row["reason"] = (
+            "已取得正文並確認使用條件。"
+            if importable
+            else "已讀取公開內容；全文匯入條件尚未確認，可查看原始來源。"
+        )
+        if doc.get("fulltext_unavailable"):
+            row["access"]["fulltext_unavailable"] = True
+            row["reason"] = (
+                "全文只有 Word 檔，目前補充研究尚未支援讀取此格式；可至原始來源下載。"
+                if doc.get("fulltext_error") == "RESEARCH_FORMAT_UNSUPPORTED"
+                else "已讀取公開頁面，但該頁公布的全文入口未能取得；請查看存取紀錄。"
+            )
+            # 介紹頁即使可讀或有授權，也不是尚未取得的全文，不能交給正文驗收。
+            row["access"]["status"] = "unavailable"
+            row["_reading_text"] = ""
+            row["eligible"] = False
+    else:
+        row["reason"] = (
+            "已嘗試原始來源與已知公開入口，仍未取得正文；保留逐次結果供接續查找。"
+        )
+    if row["access"]["status"] == "unavailable":
+        future = [
+            a["retry_at"]
+            for a in attempts
+            if a.get("retry_at") and a["retry_at"] > time.time()
+        ]
+        if future:
+            row["access"]["retry_at"] = min(future)
+        actual_failure = any(
+            a.get("outcome") == "failed"
+            and (
+                a.get("http_status") is not None
+                or a.get("error_code") != "RESEARCH_RATE_LIMITED"
+            )
+            for a in attempts
+        )
+        failures = candidate.get("access", {}).get("failed_acquisitions", 0) + int(
+            actual_failure
+        )
+        row["access"]["failed_acquisitions"] = failures
+        # 同站尚在冷卻、未發出請求不算來源再失敗；真正重試仍取不到就停止。
+        if not row["access"].get("retry_at") or failures >= 2:
+            row["access"]["exhausted"] = True
+            row["access"].pop("retry_at", None)
 
 
 def inspect_candidate(candidate, *, document=None):
@@ -460,70 +538,5 @@ def inspect_candidate(candidate, *, document=None):
                     row["_acquired_document"] = (data, metadata)
         except SourceError:
             pass
-    row["eligible"] = importable
-    if doc:
-        attempts.extend(doc.get("license_attempts", []))
-    row["access"] = {
-        "attempts": candidate.get("access", {}).get("attempts", []) + attempts,
-        "status": "read" if doc else "unavailable",
-    }
-    if doc:
-        if doc["access_method"] == "pdf" and doc.get("original_sha256"):
-            row["inspection_sha256"] = doc["original_sha256"]
-        row["_reading_text"] = doc["text"]
-        row["inspection_text_sha256"] = sha256(doc["text"].encode()).hexdigest()
-        row["access"].update(
-            method=doc["access_method"],
-            url=doc["access_url"],
-            characters=len(doc["text"]),
-        )
-        if doc.get("title"):
-            row["access"]["actual_title"] = doc["title"]
-            if row["title"] == row["url"]:
-                row["title"] = doc["title"]
-                row["authors"] = doc.get("authors") or row.get("authors")
-        row["reason"] = (
-            "已取得正文並確認使用條件。"
-            if importable
-            else "已讀取公開內容；全文匯入條件尚未確認，可查看原始來源。"
-        )
-        if doc.get("fulltext_unavailable"):
-            row["access"]["fulltext_unavailable"] = True
-            row["reason"] = (
-                "全文只有 Word 檔，目前補充研究尚未支援讀取此格式；可至原始來源下載。"
-                if doc.get("fulltext_error") == "RESEARCH_FORMAT_UNSUPPORTED"
-                else "已讀取公開頁面，但該頁公布的全文入口未能取得；請查看存取紀錄。"
-            )
-            # 介紹頁即使可讀或有授權，也不是尚未取得的全文，不能交給正文驗收。
-            row["access"]["status"] = "unavailable"
-            row["_reading_text"] = ""
-            row["eligible"] = False
-    else:
-        row["reason"] = (
-            "已嘗試原始來源與已知公開入口，仍未取得正文；保留逐次結果供接續查找。"
-        )
-    if row["access"]["status"] == "unavailable":
-        future = [
-            a["retry_at"]
-            for a in attempts
-            if a.get("retry_at") and a["retry_at"] > time.time()
-        ]
-        if future:
-            row["access"]["retry_at"] = min(future)
-        actual_failure = any(
-            a.get("outcome") == "failed"
-            and (
-                a.get("http_status") is not None
-                or a.get("error_code") != "RESEARCH_RATE_LIMITED"
-            )
-            for a in attempts
-        )
-        failures = candidate.get("access", {}).get("failed_acquisitions", 0) + int(
-            actual_failure
-        )
-        row["access"]["failed_acquisitions"] = failures
-        # 同站尚在冷卻、未發出請求不算來源再失敗；真正重試仍取不到就停止。
-        if not row["access"].get("retry_at") or failures >= 2:
-            row["access"]["exhausted"] = True
-            row["access"].pop("retry_at", None)
+    _record_candidate_reading(row, candidate, doc, attempts, importable)
     return row

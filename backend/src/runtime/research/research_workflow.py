@@ -834,6 +834,33 @@ def _screen_candidates(workflow, candidates, context, call):
     return _step_result(workflow, candidates)
 
 
+def _refresh_candidate_reading(target, read_document):
+    before_key = _document_key(target)
+    if target.get("_document_snapshot"):
+        if read_document is None:
+            raise SourceError("RESEARCH_SNAPSHOT_UNAVAILABLE")
+        result = inspect_candidate(
+            target,
+            document=read_document(
+                target["_document_snapshot"], target.get("inspection_sha256")
+            ),
+        )
+    else:
+        result = inspect_candidate(target)
+    target.update(result)
+    if target.get("_prior_review") and before_key != _document_key(target):
+        target.pop("_prior_review", None)
+    for field in (
+        "_read_plan",
+        "_read_plan_cursor",
+        "_window_scan_offset",
+        "_selected_windows",
+        "_reading_scope",
+        "_skipped_sections",
+    ):
+        target.pop(field, None)
+
+
 def _read_source(workflow, candidates, call, read_document):
     """取得或重用原檔，核對來源類型與匯入條件。"""
     waiting = workflow.pop("waiting_until", None)
@@ -863,30 +890,7 @@ def _read_source(workflow, candidates, call, read_document):
         not target.get("_reading_text")
         or target.get("access", {}).get("status") == "not_reviewed"
     ):
-        before_key = _document_key(target)
-        if target.get("_document_snapshot"):
-            if read_document is None:
-                raise SourceError("RESEARCH_SNAPSHOT_UNAVAILABLE")
-            result = inspect_candidate(
-                target,
-                document=read_document(
-                    target["_document_snapshot"], target.get("inspection_sha256")
-                ),
-            )
-        else:
-            result = inspect_candidate(target)
-        target.update(result)
-        if target.get("_prior_review") and before_key != _document_key(target):
-            target.pop("_prior_review", None)
-        for field in (
-            "_read_plan",
-            "_read_plan_cursor",
-            "_window_scan_offset",
-            "_selected_windows",
-            "_reading_scope",
-            "_skipped_sections",
-        ):
-            target.pop(field, None)
+        _refresh_candidate_reading(target, read_document)
     if target and target.get("_reading_text") and not source_allowed(target):
         text = target["_reading_text"]
         url = target.get("access", {}).get("url") or target["url"]
@@ -976,6 +980,116 @@ def _read_source(workflow, candidates, call, read_document):
     return _step_result(workflow, candidates)
 
 
+def _scan_section_batch(workflow, candidates, target, windows, context, call):
+    offset = target.get("_window_scan_offset", 0)
+    batch = windows[offset : offset + SCREEN_BATCH]
+    numbers = list(range(offset, offset + len(batch)))
+    schema = obj(
+        {
+            "sections": {
+                "type": "array",
+                "minItems": len(batch),
+                "maxItems": len(batch),
+                "items": obj(
+                    {
+                        "index": {"type": "integer", "enum": numbers},
+                        "decision": {
+                            "type": "string",
+                            "enum": ["read", "skip", "uncertain"],
+                        },
+                        "reason": TEXT,
+                    }
+                ),
+            }
+        }
+    )
+    result = _call(
+        call,
+        "locate",
+        "依學習需求定位值得核對的正文區段。每個區段只提供標題線索與頭尾節錄，不是全文；不可把節錄沒出現某概念當成該區段沒有。"
+        "verified_type 是前一步依整份文件核對的來源類型；本步只判斷區段用途，不因儲存庫名稱或區段缺少出版資訊重新否定文件類型。"
+        "逐一回覆本批每個區段，index 必須完整且各出現一次。每段分別給 decision 與 reason，兩者必須一致。"
+        "read 表示需要核對正文；skip 可用於明確偏題、重複已支持的要點或超出使用者所需深度的細節，須說明理由；線索不足、無法確定或需要上下文時用 uncertain，系統也會閱讀該段。"
+        "只選能補本次具體需求的區段；文章主題相關不代表全部內容都要閱讀。原理與案例需求不預設需要所有實驗、消融研究、參考文獻或未來展望。"
+        "要採用一項研究結論時，一併核對會改變其解釋的研究對象、方法、結果及限制；這些區段即使沒有重複需求用詞也應閱讀。"
+        "不強制每篇具備同一套章節：理論、綜述、模擬、質性與個案研究各有用途；不為缺樣本數、未做實驗或非正式出版而略過。"
+        "聚焦能說明原理、步驟、案例與限制的內容；不以篇數或比例湊數。reason 說明閱讀方向，不能宣稱正文已審閱。",
+        {
+            **context,
+            "topics": _topic_input(workflow["topics"]),
+            "title": target["title"],
+            "url": target["url"],
+            "verified_type": target["kind"],
+            "screening": target.get("screening"),
+            "focus": target.get("reading_focus"),
+            "sections": [
+                {"index": offset + i, **w} for i, w in enumerate(batch)
+            ],
+        },
+        schema,
+    )
+    sections = result["sections"]
+    # 重複或漏列是定位失敗，不能去重後默默遺漏正文。
+    _topics([item["index"] for item in sections], windows)
+    if sorted(item["index"] for item in sections) != numbers:
+        raise SourceError("RESEARCH_REVIEW_FAILED")
+    if any(
+        item["decision"] not in ("read", "skip", "uncertain")
+        for item in sections
+    ):
+        raise SourceError("RESEARCH_REVIEW_FAILED")
+    selected = [
+        item["index"] for item in sections if item["decision"] != "skip"
+    ]
+    target.setdefault("_skipped_sections", []).extend(
+        {
+            "start": windows[item["index"]]["start"],
+            "end": windows[item["index"]]["end"],
+            "headings": windows[item["index"]]["headings"],
+            "reason": item["reason"],
+        }
+        for item in sections
+        if item["index"] not in selected
+    )
+    target["_selected_windows"] = list(
+        dict.fromkeys(target.get("_selected_windows", []) + selected)
+    )
+    target["_window_scan_offset"] = offset + len(batch)
+    if target["_window_scan_offset"] == len(windows):
+        chosen = sorted(target["_selected_windows"])
+        if not chosen:
+            target["screening"] = {
+                "decision": "reference",
+                "basis": "section_outline",
+                "reason": "目前未定位到可補足需求的正文；保留來源供後續缺口補查。",
+            }
+            if target.get("_prior_review"):
+                target["review"] = target.pop("_prior_review")
+                target["review"]["skipped_sections"] = deepcopy(
+                    target.get("_skipped_sections", [])
+                )
+            target.pop("_reading_text", None)
+            for field in (
+                "_selected_windows",
+                "_window_scan_offset",
+                "_skipped_sections",
+            ):
+                target.pop(field, None)
+            _finish_reading(workflow, candidates, target)
+        else:
+            target["_read_plan"] = [
+                [windows[i]["start"], windows[i]["end"]] for i in chosen
+            ]
+            target["_reading_scope"] = (
+                "full"
+                if sum(windows[i]["end"] - windows[i]["start"] for i in chosen)
+                == len(target["_reading_text"])
+                else "sections"
+            )
+            target["_read_plan_cursor"] = 0
+            workflow["stage"] = "assessing"
+
+
 def _locate_sections(workflow, candidates, context, call):
     """定位尚未讀過的來源區段。"""
     target = next(
@@ -1051,114 +1165,82 @@ def _locate_sections(workflow, candidates, context, call):
             target["_read_plan_cursor"] = 0
             workflow["stage"] = "assessing"
         else:
-            offset = target.get("_window_scan_offset", 0)
-            batch = windows[offset : offset + SCREEN_BATCH]
-            numbers = list(range(offset, offset + len(batch)))
-            schema = obj(
-                {
-                    "sections": {
-                        "type": "array",
-                        "minItems": len(batch),
-                        "maxItems": len(batch),
-                        "items": obj(
-                            {
-                                "index": {"type": "integer", "enum": numbers},
-                                "decision": {
-                                    "type": "string",
-                                    "enum": ["read", "skip", "uncertain"],
-                                },
-                                "reason": TEXT,
-                            }
-                        ),
-                    }
-                }
+            _scan_section_batch(
+                workflow, candidates, target, windows, context, call
             )
-            result = _call(
-                call,
-                "locate",
-                "依學習需求定位值得核對的正文區段。每個區段只提供標題線索與頭尾節錄，不是全文；不可把節錄沒出現某概念當成該區段沒有。"
-                "verified_type 是前一步依整份文件核對的來源類型；本步只判斷區段用途，不因儲存庫名稱或區段缺少出版資訊重新否定文件類型。"
-                "逐一回覆本批每個區段，index 必須完整且各出現一次。每段分別給 decision 與 reason，兩者必須一致。"
-                "read 表示需要核對正文；skip 可用於明確偏題、重複已支持的要點或超出使用者所需深度的細節，須說明理由；線索不足、無法確定或需要上下文時用 uncertain，系統也會閱讀該段。"
-                "只選能補本次具體需求的區段；文章主題相關不代表全部內容都要閱讀。原理與案例需求不預設需要所有實驗、消融研究、參考文獻或未來展望。"
-                "要採用一項研究結論時，一併核對會改變其解釋的研究對象、方法、結果及限制；這些區段即使沒有重複需求用詞也應閱讀。"
-                "不強制每篇具備同一套章節：理論、綜述、模擬、質性與個案研究各有用途；不為缺樣本數、未做實驗或非正式出版而略過。"
-                "聚焦能說明原理、步驟、案例與限制的內容；不以篇數或比例湊數。reason 說明閱讀方向，不能宣稱正文已審閱。",
-                {
-                    **context,
-                    "topics": _topic_input(workflow["topics"]),
-                    "title": target["title"],
-                    "url": target["url"],
-                    "verified_type": target["kind"],
-                    "screening": target.get("screening"),
-                    "focus": target.get("reading_focus"),
-                    "sections": [
-                        {"index": offset + i, **w} for i, w in enumerate(batch)
-                    ],
-                },
-                schema,
-            )
-            sections = result["sections"]
-            # 重複或漏列是定位失敗，不能去重後默默遺漏正文。
-            _topics([item["index"] for item in sections], windows)
-            if sorted(item["index"] for item in sections) != numbers:
-                raise SourceError("RESEARCH_REVIEW_FAILED")
-            if any(
-                item["decision"] not in ("read", "skip", "uncertain")
-                for item in sections
-            ):
-                raise SourceError("RESEARCH_REVIEW_FAILED")
-            selected = [
-                item["index"] for item in sections if item["decision"] != "skip"
-            ]
-            target.setdefault("_skipped_sections", []).extend(
-                {
-                    "start": windows[item["index"]]["start"],
-                    "end": windows[item["index"]]["end"],
-                    "headings": windows[item["index"]]["headings"],
-                    "reason": item["reason"],
-                }
-                for item in sections
-                if item["index"] not in selected
-            )
-            target["_selected_windows"] = list(
-                dict.fromkeys(target.get("_selected_windows", []) + selected)
-            )
-            target["_window_scan_offset"] = offset + len(batch)
-            if target["_window_scan_offset"] == len(windows):
-                chosen = sorted(target["_selected_windows"])
-                if not chosen:
-                    target["screening"] = {
-                        "decision": "reference",
-                        "basis": "section_outline",
-                        "reason": "目前未定位到可補足需求的正文；保留來源供後續缺口補查。",
-                    }
-                    if target.get("_prior_review"):
-                        target["review"] = target.pop("_prior_review")
-                        target["review"]["skipped_sections"] = deepcopy(
-                            target.get("_skipped_sections", [])
-                        )
-                    target.pop("_reading_text", None)
-                    for field in (
-                        "_selected_windows",
-                        "_window_scan_offset",
-                        "_skipped_sections",
-                    ):
-                        target.pop(field, None)
-                    _finish_reading(workflow, candidates, target)
-                else:
-                    target["_read_plan"] = [
-                        [windows[i]["start"], windows[i]["end"]] for i in chosen
-                    ]
-                    target["_reading_scope"] = (
-                        "full"
-                        if sum(windows[i]["end"] - windows[i]["start"] for i in chosen)
-                        == len(target["_reading_text"])
-                        else "sections"
-                    )
-                    target["_read_plan_cursor"] = 0
-                    workflow["stage"] = "assessing"
     return _step_result(workflow, candidates)
+
+
+def _finalize_source_review(workflow, candidates, candidate, chunks):
+    prior = candidate.pop("_prior_review", {})
+    all_quotes = list(prior.get("quotes", []))
+    for quote in (q for part in chunks for q in part["quotes"]):
+        if quote not in all_quotes:
+            all_quotes.append(quote)
+    direct = prior.get("relevance") == "direct" or any(
+        part["relevance"] == "direct" for part in chunks
+    )
+    related = prior.get("relevance") == "related" or any(
+        part["relevance"] == "related" for part in chunks
+    )
+    relevance = (
+        "direct"
+        if direct and all_quotes
+        else "related"
+        if related or direct
+        else "unrelated"
+    )
+    # 擴讀沿用已核對的證據時，也保留其說明，避免最後一段無關內容覆蓋支持理由。
+    reasons = [prior.get("reason", ""), *(part["reason"] for part in chunks)]
+    candidate["review"] = {
+        "phase": "body",
+        "evidence_policy": EVIDENCE_POLICY,
+        "relevance": relevance,
+        "reason": "\n".join(dict.fromkeys(reason for reason in reasons if reason)),
+        "quotes": all_quotes,
+        "topics": list(dict.fromkeys(q["topic"] for q in all_quotes)),
+        "scope": candidate.get("_reading_scope", "full"),
+        "read_ranges": prior.get("read_ranges", []) + deepcopy(candidate["_read_plan"]),
+        "skipped_sections": candidate.get("_skipped_sections", []),
+    }
+    ranges = sorted(set(tuple(pair) for pair in candidate["review"]["read_ranges"]))
+    covered = 0
+    last = 0
+    for start, stop in ranges:
+        covered += max(0, stop - max(last, start))
+        last = max(last, stop)
+    if covered == len(candidate["_reading_text"]):
+        candidate["review"]["scope"] = "full"
+    if (
+        candidate.get("access", {}).get("fulltext_unavailable")
+        and relevance == "unrelated"
+        and not all_quotes
+    ):
+        # 檢視器／介紹頁不是原文；取得失敗不能當成原文不相關。
+        candidate["access"]["status"] = "unavailable"
+        candidate["review"].update(
+            phase="unavailable",
+            reason="全文入口未能取得，目前的公開頁面沒有可審閱的正文；尚無法判斷原文是否適合。",
+        )
+    # 讀完即保存核對依據並釋放全文副本，避免每個後續步驟重寫所有已讀全文。
+    candidate.pop("_reading_text", None)
+    candidate.pop("_review_chunks", None)
+    for field in (
+        "_read_plan",
+        "_read_plan_cursor",
+        "_selected_windows",
+        "_window_scan_offset",
+        "_reading_scope",
+        "_skipped_sections",
+    ):
+        candidate.pop(field, None)
+    if relevance == "unrelated" or not all_quotes:
+        candidate["eligible"] = False
+        if not all_quotes and relevance != "unrelated":
+            candidate["reason"] = (
+                "本次核對未選出適合加入的內容；原來源與閱讀判斷仍保留。"
+            )
+    _finish_reading(workflow, candidates, candidate)
 
 
 def _assess_sections(workflow, candidates, state, context, call, retrieve_existing):
@@ -1343,75 +1425,7 @@ def _assess_sections(workflow, candidates, state, context, call, retrieve_existi
         c["_read_offset"] = end
         c["_read_plan_cursor"] += 1
         if c["_read_plan_cursor"] == len(c["_read_plan"]):
-            prior = c.pop("_prior_review", {})
-            all_quotes = list(prior.get("quotes", []))
-            for quote in (q for part in chunks for q in part["quotes"]):
-                if quote not in all_quotes:
-                    all_quotes.append(quote)
-            direct = prior.get("relevance") == "direct" or any(
-                part["relevance"] == "direct" for part in chunks
-            )
-            related = prior.get("relevance") == "related" or any(
-                part["relevance"] == "related" for part in chunks
-            )
-            relevance = (
-                "direct"
-                if direct and all_quotes
-                else "related"
-                if related or direct
-                else "unrelated"
-            )
-            # 擴讀沿用已核對的證據時，也保留其說明，避免最後一段無關內容覆蓋支持理由。
-            reasons = [prior.get("reason", ""), *(part["reason"] for part in chunks)]
-            c["review"] = {
-                "phase": "body",
-                "evidence_policy": EVIDENCE_POLICY,
-                "relevance": relevance,
-                "reason": "\n".join(dict.fromkeys(reason for reason in reasons if reason)),
-                "quotes": all_quotes,
-                "topics": list(dict.fromkeys(q["topic"] for q in all_quotes)),
-                "scope": c.get("_reading_scope", "full"),
-                "read_ranges": prior.get("read_ranges", []) + deepcopy(c["_read_plan"]),
-                "skipped_sections": c.get("_skipped_sections", []),
-            }
-            ranges = sorted(set(tuple(pair) for pair in c["review"]["read_ranges"]))
-            covered = 0
-            last = 0
-            for start, stop in ranges:
-                covered += max(0, stop - max(last, start))
-                last = max(last, stop)
-            if covered == len(c["_reading_text"]):
-                c["review"]["scope"] = "full"
-            if (
-                c.get("access", {}).get("fulltext_unavailable")
-                and relevance == "unrelated"
-                and not all_quotes
-            ):
-                # 檢視器／介紹頁不是原文；取得失敗不能當成原文不相關。
-                c["access"]["status"] = "unavailable"
-                c["review"].update(
-                    phase="unavailable",
-                    reason="全文入口未能取得，目前的公開頁面沒有可審閱的正文；尚無法判斷原文是否適合。",
-                )
-            # 讀完即保存核對依據並釋放全文副本，避免每個後續步驟重寫所有已讀全文。
-            c.pop("_reading_text", None)
-            c.pop("_review_chunks", None)
-            for field in (
-                "_read_plan",
-                "_read_plan_cursor",
-                "_selected_windows",
-                "_window_scan_offset",
-                "_reading_scope",
-                "_skipped_sections",
-            ):
-                c.pop(field, None)
-            if relevance == "unrelated" or not all_quotes:
-                c["eligible"] = False
-                if not all_quotes and relevance != "unrelated":
-                    c["reason"] = (
-                        "本次核對未選出適合加入的內容；原來源與閱讀判斷仍保留。"
-                    )
-            _finish_reading(workflow, candidates, c)
+            _finalize_source_review(workflow, candidates, c, chunks)
     else:
         workflow["stage"] = _next_stage(workflow, candidates)
     return _step_result(workflow, candidates)
@@ -1428,6 +1442,48 @@ def _reviewed_for_topics(candidates, topics):
                 "review": {**candidate["review"], "quotes": quotes},
             })
     return selected
+
+
+def _schedule_retry_or_finish(workflow, candidates, missing, all_reviewed):
+    deferred = [
+        s
+        for s in workflow["searches"]
+        if s.get("retry_at", 0) > time.time()
+        and (s.get("cursor") or s["status"] == "failed")
+    ]
+    deferred_sources = [
+        c for c in candidates if c.get("access", {}).get("retry_at", 0) > time.time()
+    ]
+    if deferred:
+        for search in deferred:
+            search["status"] = "pending"
+        workflow.update(
+            stage="searching", waiting_until=min(s["retry_at"] for s in deferred)
+        )
+    elif deferred_sources:
+        earliest = min(c["access"]["retry_at"] for c in deferred_sources)
+        workflow.update(
+            stage="reading",
+            waiting_until=earliest,
+            retry_sources=[
+                c["id"] for c in deferred_sources if c["access"]["retry_at"] == earliest
+            ],
+        )
+    else:
+        workflow.update(
+            stage="organizing",
+            finish_reason="covered"
+            if not missing
+            else "partial_delivery"
+            if all_reviewed
+            else "references_only"
+            if not all_reviewed
+            and any(
+                c.get("screening", {}).get("decision") == "reference"
+                for c in candidates
+            )
+            else "gaps_remaining",
+        )
 
 
 def _follow_up(workflow, candidates, context, call):
@@ -1987,50 +2043,11 @@ def _follow_up(workflow, candidates, context, call):
             "cursor": None,
         }
     workflow.pop("unread_offset", None)
-    deferred = [
-        s
-        for s in workflow["searches"]
-        if s.get("retry_at", 0) > time.time()
-        and (s.get("cursor") or s["status"] == "failed")
-    ]
-    deferred_sources = [
-        c for c in candidates if c.get("access", {}).get("retry_at", 0) > time.time()
-    ]
-    if deferred:
-        for search in deferred:
-            search["status"] = "pending"
-        workflow.update(
-            stage="searching", waiting_until=min(s["retry_at"] for s in deferred)
-        )
-    elif deferred_sources:
-        earliest = min(c["access"]["retry_at"] for c in deferred_sources)
-        workflow.update(
-            stage="reading",
-            waiting_until=earliest,
-            retry_sources=[
-                c["id"] for c in deferred_sources if c["access"]["retry_at"] == earliest
-            ],
-        )
-    else:
-        workflow.update(
-            stage="organizing",
-            finish_reason="covered"
-            if not missing
-            else "partial_delivery"
-            if all_reviewed
-            else "references_only"
-            if not all_reviewed
-            and any(
-                c.get("screening", {}).get("decision") == "reference"
-                for c in candidates
-            )
-            else "gaps_remaining",
-        )
+    _schedule_retry_or_finish(workflow, candidates, missing, all_reviewed)
     return _step_result(workflow, candidates)
 
 
-def advance(state, call, *, read_document=None, retrieve_existing=None):
-    """一次處理一個可保存步驟；呼叫者核對租約後才寫入，避免取消後發布。"""
+def _prepare_workflow_step(state):
     workflow = deepcopy(state["search_state"])
     if (
         not isinstance(workflow, dict)
@@ -2077,6 +2094,12 @@ def advance(state, call, *, read_document=None, retrieve_existing=None):
                 }
         if any(c.get("_prior_review") for c in candidates):
             workflow["stage"] = "reading"
+    return workflow, candidates
+
+
+def advance(state, call, *, read_document=None, retrieve_existing=None):
+    """一次處理一個可保存步驟；呼叫者核對租約後才寫入，避免取消後發布。"""
+    workflow, candidates = _prepare_workflow_step(state)
     provider_call = call
 
     for candidate in candidates:
