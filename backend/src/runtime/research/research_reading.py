@@ -498,17 +498,11 @@ def inspect_candidate(candidate, *, document=None):
             row["access"]["status"] = "unavailable"
             row["_reading_text"] = ""
             row["eligible"] = False
-            future = [
-                a["retry_at"]
-                for a in attempts
-                if a.get("retry_at") and a["retry_at"] > time.time()
-            ]
-            if future:
-                row["access"]["retry_at"] = min(future)
     else:
         row["reason"] = (
             "已嘗試原始來源與已知公開入口，仍未取得正文；保留逐次結果供接續查找。"
         )
+    if row["access"]["status"] == "unavailable":
         future = [
             a["retry_at"]
             for a in attempts
@@ -516,7 +510,6 @@ def inspect_candidate(candidate, *, document=None):
         ]
         if future:
             row["access"]["retry_at"] = min(future)
-    if row["access"]["status"] == "unavailable":
         actual_failure = any(
             a.get("outcome") == "failed"
             and (

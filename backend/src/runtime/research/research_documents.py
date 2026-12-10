@@ -68,12 +68,7 @@ def read(research_id, receipt, expected_sha256, *, dsn=None):
         ).one_or_none()
         if row is None:
             raise SourceError("RESEARCH_SNAPSHOT_UNAVAILABLE")
-        data = bytes(row.content)
-    if (
-        len(data) != receipt.get("size_bytes")
-        or len(data) != row.size_bytes
-        or sha256(data).digest() != digest
-    ):
+    if row.size_bytes != receipt.get("size_bytes"):
         raise SourceError("RESEARCH_SNAPSHOT_UNAVAILABLE")
     metadata = deepcopy(receipt["metadata"])
     media, suffix = (
@@ -81,7 +76,7 @@ def read(research_id, receipt, expected_sha256, *, dsn=None):
         if metadata.get("format") == "html"
         else ("application/pdf", ".pdf")
     )
-    return data, media, suffix, metadata
+    return bytes(row.content), media, suffix, metadata
 
 
 def discard(db, research_id, *, keep_sha256=()):

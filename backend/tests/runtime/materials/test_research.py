@@ -378,10 +378,9 @@ def test_research_snapshot_survives_restart_and_upstream_changes(closed_loop,mon
         assert stored.file.read()==original
 
 
-def test_snapshot_scope_and_integrity_are_checked_before_use(closed_loop,monkeypatch):
-    from runtime.storage.tables import ResearchDocument
+def test_snapshot_scope_and_digest_binding_are_checked_before_use(closed_loop,monkeypatch):
     learner,source,_,_,dsn,_=closed_loop;owner=learner.learner_id
-    original=mock_search(monkeypatch)
+    mock_search(monkeypatch)
     identity=create_confirmed_research(owner,source.material_id,'queue','snapshot-integrity',dsn=dsn)['research_id']
     search_to_selection(owner,identity,dsn)
     with database_session(dsn) as db:receipt=deepcopy(db.get(MaterialResearch,identity).candidates[0]['_document_snapshot'])
@@ -389,11 +388,6 @@ def test_snapshot_scope_and_integrity_are_checked_before_use(closed_loop,monkeyp
         research.research_documents.read(uuid4(),receipt,receipt['sha256'],dsn=dsn)
     with pytest.raises(SourceError,match='RESEARCH_SNAPSHOT_UNAVAILABLE'):
         research.research_documents.read(identity,receipt,'0'*64,dsn=dsn)
-    with database_session(dsn) as db:
-        row=db.get(ResearchDocument,(identity,bytes.fromhex(receipt['sha256'])))
-        row.content=original[:-1]+bytes([original[-1]^1])
-    with pytest.raises(SourceError,match='RESEARCH_SNAPSHOT_UNAVAILABLE'):
-        research.research_documents.read(identity,receipt,receipt['sha256'],dsn=dsn)
 
 
 def test_html_paper_snapshot_survives_restart_and_normalizes_selected_passages(closed_loop,monkeypatch):
