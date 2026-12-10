@@ -1,4 +1,15 @@
-"""補充研究的逐項取得與既有來源／revision 交接。"""
+"""補充研究的逐項取得與既有來源／revision 交接。
+
+主要內容：
+- 查閱研究、處理選取／取消／重試／刪除，並提交可用來源。
+- 領取與保存背景工作，接續搜尋、來源取得與正規化。
+- 將新增的正規化來源交給教材版本建立流程。
+關係：由 api/research_routes.py、topics.py、workers.py 使用；搜尋步驟由
+research_workflow.py 推進，原文快照由 research_documents.py 保存與讀取。
+流程位置：已批准的研究 → 保存搜尋與閱讀進度 → 選取來源 → 正規化 → 建立教材版本。
+修改時要注意：從背景研究交接時，upload_source 與 create_revision 也核對傳入的研究租約，
+避免已取消或被重新領取的工作在交接時寫入結果。
+"""
 
 from ..storage.materials import require_material
 from copy import deepcopy
@@ -52,7 +63,7 @@ def _owned(db, owner, identity, *, read=False, allow_deleted=False):
     return row, material
 
 
-# 回應只送學習者畫面用到的欄位；搜尋管道、初篩、存取紀錄與內部計數留在資料庫供除錯。
+# 候選明細採欄位白名單；搜尋管道、初篩、逐次存取紀錄及內部計數留在研究工作。
 CANDIDATE_FIELDS = (
     "id",
     "kind",
@@ -99,7 +110,7 @@ def _view(row, db):
             "created_at",
         )
     }
-    # 只送已核對且可用的來源；選取身分不能繞過正文與來源核對。
+    # 隱藏重複與不可選來源；已有搜尋狀態的工作還須有正文審閱才列出。
     candidates = []
     for item in row.candidates:
         eligible = (
@@ -263,6 +274,7 @@ def action(owner, identity, action, selected=None, *, dsn=None):
                 row.status = "failed"
             if row.status not in ("failed", "cancelled"):
                 raise SourceError("REQUEST_INVALID")
+            # 模型呼叫以這個持久識別碼區分重試前後的紀錄；工作租約另有獨立識別碼。
             row.search_state = {**row.search_state, "luna_attempt": str(uuid4())}
             if row.selection:
                 candidates = deepcopy(row.candidates)
@@ -312,6 +324,7 @@ def action(owner, identity, action, selected=None, *, dsn=None):
 def submit(owner, identity, config, *, dsn=None, attempt_token=None):
     with database_session(dsn) as db:
         row, _ = _owned(db, owner, identity)
+        # 結束本次提交時保留已選、失敗且尚無來源檔的快照，以便接續取得。
         keep_snapshots = [
             c["_document_snapshot"]["sha256"]
             for c in row.candidates
@@ -450,6 +463,7 @@ def claim(*, dsn=None):
 
 def save(state, mutate, *, dsn=None, release=True):
     with database_session(dsn) as db:
+        # 先鎖教材或主題，再鎖研究列；核對父資料仍有效、工作狀態與租約仍屬於本次執行。
         if state["material_id"]:
             material = db.scalar(
                 select(Material)
@@ -565,6 +579,7 @@ def _acquire_next_source(state, *, dsn):
         if not research_workflow.source_allowed(candidate):
             raise SourceError("RESEARCH_SOURCE_TYPE_UNCONFIRMED")
         metadata = state["staged_metadata"]
+        # 只接續同一個候選的暫存原文；換候選時改讀其快照，沒有快照才重新取得。
         if state["staged_content"] and metadata and metadata["id"] == candidate["id"]:
             data = state["staged_content"]
             media = metadata["media"]
@@ -598,6 +613,7 @@ def _acquire_next_source(state, *, dsn):
         )
         from pdf_evidence.analysis_scope import requested_scope
 
+        # 上傳的是完整原檔，分析範圍由審閱引用定位；找不到原文時不能改成全文分析。
         try:
             selection_scope = requested_scope(data, candidate["review"]["quotes"])
         except (ValueError, KeyError) as error:

@@ -1,4 +1,15 @@
-"""免費通用搜尋與公開網頁正文；候選摘要不作為教材 Evidence。"""
+"""免費通用搜尋與公開網頁正文；候選摘要不作為教材 Evidence。
+
+主要內容：
+- 透過 SearXNG 搜尋英文 Wikipedia 條目，整理網址與搜尋候選。
+- 擷取公開頁面正文、核對授權，並將可匯入的內容及引用資訊組成來源檔。
+關係：research_sources.py 呼叫搜尋與網頁取得，research_reading.py 與 research_preview.py
+使用正文擷取，research_workflow.py 用此處核對網址及 Wikipedia 條目類型。
+ops/research/qualify_scope.py 記錄本模組的檔案摘要。
+流程位置：公開搜尋或原頁 → 條目篩選、正文擷取與授權核對 → 候選閱讀或匯入資料。
+修改時要注意：document_artifact 為匯入文字加上引用前綴；research_reading.py 讀回時
+依 body_offset 從正文開始閱讀，兩者必須用同一種位置單位。
+"""
 
 from collections import OrderedDict
 from copy import deepcopy
@@ -502,6 +513,7 @@ def acquire_web(candidate):
     doc = read_public_document(candidate["download_url"])
     if not doc.get("license_url"):
         raise SourceError("RESEARCH_LICENSE_UNCONFIRMED")
+    # 只有候選已保存正文摘要時才比對正文；頁面身分與授權仍須對回該候選。
     if (
         candidate.get("inspection_text_sha256")
         and sha256(doc["text"].encode()).hexdigest()
@@ -563,5 +575,6 @@ def document_artifact(doc, candidate):
         + doc["license_url"]
         + "\n變更：擷取網頁正文為文字，保留標題、表格及程式碼；未加入其他來源。\n\n"
     )
+    # 快照讀回先解碼再切出正文，因此記錄前綴的字元數。
     metadata["body_offset"] = len(prefix)
     return (prefix + doc["text"]).encode(), "text/plain", ".txt", metadata

@@ -1,4 +1,16 @@
-"""可接續的背景研究：分題查找、閱讀來源、依正文補查缺口，再交付候選。"""
+"""可接續的背景研究：分題查找、閱讀來源、依正文補查缺口，再交付候選。
+
+主要內容：
+- 依批准範圍規劃查詢，推進搜尋、初篩、正文定位和閱讀核對。
+- 逐題核對正文涵蓋情況，安排補讀、補查或整理結果。
+- 提供畫面進度和新舊教材共用的選取驗證。
+關係：research.py 推進與保存步驟，topics.py 建立初態並核對選取。
+搜尋、預覽及正文讀取使用 research_sources.py、research_web.py、research_preview.py
+及 research_reading.py；ops/research/qualify_scope.py 也執行此工作流程。
+流程位置：批准範圍 → 分批搜尋與閱讀 → 依已核對引用補查缺口 → 可選取候選。
+修改時要注意：這裡的流程狀態與候選欄位由 research.py 持久保存。
+變更階段或閱讀、涵蓋政策時，要核對舊工作如何接續及何時重做判斷。
+"""
 
 from copy import deepcopy
 from ..infra.json_schema import obj
@@ -140,7 +152,7 @@ def organize(workflow, candidates):
                     aliases.get(identity, identity) for identity in topic.get(field, [])
                 )
             )
-    # 候選 JSON 只留引用與 hash；PDF／網頁正文另存快照，供選取及重啟後使用。
+    # 整理時移除候選的暫存正文與逐段筆記；可保存的 PDF／網頁正文另有快照供後續取用。
     for candidate in candidates:
         candidate.pop("_reading_text", None)
         candidate.pop("_review_chunks", None)
@@ -419,6 +431,7 @@ def _language_allowed(candidate):
 
 
 def source_allowed(candidate):
+    # 類型核對綁定當時閱讀的正文身分；換內容時不能沿用先前的論文或百科判斷。
     review = candidate.get("source_type_review", {})
     return bool(
         _language_allowed(candidate)
@@ -835,6 +848,7 @@ def _screen_candidates(workflow, candidates, context, call):
 
 
 def _refresh_candidate_reading(target, read_document):
+    """重讀候選並清除舊的正文定位；正文身分改變時也清除既有審閱副本。"""
     before_key = _document_key(target)
     if target.get("_document_snapshot"):
         if read_document is None:
@@ -1445,6 +1459,7 @@ def _reviewed_for_topics(candidates, topics):
 
 
 def _schedule_retry_or_finish(workflow, candidates, missing, all_reviewed):
+    """先排定期限未到且可接續的搜尋，其次是延後的正文讀取，兩者皆無才整理交付。"""
     deferred = [
         s
         for s in workflow["searches"]
@@ -2056,7 +2071,7 @@ def _prepare_workflow_step(state):
         raise SourceError("RESEARCH_SCOPE_REQUIRED")
     policy_changed = workflow.get("evidence_policy") != EVIDENCE_POLICY
     if policy_changed or workflow.get("coverage_policy") != COVERAGE_POLICY:
-        # 判讀規則改變時，續接工作須重核涵蓋；原文與已完成閱讀仍保留，不重抓／重讀。
+        # 涵蓋核對紀錄與游標按新規則重建；候選是否需要重讀由後面的來源政策分支決定。
         for field in (
             "checked_topic_evidence",
             "checked_evidence_signature",
@@ -2072,6 +2087,7 @@ def _prepare_workflow_step(state):
         workflow["coverage_policy"] = COVERAGE_POLICY
     candidates = deepcopy(state["candidates"])
     if policy_changed:
+        # 只有來源政策改變才轉換舊搜尋管道，並重核已讀卻不符合現行來源條件的候選。
         for search in workflow.get("searches", []):
             if search["channel"] == "web":
                 search.update(

@@ -1,4 +1,15 @@
-"""受限公開來源取得。DNS 驗證後固定連線 IP，重新檢查每次重新導向。"""
+"""受限公開來源取得。DNS 驗證後固定連線 IP，重新檢查每次重新導向。
+
+主要內容：
+- 查詢論文索引或轉交 Wikipedia 搜尋，合併同來源候選。
+- 下載公開文件、處理同站節流與快取，並核對論文的身分、版本與授權。
+關係：research.py、research_workflow.py、research_preview.py、research_reading.py、
+research_web.py 使用此處的搜尋、擷取或下載功能。ops/research/benchmark.py 也用此處抓取文件，
+ops/research/qualify_scope.py 觀測工作流程的索引呼叫並記錄本模組摘要。
+流程位置：查詢或候選網址 → 尋找並確認公開來源 → 預覽、正文核對或來源匯入。
+修改時要注意：候選合併須保留已讀版本的身分欄位與快照收據，
+research_reading.py、research_workflow.py 與 research.py 後續仍用這些資料核對原文。
+"""
 
 from collections import OrderedDict
 from datetime import UTC
@@ -83,7 +94,7 @@ def _reserve_host(host):
 
 
 def _cooldown(host, status, retry_after=None):
-    # 只有站方限流或明示 Retry-After 才暫停同站；403、逾時與單頁 5xx 留給研究工作嘗試其他入口。
+    # 429 一律暫停同站；403 或 503 只有帶 Retry-After 時才暫停，其他狀況仍可試別的入口。
     if status != 429 and not retry_after:
         return None
     delay = _retry_delay(retry_after, 60)
@@ -158,6 +169,7 @@ def fetch(url, *, limit=MAX_BYTES, headers=None):
                     if index == len(addresses) - 1:
                         raise
             request_headers = {"User-Agent": _USER_AGENT, "Accept-Encoding": "identity"}
+            # 只在原主機附帶呼叫端標頭，避免跨主機轉址時轉送索引服務的憑證。
             if parsed.hostname == original_host and headers:
                 request_headers.update(headers)
             conn.request(
@@ -774,7 +786,7 @@ def acquire(candidate, *, attempts=None):
     result = attempt(extra)
     if result:
         return result
-    # 第一次閱讀前可採索引明列的作者稿／其他版本，並記錄實際版本；已讀原檔不能被替換。
+    # 同版本找不到時，候選若已有閱讀摘要碼、正文審閱、arXiv 授權核對或教材來源，就不試其他版本。
     if (
         not candidate.get("inspection_sha256")
         and candidate.get("review", {}).get("phase") != "body"

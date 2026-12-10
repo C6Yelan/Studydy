@@ -1,4 +1,16 @@
-"""先批准學習範圍，再交接 F2；範圍提案不是知識地圖。"""
+"""先批准學習範圍，再交接背景研究；範圍提案不是知識地圖。
+
+主要內容：
+- 建立、查閱、重試或取消規劃，背景生成供使用者編輯的提案。
+- 確認規劃版本與批准意圖，再建立研究工作。
+- 新主題在選定來源後建立教材草稿，交接來源取得。
+關係：api/topic_routes.py 提供操作，workers.py 領取規劃工作。
+研究進度由 research.py 讀取，候選選取由 research_workflow.py 驗證；
+ops/research/qualify_scope.py 也用 proposal 核對輸入。
+流程位置：學習需求 → 生成及批准範圍 → 研究來源 → 選定來源後建立新教材或補充既有教材。
+修改時要注意：批准與建立研究在同一交易。領取連到主題的研究及寫回尚未綁定教材的研究時，
+research.py 也會核對主題仍是已批准。
+"""
 
 from copy import deepcopy
 from datetime import UTC, date, datetime, timedelta
@@ -85,7 +97,7 @@ def _owned(db, owner, identity, lock=False):
     row = db.scalar(statement)
     if not row:
         raise SourceError("RESOURCE_NOT_FOUND")
-    # 與教材刪除一致，先鎖教材再鎖規劃，避免確認與刪除互相等待。
+    # 有既有教材且需要排他鎖時，先鎖教材再鎖規劃，與教材刪除順序一致。
     if row.material_id:
         require_material(db, owner, row.material_id, read=not lock)
     if lock:
@@ -238,7 +250,7 @@ def approve(owner, identity, expected, edited, key, *, settings=None, dsn=None):
                 raise SourceError("REQUEST_INVALID")
         for field, value in settings.items():
             setattr(row, field, deepcopy(value))
-        # 與批准同一交易建立 F2 意圖；批准前完全不存在搜尋工作。
+        # 與批准同一交易建立背景研究工作，避免提早開始搜尋尚未確認的需求。
         work = MaterialResearch(
             research_id=uuid4(),
             learner_id=owner,
@@ -280,6 +292,7 @@ def create_material(owner, identity, selected, *, dsn=None):
             if work.selection != selected:
                 raise SourceError("IDEMPOTENCY_CONFLICT")
             return {"material_id": work.material_id, "research_id": work.research_id}
+        # 若補查因內容超過模型容量中止，仍可用符合選取規則的已核對來源建立新教材。
         failed_search = (
             work.status == "failed"
             and work.error_code == "RESEARCH_CONTEXT_TOO_LARGE"
@@ -412,6 +425,7 @@ def step(*, dsn=None):
             error = "TOPIC_PROVIDER_FAILED"
         saved = False
         with database_session(dsn) as db:
+            # 模型回應若晚於取消或另一次領取，舊工作不可覆蓋目前的規劃狀態。
             row = db.scalar(
                 select(TopicScope).where(TopicScope.topic_id == identity).with_for_update()
             )

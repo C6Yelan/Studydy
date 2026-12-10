@@ -1,4 +1,14 @@
-"""研究階段先讀公開正文，再分開判斷使用條件；失敗時核對公開替代入口。"""
+"""研究階段先讀公開正文，再分開判斷使用條件；失敗時核對公開替代入口。
+
+主要內容：
+- 讀取 PDF、HTML 或網址相符的公開訂閱項目，按順序嘗試原站公布的替代入口。
+- 取得或重用候選正文，記錄存取結果、可匯入資格、內容摘要碼及可重試時間。
+關係：research_workflow.py 驗查候選，research_sources.py 與 research_web.py 讀取公開正文，
+research_preview.py 也使用失敗紀錄格式。ops/research/qualify_scope.py 記錄本模組的檔案摘要。
+流程位置：候選進入正文閱讀 → 取得原文或讀取快照 → 回傳正文與存取紀錄供定位或補查。
+修改時要注意：網頁快照與已核對的網頁匯入結果皆依 research_web.document_artifact 寫入的
+body_offset 略過來源說明前綴；此位置以字元計，須與擷取文字的寫入方式一致。
+"""
 
 from copy import deepcopy
 from hashlib import sha256
@@ -212,11 +222,11 @@ def _read_html_entry(data, final, media, queue, declared):
 
 def read_public_document(url, *, attempts=None, entries=None):
     attempts = attempts if attempts is not None else []
-    # 每個已知入口在這次閱讀只試一次；失敗紀錄與延後時間由持久研究工作保存。
+    # 本次閱讀不重複嘗試同一入口；背景候選閱讀會把嘗試結果交回研究工作保存。
     queue = [(url, "document")] + [
         (entry["url"], entry["kind"]) for entry in entries or []
     ]
-    # 連線失敗不重試同一入口；格式／身分判斷失敗仍可用公開頁閱讀路徑核對，不把它當 HTTP 失敗。
+    # 先前記錄為下列取用錯誤的網址不再嘗試；僅有格式或身分判斷失敗仍可核對公開頁。
     seen = {
         canonical_url(a["url"]) or a["url"]
         for a in attempts
@@ -387,7 +397,7 @@ def _record_candidate_reading(row, candidate, doc, attempts, importable):
             actual_failure
         )
         row["access"]["failed_acquisitions"] = failures
-        # 同站尚在冷卻、未發出請求不算來源再失敗；真正重試仍取不到就停止。
+        # 本輪若只有未發出請求的限流紀錄，不增加失敗次數；無可重試時間或兩次實際失敗時停止。
         if not row["access"].get("retry_at") or failures >= 2:
             row["access"]["exhausted"] = True
             row["access"].pop("retry_at", None)

@@ -1,4 +1,13 @@
-"""先取得可追溯的摘要或導讀；預覽不足時交由正文核對，不以缺摘要排除來源。"""
+"""先取得可追溯的摘要或導讀；預覽不足時交由正文核對，不以缺摘要排除來源。
+
+主要內容：
+- 取用已讀文字、索引描述、來源摘要或頁面導讀，保留其來源與是否節錄。
+- 將正文切成連續的定位視窗，提供原文起訖與頭尾節錄。
+關係：由 research_workflow.py 呼叫；公開頁由 research_sources.py 取得，
+由 research_web.py 擷取正文，讀取失敗轉成 research_reading.py 的共用紀錄。
+流程位置：搜尋候選 → 摘要或導讀供初篩 → 取得正文後按原文位置定位。
+修改時要注意：research_workflow.py 以視窗起訖切回正文，再用引文定位選讀範圍。
+"""
 
 from html import unescape
 import re
@@ -59,6 +68,7 @@ def prepare_preview(candidate, *, expand=False):
         )
     attempts = []
     if candidate.get("kind") == "paper" and candidate.get("doi"):
+        # 只有帶 DOI 的論文會查 Crossref；找不到摘要仍接著試候選的公開入口。
         url = "https://api.crossref.org/works/" + quote(
             sources._doi(candidate["doi"]), safe=""
         )
