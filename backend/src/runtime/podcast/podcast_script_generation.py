@@ -3,21 +3,13 @@
 import json
 
 from . import podcast_process
+from ..infra.json_schema import obj
 from ..infra.semantic_service import generate, text_model_label
-
-
-def object_schema(properties):
-    return {
-        "type": "object",
-        "properties": properties,
-        "required": list(properties),
-        "additionalProperties": False,
-    }
 
 
 def beat_schema(claims, dialogue=False):
     # 模型只需提供台詞與來源編號，Evidence ID 由程式沿原來源帶入。
-    turn = object_schema(
+    turn = obj(
         {
             "speaker": {
                 "type": "string",
@@ -30,7 +22,7 @@ def beat_schema(claims, dialogue=False):
             },
         }
     )
-    return object_schema(
+    return obj(
         {
             "title": {"type": "string", "minLength": 1, "maxLength": 80},
             # 與 synthesize.py 每段至多 12 輪的語音上限一致，避免講稿通過後才在合成失敗。
@@ -40,7 +32,7 @@ def beat_schema(claims, dialogue=False):
 
 
 def script_schema(claims, dialogue=False):
-    return object_schema(
+    return obj(
         {
             "segments": {
                 "type": "array",

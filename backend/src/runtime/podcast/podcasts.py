@@ -83,6 +83,8 @@ def _summary(row, material, child_statuses):
     from .podcast_generation import steps
     videos = child_statuses[row.podcast_id]["videos"]
     scenes = child_statuses[row.podcast_id]["scenes"]
+    completed_episodes = sum(bool(e.get("audio")) for e in row.episodes)
+    audio_ready = row.status == "ready" and completed_episodes == len(row.episodes)
     # 分鏡 worker 只接 ready 節目；失敗節目的待處理分鏡不代表仍在生成。
     active_children = videos + (scenes if row.status == "ready" else [])
     generation = {
@@ -97,8 +99,7 @@ def _summary(row, material, child_statuses):
             len(row.episodes) if row.video_enabled else len(videos)
         )
         - videos.count("removed"),
-        "preview_ready": row.status == "ready"
-        and all(e.get("audio") for e in row.episodes)
+        "preview_ready": audio_ready
         and all(status in ("ready", "removed") for status in videos),
         "retryable_videos": row.status == "ready"
         and any(s in ("failed", "cancelled") for s in videos),
@@ -118,10 +119,10 @@ def _summary(row, material, child_statuses):
         "created_at": row.created_at,
         "episode_count": len(row.episodes),
         "generation": generation,
-        "completed_episodes": sum(bool(e.get("audio")) for e in row.episodes),
+        "completed_episodes": completed_episodes,
         # 全部分集的音訊都完成後才給總時長；生成中不顯示會變動的數字。
         "duration_seconds": sum(e["audio"]["duration_seconds"] for e in row.episodes)
-        if row.status == "ready" and all(e.get("audio") for e in row.episodes) else None,
+        if audio_ready else None,
         "is_current_revision": row.knowledge_structure_revision
         == material.head_revision,
     }

@@ -83,12 +83,13 @@ def enqueue(db, podcast, index):
     if not episode["audio"] or not episode["script"]:
         raise SourceError("SOURCE_NOT_READY")
     row = _row(db, podcast.podcast_id, index)
+    source_sha256 = identity(podcast, episode)
     if row:
-        if row.source_sha256 != identity(podcast, episode):
+        if row.source_sha256 != source_sha256:
             if row.status != "cancelled":
                 raise SourceError("VIDEO_SOURCE_CHANGED")
             # 已取消的舊工作可隨修正版音訊重建；清除舊租約，拒收遲到結果。
-            row.source_sha256 = identity(podcast, episode)
+            row.source_sha256 = source_sha256
             row.artifact_id = row.manifest = row.error_code = None
             row.lease_token = row.lease_expires_at = None
             row.status = "pending"
@@ -98,7 +99,7 @@ def enqueue(db, podcast, index):
         video_id=uuid4(),
         podcast_id=podcast.podcast_id,
         episode_index=index,
-        source_sha256=identity(podcast, episode),
+        source_sha256=source_sha256,
         status="pending",
         version=1,
         created_at=datetime.now(UTC),

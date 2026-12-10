@@ -14,6 +14,7 @@ from sqlalchemy import select
 from ..storage.database import database_session
 from ..storage.tables import Podcast
 from ..infra import model_calls
+from ..infra.json_schema import obj
 
 MAX_TITLE_LENGTH = 18
 PROMPT = (
@@ -23,12 +24,9 @@ PROMPT = (
     "不要寫「第一集」「本集」「介紹」「概念整理」這類空泛字，不要用頓號或「與」串接多個概念，"
     "也不要補造輸入沒有的主題。輸出 title。"
 )
-_SCHEMA = {
-    "type": "object",
-    "properties": {"title": {"type": "string", "minLength": 2, "maxLength": MAX_TITLE_LENGTH}},
-    "required": ["title"],
-    "additionalProperties": False,
-}
+_SCHEMA = obj(
+    {"title": {"type": "string", "minLength": 2, "maxLength": MAX_TITLE_LENGTH}}
+)
 _VAGUE = re.compile(r"^(第.{1,3}集|本集|介紹|概念整理)")
 
 
