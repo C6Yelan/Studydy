@@ -175,20 +175,16 @@ def _inputs(claim, identity, dsn):
 def _prepare(claim, state, dsn):
     # 同一帳號的同教材版本才能直接重用來源引用，跨版本承接另行對應識別碼。
     with database_session(dsn) as db:
-        cached = (
-            []
-            if state.get("force_regenerate")
-            else db.scalars(
-                select(CardSet.generation).where(
-                    CardSet.learner_id == claim["owner"],
-                    CardSet.material_id == claim["material_id"],
-                    CardSet.knowledge_structure_revision == claim["revision"],
-                    CardSet.status == "ready",
-                    CardSet.deleted_at.is_(None),
-                    CardSet.card_set_id != claim["id"],
-                )
-            ).all()
-        )
+        cached = db.scalars(
+            select(CardSet.generation).where(
+                CardSet.learner_id == claim["owner"],
+                CardSet.material_id == claim["material_id"],
+                CardSet.knowledge_structure_revision == claim["revision"],
+                CardSet.status == "ready",
+                CardSet.deleted_at.is_(None),
+                CardSet.card_set_id != claim["id"],
+            )
+        ).all()
         for old in cached:
             if (
                 old.get("policy") != design.POLICY
