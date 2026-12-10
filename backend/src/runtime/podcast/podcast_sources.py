@@ -14,7 +14,7 @@ from .podcast_script import (
 from ..infra.text_budget import estimate_o200k_tokens
 
 
-def plan_episodes(view, concept_ids, source_pages):
+def _selected_claims(view, concept_ids):
     concepts = {c["concept_id"]: c for c in view["concepts"]}
     if not set(concept_ids) <= concepts.keys():
         raise PodcastError("REQUEST_INVALID")
@@ -29,8 +29,10 @@ def plan_episodes(view, concept_ids, source_pages):
             claims.append(
                 {**deepcopy(claim), "concept_id": identity, "label": concept["label"]}
             )
-    if not claims:
-        return []
+    return claims
+
+
+def _relation_cut_costs(view, claims):
     # 只使用本 revision 已有的概念／關係與 Evidence；選取順序和 claim 原文不變。
     # 在同一硬容量內，先少切概念、再少切關係，才考慮集數與剩餘容量。
     positions = {}
@@ -52,6 +54,14 @@ def plan_episodes(view, concept_ids, source_pages):
         relation_cuts[max(ends) + 1] -= 1
     for i in range(1, len(relation_cuts)):
         relation_cuts[i] += relation_cuts[i - 1]
+    return relation_cuts
+
+
+def plan_episodes(view, concept_ids, source_pages):
+    claims = _selected_claims(view, concept_ids)
+    if not claims:
+        return []
+    relation_cuts = _relation_cut_costs(view, claims)
     costs = [(0, 0, 0, 0)] + [None] * len(claims)
     previous = [None] * (len(claims) + 1)
     # 依 provider 實際送入模型的投影估算，不把僅供回填的 hash／locator 算成講稿輸入。

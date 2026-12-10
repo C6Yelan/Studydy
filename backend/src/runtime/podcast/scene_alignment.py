@@ -19,19 +19,7 @@ def normalized(text):
     )
 
 
-def align_texts(texts, words, duration):
-    from pypinyin import lazy_pinyin, Style
-
-    if not texts:
-        raise AlignmentError()
-    reference = ""
-    ranges = []
-    for text in texts:
-        value = normalized(text)
-        if not value:
-            raise AlignmentError()
-        ranges.append((len(reference), len(reference) + len(value)))
-        reference += value
+def _observed_timeline(words, duration):
     observed = ""
     times = []
     previous_word_start = -1
@@ -52,6 +40,23 @@ def align_texts(texts, words, duration):
         times.extend([(start, end)] * len(value))
     if not observed:
         raise AlignmentError()
+    return observed, times
+
+
+def align_texts(texts, words, duration):
+    from pypinyin import lazy_pinyin, Style
+
+    if not texts:
+        raise AlignmentError()
+    reference = ""
+    ranges = []
+    for text in texts:
+        value = normalized(text)
+        if not value:
+            raise AlignmentError()
+        ranges.append((len(reference), len(reference) + len(value)))
+        reference += value
+    observed, times = _observed_timeline(words, duration)
     # ASR 的同音字不代表音訊與原稿不同；僅以讀音對齊，顯示及引用仍用原稿。
     phonetic = lambda text: lazy_pinyin(
         text, style=Style.NORMAL, errors=lambda value: list(value)

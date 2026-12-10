@@ -445,213 +445,222 @@ def _anchor(slot):
     }
 
 
+def _page_specs(design, cues, timeline):
+    if set(design) != {"sections"} or not 1 <= len(design["sections"]) <= 12:
+        raise ValueError("VIDEO_STORYBOARD_INVALID:expected 1..12 sections")
+    specs = []
+    next_cue = 0
+    for p, section in enumerate(design["sections"]):
+        _check_section(section, p, next_cue, cues)
+        narration, section_slots = _slots(
+            timeline, section["start_cue"], section["end_cue"]
+        )
+        section_pages = _merge_tail(section["pages"], len(section_slots))
+        bounds = _split(section_pages, narration, section_slots)
+        for k, first in enumerate(bounds):
+            stop = bounds[k + 1] if k + 1 < len(bounds) else len(section_slots)
+            following = section_slots[stop] if stop < len(section_slots) else None
+            specs.append(
+                (
+                    section_pages[k],
+                    narration,
+                    section_slots[first:stop],
+                    following[1] if following else None,
+                    # 下一頁從字幕開始時共用該 cue；從 cue 開頭開始時本頁止於前一個 cue。
+                    section["end_cue"]
+                    if following is None
+                    else following[2] - (following[3] is None),
+                )
+            )
+        next_cue = section["end_cue"] + 1
+    if len(specs) > V4_PAGE_LIMIT:
+        raise ValueError(
+            f"VIDEO_STORYBOARD_INVALID:at most {V4_PAGE_LIMIT} pages in total"
+        )
+    return specs
+
+
+def _compile_page(spec, narration, slots, limit, end):
+    kind = spec["layout"]
+    nodes, relations = spec["nodes"], spec["relations"]
+    start = slots[0][2]
+    page = {
+        "title": spec["title"],
+        **_anchor(slots[0]),
+        "end_cue": end,
+        "elements": [],
+        "emphasis": [],
+        "reveal": [],
+    }
+    elements = page["elements"]
+
+    def add(element):
+        elements.append(element)
+        return len(elements) - 1
+
+    if kind in ("concept", "flow"):
+        chosen = _schedule(kind, nodes, narration, slots, limit)
+        steps = []
+        row = min(130, (SAFE_BOTTOM - 200) // len(nodes))
+        for k, s in enumerate(chosen):
+            if not steps or steps[-1][0] != s:
+                steps.append((s, []))
+            steps[-1][1].append(k)
+        page["spotlight"] = {"layout": kind, "steps": []}
+        for s, members in steps:
+            slot = slots[s]
+            cue = slot[2]
+            card = [
+                add(
+                    _line(
+                        700,
+                        200,
+                        1110,
+                        SAFE_BOTTOM - 200,
+                        cue,
+                        COLORS[members[0] % 3],
+                        "box",
+                    )
+                )
+            ]
+            rails = []
+            # 實測起點不足而共用一張卡時，卡內改成兩欄小格，標題與說明一起找放得下的字級。
+            columns = 1 if len(members) == 1 else 2
+            rows = -(-len(members) // columns)
+            w = (990 - 40 * (columns - 1)) // columns
+            h = (SAFE_BOTTOM - 40 - 248 - 24 * (rows - 1)) // rows
+            for i, k in enumerate(members):
+                node, color = nodes[k], COLORS[k % 3]
+                rail = _fitted(
+                    node["label"], 174, 0, 456, row - 16, cue, color, 34
+                )
+                rail["y"] = 200 + k * row + (row - 16 - rail["h"]) // 2
+                rails.append(add(rail))
+                r, c = divmod(i, columns)
+                label, body = _cell(
+                    node,
+                    760 + c * (w + 40),
+                    248 + r * (h + 24),
+                    w,
+                    h,
+                    cue,
+                    color,
+                    (64, 52) if len(members) == 1 else (42, 42),
+                )
+                card.append(add(label))
+                targets = {"label": (node["label"], card[-1])}
+                if body:
+                    card.append(add(body))
+                    targets["body"] = (node["text"], card[-1])
+                _highlight(page, node, targets, slot, color, end)
+            page["spotlight"]["steps"].append(
+                {"rails": rails, "card": card, **_anchor(slot)}
+            )
+    elif kind == "comparison":
+        chosen = _schedule(kind, nodes, narration, slots, limit)
+        groups = []
+        w = (1720 - (len(nodes) - 1) * 70) // len(nodes)
+        for i, (node, s) in enumerate(zip(nodes, chosen)):
+            slot, color = slots[s], COLORS[i % 3]
+            x = 100 + i * (w + 70)
+            label = _fitted(node["label"], x, 230, w, 230, slot[2], color, 52)
+            group = [add(label)]
+            targets = {"label": (node["label"], group[0])}
+            if node["text"]:
+                top = label["y"] + label["h"] + 20
+                group.append(
+                    add(
+                        _fitted(
+                            node["text"],
+                            x,
+                            top,
+                            w,
+                            SAFE_BOTTOM - top,
+                            slot[2],
+                            "ink",
+                            42,
+                        )
+                    )
+                )
+                targets["body"] = (node["text"], group[1])
+            group.append(add(_line(x, 200, w, 0, slot[2], color)))
+            groups.append({"elements": group, **_anchor(slot)})
+            _highlight(page, node, targets, slot, color, end)
+        page["motion"] = {"layout": kind, "groups": groups}
+    else:
+        chosen = _schedule(kind, relations, narration, slots, limit)
+        groups = []
+        centers = []
+        for i, node in enumerate(nodes):
+            x = 140 + i * 1140
+            group = [
+                add(
+                    _element(
+                        node["label"],
+                        x,
+                        190,
+                        500,
+                        100,
+                        start,
+                        COLORS[i],
+                        "box",
+                        42,
+                    )
+                ),
+                add(_line(x + 250, 300, 0, SAFE_BOTTOM - 10 - 300, start)),
+            ]
+            centers.append(x + 250)
+            groups.append({"elements": group, **_anchor(slots[0])})
+        step = 440 // max(1, len(relations) - 1)
+        for i, (edge, s) in enumerate(zip(relations, chosen)):
+            slot = slots[s]
+            y = 370 + i * step
+            label = add(
+                _element(
+                    edge["label"],
+                    420,
+                    y - 47,
+                    1080,
+                    42,
+                    slot[2],
+                    "ink",
+                    maximum=34,
+                )
+            )
+            x1, x2 = centers[edge["source"]], centers[edge["target"]]
+            group = [
+                label,
+                add(_line(x1, y, x2 - x1, 0, slot[2], "ink", "arrow")),
+            ]
+            groups.append(
+                {
+                    "elements": group,
+                    "source": edge["source"],
+                    "target": edge["target"],
+                    **_anchor(slot),
+                }
+            )
+            if s:
+                page["reveal"].append({"elements": group, **_anchor(slot)})
+            _highlight(
+                page,
+                edge,
+                {"body": (edge["label"], label), "label": ("", label)},
+                slot,
+                "orange",
+                end,
+            )
+        page["motion"] = {"layout": kind, "groups": groups}
+    return page
+
+
 def compile_layout(design, cues, timeline):
     """只編排模型明示的節點／關係，不自行新增箭頭、推論或文字。"""
     try:
-        if set(design) != {"sections"} or not 1 <= len(design["sections"]) <= 12:
-            raise ValueError("VIDEO_STORYBOARD_INVALID:expected 1..12 sections")
-        specs = []
-        next_cue = 0
-        for p, section in enumerate(design["sections"]):
-            _check_section(section, p, next_cue, cues)
-            narration, section_slots = _slots(
-                timeline, section["start_cue"], section["end_cue"]
-            )
-            section_pages = _merge_tail(section["pages"], len(section_slots))
-            bounds = _split(section_pages, narration, section_slots)
-            for k, first in enumerate(bounds):
-                stop = bounds[k + 1] if k + 1 < len(bounds) else len(section_slots)
-                following = section_slots[stop] if stop < len(section_slots) else None
-                specs.append(
-                    (
-                        section_pages[k],
-                        narration,
-                        section_slots[first:stop],
-                        following[1] if following else None,
-                        # 下一頁從字幕開始時共用該 cue；從 cue 開頭開始時本頁止於前一個 cue。
-                        section["end_cue"]
-                        if following is None
-                        else following[2] - (following[3] is None),
-                    )
-                )
-            next_cue = section["end_cue"] + 1
-        if len(specs) > V4_PAGE_LIMIT:
-            raise ValueError(
-                f"VIDEO_STORYBOARD_INVALID:at most {V4_PAGE_LIMIT} pages in total"
-            )
-        pages = []
-        for spec, narration, slots, limit, end in specs:
-            kind = spec["layout"]
-            nodes, relations = spec["nodes"], spec["relations"]
-            start = slots[0][2]
-            page = {
-                "title": spec["title"],
-                **_anchor(slots[0]),
-                "end_cue": end,
-                "elements": [],
-                "emphasis": [],
-                "reveal": [],
-            }
-            elements = page["elements"]
-
-            def add(element):
-                elements.append(element)
-                return len(elements) - 1
-
-            if kind in ("concept", "flow"):
-                chosen = _schedule(kind, nodes, narration, slots, limit)
-                steps = []
-                row = min(130, (SAFE_BOTTOM - 200) // len(nodes))
-                for k, s in enumerate(chosen):
-                    if not steps or steps[-1][0] != s:
-                        steps.append((s, []))
-                    steps[-1][1].append(k)
-                page["spotlight"] = {"layout": kind, "steps": []}
-                for s, members in steps:
-                    slot = slots[s]
-                    cue = slot[2]
-                    card = [
-                        add(
-                            _line(
-                                700,
-                                200,
-                                1110,
-                                SAFE_BOTTOM - 200,
-                                cue,
-                                COLORS[members[0] % 3],
-                                "box",
-                            )
-                        )
-                    ]
-                    rails = []
-                    # 實測起點不足而共用一張卡時，卡內改成兩欄小格，標題與說明一起找放得下的字級。
-                    columns = 1 if len(members) == 1 else 2
-                    rows = -(-len(members) // columns)
-                    w = (990 - 40 * (columns - 1)) // columns
-                    h = (SAFE_BOTTOM - 40 - 248 - 24 * (rows - 1)) // rows
-                    for i, k in enumerate(members):
-                        node, color = nodes[k], COLORS[k % 3]
-                        rail = _fitted(
-                            node["label"], 174, 0, 456, row - 16, cue, color, 34
-                        )
-                        rail["y"] = 200 + k * row + (row - 16 - rail["h"]) // 2
-                        rails.append(add(rail))
-                        r, c = divmod(i, columns)
-                        label, body = _cell(
-                            node,
-                            760 + c * (w + 40),
-                            248 + r * (h + 24),
-                            w,
-                            h,
-                            cue,
-                            color,
-                            (64, 52) if len(members) == 1 else (42, 42),
-                        )
-                        card.append(add(label))
-                        targets = {"label": (node["label"], card[-1])}
-                        if body:
-                            card.append(add(body))
-                            targets["body"] = (node["text"], card[-1])
-                        _highlight(page, node, targets, slot, color, end)
-                    page["spotlight"]["steps"].append(
-                        {"rails": rails, "card": card, **_anchor(slot)}
-                    )
-            elif kind == "comparison":
-                chosen = _schedule(kind, nodes, narration, slots, limit)
-                groups = []
-                w = (1720 - (len(nodes) - 1) * 70) // len(nodes)
-                for i, (node, s) in enumerate(zip(nodes, chosen)):
-                    slot, color = slots[s], COLORS[i % 3]
-                    x = 100 + i * (w + 70)
-                    label = _fitted(node["label"], x, 230, w, 230, slot[2], color, 52)
-                    group = [add(label)]
-                    targets = {"label": (node["label"], group[0])}
-                    if node["text"]:
-                        top = label["y"] + label["h"] + 20
-                        group.append(
-                            add(
-                                _fitted(
-                                    node["text"],
-                                    x,
-                                    top,
-                                    w,
-                                    SAFE_BOTTOM - top,
-                                    slot[2],
-                                    "ink",
-                                    42,
-                                )
-                            )
-                        )
-                        targets["body"] = (node["text"], group[1])
-                    group.append(add(_line(x, 200, w, 0, slot[2], color)))
-                    groups.append({"elements": group, **_anchor(slot)})
-                    _highlight(page, node, targets, slot, color, end)
-                page["motion"] = {"layout": kind, "groups": groups}
-            else:
-                chosen = _schedule(kind, relations, narration, slots, limit)
-                groups = []
-                centers = []
-                for i, node in enumerate(nodes):
-                    x = 140 + i * 1140
-                    group = [
-                        add(
-                            _element(
-                                node["label"],
-                                x,
-                                190,
-                                500,
-                                100,
-                                start,
-                                COLORS[i],
-                                "box",
-                                42,
-                            )
-                        ),
-                        add(_line(x + 250, 300, 0, SAFE_BOTTOM - 10 - 300, start)),
-                    ]
-                    centers.append(x + 250)
-                    groups.append({"elements": group, **_anchor(slots[0])})
-                step = 440 // max(1, len(relations) - 1)
-                for i, (edge, s) in enumerate(zip(relations, chosen)):
-                    slot = slots[s]
-                    y = 370 + i * step
-                    label = add(
-                        _element(
-                            edge["label"],
-                            420,
-                            y - 47,
-                            1080,
-                            42,
-                            slot[2],
-                            "ink",
-                            maximum=34,
-                        )
-                    )
-                    x1, x2 = centers[edge["source"]], centers[edge["target"]]
-                    group = [
-                        label,
-                        add(_line(x1, y, x2 - x1, 0, slot[2], "ink", "arrow")),
-                    ]
-                    groups.append(
-                        {
-                            "elements": group,
-                            "source": edge["source"],
-                            "target": edge["target"],
-                            **_anchor(slot),
-                        }
-                    )
-                    if s:
-                        page["reveal"].append({"elements": group, **_anchor(slot)})
-                    _highlight(
-                        page,
-                        edge,
-                        {"body": (edge["label"], label), "label": ("", label)},
-                        slot,
-                        "orange",
-                        end,
-                    )
-                page["motion"] = {"layout": kind, "groups": groups}
-            pages.append(page)
+        pages = [
+            _compile_page(spec, narration, slots, limit, end)
+            for spec, narration, slots, limit, end in _page_specs(design, cues, timeline)
+        ]
         result = validate_plan(
             {"schema": "podcast-storyboard/v4", "pages": pages}, cues
         )

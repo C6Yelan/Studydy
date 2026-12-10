@@ -238,81 +238,85 @@ def validate_plan(plan, cues):
                 )
             if e["kind"] == "text" and not e["text"]:
                 raise ValueError(where + ", text element needs nonempty text")
-        groups = page.get("reveal", [])
-        if not isinstance(groups, list) or len(groups) > 60:
-            raise ValueError(
-                where + ", reveal groups cannot exceed the element capacity"
-            )
-        used = set()
-        for group_index, group in enumerate(groups):
-            detail = f"VIDEO_STORYBOARD_INVALID:page={page_index},reveal={group_index}"
-            if (
-                not isinstance(group, dict)
-                or set(group)
-                not in (
-                    {"start_cue", "elements"},
-                    {"start_cue", "elements", "caption_index"},
-                )
-                or type(group["start_cue"]) is not int
-                or (
-                    "caption_index" in group
-                    and (
-                        type(group["caption_index"]) is not int
-                        or group["caption_index"] < 0
-                    )
-                )
-                or not isinstance(group["elements"], list)
-                or not group["elements"]
-            ):
-                raise ValueError(
-                    detail + ", expected integer start_cue and nonempty elements"
-                )
-            # 繪製器按各組 cue 決定可見性；頁首、同時或未排序的群組都能正確呈現。
-            if not page["start_cue"] <= group["start_cue"] <= page["end_cue"]:
-                raise ValueError(
-                    detail
-                    + f", start_cue={group['start_cue']} must be within page cues={page['start_cue']}..{page['end_cue']}"
-                )
-            for target in group["elements"]:
-                if (
-                    type(target) is not int
-                    or not 0 <= target < len(page["elements"])
-                    or target in used
-                ):
-                    raise ValueError(detail + ", duplicate or invalid reveal target")
-                if group["start_cue"] > page["elements"][target]["cue_index"]:
-                    raise ValueError(detail + ", reveal must precede explanation")
-                used.add(target)
-        # 已知幾何連線的端點不得先於其節點出現；不靠模型承諾避免懸空箭頭。
-        visible_at = {i: page["start_cue"] for i in range(len(page["elements"]))}
-        for group in groups:
-            for target in group["elements"]:
-                visible_at[target] = group["start_cue"]
-        validate_connections(page, visible_at, where)
-        validate_emphasis(page, page_index)
-        if "spotlight" in page:
-            from .podcast_video_motion import validate_spotlight
-
-            if "motion" in page or groups:
-                raise ValueError(
-                    where
-                    + ", spotlight pages use their steps instead of motion or reveal"
-                )
-            validate_spotlight(page, where)
-        else:
-            from .podcast_video_motion import validate_motion
-
-            if "motion" not in page:
-                raise ValueError(
-                    where + ", page requires motion groups or spotlight steps"
-                )
-            validate_motion(page, where)
+        _validate_page_visibility(page, page_index, where)
         next_cue = page["end_cue"] + 1
     if next_cue != len(cues):
         raise ValueError(
             f"VIDEO_STORYBOARD_INVALID:uncovered cues {next_cue}..{len(cues) - 1}"
         )
     return deepcopy(plan)
+
+
+def _validate_page_visibility(page, page_index, where):
+    groups = page.get("reveal", [])
+    if not isinstance(groups, list) or len(groups) > 60:
+        raise ValueError(
+            where + ", reveal groups cannot exceed the element capacity"
+        )
+    used = set()
+    for group_index, group in enumerate(groups):
+        detail = f"VIDEO_STORYBOARD_INVALID:page={page_index},reveal={group_index}"
+        if (
+            not isinstance(group, dict)
+            or set(group)
+            not in (
+                {"start_cue", "elements"},
+                {"start_cue", "elements", "caption_index"},
+            )
+            or type(group["start_cue"]) is not int
+            or (
+                "caption_index" in group
+                and (
+                    type(group["caption_index"]) is not int
+                    or group["caption_index"] < 0
+                )
+            )
+            or not isinstance(group["elements"], list)
+            or not group["elements"]
+        ):
+            raise ValueError(
+                detail + ", expected integer start_cue and nonempty elements"
+            )
+        # 繪製器按各組 cue 決定可見性；頁首、同時或未排序的群組都能正確呈現。
+        if not page["start_cue"] <= group["start_cue"] <= page["end_cue"]:
+            raise ValueError(
+                detail
+                + f", start_cue={group['start_cue']} must be within page cues={page['start_cue']}..{page['end_cue']}"
+            )
+        for target in group["elements"]:
+            if (
+                type(target) is not int
+                or not 0 <= target < len(page["elements"])
+                or target in used
+            ):
+                raise ValueError(detail + ", duplicate or invalid reveal target")
+            if group["start_cue"] > page["elements"][target]["cue_index"]:
+                raise ValueError(detail + ", reveal must precede explanation")
+            used.add(target)
+    # 已知幾何連線的端點不得先於其節點出現；不靠模型承諾避免懸空箭頭。
+    visible_at = {i: page["start_cue"] for i in range(len(page["elements"]))}
+    for group in groups:
+        for target in group["elements"]:
+            visible_at[target] = group["start_cue"]
+    validate_connections(page, visible_at, where)
+    validate_emphasis(page, page_index)
+    if "spotlight" in page:
+        from .podcast_video_motion import validate_spotlight
+
+        if "motion" in page or groups:
+            raise ValueError(
+                where
+                + ", spotlight pages use their steps instead of motion or reveal"
+            )
+        validate_spotlight(page, where)
+    else:
+        from .podcast_video_motion import validate_motion
+
+        if "motion" not in page:
+            raise ValueError(
+                where + ", page requires motion groups or spotlight steps"
+            )
+        validate_motion(page, where)
 
 
 def validate_emphasis(page, page_index):
@@ -521,6 +525,40 @@ def validate_visual_timing(plan, timeline):
                 )
 
 
+def _aligned_cue_end(text, anchor, starts, i, duration):
+    reference = normalized(text)
+    try:
+        offset, quote = anchor["script_offset"], anchor["text"]
+        first, first_quote = (
+            anchor["boundary_script_offset"],
+            anchor["boundary_text"],
+        )
+        if (
+            type(offset) is not int
+            or type(first) is not int
+            or not 0 <= first <= offset
+            or not isinstance(quote, str)
+            or not quote
+            or reference[offset : offset + len(quote)] != quote
+            or not isinstance(first_quote, str)
+            or not first_quote
+            or reference[first : first + len(first_quote)] != first_quote
+            or not all(
+                type(t) in (int, float) and math.isfinite(t)
+                for t in (anchor["audio_start"], anchor["boundary_audio_start"])
+            )
+        ):
+            raise ValueError()
+        end = starts[i + 1] if i + 1 < len(starts) else duration
+        if not 0 <= anchor["boundary_audio_start"] <= anchor[
+            "audio_start"
+        ] < end or (i > 0 and anchor["boundary_audio_start"] != starts[i]):
+            raise ValueError()
+    except (KeyError, TypeError, ValueError):
+        raise ValueError("VIDEO_ALIGNMENT_INVALID") from None
+    return end
+
+
 def timeline_for_video(
     podcast_id, episode_index, episode, cues, alignment, source_resolver
 ):
@@ -547,36 +585,7 @@ def timeline_for_video(
     segments = []
     consumed = [0] * len(turns)
     for i, (cue, text, anchor) in enumerate(zip(cues, texts, anchors)):
-        reference = normalized(text)
-        try:
-            offset, quote = anchor["script_offset"], anchor["text"]
-            first, first_quote = (
-                anchor["boundary_script_offset"],
-                anchor["boundary_text"],
-            )
-            if (
-                type(offset) is not int
-                or type(first) is not int
-                or not 0 <= first <= offset
-                or not isinstance(quote, str)
-                or not quote
-                or reference[offset : offset + len(quote)] != quote
-                or not isinstance(first_quote, str)
-                or not first_quote
-                or reference[first : first + len(first_quote)] != first_quote
-                or not all(
-                    type(t) in (int, float) and math.isfinite(t)
-                    for t in (anchor["audio_start"], anchor["boundary_audio_start"])
-                )
-            ):
-                raise ValueError()
-            end = starts[i + 1] if i + 1 < len(starts) else duration
-            if not 0 <= anchor["boundary_audio_start"] <= anchor[
-                "audio_start"
-            ] < end or (i > 0 and anchor["boundary_audio_start"] != starts[i]):
-                raise ValueError()
-        except (KeyError, TypeError, ValueError):
-            raise ValueError("VIDEO_ALIGNMENT_INVALID") from None
+        end = _aligned_cue_end(text, anchor, starts, i, duration)
         refs = []
         spoken = []
         claim_ids = []

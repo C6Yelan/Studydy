@@ -264,6 +264,49 @@ def draw_rail(draw, page, spot):
     return opacity, colors
 
 
+def _draw_connection(d, e, state, rgba, draw_progress, end):
+    from PIL import ImageColor
+
+    d.line(
+        (
+            e["x"],
+            e["y"],
+            e["x"] + e["w"] * draw_progress,
+            e["y"] + e["h"] * draw_progress,
+        ),
+        fill=rgba,
+        width=3,
+    )
+    if e["kind"] == "arrow" and draw_progress == 1:
+        angle = math.atan2(e["h"], e["w"])
+        x, y = end
+        d.polygon(
+            [
+                (x, y),
+                (
+                    x - 18 * math.cos(angle - 0.5),
+                    y - 18 * math.sin(angle - 0.5),
+                ),
+                (
+                    x - 18 * math.cos(angle + 0.5),
+                    y - 18 * math.sin(angle + 0.5),
+                ),
+            ],
+            fill=rgba,
+        )
+    if state and e["kind"] == "arrow" and state["token"] is not None:
+        phase = state["token"]
+        x = e["x"] + e["w"] * phase
+        y = e["y"] + e["h"] * phase
+        token_alpha = round(
+            255 * state["entrance"] * min(1, phase * 8, (1 - phase) * 8)
+        )
+        d.ellipse(
+            (x - 7, y - 7, x + 7, y + 7),
+            fill=(*ImageColor.getrgb(PALETTE["teal"]), token_alpha),
+        )
+
+
 def draw_scene(
     t,
     timeline,
@@ -390,44 +433,7 @@ def draw_scene(
             draw_progress = state["draw"] if state else 1
             if draw_progress <= 0:
                 continue
-            d.line(
-                (
-                    e["x"],
-                    e["y"],
-                    e["x"] + e["w"] * draw_progress,
-                    e["y"] + e["h"] * draw_progress,
-                ),
-                fill=rgba,
-                width=3,
-            )
-            if e["kind"] == "arrow" and draw_progress == 1:
-                angle = math.atan2(e["h"], e["w"])
-                x, y = area[2:]
-                d.polygon(
-                    [
-                        (x, y),
-                        (
-                            x - 18 * math.cos(angle - 0.5),
-                            y - 18 * math.sin(angle - 0.5),
-                        ),
-                        (
-                            x - 18 * math.cos(angle + 0.5),
-                            y - 18 * math.sin(angle + 0.5),
-                        ),
-                    ],
-                    fill=rgba,
-                )
-            if state and e["kind"] == "arrow" and state["token"] is not None:
-                phase = state["token"]
-                x = e["x"] + e["w"] * phase
-                y = e["y"] + e["h"] * phase
-                token_alpha = round(
-                    255 * state["entrance"] * min(1, phase * 8, (1 - phase) * 8)
-                )
-                d.ellipse(
-                    (x - 7, y - 7, x + 7, y + 7),
-                    fill=(*ImageColor.getrgb(PALETTE["teal"]), token_alpha),
-                )
+            _draw_connection(d, e, state, rgba, draw_progress, area[2:])
         rows = text_layouts[page_index][index]
         marks = highlights.get(index, ())
         if rows and opacity < 1:
