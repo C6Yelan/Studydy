@@ -1,3 +1,12 @@
+"""讓 Podcast 影片排版與繪製使用相同的字型及文字量測。
+
+主要內容：
+- 載入儲存於主機的字型並按字級快取。
+- 依字型實際寬度換行，提供文字行距。
+關係：podcast_video_layout 在編譯時量測文字，podcast_video_render 驗證版面並用相同字型繪製。
+流程位置：節點文字、字級及可用寬度 → 換行與量測 → 圖形排版和影格文字。
+"""
+
 from functools import lru_cache
 import os
 import re

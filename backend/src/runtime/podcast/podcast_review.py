@@ -1,4 +1,12 @@
-"""Podcast 講稿逐段對照引用原文；沿用筆記逐段核對的請求形式，只用標準庫供主機 provider 載入。"""
+"""將 Podcast 講稿逐段與引用原文核對，安排修寫並記錄省略內容。
+
+主要內容：
+- 為每段建立引用與涵蓋重點的核對請求，檢查回應是否逐項對應。
+- 合併節目規則與來源問題，請呼叫端修寫，再依核對結果保留或省略段落。
+關係：由 podcast_script_generation 傳入模型複核與修寫函式，物件格式使用 infra.json_schema。
+流程位置：候選講稿和引用原文 → 逐段核對與修寫 → 可保存講稿及省略重點。
+修改時要注意：VERSION 與 PROMPT 受 local_ai/runtime-lock.json 綁定，podcast_script_generation 會在生成前核對。
+"""
 
 from concurrent.futures import ThreadPoolExecutor
 from contextvars import copy_context

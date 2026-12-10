@@ -1,4 +1,12 @@
-"""語意分鏡編譯成有限圖形與 v4 聚焦／動態群組；座標、時間與文字容量由可信程式決定。"""
+"""語意分鏡編譯成有限圖形與 v4 聚焦／動態群組；座標、時間與文字容量由可信程式決定。
+
+主要內容：
+- 提供語意分鏡的模型回應格式，讓模型描述內容、排列關係與原文錨點。
+- 以實測時間位置、字型量測和版型規則編譯成可驗證的頁面、圖形與動態群組。
+關係：podcast_videos 取得模型格式；主機 ops/podcast/video_service.py 透過 podcast_video_render 的 --validate 載入編譯器。排版使用 podcast_video_text，結果由 podcast_video_plan 驗證。
+流程位置：語意分鏡與音訊時間軸 → 換頁、排版及圖形編譯 → 影片繪製。
+修改時要注意：生成的欄位及版型需同時符合 podcast_video_plan、podcast_video_motion 和繪製器的契約。
+"""
 
 import re
 

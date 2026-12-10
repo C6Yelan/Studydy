@@ -1,4 +1,12 @@
-"""固定來源的分集 Podcast；每次只確認一個腳本或音訊，重試不重做已保存結果。"""
+"""固定來源的分集 Podcast；每次只確認一個腳本或音訊，重試不重做已保存結果。
+
+主要內容：
+- 依教材的固定版本建立節目，查詢分集並處理改名、重試與刪除。
+- 核對租約並保存講稿及音訊；音訊就緒後建立對齊工作，依節目設定建立影片工作。
+關係：api/podcast_routes.py、scene_routes.py、export_routes.py 和 podcast_worker 使用；voice 透過此模組找節目，learning_activity 使用主持人名單。
+流程位置：選取教材概念 → 建節目、生成分集、更新狀態 → 播放、逐字稿、影片與匯出。
+修改時要注意：逐字稿與影片核對音訊和講稿的雜湊值，Podcast 問答定位也會核對講稿雜湊值。
+"""
 
 from ..storage.materials import require_material, validate_concept_selection
 from copy import deepcopy
@@ -596,6 +604,7 @@ def finish_step(
             if not claim.get("parallel"):
                 row.status = "ready" if all(e.get("audio") for e in episodes) else "pending"
         if error or not claim.get("parallel"):
+            # 並行分集共用租約；正常完成留給整批釋放，出錯才提前收回。
             row.lease_token = row.lease_expires_at = None
         row.version += 1
     if script is not None or error:

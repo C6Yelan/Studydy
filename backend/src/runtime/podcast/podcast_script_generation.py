@@ -1,4 +1,12 @@
-"""依來源產生並逐段核對 Podcast 講稿；文字模型經 semantic_service 依 runtime lock 呼叫 Gemma。"""
+"""依來源產生並逐段核對 Podcast 講稿；文字模型經 semantic_service 依 runtime lock 呼叫 Gemma。
+
+主要內容：
+- 整理證據及鄰接原文，依主持人與系列位置組裝講稿請求。
+- 將模型引用編號換回 Evidence，並提供逐段核對與修寫的模型呼叫。
+關係：由 podcast_worker 呼叫；podcast_script 驗講稿，podcast_review 決定複核結果，infra.semantic_service 送出模型請求。
+流程位置：分集選定的重點與原文 → 講稿生成與逐段核對 → 短集名及配音。
+修改時要注意：核對提示須與 runtime lock 中的 podcast_script_review 一致。
+"""
 
 import json
 

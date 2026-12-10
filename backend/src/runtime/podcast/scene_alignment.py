@@ -1,4 +1,11 @@
-"""ASR 時間點與講稿的可核對字串錨點；不改顯示文字。"""
+"""ASR 時間點與講稿的可核對字串錨點；不改顯示文字。
+
+主要內容：
+- 以正規化文字和讀音把講稿片段對到語音辨識的實測詞時間。
+- 在允許的條件下合併相鄰片段後重新比對，保留原文錨點。
+關係：主機 ops/podcast/align.py 使用對齊函式；podcast_cues 用於字幕對齊與核對，podcast_scenes 和 podcast_video_plan 以相同字串正規化核對錨點。
+流程位置：講稿與語音辨識詞時間 → 配對及定位錨點 → 場景、影片和字幕對齊。
+"""
 
 from difflib import SequenceMatcher
 import math

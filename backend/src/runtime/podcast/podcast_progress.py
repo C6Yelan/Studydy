@@ -1,9 +1,15 @@
 """Podcast 收聽進度：每集播放位置、首次聽完時間與每天實際收聽秒數。
 
 播放位置以最後寫入為準，供跨裝置接續。實際收聽秒數由前端回報「距上次回報
-實際播放的牆鐘秒數」（暫停時不計），伺服器只採計不超過距離此學生上一筆採計的
-實際經過時間（另加少量寬限）、單次上限與集長的部分，重送或多分頁同時播放不會多算。
-聽完要播到片尾，且這一集累積採計的收聽秒數達門檻；只拖到片尾不算。
+實際播放的牆鐘秒數」（暫停時不計）。採計有單次上限及兩倍集長加寬限的上限。
+有上一筆採計時，還會以兩筆之間的經過時間加寬限限制本次，以約束重送與多分頁回報。
+播放器回報結束或位置進入片尾容許範圍時，仍須本集累積採計的收聽秒數達門檻才標記完成。
+
+主要內容：
+- 讀寫分集的播放位置與完成時間，按臺北日期記錄實際採計秒數。
+- 節目軟刪除時移除播放位置，供學習活動統計的每日紀錄另行保留。
+關係：api/podcast_routes.py 讀寫進度，podcasts 在軟刪除節目時清除位置；learning_activity 讀取進度與日計量，learning_retention 保存需留存的每日計量。
+流程位置：播放器進度回報 → 認列播放位置、秒數及完成狀態 → 跨裝置接續與學習活動。
 """
 
 from datetime import datetime
@@ -117,6 +123,7 @@ def save_progress(owner, podcast_id, episode_index, position_seconds, listened_s
             record.updated_at = now
         db.flush()
         if progress.completed_at is None and (ended or position_seconds >= duration - END_TOLERANCE_SECONDS):
+            # 片尾只是候選完成狀態，還要累計本集跨日認列的秒數。
             listened = db.scalar(
                 select(func.coalesce(func.sum(PodcastListeningDay.listened_seconds), 0))
                 .where(PodcastListeningDay.podcast_id == podcast_id,

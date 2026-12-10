@@ -1,6 +1,12 @@
 """Podcast 短集名：依本集段落標題與概念名稱取一個簡短集名。
 
 集名只是顯示用的衍生資料，不影響腳本、音訊或來源；取名失敗時沿用以概念名稱組成的集名。
+
+主要內容：
+- 依講稿段落和概念整理取名請求，驗證模型給的短集名。
+- 維護時可為已有講稿但缺集名的分集補名。
+關係：podcast_worker 在講稿完成後取名；infra/container_app.py 的 fill-podcast-titles 使用補名入口。模型請求使用 infra.semantic_service。
+流程位置：已核對講稿與概念 → 產生或補寫短集名 → 分集清單與播放器。
 """
 
 from __future__ import annotations

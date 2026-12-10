@@ -1,4 +1,11 @@
-"""逐集產生與核對講稿，再交本機語音 provider 配音；不佔用教材／題組 worker。"""
+"""逐集產生與核對講稿，再交本機語音 provider 配音；不佔用教材／題組 worker。
+
+主要內容：
+- 領取同一節目的分集工作，以共用租約逐集生成或續作。
+- 核對講稿後取短集名；已有講稿的分集請主機配音，再交節目服務保存結果。
+關係：由 runtime/workers.py 啟動，使用 podcasts、podcast_script_generation 與 podcast_titles；配音呼叫 ops/podcast/provider.py 的 /audio。
+流程位置：持久的節目工作 → 講稿、取名或配音 → 交給 podcasts 更新分集與後續工作。
+"""
 
 from runtime.errors import PodcastError
 from concurrent.futures import ThreadPoolExecutor

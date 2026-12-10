@@ -1,4 +1,13 @@
-"""固定畫布、字型與圖形白名單的 CPU 影片繪製器；原音訊是唯一時間基準。"""
+"""固定畫布、字型與圖形白名單的 CPU 影片繪製器；原音訊是唯一時間基準。
+
+主要內容：
+- 量測文字及版面，依音訊時間繪製頁面、動畫與進度條。
+- 將影格與原音訊交給 FFmpeg，輸出 MP4 及影片資訊。
+關係：主機 ops/podcast/video_service.py 呼叫容量檢查和子程序；版面由 podcast_video_layout 編譯，時間及圖形依 podcast_video_plan、podcast_video_motion 核對。
+用法：python -m runtime.podcast.podcast_video_render <request.json> <audio.wav> <result.json> [--validate]
+流程位置：分鏡、實測時間軸與分集 WAV → 驗版、繪製與編碼 → 影片及發布用資料。
+修改時要注意：--validate 回傳的 plan 由 video_service.py 帶入下一次繪製；成品資訊由 podcast_videos 核對後才發布。
+"""
 
 from hashlib import sha256
 import json

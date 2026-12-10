@@ -1,4 +1,11 @@
-"""將已驗證的音訊對齊投影為原稿時間軸；不以字數推估句子或發言時間。"""
+"""將已驗證的音訊對齊投影為原稿時間軸；不以字數推估句子或發言時間。
+
+主要內容：
+- 從場景清單組裝分集時間軸，轉出播放器使用的 WebVTT 字幕。
+- 核對時間軸中的發言及字元範圍是否能逐字對回目前講稿。
+關係：api/scene_routes.py 用於逐字稿與字幕；Markdown 匯出經同一路徑讀取時間軸。字幕投影使用 podcast_cues。
+流程位置：講稿與已對齊的場景或影片時間軸 → 核對來源範圍 → 逐字稿、字幕及匯出。
+"""
 
 from copy import deepcopy
 from .podcast_script import digest
@@ -108,6 +115,7 @@ def with_source_ranges(timeline, episode):
     if timeline.get("script_sha256") != digest(episode["script"]):
         raise ValueError("PODCAST_TIMELINE_SOURCE_MISMATCH")
     result = deepcopy(timeline)
+    # 一次原發言可跨多個 cue；前一片段已使用的字元數就是下一片段的起點。
     used = {}
     previous = (-1, -1)
     try:

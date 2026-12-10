@@ -1,4 +1,11 @@
-"""以音訊對齊結果建立現行 Podcast 講稿的時間軸。"""
+"""以音訊對齊結果建立現行 Podcast 講稿的時間軸。
+
+主要內容：
+- 排程及領取分集對齊工作，核對媒體服務回傳的實測時間和講稿錨點。
+- 保存對齊與場景清單，讀取時確認其來源仍與目前分集一致。
+關係：podcasts 在配音寫入時入列，workers 領取，api/scene_routes.py 讀取；ops/podcast/provider.py 的 /align 提供對齊結果。
+流程位置：完成分集音訊 → 對齊工作與場景清單 → 逐字稿和字幕。
+"""
 
 from copy import deepcopy
 from datetime import UTC, datetime
@@ -334,6 +341,7 @@ def step(*, dsn=None):
             Scenes, state["scene_id"], state["lease_token"], dsn=dsn
         ) as job:
             alignment = state["alignment"]
+            # 若上一個租約已存對齊，續作從該結果接續，省去同一份音訊的辨識。
             if not alignment:
                 audio = episode_wav(state["owner"], state["episode"], dsn=dsn)
                 texts = [

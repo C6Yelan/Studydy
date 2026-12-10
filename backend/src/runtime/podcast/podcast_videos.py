@@ -1,4 +1,12 @@
-"""建立時勾選影片的 Podcast 在每集音訊完成後自動排隊影片；來源失效、取消或刪除後，晚到結果不得發布。"""
+"""建立時勾選影片的 Podcast 在每集音訊完成後自動排隊影片；來源失效、取消或刪除後，晚到結果不得發布。
+
+主要內容：
+- 排程、讀取、取消、重試或移除分集影片；移除成品時保留可用的時間軸。
+- 領取影片工作、呼叫分鏡流程，驗證外部結果後發布影片並結清保留額度。
+關係：podcasts、api/video_routes.py、api/scene_routes.py、api/export_routes.py 與 workers 使用；準備和繪製呼叫 ops/podcast/provider.py 的 /video，文字模型在後端呼叫。
+流程位置：已保存的分集講稿和音訊 → 對齊、分鏡、繪製與發布 → 影片播放、時間軸及匯出。
+修改時要注意：prepare／render 階段欄位需與 ops/podcast/video_service.py 一致。後端及主機端各自用 STUDYDY_VIDEO_WORKERS 限制並行量。
+"""
 
 from copy import deepcopy
 from datetime import UTC, datetime

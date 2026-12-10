@@ -1,4 +1,12 @@
-"""Teaching beats 與舊 segment 共用的來源投影；不改寫已保存文件。"""
+"""投影、驗證及定位現行 Podcast 講稿和原文引用。
+
+主要內容：
+- 把原文與引用整理為模型輸入，保留程式端回填用的來源對照。
+- 驗證講稿、主持人格式與引用，依文字範圍查回原文並產生講稿雜湊值。
+關係：podcasts、podcast_script_generation、podcast_sources 使用講稿資料；podcast_scenes、podcast_timeline、podcast_video_plan、podcast_videos、voice 與 ops/podcast/video_service.py 取用其來源投影、引用或雜湊值。
+流程位置：教材重點和原文 → 模型輸入與已驗講稿 → 分鏡、逐字稿及問答引用。
+修改時要注意：播放頁、影片及問答 locator 會核對 script_sha256；修改序列化或講稿形狀時須一併查這些讀取端。
+"""
 
 from copy import deepcopy
 from hashlib import sha256
@@ -60,6 +68,7 @@ def script_input(claims, pages):
 
 
 def digest(script):
+    # 固定 JSON 序列化方式，讓獨立組裝的 API、時間軸與影片資料能比對講稿身分。
     return sha256(
         json.dumps(
             script, ensure_ascii=False, sort_keys=True, separators=(",", ":")

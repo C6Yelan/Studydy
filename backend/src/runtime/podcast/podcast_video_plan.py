@@ -1,4 +1,12 @@
-"""影片分鏡只接受有限圖形與逐字可回查的講稿片段，不執行模型程式碼。"""
+"""影片分鏡只接受有限圖形與逐字可回查的講稿片段，不執行模型程式碼。
+
+主要內容：
+- 核對教學片段能逐字覆蓋講稿，將音訊錨點轉成帶來源範圍的影片時間軸。
+- 驗證分鏡的頁面、圖形、出現順序與時間窗。
+關係：podcast_cues、podcast_video_layout、podcast_video_motion、podcast_video_render、podcast_videos 和主機 ops/podcast/video_service.py 共用此契約。
+流程位置：教學片段、音訊對齊及已編譯分鏡 → 核對與時間軸投影 → 繪製及發布。
+修改時要注意：主機準備階段、渲染子程序與後端發布都使用這份契約。
+"""
 
 from copy import deepcopy
 from .podcast_script import references, sources
@@ -595,6 +603,7 @@ def timeline_for_video(
         for part in cue["parts"]:
             turn = turns[part["turn_index"]]
             source_index = turn["segment_index"]
+            # 同一次發言可能切成多個片段，從前面片段累計的字元位置接續引用。
             offset = consumed[part["turn_index"]]
             stop = offset + len(part["text"])
             consumed[part["turn_index"]] = stop

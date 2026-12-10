@@ -1,20 +1,27 @@
 """既有 Podcast WAV 音訊逐檔轉成無損 FLAC 的維護腳本；只由管理者手動執行，服務不會自動呼叫。
 
-在後端容器內執行（需要與服務相同的身分、artifact root 與資料庫設定）：
+主要內容：
+- 試跑列出轉檔候選及預估大小，正式執行才備份、替換及更新檔案資訊。
+- 比對還原後的 WAV，並依資料庫狀態收尾上次中斷的替換。
+關係：部署文件列出手動用法；讀取使用 runtime.audio 的轉檔功能，替換與 storage.artifacts 的檔案隔離共用同一把鎖。
+流程位置：已保存的 WAV → 偵測中斷、備份、核對與無損轉檔 → 原 artifact ID 對應 FLAC。
+修改時要注意：必須能逐位元還原原 WAV，因分集仍以原 WAV 的雜湊識別音訊。
+
+用法：在後端容器內執行（需要與服務相同的身分、artifact root 與資料庫設定）：
 
     python -m runtime.podcast.podcast_audio_flac --dry-run
     python -m runtime.podcast.podcast_audio_flac --backup-dir /data/artifacts/.podcast-wav-backup [--limit N]
 
-每一檔：
+正式轉換的逐檔流程：
 (a) 整檔核對 DB 雜湊後，把原 WAV 複製到備份目錄並讀回核對；
 (b) 轉成 FLAC（WAV 標頭以 foreign metadata 保存）；
 (c) FLAC 解碼回 PCM 與原 WAV 的 PCM 逐位元比對，並還原整份 WAV 與原檔逐位元比對；
     一致才在同一個 artifact ID 上換成 FLAC、更新 media_type／sha256／size，再刪除 WAV；
-(d) 任何一步失敗都保留該檔原狀並回報，繼續處理下一檔，結束碼為 1。
+(d) 逐檔失敗會回報，若為空間錯誤則停止，其餘繼續下一檔；逐檔報告有失敗時結束碼為 1。
 artifact ID 與分集保存的 `audio.sha256`（原 WAV 的雜湊）都不變，既有影片、分鏡對齊、
 時間軸與收聽進度的綁定因此維持有效；備份由管理者驗收後自行刪除。
 
-正式執行全程持有一個執行層級的 PostgreSQL advisory lock：同時只能有一個轉檔程序，
+正式轉換取得執行層級的 PostgreSQL advisory lock 後，同時只能有一個程序進行替換，
 上次中斷的收尾、暫存寫入、提交與提交後刪除 WAV 都在這個鎖內。暫存檔名含每次執行的 ID。
 """
 

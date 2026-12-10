@@ -1,4 +1,12 @@
-"""Provider 的工作取消與子程序生命週期；不接資料庫、不記錄教材內容。"""
+"""Provider 的工作取消與子程序生命週期；不接資料庫、不記錄教材內容。
+
+主要內容：
+- 以工作 ID 和租約 token 辨認取消目標，維護等待及執行中的鎖狀態。
+- 取消或逾時時終止子程序及其程序群組，讓持有的資源能釋放。
+關係：ops/podcast/studydy-podcast.service 啟動的 provider.py 與 video_service.py 使用程序與鎖工具；podcast_script_generation 與 infra.semantic_service 使用取消檢查。
+流程位置：配音、辨識或影片請求 → 登記工作、等待鎖與執行 → 回報進度、完成或取消。
+修改時要注意：工作鍵與進度欄位須配合 provider.py、backend 的取消請求及 podcast_generation 的進度讀取。
+"""
 
 from contextlib import contextmanager
 from datetime import UTC, datetime
