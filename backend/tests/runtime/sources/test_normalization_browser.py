@@ -1,13 +1,21 @@
-"""真 API／DB／converter；不啟動語意 worker，任何模型 HTTP 都拒絕。"""
+"""真 API／DB／converter；不啟動語意 worker，任何模型 HTTP 都拒絕。
+
+對象：來源上傳介面 → runtime.sources.source_normalization → 轉檔結果與來源回查。
+"""
 
 from threading import Event, Thread
 
 import httpx
 
 import runtime.api.app as api
-from browser_e2e_runner import PORT, local_api, main as run_browser
+from backend.tests.browser_e2e_runner import PORT, local_api, main as run_browser
 from runtime.sources.source_normalization import normalize_next
-from product_fixtures import closed_loop
+from backend.tests.product_fixtures import closed_loop
+
+import pytest
+
+
+pytestmark = pytest.mark.integration
 
 
 def test_real_normalization_browser(closed_loop, monkeypatch):
@@ -22,13 +30,15 @@ def test_real_normalization_browser(closed_loop, monkeypatch):
 
     monkeypatch.setattr(httpx.HTTPTransport, "handle_request", reject)
     monkeypatch.setenv("STUDYDY_E2E_NORMALIZATION_REAL", "true")
-    app = api.create_app(api.ApiSettings(
-        profile="local",
-        public_origin=f"http://127.0.0.1:{PORT}",
-        secure_cookie=False,
-        local_config=settings,
-        dsn=dsn,
-    ))
+    app = api.create_app(
+        api.ApiSettings(
+            profile="local",
+            public_origin=f"http://127.0.0.1:{PORT}",
+            secure_cookie=False,
+            local_config=settings,
+            dsn=dsn,
+        )
+    )
     stop = Event()
 
     def convert_only():
