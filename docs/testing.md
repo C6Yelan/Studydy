@@ -50,7 +50,7 @@ Podcast、音訊或影片驗證通過，不會把原教材的 `partial`／`needs
 
 `backend/tests/runtime/notes/test_material_notes.py` 另覆蓋同檔同頁核對上下文、獨立規範詞漏引、異檔／異頁排除、未知／重複／與支持判定矛盾的來源 ref 拒絕，以及容量不足時仍保留獨立規範詞。明示的條列標籤或表頭若只存在於未引用的同欄上方原文，程式仍會拒絕對應內容，即使模型回覆支持也直接移除不符位置。回歸保護最近的匹配表頭、無關來源排除與其餘正文保留；不再補引用後重核或局部重寫。
 
-`backend/tests/runtime/notes/test_notes_browser.py`／`e2e/api/notes/notes.spec.ts` 使用隔離 DB 與受控模型走真 UI：在複習速覽與完整筆記各自保存註記並重新開啟確認，另驗證速覽查來源及按需生成完整筆記。`backend/tests/runtime/notes/test_note_highlights.py` 驗證標記 CRUD、owner、錯誤範圍與格式回 400、公式整條範圍（行內公式不得部分保存）、Unicode code point、重生唯一／重複／缺失對應、整段註記以及三種匯出樣式與被註記原句。`e2e/mock/notes/notes.spec.ts` 涵蓋進度頁（批次數、步驟、完成後返回筆記、?view=progress）、知識地圖「在筆記中查看」跳段落、原教材三級章節與章節大綱、複習速覽分頁、末尾未整理概念的地圖連結，以及章節／段落標題、表頭、caption、空章節註記、整條公式的鍵盤選取與重載保存、含行內公式的單區塊選取、選取工具列、標記保存與移除、跨區塊標記及註記限制、BOT 預填不送出、Word 式旁註卡片、手機與鍵盤、失配快照、舊稿寫入、大綱跳轉、巢狀條列、多表格、KaTeX 公式與醒目區塊。修改共用 client 或共用教材側欄時另跑完整 mock，含 `e2e/mock/app/global-layout.spec.ts` 與 `e2e/mock/app/shell-layout.spec.ts`。部署後用專用測試帳號在正式站 1536／1440 實際選取、保存、重載、開啟 BOT 草稿與註記，並檢查 PDF／Word 匯出。這些介面與合成案例不代表模型內容品質。
+`backend/tests/runtime/notes/test_notes_browser.py`／`e2e/api/notes/notes.spec.ts` 使用隔離 DB 與受控模型走真 UI：在複習速覽與完整筆記各自保存註記並重新開啟確認，另驗證速覽標記保存、查來源、匯出及按需生成完整筆記。`backend/tests/runtime/notes/test_note_highlights.py` 驗證標記 CRUD、owner、錯誤範圍與格式回 400、公式整條範圍（行內公式不得部分保存）、Unicode code point、重生唯一／重複／缺失對應、整段註記以及三種匯出樣式與被註記原句。`e2e/mock/notes/notes.spec.ts` 涵蓋進度頁（批次數、步驟、完成後返回筆記、?view=progress）、知識地圖「在筆記中查看」跳段落、原教材三級章節與章節大綱、複習速覽分頁、末尾未整理概念的地圖連結，以及章節／段落標題、表頭、caption、空章節註記、整條公式的鍵盤選取與重載保存、含行內公式的單區塊選取、選取工具列、標記保存與移除、跨區塊標記及註記限制、BOT 預填不送出、Word 式旁註卡片、手機與鍵盤、失配快照、舊稿寫入、大綱跳轉、巢狀條列、多表格、KaTeX 公式與醒目區塊。修改共用 client 或共用教材側欄時另跑完整 mock，含 `e2e/mock/app/global-layout.spec.ts` 與 `e2e/mock/app/shell-layout.spec.ts`。部署後用專用測試帳號在正式站 1536／1440 實際選取、保存、重載、開啟 BOT 草稿與註記，並檢查 PDF／Word 匯出。這些介面與合成案例不代表模型內容品質。
 
 ## 選擇範圍
 
@@ -60,13 +60,13 @@ Podcast、音訊或影片驗證通過，不會把原教材的 `partial`／`needs
 
 `backend/tests/learning_adaptation/test_study_start.py` 透過真 API 與隔離 DB 驗證指定概念優先於其他進行中題組、未指定時依地圖編號、擁有者邊界、開始意圖重送、補強／失敗題組接續及無可測重點的空收據重播。
 
-前端涵蓋直接作答、深連結與原版本恢復，並核對完整 mock、global-layout／shell-layout 與受影響 API browser。
+前端涵蓋直接作答、深連結與原版本恢復，並核對完整 mock、`frontend/e2e/mock/app/global-layout.spec.ts`、`frontend/e2e/mock/app/shell-layout.spec.ts` 與受影響的真 API 瀏覽器測試。
 
 `backend/tests/learning_adaptation/test_learning_insights.py` 使用隔離資料庫驗證教材即時診斷、補強累計／連對完成規則、真實統計與來源、版本授權，以及個人難點的 3 題／50% 門檻。`backend/tests/learning_adaptation/test_learning_insights_rules.py` 驗證完整重點與結構難度門檻、複習候選排序及最多 3 個的上限。
 
-前端以 `frontend/e2e/mock/learning-diagnosis/learning-diagnosis.spec.ts` 驗證直接讀取、空區塊省略、精簡建議與結構標記；`frontend/e2e/mock/concept-cards/concept-cards.spec.ts` 核對卡組原版本。相關版面檢查沿用 `global-layout` 與 `shell-layout`。這些功能不呼叫模型，也不以合成測試宣稱學習完成。
+前端以 `frontend/e2e/mock/learning-diagnosis/learning-diagnosis.spec.ts` 驗證直接讀取、空區塊省略、精簡建議與結構標記；`frontend/e2e/mock/concept-cards/concept-cards.spec.ts` 核對卡組原版本。相關版面檢查沿用 `frontend/e2e/mock/app/global-layout.spec.ts` 與 `frontend/e2e/mock/app/shell-layout.spec.ts`。這些功能不呼叫模型，也不以合成測試宣稱學習完成。
 
-成就與經驗值：`backend/tests/runtime/learning/test_learning_badge_rules.py`／`backend/tests/runtime/learning/test_learning_xp_rules.py` 驗證各系列層級、特殊成就、克服難點與宿敵的重播門檻（重複題只採計第一次作答，不能刷）、關卡每日上限與一週闖關。`backend/tests/runtime/learning/test_learning_badges.py` 使用隔離 DB：交卷時記錄分天關卡與準時達成目標（同日不重複、設定目標時已達標不算）、由既有診斷／筆記／註記／上傳／Podcast 收聽紀錄回溯推導、刪除教材後重新判定，以及關卡紀錄失敗只回滾自己的 savepoint、交卷仍成功；`backend/tests/runtime/api/test_export_routes.py` 核對只有匯出成功才寫入 `learner_exports`，`backend/tests/runtime/api/test_export_uploads.py` 與 `backend/tests/runtime/learning/test_learning_badges.py` 核對紀錄寫入失敗不影響下載。前端以 `frontend/e2e/mock/dashboard/achievements.spec.ts` 驗證經驗值來源列、成就格與隱藏彩蛋，版面沿用 `global-layout`／`shell-layout`。
+成就與經驗值：`backend/tests/runtime/learning/test_learning_badge_rules.py`／`backend/tests/runtime/learning/test_learning_xp_rules.py` 驗證各系列層級、特殊成就、克服難點與宿敵的重播門檻（重複題只採計第一次作答，不能刷）、關卡每日上限與一週闖關。`backend/tests/runtime/learning/test_learning_badges.py` 使用隔離 DB：交卷時記錄分天關卡與準時達成目標（同日不重複、設定目標時已達標不算）、由既有診斷／筆記／註記／上傳／Podcast 收聽紀錄回溯推導、刪除教材後重新判定，以及關卡紀錄失敗只回滾自己的 savepoint、交卷仍成功；`backend/tests/runtime/api/test_export_routes.py` 核對只有匯出成功才寫入 `learner_exports`，`backend/tests/runtime/api/test_export_uploads.py` 與 `backend/tests/runtime/learning/test_learning_badges.py` 核對紀錄寫入失敗不影響下載。前端以 `frontend/e2e/mock/dashboard/achievements.spec.ts` 驗證經驗值來源列、成就格與隱藏彩蛋，版面沿用全站頁框測試。
 
 | 變更 | 驗證入口 |
 | --- | --- |
@@ -83,13 +83,13 @@ Podcast、音訊或影片驗證通過，不會把原教材的 `partial`／`needs
 
 CI 使用 Python 3.12.14、Node 24 與 lock file；uv、npm、Docker build cache 只加速依賴取得，不略過測試。工作權限限於讀取 repository，不使用私人設定、secret、產品資料或外部生成模型；Compose／Nginx 邊界使用合成設定與隔離 echo upstream。quick runner 較舊的 kernel 不允許在 Docker 遮蔽的 `/proc` 上掛載新的 proc，正式主機的 6.18 kernel 則允許；因此八個真實 Office 轉檔案例與一個沙箱隔離案例由 full 主機執行，quick 容器不增加 AppArmor 或 systempaths 例外。full 主機維持 runner 的預設 user namespace 設定；兩份 Compose、seccomp、cap_drop、no-new-privileges、唯讀及無網路設定均不變。
 
-| Job | 觸發 | 實際範圍 |
+| Job | 觸發 | 設定範圍 |
 | --- | --- | --- |
-| quick | 每次 push、pull_request，以及手動與排程執行 | 無網路 test 容器執行 backend 頂層、local_ai 與 ops/research 測試，明列排除的九項移至 full 主機，沒有略過覆蓋；另跑 npm ci／test／typecheck／build，以及 Compose、Nginx 邊界腳本 |
+| quick | 每次 push、pull_request，以及手動與排程執行 | 無網路 test 容器執行 backend 頂層、local_ai 與 ops/research 測試，原設計將明列排除的九項交由 full 主機執行；另跑 npm ci／test／typecheck／build，以及 Compose、Nginx 邊界腳本 |
 | full | 對 dev／main 的 pull_request、workflow_dispatch、每日台北時間 02:17（排程由預設分支執行） | 先跑 quick 移出的九項並檢查 JUnit 無 skipped，再跑 runtime 全部及其真 API browser fixtures；另包含四個 runtime Office 案例，主機使用 Ubuntu 26.04 與 Dockerfile 相同 snapshot／固定 LibreOffice 26.2.5.2 |
 | mock-browser | 與 full 相同，needs quick 後與 full 並行 | 獨立 checkout／build／Chromium 執行全部 mock specs；外層整套程序預算 1800 秒、job 上限 40 分鐘，Playwright 每案例 30 秒、expect 10 秒、零 retry 均不變 |
 
-本機可用 `docker compose -f compose.test.yaml build unit` 與 `docker compose -f compose.test.yaml run --rm unit` 執行完整單元套件；重現 CI 分工時使用 workflow 明列九個 node ID 的 quick／host 命令，前端執行下節列出的 Node／型別命令及 `npm --prefix frontend run build`。Compose 邊界須以 `STUDYDY_TEST_ENV_FILE` 指定合成設定，Nginx 邊界須提供 `STUDYDY_TEST_FRONTEND_IMAGE`／`STUDYDY_TEST_BACKEND_IMAGE`；不能沿用產品設定。Full 先依下節準備獨立前端 build、安裝 Chromium，再使用 workflow 的 runtime 命令；API specs 必須經 Python fixture 執行。Full 的 Ubuntu 26.04 主機依 workflow 安裝 `20261005T060000Z` snapshot 的 `4:26.2.5.2-0ubuntu0.26.04.1` LibreOffice 套件，不能使用 apt 的預設版本；主機不符時沿用下節 Office 容器入口驗證，不能將環境不符記為通過。
+上表是 [CI workflow](../.github/workflows/ci.yml) 設定的分工。測試搬移後，quick 排除清單、full 的測試與匯入路徑、mock 啟動器匯入仍待同步。離線 test 容器預設與 Office 容器腳本也待同步。這些入口目前尚不能作為可重跑的驗收證據。本機請使用下節的現行後端及瀏覽器入口。前端可執行下節的 Node／型別命令及 `npm --prefix frontend run build`。Compose 邊界須以 `STUDYDY_TEST_ENV_FILE` 指定合成設定，Nginx 邊界須提供 `STUDYDY_TEST_FRONTEND_IMAGE`／`STUDYDY_TEST_BACKEND_IMAGE`；不能沿用產品設定。Full 先依下節準備獨立前端 build、安裝 Chromium，再使用 workflow 的 runtime 命令；API specs 必須經 Python fixture 執行。Full 的 Ubuntu 26.04 主機依 workflow 安裝 `20261005T060000Z` snapshot 的 `4:26.2.5.2-0ubuntu0.26.04.1` LibreOffice 套件，不能使用 apt 的預設版本；主機不符時，待 Office 容器入口同步後，再於相符的容器環境驗證。
 
 `backend/tests/document_normalization/test_office_external_resources.py` 以隔離 HTTP server 與固定的合成公網 DNS 驗證圖片取得、逐次 redirect／目的 IP 核對、TLS hostname、大小／時間上限及原檔保留，測試不連到真實內部服務。真實 Office 案例另核對內網圖片不送出請求、下載後的圖片仍可離線轉檔，以及只有圖片準備階段能連網。`backend/tests/document_normalization/test_normalization_cancellation.py` 驗證多執行緒取消、啟動失敗與限額；由既有 `prlimit` 在 exec 後設定 AS／FSIZE／NOFILE／NPROC，沒有 Python `preexec_fn`。
 
@@ -130,7 +130,7 @@ env -u STUDYDY_TEST_POSTGRES_DSN -u STUDYDY_DATABASE_DSN \
 
 跨目錄的測試 helper 使用完整模組名稱（例如 `backend.tests.note_test_support`），避免依賴 pytest 收集順序。
 
-這個命令會收集 Office 案例；主機 LibreOffice 版本不同時，這些案例失敗是預期的環境不符，不能放寬版本檢查或改成 skip。依下節容器指令完成十二項 Office 驗證，分別保留主機整套與 Office 容器的摘要；其他失敗仍須調查。主機命令有失敗時仍回傳非零，不應記成整套通過。
+這個命令會收集 Office 案例；主機 LibreOffice 版本不同時，這些案例失敗是預期的環境不符，不能放寬版本檢查或改成 skip。待下節容器入口同步後，可用相符的環境完成 Office 驗證。分別記錄主機與固定版本環境的結果。其他失敗仍須調查。主機命令有失敗時仍回傳非零，不應記成整套通過。
 
 - `frontend/e2e/mock` 攔截 API，驗證公開契約與介面；`frontend/e2e/api` 由 Python fixture 啟動真 API、隔離 DB 與必要 worker，模型回應受控。
 - 兩套 spec 各依 `frontend/src/features/` 的功能名稱分一層。全站導覽與工具的 spec 放在 `app/`，共用測試資料與媒體在 `frontend/e2e/fixtures/`。
@@ -144,8 +144,8 @@ headless 開新分頁若未進入 hidden 狀態，不能當成背景凍結／恢
 
 ## Office 固定版本容器
 
-從 checkout 根目錄以已安裝 test extra 的 `backend/.venv` 執行；本機須已有內含 LibreOffice 26.2.5.2 的 `studydy-backend-ocr:latest`（已驗證映像 ID `40172a3c484f`）與 `postgres:18.4-bookworm`，固定完整身分見 [office_container.py](../ops/tests/office_container.py)。
-先用 `df -h /tmp /mnt/e` 檢查空間，E 槽預期超過 90% 時停止；主機版本不同造成 Office 失敗是預期的環境不符，應使用此容器驗證。
+Office 腳本仍含搬移前的測試位置，待同步後可從 checkout 根目錄以已安裝 test extra 的 `backend/.venv` 執行。本機須已有內含 LibreOffice 26.2.5.2 的 `studydy-backend-ocr:latest`（已驗證映像 ID `40172a3c484f`）與 `postgres:18.4-bookworm`，固定完整身分見 [office_container.py](../ops/tests/office_container.py)。
+先用 `df -h /tmp /mnt/e` 檢查空間，E 槽預期超過 90% 時停止；主機版本不同造成 Office 失敗是預期的環境不符，應待腳本同步後使用此容器驗證。
 腳本不 build／pull、不碰產品 DB 或 volume，並在結束時刪除自己建立的容器與暫存依賴。
 
 ~~~bash
@@ -170,7 +170,7 @@ npm --prefix frontend run typecheck
 PYTHONPATH=local_ai/src backend/.venv/bin/python -m pytest -q local_ai/tests
 ~~~
 
-mock browser 沿用前述 build 與 ports；可指定單一 spec 或 regex。mock e2e 以 4 個 worker 平行執行；api e2e 共用後端與 DB，維持一個 worker。
+mock browser 沿用前述 build 與 ports。下例執行整套。只跑單檔時，可將 `e2e/mock/` 改為 `e2e/mock/podcasts/podcast-player.spec.ts`，也可用正規表示式選檔。mock e2e 以 4 個 worker 平行執行；api e2e 共用後端與 DB，維持一個 worker。
 
 ~~~bash
 backend/.venv/bin/python - <<'PYTEST'
@@ -214,8 +214,8 @@ Podcast 影片另由 `backend/tests/runtime/podcast/test_podcast_video_plan.py`�
 - `backend/tests/runtime/podcast/test_podcast_audio.py` 核對首尾 trim、內部停頓與保護區、語境停頓、非有限值及無聲拒絕，以及真 FFmpeg 音量正規化、AAC 解碼、1080p60 編碼與 bundle 驗證。
 - `backend/tests/runtime/podcast/test_podcast_timeline.py` 核對原文字元範圍與 VTT 字元轉義。讀取時驗證定位資訊，保留 manifest、講稿檢查碼與 VTT。
 - `backend/tests/runtime/podcast/test_podcast_interaction.py` 核對教材從 A revision 更新至 B 後，既有 Podcast 的 Voice、來源與 Assessment 仍使用 A；涵蓋偽造 locator、錄音 context、冪等、取消／刪除晚到結果，以及播放／提問不產生作答事件。另經正式 API 錯誤邊界核對：音訊完成、對齊尚未寫入時，時間軸與字幕回可重試的 409 `PODCAST_TIMELINE_NOT_READY`（逐字稿 Markdown 匯出為 `SCENE_CONFLICT`），對齊失敗、取消或沒有對齊工作回不可重試的 `PODCAST_TIMELINE_UNAVAILABLE`，對齊與音訊不一致回不可重試的 `PODCAST_TIMELINE_SOURCE_MISMATCH`；`e2e/mock/podcasts/podcast-player.spec.ts` 驗證前端只對 `PODCAST_TIMELINE_NOT_READY` 輪詢，其餘直接顯示錯誤。
-- `backend/tests/runtime/podcast/test_podcast_interaction_browser.py` 與 `e2e/api/podcasts/podcast-interaction.spec.ts` 使用真 API 與隔離 DB，驗證原始逐字稿、FLAC Range 回應、時間軸來源解析器、VTT 字幕及退役的提問與評量入口已移除。
-- `e2e/mock/podcasts/podcast-player.spec.ts` 覆蓋跳轉播放位置、倍速、純音訊與影片播放、字幕切換、對齊完成後更新逐字稿與匯出、退役入口以及手機版面。
+- `backend/tests/runtime/podcast/test_podcast_interaction_browser.py` 與 `e2e/api/podcasts/podcast-interaction.spec.ts` 使用真 API 與隔離 DB，驗證原始逐字稿、FLAC Range 回應、時間軸來源解析器、VTT 字幕請求，並確認純音訊介面隱藏字幕選項且沒有舊版評量入口。
+- `e2e/mock/podcasts/podcast-player.spec.ts` 覆蓋跳轉播放位置、倍速、純音訊與影片播放、字幕切換、對齊完成後更新逐字稿與匯出、確認舊版提問／查看來源／同步圖卡／評量入口已移除，以及手機版面。
 
 分集須保留 claims 的順序、身分與引用，在容量允許時保持概念完整；planner 與 provider 共用現行容量契約。比較講稿或語音效果應固定來源與 revision，不以篇幅、時長或較少分集代替深入程度與教學成效。
 
@@ -245,7 +245,7 @@ Voice 回答與 Podcast 互斥播放；STT 與虛擬麥克風測試不等於實�
 
 `backend/tests/runtime/research/test_research_web.py` 與 `backend/tests/runtime/research/test_research_sources.py` 驗證免費搜尋接線、中英文結果交錯、網址去重、查詢／正文快取、同站節流、Retry-After、拒絕存取後冷卻、頁面授權範圍、正文的表格／程式碼字面值，以及取得時重新核對頁面身分。Runtime 的 `backend/tests/runtime/research/test_research.py`／`backend/tests/runtime/research/test_topics.py` 使用隔離 DB，網頁正文沿既有 normalization／來源流程；不把搜尋摘要當 Evidence。
 
-`backend/tests/runtime/research/test_research_reading.py`、`backend/tests/runtime/research/test_research_preview.py` 與 `backend/tests/runtime/research/test_research_workflow.py` 核對逐步保存、正文引用、依缺口補查、來源去重、403 替代入口、限流等待、摘要分流、選讀引用與取消後拒絕晚到結果。`frontend/e2e/mock/material-tools/research-background.spec.ts` 與來源分頁案例涵蓋階段進度、取消接續、參考來源與桌機／手機版面。
+`backend/tests/runtime/research/test_research_reading.py`、`backend/tests/runtime/research/test_research_preview.py` 與 `backend/tests/runtime/research/test_research_workflow.py` 核對逐步保存、正文引用、依缺口補查、來源去重、403 替代入口、限流等待、摘要分流、選讀引用與取消後拒絕晚到結果。`frontend/e2e/mock/material-tools/research-background.spec.ts` 與 `frontend/e2e/mock/material-tools/source-pagination.spec.ts` 涵蓋階段進度、取消接續、參考來源與桌機／手機版面。
 
 定位結果須逐段列出 read／skip／uncertain 與理由，所有編號恰好一次；重複、漏列或越界不得靜默去重。略過區段的線索與理由須保存並供缺口檢查使用，避免把參考文獻誤判成漏讀正文。
 
@@ -285,7 +285,7 @@ Voice 回答與 Podcast 互斥播放；STT 與虛擬麥克風測試不等於實�
 
 `backend/tests/runtime/storage/test_knowledge_reads.py` 驗證 outline 不含完整 claims、概念／來源投影與 canonical 內容一致、搜尋只回傳 ID、workspace 只帶當前／下一個概念、跨 owner 與損壞索引拒絕、補建冪等。測試在頁面讀取時禁止呼叫完整教材驗證，避免僅縮小 HTTP 回應卻仍讀全文。
 
-進度、跨版本繼承、題組與來源回歸保持原完成／補強規則。`client.test.mjs` 驗證按需資料的 material／revision／selection 綁定及帳號失效；地圖詳情、學習入口、study-layout、卡組及 Podcast 選材 browser 案例覆蓋延遲讀取、來源、搜尋與歷史切換。Runtime browser 仍用獨立 ports、disposable DB 與受控 provider，不以產品 DB 跑測試。
+進度、跨版本繼承、題組與來源回歸保持原完成／補強規則。`client.test.mjs` 驗證按需資料的 material／revision／selection 綁定及帳號失效；`frontend/e2e/mock/knowledge-map/knowledge-map-details.spec.ts`、`frontend/e2e/mock/knowledge-map/knowledge-map-learning-entry.spec.ts`、`frontend/e2e/mock/study-session/study-layout.spec.ts`、卡組及 Podcast 選材瀏覽器案例覆蓋延遲讀取、來源、搜尋與歷史切換。Runtime browser 仍用獨立 ports、disposable DB 與受控 provider，不以產品 DB 跑測試。
 
 ## 跨語言學習內容
 
@@ -356,7 +356,7 @@ jerry 直接存取私有產物應被拒絕，改以 API／服務 UID 的受控�
 `backend/tests/runtime/learning/test_learning_retention.py` 以真 DB 驗證教材／卡組／Podcast 刪除前後 XP、等級、作答數、連續日與學習節奏保留，以及跨卡時間間隔、重複刪除、卡片／收聽／關卡每日上限、兩個同帳號請求的原子領取。`backend/tests/runtime/learning/test_learning_rewards.py`、`backend/tests/runtime/learning/test_learning_badges.py` 和 `backend/tests/runtime/materials/test_version_moves.py` 保留既有計分與移版去重回歸，已取得徽章改為永久保存。測試無真實模型與產品資料。
 ## 來源、筆記與匯出投影
 
-`backend/tests/runtime/materials/test_overnight_material_projection.py` 驗證固定來源新增數、持久前後計數及從歷史審查封存唯讀投影疑義，結構hash不變。`backend/tests/learning_adaptation/test_overnight_goal_notes.py` 驗證草稿／主題選擇持久化、發布排程、可達建議套用與舊筆記來源，配合 media_source_flow、learning_insights、material_qa、topics、note_queue 回歸。匯出測試實際產生PDF／DOCX／ZIP，頁尾註腳、公式與完整長文不裁切；Mermaid另在獨立瀏覽器以合成中文／特殊字元樣本渲染，不外送教材。
+`backend/tests/runtime/materials/test_overnight_material_projection.py` 驗證固定來源新增數、持久前後計數及從歷史審查封存唯讀投影疑義，結構hash不變。`backend/tests/learning_adaptation/test_overnight_goal_notes.py` 驗證草稿／主題選擇持久化、發布排程、可達建議套用與舊筆記來源，配合 `backend/tests/runtime/sources/test_media_source_flow.py`、`backend/tests/learning_adaptation/test_learning_insights.py`、`backend/tests/runtime/voice/test_material_qa.py`、`backend/tests/runtime/research/test_topics.py` 與 `backend/tests/runtime/notes/test_note_queue.py` 回歸。匯出測試實際產生PDF／DOCX／ZIP，頁尾註腳、公式與完整長文不裁切；Mermaid另在獨立瀏覽器以合成中文／特殊字元樣本渲染，不外送教材。
 
 `backend/tests/runtime/accounts/test_storage_breakdown.py` 使用隔離的 PostgreSQL 與分析目錄，核對五類用量加總等於已用空間，預留量與分類明細一致。分析用量只計入該帳號的檔案，也包含未歸屬教材的檔案。教材排行依含預留量與分析資料的用量排序，核對前五名及各自的用量。相關 Podcast 儲存測試亦涵蓋額度與預留的接受規則。
 
@@ -368,4 +368,4 @@ jerry 直接存取私有產物應被拒絕，改以 API／服務 UID 的受控�
 
 `backend/tests/runtime/materials/test_version_entry_state.py` 以隔離DB驗證真發布後安全自動移動、三類不安全留手動、返回保留新標記與head、提醒跨瀏覽器、同head分次移動用move_id判過期，以及清理無引用副本時保留原始事件與最小收據。`backend/tests/runtime/materials/test_version_moves.py` 核對手動預覽、冪等和 XP 不重算。
 
-`backend/tests/runtime/api/test_library_search.py` 使用隔離 DB 驗證四類搜尋的 30＋5 筆分頁、精確總數、穩定順序、跨帳號與刪除過濾，以及既有不帶分頁參數的回應。`frontend/e2e/mock/app/header-tools.spec.ts`（側欄搜尋、個人檔案與帳號空間）驗證分類數量、全部預覽、鍵盤分類切換、分頁邊界、按需讀取、換頁捲動與首筆焦點，並保留概念與卡組開啟、失敗重試與輸入焦點。
+`backend/tests/runtime/api/test_library_search.py` 使用隔離 DB 驗證四類搜尋的 30＋5 筆分頁、精確總數、穩定順序、跨帳號與刪除過濾，以及既有不帶分頁參數的回應。`frontend/e2e/mock/app/header-tools.spec.ts` 的搜尋案例驗證分類數量、全部預覽、鍵盤分類切換、分頁邊界、按需讀取、換頁捲動與首筆焦點，並保留概念與卡組開啟、失敗重試與輸入焦點。

@@ -76,10 +76,10 @@ docker build --label "org.opencontainers.image.revision=$STUDYDY_RELEASE_SHA" \
 
 ```bash
 ops/deploy --sha "$(git rev-parse HEAD)" --dry-run
-ops/deploy --sha "$(git rev-parse HEAD)" --storage-state /tmp/studydy-auth/state.json
+ops/deploy --sha "$(git rev-parse HEAD)" --storage-state "$STUDYDY_STORAGE_STATE"
 ```
 
-`--storage-state` 是既有正式站登入瀏覽器匯出的 Playwright storage state；放在本機私有暫存目錄（0700／檔案0600），不可提交、輸出內容或外送。指令使用現有 `frontend/node_modules/@playwright/test` 與已安裝的 Chromium，確認公開首頁、`/profile` 及認證 API `/v1/session`，不建立帳號或教材。執行完由提供憑證者清除暫存。前端需已有與 lock 相符的 node_modules，沿用目前建置環境。
+`STUDYDY_STORAGE_STATE` 請填入既有的正式站 Playwright 登入狀態檔路徑。依正式版工作環境規則，以 `~/.config/studydy-deploy/login.py main <帳號>` 查路徑，並將檔案長期保存在 `~/.config/studydy-deploy/`（目錄 0700、檔案 0600）。檔案內容不可提交、輸出或外送。指令使用現有 `frontend/node_modules/@playwright/test` 與已安裝的 Chromium，確認公開首頁、`/profile` 及認證 API `/v1/session`，不建立帳號或教材。部署後保留登入狀態。需要檢查時執行 `~/.config/studydy-deploy/login.py check`，只有回應 401 時才重新登入。前端需已有與 lock 相符的 node_modules，沿用目前建置環境。
 
 指令核對 `dev`／完整 SHA／乾淨工作樹，以 `.studydy-runtime/thetawave-batch/DEPLOY.lock` 與既有部署程序互斥，檢查 Linux 與 E 槽至少保留20 GiB。從正式容器的實際 image ID 建立本次專用底圖與回復標籤，後端同步 `backend/uv.lock` 後替換 source、migrations、runtime lock；前端重建靜態檔並固定目錄0755／檔案0644。建置後驗證 UID 20001 passwd 與 Nginx 可讀性；不依賴歷史映像名稱。
 
@@ -145,7 +145,7 @@ docker inspect --format '{{.Name}} {{.Image}}' studydy-frontend-1 studydy-backen
 
 ## 前後端、provider 與 migration 的配套
 
-- 後端回應的 schema 版本升級時（例如 `learning-activity/v4`＋`xp-rules/v5`＋`badge-rules/v8`、`account-sessions/v2`、`account-storage/v2`、`learning-goal/v2`、`learning-diagnosis/v2`、`material-notes/v3`、`material-answer/v3`、`version-move-preview/v2`），前端只接受對應版本，前後端必須同批上線、退回時也一起退回；只更新一邊會讓頁首等級、成就、個人檔案、帳號空間或筆記等畫面讀不到資料。
+- 後端回應的 schema 版本升級時（例如 `learning-activity/v4`＋`xp-rules/v5`＋`badge-rules/v8`、`account-sessions/v2`、`account-storage/v2`、`learning-goal/v2`、`learning-diagnosis/v2`、`material-notes/v3`、`material-answer/v3`、`version-move-preview/v2`），前後端應同批上線，退回時也一起退回。前端會核對各回應的 schema，部分欄位仍依既有相容規則接受缺值。
 - runtime lock 有變更時，先建立同一版本的 provider bundle 並切換 provider，再部署 backend；部署前先清空舊 lock 的教材分析佇列。提示變更即使 schema 版本不變也會改變 lock hash，新 run 不沿用不相容的舊 checkpoint，已封存的 hash 不改寫。
 - Podcast 講稿、核對與分鏡由 backend 呼叫文字模型，影片由 provider 分 prepare／render 兩段；backend 與 provider 介面改變時須在同一停機時段一起更新。重啟 provider 前等正在執行的 Podcast／影片／問答工作完成，不以取消使用者工作當作例行清理。
 - 筆記公式匯出需要 `backend/pyproject.toml`／`uv.lock` 鎖定的 `matplotlib` 與映像內的 `fonts-noto-cjk`；首次排版會在 `$HOME/.config/matplotlib`（backend HOME 為 /tmp tmpfs）建立字型快取。部署後核對套件版本，並匯出一份含公式的筆記。學習資料匯出另依賴 `genanki`、`python-docx`、`fonttools` 與 PyAV 的 libmp3lame。

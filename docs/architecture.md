@@ -38,7 +38,7 @@ Podcast 由單一協調 worker 持有整份租約；`STUDYDY_PODCAST_WORKERS`（
 
 `learning_goals`（0015）只保存目標設定、重排基準、更新提示已讀位置與當日計量基準，不保存未來日程或概念清單。會影響可測範圍／作答的寫入先凍結尚未保存的當日基準；沒有目標時直接退出，當日已凍結也不重播整份進度。日初範圍固定配額，今日成果則計入所有真實新完成重點。目標及分天預覽的 GET 保持唯讀，首頁／島嶼共用獨立的目標摘要入口，不加入全站經驗值彙總。
 
-`material_notes`（0017）按擁有者、教材版本與種類保存正文、模型契約與生成租約。v16 依原教材章節分批，`published_metadata` 保存原章節、大綱與缺漏概念，隨正文原子發布。複習速覽每章挑 3～5 個核心，核對前限制實際核心條列數；完整筆記盡力整理全部重點。寫作與核對保留引用的原檔／頁碼、區塊順序及位置。程式保留格式、引用與公式檢查，模型每段核對一次，不符位置直接刪除，沒有內容才刪段，不局部重寫或補涵蓋。刪除後未實際解說的概念獨立列於末尾；全空且有舊稿時保留舊稿並明確結束，首次空稿則發布缺漏清單。兩種筆記都保存固定計畫與已核對批次，相同契約中斷後接續；契約變更只清未發布暫存。過期 lease 不得發布。`generation_diagnostics`（0018）只保存最近刪減／失敗摘要，與日誌同一份，不含教材或理由全文，不經 API 回傳。舊稿讀取使用一致唯讀 snapshot，不觸發工作。
+`material_notes`（0017）按擁有者、教材版本與種類保存正文、模型契約與生成租約。`published_metadata` 保存原章節、大綱與缺漏概念，隨正文原子發布。章節規則、生成契約與公開 API 版本見[文字筆記](materials.md#文字筆記)。寫作與核對保留引用的原檔／頁碼、區塊順序及位置。程式保留格式、引用與公式檢查，模型每段核對一次，不符位置直接刪除，沒有內容才刪段，不局部重寫或補涵蓋。刪除後未實際解說的概念獨立列於末尾；全空且有舊稿時保留舊稿並明確結束，首次空稿則發布缺漏清單。兩種筆記都保存固定計畫與已核對批次，相同契約中斷後接續；契約變更只清未發布暫存。過期 lease 不得發布。`generation_diagnostics`（0018）只保存最近刪減／失敗摘要，與日誌同一份，不含教材或理由全文，不經 API 回傳。舊稿讀取使用一致唯讀 snapshot，不觸發工作。
 
 `note_annotations` 隨教材保存；0031 增加 nullable 區塊路徑、Unicode code point 起訖與 quote，既有資料不搬移。`note_highlights`（0031）按 owner／教材／kind 保存各種標記、原 revision／generation、位置、quote 與完整段落快照。讀取時由 note_anchors 在可標記正文中重新對應；同稿原位置仍符合時保留，重生後只有全篇唯一 quote 才對回。正文標題、表格標題、表頭與整條公式同樣可標記及註記；章節以獨立 section 目標與快照保存，不依賴首段也不偽造來源。失配位置回 null 並保留原稿，前端分列先前標記／註記。沒有選句的整段或整節註記依唯一位置對回段首或章節標題。API 沿用 owner／Origin 檢查，寫入綁定可見稿的 content_revision／content_generation，不呼叫模型。PDF／Word 匯出帶文字標記及公式整條底色，Markdown 帶文字粗體及刪除線並略過公式標記格式，註記另列被註記原句。標記與註記不受重生取代，有其引用的舊教材版本不得清理。
 
@@ -65,11 +65,7 @@ Podcast 由單一協調 worker 持有整份租約；`STUDYDY_PODCAST_WORKERS`（
 
 HTTP 層處理請求邊界，runtime 用例協調流程，learning_adaptation／knowledge_map 處理學習與內容規則，storage 負責資料存取；現有查詢與索引建構仍保留跨層依賴。
 
-目前保留三組功能內部循環：
-
-- `learning_adaptation` 的 `answer_events`、`assessment_sets`、`assessment_state`、`inherited_progress`、`study_sessions` 共五個模組包含實際互遞迴的歷次作答與題組投影，拆分須先確認責任合併及交易／回寫順序，暫時保留。
-- `podcast_cues`、`podcast_video_motion`、`podcast_video_plan` 保留字幕、時間窗與分鏡驗證的功能內部共用關係，拆分時須一併維持這些契約。
-- `research_reading`、`research_sources`、`research_web` 共用 HTTP 節流、快取與正文取得狀態，拆分會改變測試替身的攔截位置，須連同狀態所有權與呼叫路徑一併處理，暫時保留。
+Podcast 字幕切段、分鏡驗證及畫面動畫位於 [runtime/podcast](../backend/src/runtime/podcast/)。研究閱讀由 [research_reading.py](../backend/src/runtime/research/research_reading.py) 協調，來源擷取和網頁正文處理分別由 [research_sources.py](../backend/src/runtime/research/research_sources.py) 與 [research_web.py](../backend/src/runtime/research/research_web.py) 負責。
 
 功能路由直接共用 [request_context.py](../backend/src/runtime/api/request_context.py) 的 session、query 與冪等鍵檢查；[study_workspace.py](../backend/src/runtime/learning/study_workspace.py) 組合學習查詢，HTTP 層只投影公開資料。題組的查詢與完成判定位於 [assessment_state.py](../backend/src/learning_adaptation/assessment_state.py)，建立、交卷及生成工作由 `assessment_sets.py` 負責。
 

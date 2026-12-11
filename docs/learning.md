@@ -124,7 +124,7 @@ API 的 recommendations 最多提供 3 個複習建議；介面把建議概念�
 
 ### 徽章（規則 `badge-rules/v8`，可依需要修改）
 
-徽章併入 `GET /v1/learning-activity` 的 `badges` 欄位（`rule_version` 與 `items`），與 XP 共用同一次計算（含概念完成的作答重播），不多一個請求。只由下表的真實紀錄即時推導，不存取得狀態、不補算沒有紀錄的過去活動；計入上線前既有紀錄。無法由既有資料推導的分天關卡、準時達成目標與匯出，分別在交卷與匯出成功時寫入最小紀錄（migration 0019 的 `goal_milestones`、`learner_exports`），從部署後開始累計。規則常數 `BADGES` 在 [learning_activity.py](../backend/src/runtime/learning/learning_activity.py)，名稱與層級在 [Badges.tsx](../frontend/src/features/badges/Badges.tsx)；修改門檻或新增徽章時一併更新版本字串、API 模型、兩邊程式與本表。
+徽章併入 `GET /v1/learning-activity` 的 `badges` 欄位（`rule_version` 與 `items`），與 XP 共用同一次計算（含概念完成的作答重播），不多一個請求。依下表的真實紀錄計算取得資格及未取得的進度，取得後保存。計入上線前既有紀錄，缺少紀錄的過去活動無法補算。無法由既有資料推導的分天關卡、準時達成目標與匯出，分別在交卷與匯出成功時寫入最小紀錄（migration 0019 的 `goal_milestones`、`learner_exports`），從部署後開始累計。規則常數 `BADGES` 在 [learning_activity.py](../backend/src/runtime/learning/learning_activity.py)，名稱與層級在 [Badges.tsx](../frontend/src/features/badges/Badges.tsx)；修改門檻或新增徽章時一併更新版本字串、API 模型、兩邊程式與本表。
 
 同一計量的徽章是一個系列，門檻由低到高為層級 I～V（畫面以銅、銀、金、鑽石、星耀呈現），每個層級是獨立的徽章項目。每個徽章另有稀有度（普通／稀有／史詩／傳說），只在畫面上表示難度，不影響經驗值：
 
