@@ -468,7 +468,7 @@ test('real local VAD rejects non-speech and preserves quiet speech with a senten
    w.playSample=async(kind:string)=>{
     const decoded=await context.decodeAudioData(Uint8Array.from(atob(speech),c=>c.charCodeAt(0)).buffer);
     const original=decoded.getChannelData(0),rate=context.sampleRate;
-    // 在兩段人聲間留出停頓，確認瀏覽器的人聲偵測會保留同一句話的後半段。
+    // 將同段錄音播放兩次，中間停 800 毫秒，驗證只上傳一次且錄音總長在預期範圍內。
     const duration=kind==='noise'?4:original.length/rate*2+0.8;
     const buffer=context.createBuffer(1,Math.ceil((duration+2)*rate),rate),samples=buffer.getChannelData(0);
     const rms=Math.sqrt(original.reduce((sum,x)=>sum+x*x,0)/original.length),scale=0.008/rms;

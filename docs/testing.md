@@ -34,7 +34,7 @@ Podcast、音訊或影片驗證通過，不會把原教材的 `partial`／`needs
 
 ## Podcast 影片選項、FLAC 與帳號空間
 
-`runtime/materials/test_podcast_storage.py` 使用隔離 DB 與合成音訊（含 FFmpeg 形式的 LIST 區塊），不呼叫模型：FLAC 解碼還原原 WAV、損毀拒絕；沒勾影片不建立影片工作、播放與 Range 回 `audio/flac`、MP3 匯出與收聽進度；勾選影片時 provider 收到原 WAV、刪除單集影片只移除影片 artifact 與檔案且時間軸、音訊不變、不被接續生成重建；串流 Range 只在首次整檔核對、檔案改寫後重新核對並拒絕；帳號空間計入 artifacts／分析目錄、分段上傳以宣告大小保留（上限比已用多 1000 bytes 時，兩份宣告 800 bytes 的分段上傳只接受一份，後續段不得超過宣告大小）、慢速寫入不持有帳號鎖（另一份教材的上傳不被拖過 5 秒）、帳號鎖被占用時回可重試的 `STORAGE_BUSY`、同 key 同時重送只建立一份來源、保留額度在接受時固定（全站平均變動不重新定價）且在成品寫入的同一交易刪除、冪等重送不因額滿失敗、接續生成失敗或取消的影片前核對額度，上傳、建立 Podcast、生成或重試影片超過上限時回 `STORAGE_QUOTA_EXCEEDED`，閱讀、播放與刪除照常；WAV→FLAC 維護腳本的 dry-run 不改任何資料、正式轉換備份與逐位元核對、損毀檔保留原狀並回報、DB 更新失敗還原 WAV、中斷後下次執行收尾、另一程序持有執行鎖時不動任何暫存、fsync 失敗不留 `.tmp`、峰值空間預檢（同盤合併、分盤各自核對）、每檔落地前依實際 FLAC 大小核對剩餘空間並停在不足的那一檔，且影片、分鏡對齊、時間軸與進度前後相同。`e2e/mock/podcasts/podcasts.spec.ts` 覆蓋建立表單的影片選項、純音訊播放、刪除單集影片（含其他分集仍在製作時）、只計預期影片的進度分母，以及列表提示可接續生成已取消的影片；`e2e/api/podcasts/podcast-interaction.spec.ts` 由真 API 確認 Chromium 載入 FLAC。
+`runtime/materials/test_podcast_storage.py` 使用隔離 DB 與合成音訊（含 FFmpeg 形式的 LIST 區塊），不呼叫模型：FLAC 解碼還原原 WAV、損毀拒絕；沒勾影片不建立影片工作、播放與 Range 回 `audio/flac`、MP3 匯出與收聽進度；勾選影片時 provider 收到原 WAV、刪除單集影片只移除影片 artifact 與檔案且時間軸、音訊不變、不被接續生成重建；串流 Range 只在首次整檔核對、檔案改寫後重新核對並拒絕；帳號空間計入 artifacts／分析目錄、分段上傳以宣告大小保留（上限比已用多 1000 bytes 時，兩份宣告 800 bytes 的分段上傳只接受一份，後續段不得超過宣告大小）、慢速寫入不持有帳號鎖（另一份教材的上傳不被拖過 5 秒）、帳號鎖被占用時回可重試的 `STORAGE_BUSY`、同 key 同時重送只建立一份來源、保留額度在接受時固定（全站平均變動不重新定價）且在成品寫入的同一交易刪除、冪等重送不因額滿失敗、接續生成失敗或取消的影片前核對額度，上傳、建立 Podcast、生成或重試影片超過上限時回 `STORAGE_QUOTA_EXCEEDED`，閱讀、播放與刪除照常；WAV→FLAC 維護腳本的 dry-run 不改任何資料、正式轉換備份與逐位元核對、損毀檔保留原狀並回報、DB 更新失敗還原 WAV、中斷後下次執行收尾、另一程序持有執行鎖時不動任何暫存、fsync 失敗不留 `.tmp`、峰值空間預檢（同盤合併、分盤各自核對）、每檔落地前依實際 FLAC 大小核對剩餘空間並停在不足的那一檔，且影片、分鏡對齊、時間軸與進度前後相同。`e2e/mock/podcasts/podcasts.spec.ts` 覆蓋建立表單的影片選項，`e2e/mock/podcasts/podcast-player.spec.ts` 驗證純音訊播放，`e2e/mock/podcasts/podcast-production.spec.ts` 驗證刪除單集影片（含其他分集仍在製作時）、只計預期影片的進度分母，以及列表提示可接續生成已取消的影片；`e2e/api/podcasts/podcast-interaction.spec.ts` 由真 API 確認 Chromium 載入 FLAC。
 
 回歸案例另覆蓋：同 key 跨普通／分段入口與不同大小意圖不能沿用舊保留；同意圖並行重送只有一個寫入者、另一個回可重試的 `STORAGE_BUSY`；上傳、建立 Podcast、prepare 交錯時遵循帳號鎖在前並完成；分段重新宣告超額後舊檔與保留不變；A 建立空 metadata 後在拿鎖前暫停、B 同 key 先接受 800 bytes、A 的 1100-byte 宣告再被拒時，B 的 metadata／檔案／保留仍完整且可續傳；failed／cancelled 節目接續時同時恢復 failed 影片；同來源 cancelled 影片 prepare 不排隊也不占額度；不存在教材的普通／分段上傳回 `RESOURCE_NOT_FOUND`。新增租約接手回歸：A 過期、B 接手後，A 遲到失敗或嘗試發布不刪 B 保留，C 仍因額滿被拒，B 可完成；維護清除後的舊單次請求不能發布、舊分段須重新開始。鎖序案例驗證新順序可完成，不宣稱測試本身重現舊版死鎖。
 
@@ -50,7 +50,7 @@ Podcast、音訊或影片驗證通過，不會把原教材的 `partial`／`needs
 
 `test_material_notes.py` 另覆蓋同檔同頁核對上下文、獨立規範詞漏引、異檔／異頁排除、未知／重複／與支持判定矛盾的來源 ref 拒絕，以及容量不足時仍保留獨立規範詞。明示的條列標籤或表頭若只存在於未引用的同欄上方原文，程式仍會拒絕對應內容，即使模型回覆支持也直接移除不符位置。回歸保護最近的匹配表頭、無關來源排除與其餘正文保留；不再補引用後重核或局部重寫。
 
-`test_notes_browser.py`／`e2e/api/notes/notes.spec.ts` 使用隔離 DB 與受控模型走真 UI：選句註記、重載、查來源、按需生成完整筆記及筆記更新後依 quote 重新對應註記。`runtime/study/test_note_highlights.py` 驗證標記 CRUD、owner／Origin、錯誤範圍與格式回 400、公式整條範圍（行內公式不得部分保存）、Unicode code point、重生唯一／重複／缺失對應、整段註記以及三種匯出樣式與被註記原句。`e2e/mock/notes/notes.spec.ts` 涵蓋進度頁（批次數、步驟、完成後返回筆記、?view=progress）、知識地圖「在筆記中查看」跳段落、原教材三級章節與章節大綱、複習速覽分頁、末尾未整理概念的地圖連結，以及章節／段落標題、表頭、caption、空章節註記、整條公式的鍵盤選取與重載保存、含行內公式的單區塊選取、選取工具列、標記保存與移除、跨區塊標記及註記限制、BOT 預填不送出、Word 式旁註卡片、手機與鍵盤、失配快照、舊稿寫入、大綱跳轉、巢狀條列、多表格、KaTeX 公式與醒目區塊。修改共用 client 或共用教材側欄時另跑完整 mock，含 `e2e/mock/app/global-layout.spec.ts` 與 `e2e/mock/app/shell-layout.spec.ts`。部署後用專用測試帳號在正式站 1536／1440 實際選取、保存、重載、開啟 BOT 草稿與註記，並檢查 PDF／Word 匯出。這些介面與合成案例不代表模型內容品質。
+`test_notes_browser.py`／`e2e/api/notes/notes.spec.ts` 使用隔離 DB 與受控模型走真 UI：在複習速覽與完整筆記各自保存註記並重新開啟確認，另驗證速覽查來源及按需生成完整筆記。`runtime/study/test_note_highlights.py` 驗證標記 CRUD、owner／Origin、錯誤範圍與格式回 400、公式整條範圍（行內公式不得部分保存）、Unicode code point、筆記重生後依引句重新對應註記（唯一、重複或缺失）、整段註記以及三種匯出樣式與被註記原句。`e2e/mock/notes/notes.spec.ts` 涵蓋進度頁（批次數、步驟、完成後返回筆記、?view=progress）、知識地圖「在筆記中查看」跳段落、原教材三級章節與章節大綱、複習速覽分頁、末尾未整理概念的地圖連結，以及章節／段落標題、表頭、caption、空章節註記、整條公式的鍵盤選取與重載保存、含行內公式的單區塊選取、選取工具列、標記保存與移除、跨區塊標記及註記限制、BOT 預填不送出、Word 式旁註卡片、手機與鍵盤、失配快照、舊稿寫入、大綱跳轉、巢狀條列、多表格、KaTeX 公式與醒目區塊。修改共用 client 或共用教材側欄時另跑完整 mock，含 `e2e/mock/app/global-layout.spec.ts` 與 `e2e/mock/app/shell-layout.spec.ts`。部署後用專用測試帳號在正式站 1536／1440 實際選取、保存、重載、開啟 BOT 草稿與註記，並檢查 PDF／Word 匯出。這些介面與合成案例不代表模型內容品質。
 
 ## 選擇範圍
 
@@ -199,13 +199,13 @@ PYTEST
 
 Podcast 的可重跑入口為 `backend/tests/runtime/materials/test_podcasts.py`（隔離 DB／API／音訊保存與取消）及 `backend/tests/test_podcast_provider.py`（無模型的生成、逐段核對與單段重生、格式與合法來源綁定）。前端 client 測試包含錯來源腳本與不完整音訊 manifest 的拒絕。provider 的容器測試使用 `compose.test.yaml`，不需安裝 TTS 或呼叫模型。
 
-語音問答與研究：`backend/tests/runtime/materials/test_voice.py`、`test_research.py` 驗證真 DB、權限、重送、取消晚到結果、來源追加與版本衝突；`backend/tests/test_research_sources.py` 驗證下載目標與授權邊界。介面入口為 `frontend/e2e/mock/material-tools/material-tools.spec.ts`，涵蓋文字問答、回查來源、錄音權限晚到取消，以及超過三份來源的選取與不可逆確認。這些合成測試不代表實體麥克風、跨瀏覽器或教材回答品質已驗收。
+語音問答與研究：`backend/tests/runtime/materials/test_voice.py`、`test_research.py` 驗證真 DB、權限、重送、取消晚到結果、來源追加與版本衝突；`backend/tests/test_research_sources.py` 驗證下載目標與授權邊界。`frontend/e2e/mock/material-tools/material-tools.spec.ts` 涵蓋文字問答、回查來源及錄音權限晚到取消，`frontend/e2e/mock/material-tools/research.spec.ts` 涵蓋超過三份來源的選取與不可逆確認。這些合成測試不代表實體麥克風、跨瀏覽器或教材回答品質已驗收。
 
 主題建立：`backend/tests/runtime/materials/test_topics.py` 驗證確認前無研究工作、選取前無空教材、批准重送、過期版本、跨帳號、取消晚到及刪除後不復活，並使用隔離 DB 沿原 publisher 建立地圖。`frontend/e2e/mock/topics/topics.spec.ts` 驗證可修改範圍、選取後才建立、重開與零來源處理；這些替身測試與公開站真實模型／來源流程的證據分開記錄。
 
-場景對齊：`backend/tests/test_scene_alignment.py` 驗證測得時間點、同音字不改稿、不可杜撰時間及流程條件；`backend/tests/runtime/materials/test_podcast_scenes.py` 驗證真 DB 的依賴身分、自動排隊、已取消場景遇到修正版音訊時重新對齊、刪除後拒收晚到結果與保留音訊。`frontend/e2e/mock/podcasts/podcasts.spec.ts` 的同步案例使用測試 WAV 的實際 media clock，檢查暫停、seek、2× 倍速及版面；媒體時鐘與畫格同步量測只驗證播放器呈現，不能代替 ASR 精度、實際對齊或真人聽評。
+場景對齊：`backend/tests/test_scene_alignment.py` 驗證測得時間點、同音字不改稿、不可杜撰時間及流程條件；`backend/tests/runtime/materials/test_podcast_scenes.py` 驗證真 DB 的依賴身分、自動排隊、已取消場景遇到修正版音訊時重新對齊、刪除後拒收晚到結果與保留音訊。`frontend/e2e/mock/podcasts/podcast-player.spec.ts` 的同步案例使用測試 WAV 的實際 media clock，檢查暫停、seek、2× 倍速及版面；媒體時鐘與畫格同步量測只驗證播放器呈現，不能代替 ASR 精度、實際對齊或真人聽評。
 
-Podcast 影片另由 `backend/tests/test_podcast_video_plan.py`、`test_podcast_video_layout.py`（anchor 換算與退回、段內拆頁與退回、頁數上限、重點詞驗證與丟棄、字幕帶上緣）、`test_podcast_video_motion.py`（聚焦時間窗、章節列、重點詞像素、往返 seek）、`test_podcast_video_render.py`、`test_podcast_video_service.py` 及 `backend/tests/runtime/materials/test_podcast_videos.py`（v4 結果保存與讀取）覆蓋。回歸包含單人與雙人節目的音訊完成自動排隊；長對談逐字還原、角色與 Evidence 關係；短問答合併 cue；來源核對失敗後重做仍須再驗證。`frontend/e2e/mock/podcasts/podcasts.spec.ts` 另驗證雙人共用 cue 的角色標籤與跳轉。這些合成測試不代表真實音質或分鏡品質。
+Podcast 影片另由 `backend/tests/test_podcast_video_plan.py`、`test_podcast_video_layout.py`（anchor 換算與退回、段內拆頁與退回、頁數上限、重點詞驗證與丟棄、字幕帶上緣）、`test_podcast_video_motion.py`（聚焦時間窗、章節列、重點詞像素、往返 seek）、`test_podcast_video_render.py`、`test_podcast_video_service.py` 及 `backend/tests/runtime/materials/test_podcast_videos.py`（v4 結果保存與讀取）覆蓋。回歸包含單人與雙人節目的音訊完成自動排隊；長對談逐字還原、角色與 Evidence 關係；短問答合併 cue；來源核對失敗後重做仍須再驗證。`frontend/e2e/mock/podcasts/podcast-player.spec.ts` 另驗證雙人共用 cue 的角色標籤與跳轉。這些合成測試不代表真實音質或分鏡品質。
 
 ## Podcast 講稿、時間軸與互動
 
@@ -213,9 +213,9 @@ Podcast 影片另由 `backend/tests/test_podcast_video_plan.py`、`test_podcast_
 - `test_podcast_beats.py` 核對多來源 beat、重複 claim ID 的來源位置、逐 part 引用與 claim 跨 beat；`test_podcast_cues.py` 核對字幕錨點與教學段落的對應。
 - `test_podcast_audio.py` 核對首尾 trim、內部停頓與保護區、語境停頓、非有限值及無聲拒絕，以及真 FFmpeg 音量正規化、AAC 解碼、1080p60 編碼與 bundle 驗證。
 - `test_podcast_timeline.py` 核對原文字元範圍與 VTT 字元轉義。讀取時驗證定位資訊，保留 manifest、講稿檢查碼與 VTT。
-- `runtime/materials/test_podcast_interaction.py` 核對教材從 A revision 更新至 B 後，既有 Podcast 的 Voice、來源與 Assessment 仍使用 A；涵蓋偽造 locator、錄音 context、冪等、取消／刪除晚到結果，以及播放／提問不產生作答事件。另經正式 API 錯誤邊界核對：音訊完成、對齊尚未寫入時，時間軸與字幕回可重試的 409 `PODCAST_TIMELINE_NOT_READY`（逐字稿 Markdown 匯出為 `SCENE_CONFLICT`），對齊失敗、取消或沒有對齊工作回不可重試的 `PODCAST_TIMELINE_UNAVAILABLE`，對齊與音訊不一致回不可重試的 `PODCAST_TIMELINE_SOURCE_MISMATCH`；`e2e/mock/podcasts/podcasts.spec.ts` 驗證前端只對 `PODCAST_TIMELINE_NOT_READY` 輪詢，其餘直接顯示錯誤。
-- `runtime/materials/test_podcast_interaction_browser.py` 與 `e2e/api/podcasts/podcast-interaction.spec.ts` 使用真 API／DB，驗證來源開啟、Voice 問答與語音、VTT、末集入口及原 revision Assessment handoff。字幕可以比教學單位細，Voice 仍收到完整原段落。
-- `e2e/mock/podcasts/podcasts.spec.ts` 與 `e2e/mock/material-tools/material-tools.spec.ts` 覆蓋 seek、倍速、音訊切換影片、字幕開關、無 alignment 時手動選段、固定提問 context、已完成 session 不重開、過期 cue 拒絕及手機版面。
+- `runtime/materials/test_podcast_interaction.py` 核對教材從 A revision 更新至 B 後，既有 Podcast 的 Voice、來源與 Assessment 仍使用 A；涵蓋偽造 locator、錄音 context、冪等、取消／刪除晚到結果，以及播放／提問不產生作答事件。另經正式 API 錯誤邊界核對：音訊完成、對齊尚未寫入時，時間軸與字幕回可重試的 409 `PODCAST_TIMELINE_NOT_READY`（逐字稿 Markdown 匯出為 `SCENE_CONFLICT`），對齊失敗、取消或沒有對齊工作回不可重試的 `PODCAST_TIMELINE_UNAVAILABLE`，對齊與音訊不一致回不可重試的 `PODCAST_TIMELINE_SOURCE_MISMATCH`；`e2e/mock/podcasts/podcast-player.spec.ts` 驗證前端只對 `PODCAST_TIMELINE_NOT_READY` 輪詢，其餘直接顯示錯誤。
+- `runtime/materials/test_podcast_interaction_browser.py` 與 `e2e/api/podcasts/podcast-interaction.spec.ts` 使用真 API 與隔離 DB，驗證原始逐字稿、FLAC Range 回應、時間軸來源解析器、VTT 字幕及退役的提問與評量入口已移除。
+- `e2e/mock/podcasts/podcast-player.spec.ts` 覆蓋跳轉播放位置、倍速、純音訊與影片播放、字幕切換、對齊完成後更新逐字稿與匯出、退役入口以及手機版面。
 
 分集須保留 claims 的順序、身分與引用，在容量允許時保持概念完整；planner 與 provider 共用現行容量契約。比較講稿或語音效果應固定來源與 revision，不以篇幅、時長或較少分集代替深入程度與教學成效。
 
@@ -341,7 +341,7 @@ jerry 直接存取私有產物應被拒絕，改以 API／服務 UID 的受控�
 
 卡組暫存上限測試涵蓋並行建立時每人最多兩份、另一位 owner 不受影響、取消後釋放名額，以及總位元組／每概念頁數超限整批不寫入。真 API 與 client 測試核對三種明確錯誤。慢速卡組下載測試確認產檔名額已釋放，暫存仍存在且持鎖，其他匯出可完成，對同一下載的重複下載／取消會立即回忙碌且不占名額；MP4 在兩個產檔名額都被占用時仍可直接下載。
 
-播放器字幕、逐字稿與匯出入口共用頁面上的時間軸輪詢狀態：`e2e/mock/podcasts/podcasts.spec.ts` 驗證對齊從 `PODCAST_TIMELINE_NOT_READY` 變為可用後，不重整頁面即可匯出逐字稿 Markdown；字幕首次 409 載入失敗也會重新載入，原播放位置與播放狀態保留。成功、`PODCAST_TIMELINE_UNAVAILABLE` 或來源不一致後停止輪詢。空白頁文案對應雙人對談／單人解說與可選影片。
+播放器字幕、逐字稿與匯出入口共用頁面上的時間軸輪詢狀態：`e2e/mock/podcasts/podcast-player.spec.ts` 驗證對齊從 `PODCAST_TIMELINE_NOT_READY` 變為可用後，不重整頁面即可匯出逐字稿 Markdown；字幕首次 409 載入失敗也會重新載入，原播放位置與播放狀態保留。成功、`PODCAST_TIMELINE_UNAVAILABLE` 或來源不一致後停止輪詢。空白頁文案對應雙人對談／單人解說與可選影片。
 
 `e2e/mock/material-flow/upload.spec.ts` 驗證上傳限制尚未載入時，原生選檔與拖放都停用，載入失敗時仍不能送出；載入完成即可正常選檔，移除後重選同一檔案也能加入。
 
