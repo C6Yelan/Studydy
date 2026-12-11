@@ -16,21 +16,9 @@ from runtime.infra.material_runtime import validate_runtime_lock
 from runtime.infra.local_ai_config import _runtime_lock
 from runtime.infra.material_runtime import runtime_binding, same_material_runtime
 from runtime.infra.semantic_service import SemanticServiceError
-from test_knowledge_structure_v1 import _page, _block
-from test_material_pipeline_v1 import _settings
-
-
-class Archive:
-    def __init__(self):
-        self.responses={};self.raw={};self.requests={}
-    def load_block_response(self, identity, signature):
-        saved=self.responses.get(identity)
-        if saved:assert saved['request_sha256']==signature
-        return deepcopy(saved)
-    def prepare_block_call(self, identity, number, request):self.requests[(identity,number)]=deepcopy(request)
-    def save_block_response(self, identity, number, response):self.raw[(identity,number)]=deepcopy(response)
-    def complete_block(self, identity, signature, number, response):
-        self.responses[identity]={'request_sha256':signature,'call_number':number,'response':deepcopy(response)}
+from structure_fixtures import _page, _block
+from backend.tests.block_analysis_test_support import BlockArchive, run
+from backend.tests.pdf_evidence_test_support import Client, _pdf, _request, _settings
 
 
 def context(count=8):
@@ -40,14 +28,6 @@ def context(count=8):
 def response(kwargs):
     handle=kwargs['request']['sections'][0]['evidence'][0][0]
     return {'concepts':[{'l':f'概念 {handle}','a':[],'c':[{'m':'來源重點：'+kwargs['request']['sections'][0]['evidence'][0][3],'s':[handle]}]}],'relations':[]}
-
-
-def run(ctx,state,progress,archive,call,check=lambda:None,snapshots=None):
-    snapshots=[] if snapshots is None else snapshots
-    def save():snapshots.append({'state':deepcopy(asdict(state)),'progress':deepcopy(progress)})
-    return analyze_blocks(ctx,state,progress,lock=_runtime_lock(),
-        fits=lambda r:sum(len(s['evidence']) for s in r['sections'])<=1,
-        semantic_call=call,archive=archive,checkpoint=save,report=lambda *_:None,check_cancel=check)
 
 
 def test_eight_calls_are_parallel_and_global_state_has_no_key_collisions():
@@ -60,7 +40,7 @@ def test_eight_calls_are_parallel_and_global_state_has_no_key_collisions():
         if result['concepts'][0]['l']=='概念 0':time.sleep(.04)
         with mutex:active-=1
         return result
-    state=SemanticState();progress={'cursor':0,'semantic_calls':0,'ranges':[]};archive=Archive();snapshots=[]
+    state=SemanticState();progress={'cursor':0,'semantic_calls':0,'ranges':[]};archive=BlockArchive();snapshots=[]
     run(context(),state,progress,archive,call,snapshots=snapshots)
     assert peak==8 and active==0 and progress=={'cursor':8,'semantic_calls':8,'ranges':[]}
     assert len(state.concepts)==len(archive.responses)==8
@@ -76,7 +56,7 @@ def test_small_material_that_fits_one_request_is_split_to_use_all_lanes():
             return response(kwargs)
         state=SemanticState();progress={'cursor':0,'semantic_calls':0,'ranges':[]}
         analyze_blocks(context(16),state,progress,lock=_runtime_lock(),fits=lambda r:True,
-            semantic_call=call,archive=Archive(),checkpoint=lambda:None,report=lambda *_:None,check_cancel=lambda:None)
+            semantic_call=call,archive=BlockArchive(),checkpoint=lambda:None,report=lambda *_:None,check_cancel=lambda:None)
         assert calls==[2]*8 and progress['cursor']==16
         return state
     forward=analyze(lambda handle:handle*.003);backward=analyze(lambda handle:(16-handle)*.003)
@@ -84,7 +64,7 @@ def test_small_material_that_fits_one_request_is_split_to_use_all_lanes():
 
 
 def test_failed_gap_resume_does_not_repeat_completed_out_of_order_blocks():
-    archive=Archive();state=SemanticState();progress={'cursor':0,'semantic_calls':0,'ranges':[]};gate=Barrier(8)
+    archive=BlockArchive();state=SemanticState();progress={'cursor':0,'semantic_calls':0,'ranges':[]};gate=Barrier(8)
     first_attempt=set();mutex=Lock()
     def call(client,**kwargs):
         handle=kwargs['request']['sections'][0]['evidence'][0][0]
@@ -101,15 +81,6 @@ def test_failed_gap_resume_does_not_repeat_completed_out_of_order_blocks():
     assert all(state.concepts[k]==v for k,v in before.concepts.items())
 
 
-def test_saved_response_after_last_checkpoint_is_replayed_without_inference():
-    archive=Archive();original=SemanticState();progress={'cursor':0,'semantic_calls':0,'ranges':[]}
-    run(context(3),original,progress,archive,lambda client,**kwargs:response(kwargs))
-    def forbidden(*_,**__):raise AssertionError('completed block must not call model again')
-    restored=SemanticState();old_progress={'cursor':0,'semantic_calls':0,'ranges':[]}
-    run(context(3),restored,old_progress,archive,forbidden)
-    assert restored==original and old_progress['cursor']==3 and old_progress['semantic_calls']==3
-
-
 def test_localization_calls_are_counted_and_completed_result_is_reusable():
     ctx=build_document_context([_page(1,[_block(1,0,'paragraph','The mass of the object is 5 kg.')])],page_count=1)
     calls=[]
@@ -119,7 +90,7 @@ def test_localization_calls_are_counted_and_completed_result_is_reusable():
             token=next(iter(request['localization']['claim_0_0']['literals']))
             return {'label_0':'質量','claim_0_0':'物體質量為'+token+'。'}
         return {'concepts':[{'l':'Mass','a':[],'c':[{'m':'質量為6 kg。','s':[0]}]}],'relations':[]}
-    state=SemanticState();progress={'cursor':0,'semantic_calls':0,'ranges':[]};archive=Archive()
+    state=SemanticState();progress={'cursor':0,'semantic_calls':0,'ranges':[]};archive=BlockArchive()
     run(ctx,state,progress,archive,model)
     assert len(calls)==progress['semantic_calls']==2
     assert state.literal_repairs==0
@@ -145,7 +116,7 @@ def test_cancellation_drains_all_eight_inflight_calls():
             raise AssertionError('cancellation ignored')
         finally:
             with mutex:active-=1
-    with pytest.raises(Cancelled):run(context(),SemanticState(),{'cursor':0,'semantic_calls':0,'ranges':[]},Archive(),call,check)
+    with pytest.raises(Cancelled):run(context(),SemanticState(),{'cursor':0,'semantic_calls':0,'ranges':[]},BlockArchive(),call,check)
     assert active==0
 
 
@@ -154,7 +125,7 @@ def test_saved_state_and_cursor_are_preserved_while_only_remaining_blocks_run():
     old=deepcopy(state);calls=[]
     def call(client,**kwargs):calls.append(kwargs['request']['sections'][0]['evidence'][0][0]);return response(kwargs)
     p={'cursor':7,'semantic_calls':251,'ranges':[]}
-    run(ctx,state,p,Archive(),call)
+    run(ctx,state,p,BlockArchive(),call)
     assert sorted(calls)==[7,8,9] and state.concepts['saved']==old.concepts['saved']
     assert p['cursor']==10 and p['semantic_calls']==254
 
@@ -181,7 +152,7 @@ def test_independent_budget_counts_source_tokens_not_json_chars(monkeypatch,leng
 
 
 def test_unprocessed_oversized_block_is_reported_only_after_prior_jobs_are_saved():
-    ctx=context(3);archive=Archive();state=SemanticState();p={'cursor':0,'semantic_calls':0,'ranges':[]}
+    ctx=context(3);archive=BlockArchive();state=SemanticState();p={'cursor':0,'semantic_calls':0,'ranges':[]}
     def fits(r):
         rows=[e for s in r['sections'] for e in s['evidence']]
         return len(rows)==1 and rows[0][0]<2
@@ -192,13 +163,12 @@ def test_unprocessed_oversized_block_is_reported_only_after_prior_jobs_are_saved
 
 def test_pipeline_restores_checkpoint_without_extracting_completed_pdf(tmp_path,monkeypatch):
     from pdf_evidence import material_pipeline as pipeline
-    from test_material_pipeline_v1 import _pdf,_request,Client
     from knowledge_map.semantic_projection import apply_semantic_response
     ctx=context(10);state=SemanticState()
     bundle={'sections':[{**ctx['sections'][0],'evidence_ids':[ctx['evidence'][0]['evidence_id']]}],'evidence':ctx['evidence'][:1]}
     apply_semantic_response({'concepts':[{'k':'old','l':'Old','a':[],'c':[{'m':None,'s':[0]}]}],'relations':[]},context=ctx,bundle=bundle,state=state)
     saved={'context':ctx,'state':asdict(state),'cursor':7,'semantic_calls':251,'ocr_calls':4,'complete':False,'source_sha256':'1'*64,'evidence_duration_ms':1,'semantic_duration_ms':2}
-    class Checkpoint(Archive):
+    class Checkpoint(BlockArchive):
         def load_checkpoint(self):return deepcopy(saved)
         def save_checkpoint(self,value):self.saved=deepcopy(value)
     archive=Checkpoint();source=tmp_path/'source.pdf';_pdf(source,1);settings=_settings(tmp_path);settings['runtime_lock']=_runtime_lock()

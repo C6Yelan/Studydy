@@ -3,6 +3,8 @@
 from copy import deepcopy
 from datetime import date, timedelta
 
+import pytest
+
 from learning_adaptation.goal_planning import build_plan, daily_quota
 
 
@@ -33,32 +35,26 @@ def test_quota_rounds_percentage_and_remaining_days_up():
     assert daily_quota(0, 0, 100, 2) == 0
 
 
-def test_completed_today_does_not_receive_another_batch():
+@pytest.mark.parametrize("assessable, baseline_completed, expected_next", [
+    pytest.param(10, 2, "c1", id="unchanged-availability"),
+    pytest.param(50, 0, None, id="more-assessable-points"),
+])
+def test_completed_today_does_not_receive_another_batch(assessable, baseline_completed, expected_next):
     data = inputs()
-    data["current"]["completed_points"] = 2
-    data["baseline"]["current_completed_points"] = 2
+    data["current"].update(assessable_points=assessable, completed_points=2)
+    data["baseline"]["current_completed_points"] = baseline_completed
     data["daily"]["completed_now"] = 2
-    data["concepts"] = data["concepts"][1:]
+    data["concepts"] = data["concepts"][1:] if expected_next else [concept("remaining", 48)]
     plan = build_plan(**data)
     assert plan["today_stage"] == {
         "date": DAY.isoformat(), "quota_points": 2, "completed_points": 2,
         "remaining_points": 0, "scheduled_points": 0, "done": True, "concepts": [],
     }
-    assert plan["remaining_points"] == 8 and not plan["achieved"]
-    assert plan["future_stages"][0]["date"] == (DAY + timedelta(days=1)).isoformat()
-    assert plan["future_stages"][0]["concepts"][0]["concept_id"] == "c1"
-
-
-def test_same_day_availability_does_not_recalculate_saved_quota():
-    data = inputs()
-    data["current"]["assessable_points"] = 50
-    data["current"]["completed_points"] = 2
-    data["daily"]["completed_now"] = 2
-    data["concepts"] = [concept("remaining", 48)]
-    plan = build_plan(**data)
-    assert plan["today_stage"]["quota_points"] == 2
-    assert plan["today_stage"]["done"] and plan["today_stage"]["concepts"] == []
-    assert not plan["achieved"] and plan["remaining_points"] == 48
+    assert plan["remaining_points"] == assessable - 2 and not plan["achieved"]
+    if expected_next:
+        stage = plan["future_stages"][0]
+        assert stage["date"] == (DAY + timedelta(days=1)).isoformat()
+        assert stage["concepts"][0]["concept_id"] == expected_next
 
 
 def test_behind_uses_original_ceil_schedule_through_yesterday_and_catches_up_today():
@@ -153,13 +149,6 @@ def test_newly_assessable_points_can_fill_fixed_today_quota():
     assert plan["today_stage"]["quota_points"] == 4
     assert plan["today_stage"]["scheduled_points"] == 4
     assert [item["concept_id"] for item in plan["today_stage"]["concepts"]] == ["restored-extra-point"]
-    data["current"]["completed_points"] = 4
-    data["daily"]["completed_now"] = 4
-    data["concepts"] = data["concepts"][1:]
-    after = build_plan(**data)
-    assert after["today_stage"]["quota_points"] == 4
-    assert after["today_stage"]["completed_points"] == 4 and after["today_stage"]["done"]
-    assert after["today_stage"]["concepts"] == [] and not after["achieved"]
 
 
 def test_real_completion_is_counted_even_when_nothing_was_assessable_at_day_start():

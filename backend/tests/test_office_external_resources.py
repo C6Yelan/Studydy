@@ -112,15 +112,22 @@ def office_source(extension, url):
     return output.getvalue()
 
 
+@pytest.fixture
+def prepared_office(tmp_path, public_resources, extension, available):
+    base, _, _, _ = public_resources
+    source = tmp_path / ('original' + extension)
+    original = office_source(extension, base + ('/image.png' if available else '/missing.png'))
+    source.write_bytes(original)
+    validate(source)
+    prepared = office_resources(source, tmp_path / ('prepared' + extension))
+    return source, original, prepared
+
+
 @pytest.mark.parametrize('extension', ['.pptx','.docx'])
 @pytest.mark.parametrize('available', [True,False])
-def test_external_resource_is_embedded_or_skipped(tmp_path, public_resources, extension, available):
-    base,image,hits,lookups = public_resources
-    source = tmp_path / ('original'+extension)
-    source.write_bytes(office_source(extension, base+('/image.png' if available else '/missing.png')))
-    original = source.read_bytes()
-    validate(source)
-    prepared = office_resources(source, tmp_path/('render'+extension))
+def test_external_resource_is_embedded_or_skipped(prepared_office, public_resources, extension, available):
+    source, original, prepared = prepared_office
+    _, image, hits, lookups = public_resources
     assert source.read_bytes() == original
     with zipfile.ZipFile(prepared) as package:
         relations = [r for n in package.namelist() if n.endswith('.rels') for r in ET.fromstring(package.read(n))]
@@ -157,11 +164,10 @@ def test_real_conversion_skips_private_image_and_keeps_text(monkeypatch, resourc
 
 @pytest.mark.parametrize('extension', ['.pptx','.docx'])
 @pytest.mark.parametrize('available', [True,False])
-def test_downloaded_public_image_survives_offline_conversion(tmp_path, public_resources, extension, available):
-    base,image,hits,_ = public_resources
-    source = tmp_path / ('original'+extension)
-    source.write_bytes(office_source(extension, base+('/image.png' if available else '/missing.png')))
-    prepared = office_resources(source, tmp_path / ('prepared'+extension)).read_bytes()
+def test_downloaded_public_image_survives_offline_conversion(prepared_office, public_resources, extension, available):
+    _, _, path = prepared_office
+    prepared = path.read_bytes()
+    _, _, hits, _ = public_resources
     pdf,mapping = convert(prepared, extension, MIME[extension], conversion_policy())
     assert mapping['original_sha256'] == hashlib.sha256(prepared).hexdigest()
     with pymupdf.open(stream=pdf,filetype='pdf') as doc:

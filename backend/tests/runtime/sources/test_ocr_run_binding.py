@@ -9,8 +9,9 @@ from product_fixtures import (
     ORIGIN, _app, closed_loop, publish_fixture_structure, seed_pdf, seed_run,
 )
 from runtime.materials import material_processing as processing
-from test_ocr_recovery import Archive, fixture_data
-from test_material_pipeline_v1 import Client, _request, _settings
+from backend.tests.pdf_evidence_test_support import (
+    Client, RecoveryArchive, _request, _settings, recovery_fixture_data,
+)
 from pdf_evidence import material_pipeline as pipeline, ocr_recovery
 
 
@@ -18,7 +19,7 @@ def test_single_page_recovery_survives_publication_and_run_api(closed_loop, tmp_
     learner, _, _, native_document, dsn, token = closed_loop
     native_run = processing.read_material_processing_run(learner.learner_id, UUID(native_document["run_id"]), dsn=dsn)
     assert native_run.output_binding["ocr_calls"] == 0
-    source, saved, binding = fixture_data(tmp_path)
+    source, saved, binding = recovery_fixture_data(tmp_path)
     settings = _settings(tmp_path)
     original = seed_pdf(learner.learner_id, BytesIO(source.read_bytes()), "ocr-recovery", dsn=dsn)
     run = seed_run(learner.learner_id, original.material_id, "ocr-run", settings, dsn=dsn)
@@ -41,7 +42,7 @@ def test_single_page_recovery_survives_publication_and_run_api(closed_loop, tmp_
                         all(len(row[3]) < 100 for section in request["sections"] for row in section["evidence"]))
     result = pipeline.analyze_material(
         [_request(source)], binding, settings, run_id=str(run.run_id),
-        client=Client(), analysis_archive=Archive(saved),
+        client=Client(), analysis_archive=RecoveryArchive(saved),
         semantic_call=lambda *args, **kwargs: {
             "concepts": [{"l": "表格", "a": [], "c": [{"m": None, "s": [1]}]}],
             "relations": [],

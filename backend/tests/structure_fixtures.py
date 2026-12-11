@@ -35,3 +35,52 @@ def build_knowledge_structure(context, state, **kwargs):
         "bundle": bundle,
         "base_revision": None,
     })
+
+
+RUN_ID = "00000000-0000-4000-8000-000000000001"
+PRODUCED_AT = "2026-09-05T00:00:00+00:00"
+MODEL_REVISION = "52f3f65bc7a02d555763bc923bd1d9094898219d"
+
+
+def _block(page: int, order: int, kind: str, text: str) -> dict:
+    page_ref = "page:sha256:" + canonical_sha256(
+        {"source_sha256": "1" * 64, "page_number": page}
+    )
+    region = [1.0, 2.0, 30.0, 40.0]
+    block_id = "block:sha256:" + canonical_sha256(
+        {"page_ref": page_ref, "reading_order": order, "region": region}
+    )
+    evidence_id = "evidence:sha256:" + canonical_sha256(
+        {
+            "page_ref": page_ref,
+            "block_id": block_id,
+            "kind": kind,
+            "source": "native_text",
+            "text": text,
+            "reading_order": order,
+            "region": region,
+        }
+    )
+    return {
+        "evidence_id": evidence_id,
+        "block_id": block_id,
+        "ocr_type": kind,
+        "kind": kind,
+        "text": text,
+        "reading_order": order,
+        "locator": {"page": page, "block_id": block_id, "region": region},
+        "render_region": region,
+        "source": "native_text",
+    }
+
+
+def _page(number: int, blocks: list[dict]) -> dict:
+    return {
+        "schema": "page-evidence/v1",
+        "material_id": "material:sha256:" + "1" * 64,
+        "page_ref": "page:sha256:" + canonical_sha256(
+            {"source_sha256": "1" * 64, "page_number": number}
+        ),
+        "page_number": number,
+        "evidence_blocks": blocks,
+    }

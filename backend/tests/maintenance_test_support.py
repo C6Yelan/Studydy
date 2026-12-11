@@ -7,7 +7,7 @@ from backend.tests.source_revision_test_support import keep_response
 from model_fixtures import model_transport
 from runtime.materials import maintenance_reanalysis as maintenance
 from runtime.storage.knowledge_structures import read_knowledge_structure
-from test_material_consolidation import keep_consolidation_response
+from backend.tests.consolidation_test_support import keep_consolidation_response
 
 
 @pytest.fixture

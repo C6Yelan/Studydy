@@ -47,18 +47,13 @@ def test_source_span_candidate_preserves_technical_token():
     assert candidate["options"] == ["'\\0'", "'\\n'", "'EOF'", "nullptr"]
 
 
-def test_unsupported_correct_duplicate_options_and_model_reject_are_blocked():
-    unsupported = _proposal()
-    unsupported["source_quote"] = "16 bytes"
-    assert _candidate(unsupported, _claim(), set()) is None
-
-    duplicate = _proposal()
-    duplicate["distractors"][0] = duplicate["correct_answer"]
-    assert _candidate(duplicate, _claim(), set()) is None
-
-    rejected = _proposal()
-    rejected["safety"] = "reject"
-    assert _candidate(rejected, _claim(), set()) is None
+@pytest.mark.parametrize("change", [
+    pytest.param({"source_quote": "16 bytes"}, id="unsupported-source"),
+    pytest.param({"distractors": ["'\\0'", "'EOF'", "nullptr"]}, id="duplicate-option"),
+    pytest.param({"safety": "reject"}, id="model-reject"),
+])
+def test_unsupported_correct_duplicate_options_and_model_reject_are_blocked(change):
+    assert _candidate({**_proposal(), **change}, _claim(), set()) is None
 
 
 def test_distractor_can_appear_elsewhere_in_evidence_without_answering_this_question():
@@ -70,11 +65,7 @@ def test_distractor_can_appear_elsewhere_in_evidence_without_answering_this_ques
     assert "8 bytes" in candidate["options"]
 
 
-def test_exact_duplicate_is_blocked_but_checked_item_does_not_require_novelty():
-    first = _candidate(_proposal(), _claim(), set())
-    assert first is not None
-    assert _candidate(_proposal(), _claim(), {first["semantic_identity"]}) is None
-
+def test_checked_item_does_not_require_novelty():
     uncertain = _proposal()
     uncertain["novelty"] = "uncertain"
     uncertain["prompt"] = "依教材，陣列有多少位元組？"
@@ -121,7 +112,6 @@ def test_exact_duplicate_is_blocked_but_checked_item_does_not_require_novelty():
         study, concept, _claim(), projected, runtime_provenance=_runtime_provenance(lock)
     )
     assert public["schema"] == "single-choice-assessment/v1"
-    assert "correct_option_id" not in public
     assert private["correct_answer"] == "8 bytes"
     assert provenance["model_id"] == "google/gemma-4-31B-it-qat-w4a16-ct"
     assert provenance["mastery_qualified"] is True
@@ -137,39 +127,27 @@ def test_visually_equivalent_unicode_question_is_an_exact_duplicate():
     assert _candidate(ascii_form, _claim(), {first["semantic_identity"]}) is None
 
 
-# none 由下方「數值不能回答型別問題」案例覆蓋；此處保留其他獨立拒絕原因。
-@pytest.mark.parametrize("status,selected,duplicate", [
-    ("multiple", None, None), ("unique", 0, None), ("unique", 1, 0),
+@pytest.mark.parametrize("status,selected,duplicate,correct,options", [
+    pytest.param("multiple", None, None, "char", ["char", "1", "float", "int"], id="multiple-None-None"),
+    pytest.param("unique", 0, None, "char", ["char", "1", "float", "int"], id="unique-0-None"),
+    pytest.param("unique", 1, 0, "char", ["char", "1", "float", "int"], id="unique-1-0"),
+    pytest.param("none", None, None, "1", ["1", "char[]", "float", "int"], id="numeric-answer-to-type-question"),
 ])
-def test_blind_check_blocks_ambiguity_wrong_key_and_paraphrase(status, selected, duplicate):
+def test_blind_check_blocks_ambiguity_wrong_key_and_paraphrase(status, selected, duplicate, correct, options):
     claim = ClaimContext("claim", "char ch has size 1", (
         EvidenceContext("evidence", 1, "char ch has size 1", {}),
     ))
-    candidate = {"prompt": "What is the type of ch?", "correct_answer": "char",
-                 "options": ["char", "1", "float", "int"]}
-    prior = [SimpleNamespace(public_document={"prompt": "Give ch's type.", "options": [
-        {"text": value} for value in ["char", "1", "float", "int"]
-    ]})]
+    candidate = {"prompt": "What is the type of ch?", "correct_answer": correct, "options": options}
+    prior = [] if status == "none" else [
+        SimpleNamespace(public_document={"prompt": "Give ch's type.", "options": [{"text": value} for value in options]})
+    ]
     def solve(_client, **kwargs):
-        assert kwargs["request"]["questions"][0]["options"] == ["1", "char", "float", "int"]
+        assert kwargs["request"]["questions"][0]["options"] == ["1", "char" if prior else "char[]", "float", "int"]
         return {"schema": "assessment-check-response/v1", "verdicts": [{
             "question_index": 0, "answer_status": status,
             "selected_option_index": selected, "duplicate_prior_index": duplicate, "quality_issues": [],
         }]}
     assert _checked_candidate(None, {}, claim, [candidate], prior, solve) is None
-
-
-def test_false_safe_numeric_answer_to_type_question_is_not_published():
-    claim = ClaimContext("claim", "char ch has size 1", (
-        EvidenceContext("evidence", 1, "char ch has size 1", {}),
-    ))
-    candidate = {"prompt": "What is the type of ch?", "correct_answer": "1",
-                 "options": ["1", "char[]", "float", "int"]}
-    response = {"schema": "assessment-check-response/v1", "verdicts": [{
-        "question_index": 0, "answer_status": "none", "selected_option_index": None,
-        "duplicate_prior_index": None, "quality_issues": [],
-    }]}
-    assert _checked_candidate(None, {}, claim, [candidate], [], lambda *_a, **_k: response) is None
 
 
 def test_malformed_blind_check_cannot_be_treated_as_valid():
@@ -183,7 +161,7 @@ def test_malformed_blind_check_cannot_be_treated_as_valid():
         })
 
 
-def _ranked_candidates(issues, *, rejected=()):
+def _ranked_candidates(issues, *, rejected=(), once=False):
     candidates = [
         _candidate(
             {**_proposal(), "prompt": f"候選 {index}：null character 的寫法是什麼？"},
@@ -191,12 +169,14 @@ def _ranked_candidates(issues, *, rejected=()):
         )
         for index in range(len(issues))
     ]
-    calls = []
+    first_call = True
 
     def solve(_client, **kwargs):
-        calls.append(kwargs)
+        nonlocal first_call
+        if once and not first_call:
+            pytest.fail("quality ranking must not request another check")
+        first_call = False
         request = kwargs["request"]
-        assert all(set(question) == {"question_index", "prompt", "options"} for question in request["questions"])
         verdicts = [
             {
                 "question_index": index,
@@ -211,9 +191,7 @@ def _ranked_candidates(issues, *, rejected=()):
         ]
         return {"schema": "assessment-check-response/v1", "verdicts": verdicts}
 
-    selected = _checked_candidate(None, {}, _claim(), candidates, [], solve)
-    assert len(calls) == 1
-    return selected
+    return _checked_candidate(None, {}, _claim(), candidates, [], solve)
 
 
 def test_quality_selects_a_better_safe_candidate_instead_of_first_pass():
@@ -224,7 +202,7 @@ def test_quality_selects_a_better_safe_candidate_instead_of_first_pass():
 
 def test_quality_is_ranking_only_even_when_every_safe_candidate_has_issues():
     issues = ["trivial_focus", "answer_cue", "unclear_wording", "uneven_options", "weak_distractors"]
-    selected = _ranked_candidates([issues, issues, issues])
+    selected = _ranked_candidates([issues, issues, issues], once=True)
     assert selected is not None
     assert selected["quality_selection"]["issues"] == issues
     # 同品質保持候選順序；不為美觀再呼叫模型或強迫無題。

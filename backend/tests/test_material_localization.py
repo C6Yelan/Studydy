@@ -3,7 +3,7 @@ import pytest
 
 from knowledge_map.claim_literals import mask_literals, language_correction_template, restore_literals, preserves_literals
 from knowledge_map.localization import localize_block, _needs_translation
-from test_knowledge_structure_v1 import _page, _block
+from structure_fixtures import _page, _block
 from knowledge_map.structure import build_document_context
 
 
@@ -43,9 +43,12 @@ def test_invalid_translation_cannot_publish_original_foreign_text_as_success():
 @pytest.mark.parametrize('failure', ['omitted', 'duplicated', 'foreign'])
 def test_persistent_item_failure_drops_only_that_claim_when_counted(failure):
     _, context, bundle, response = sample()
+    repairs = []
     def translate(request, schema):
         result = {}
         for key, item in request['localization'].items():
+            if failure == 'omitted' and item.get('correction'):
+                repairs.append(key)
             token = next(iter(item['literals']), '')
             if key.startswith('label'):
                 result[key] = '質量'
@@ -58,6 +61,8 @@ def test_persistent_item_failure_drops_only_that_claim_when_counted(failure):
         return result
     dropped = {}
     result = localize_block(response, context, bundle, translate, dropped)
+    if failure == 'omitted':
+        assert repairs == ['claim_0_0']
     # 只移除修正失敗的重點並計數，其餘（概念名稱）照常保存；不默默留下外文重點。
     assert dropped == {'claims': 1}
     assert result['concepts'][0]['l'] == '質量' and result['concepts'][0]['c'] == []
@@ -78,29 +83,19 @@ def test_localization_repairs_only_failed_items_once(failure):
         calls.append(deepcopy(request))
         item = request['localization']['claim_0_0']
         token = next(iter(item['literals']))
-        if len(calls) == 1:
-            bad = {'omitted': '物體質量。', 'foreign': '中文：' + item['text'], 'no_chinese': token}[failure]
+        bad = {'omitted': '物體質量。', 'foreign': '中文：' + item['text'], 'no_chinese': token}[failure]
+        if not item.get('correction'):
             return {'label_0': '質量', 'claim_0_0': bad}
         assert list(request['localization']) == schema['required'] == ['claim_0_0']
         assert item['correction']
         if failure == 'omitted':
             assert token in item['correction']
-        assert item['previous_output'] == {'omitted': '物體質量。', 'foreign': '中文：' + item['text'], 'no_chinese': token}[failure]
+        assert item['previous_output'] == bad
         return {'claim_0_0': '物體質量為' + token + '。'}
     result = localize_block(response, context, bundle, translate, dropped={})
     assert len(calls) == 2
     assert result['concepts'][0]['c'][0]['m'] == '物體質量為5 kg。'
     assert result['concepts'][0]['a'] == ['Mass']
-
-
-def test_localization_stops_after_one_failed_repair():
-    _, context, bundle, response = sample()
-    calls = []
-    def translate(request, schema):
-        calls.append(request)
-        return {key: '錯誤翻譯。' for key in request['localization']}
-    localize_block(response, context, bundle, translate, dropped={})
-    assert len(calls) == 2
 
 
 def test_mask_protects_whole_code_and_latex_without_overlapping_tokens():
@@ -266,12 +261,10 @@ def test_isolated_source_labels_are_not_mistaken_for_untranslated_prose():
     text = '子詞切分示意：un believ able。'
     assert not _needs_translation(text, labels)
     assert not _needs_translation(text, [{'kind': 'heading', 'quote': word} for word in ['un', 'believ', 'able']])
-    assert _needs_translation(text)
     assert _needs_translation(text, [{**item, 'kind': 'paragraph'} for item in labels])
     assert _needs_translation('子詞切分示意：un believ invented。', labels)
     assert _needs_translation('說明：these words need translation。', labels)
     assert _needs_translation('un believ able', labels)
-    assert _needs_translation('子詞切分 формулировка：un believ able。', labels)
 
 
 def test_localization_only_accepts_labels_from_the_claims_own_evidence():

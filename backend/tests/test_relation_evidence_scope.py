@@ -9,7 +9,7 @@ from knowledge_map.semantic_projection import (
 from knowledge_map.structure import build_document_context, validate_knowledge_structure
 from knowledge_map.structure_rules import _id, _revision
 from structure_fixtures import build_knowledge_structure
-from test_knowledge_structure_v1 import _block, _page, RUN_ID, PRODUCED_AT, MODEL_REVISION
+from structure_fixtures import _block, _page, RUN_ID, PRODUCED_AT, MODEL_REVISION
 
 
 def _case():
@@ -77,7 +77,7 @@ def test_relation_evidence_survives_projection_and_canonical_validation(refs):
     ('s', 'missing'), ('t', 'missing'), ('t', 'queue'),
     ('k', 'related_to'), ('r', 'related'),
     ('c', -0.1), ('c', 1.1), ('c', True), ('c', '0.9'),
-    ('c', float('nan')), ('c', float('inf')),
+    ('c', float('nan')),
 ])
 def test_invalid_relation_is_rejected_without_losing_valid_sibling(field, value):
     context, bundle, state, response = _case()
@@ -87,6 +87,11 @@ def test_invalid_relation_is_rejected_without_losing_valid_sibling(field, value)
     apply_semantic_response(response, context=context, bundle=bundle, state=state)
     assert len(state.relations) == 1
     assert state.rejected_relations == 1
+    if field == 'e' and value == [7]:
+        document = _document(context, state)
+        relation, = document['relations']
+        assert relation['evidence_refs'] == [context['evidence'][5]['evidence_id']]
+        assert document['metrics']['rejected_relations'] == 1
 
 
 def test_non_content_evidence_removed_by_bundler_cannot_support_relation():

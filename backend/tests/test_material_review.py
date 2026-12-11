@@ -5,115 +5,8 @@ import pytest
 from knowledge_map.material_review import (
     ReviewError, _pack_review, project_review, validate_proposal, combine_reviews,
 )
-from structure_fixtures import build_knowledge_structure
-
-
-def wire_proposal(value):
-    """模型以固定概念欄位回覆；儲存及整理仍使用已驗證的 canonical proposal。"""
-    result = deepcopy(value)
-    if isinstance(result, dict) and isinstance(result.get('assignments'), list):
-        rows = result['assignments']
-        assert len({row['concept'] for row in rows}) == len(rows)
-        result['assignments'] = {
-            str(row['concept']): {
-                'concept_source': row['evidence'][0],
-                'decision': {**{key: value for key, value in row.items() if key != 'concept'},
-                             'evidence': row['evidence'][1:]},
-            }
-            for row in rows
-        }
-        for edit in result.get('alias_edits', []):
-            refs = edit['evidence']
-            edit['concept_source'], edit['evidence'] = refs[0], refs[1:]
-    return result
-
-
-def view():
-    labels = ["角色分類", "角色甲", "角色乙", "授課教師", "效率"]
-    texts = [
-        "角色分類包括角色甲與角色乙。",
-        "角色甲負責提供資訊。",
-        "角色乙負責對外聯絡。",
-        "授課教師：某老師。",
-        "效率 Efficiency 使用8個單位的資源。",
-    ]
-    concepts = []
-    for index, (label, text) in enumerate(zip(labels, texts)):
-        evidence = {
-            "evidence_id": f"e{index}", "source_id": "source",
-            "source_name": "synthetic.pdf", "normalized_page": 1,
-            "page": 1, "block_order": index, "kind": "paragraph", "quote": text,
-        }
-        concepts.append({
-            "concept_id": f"c{index}", "label": label,
-            "aliases": ["Efficiency", "Effectiveness"] if index == 4 else [],
-            "section_ids": ["s0"],
-            "claims": [{"claim_id": f"q{index}", "text": text, "evidence": [evidence]}],
-        })
-    return {
-        "schema": "knowledge-structure-view/v1",
-        "knowledge_structure_revision": "original",
-        "concepts": concepts,
-        "document_tree": {"sections": [{"section_id": "s0", "title": "角色分類"}]},
-        "relations": [
-            {
-                "relation_id": "r0", "source_concept_id": "c1", "target_concept_id": "c0",
-                "type": "part_of", "learner_reason": "甲是分類之一。",
-                "evidence_refs": ["e0", "e1"],
-            },
-            {
-                "relation_id": "r1", "source_concept_id": "c2", "target_concept_id": "c0",
-                "type": "part_of", "learner_reason": "乙是分類之一。",
-                "evidence_refs": ["e0", "e2"],
-            },
-        ],
-        "initial_learning_path": [
-            {"position": index + 1, "concept_id": f"c{index}", "reason": "document_order"}
-            for index in range(5)
-        ],
-    }
-
-
-def prepare(document=None, first_page=1, last_page=1, title="角色"):
-    source_view = view() if document is None else document
-
-    def in_scope(item):
-        return item["source_id"] == "source" and first_page <= item["normalized_page"] <= last_page
-
-    concepts = [
-        concept for concept in source_view["concepts"]
-        if any(in_scope(item) for claim in concept["claims"] for item in claim["evidence"])
-    ]
-    all_evidence = {
-        item["evidence_id"]: item
-        for concept in source_view["concepts"]
-        for claim in concept["claims"]
-        for item in claim["evidence"]
-    }
-    owned = {
-        item["evidence_id"]
-        for concept in concepts for claim in concept["claims"] for item in claim["evidence"]
-    }
-    evidence = sorted(
-        (item for key, item in all_evidence.items() if key in owned or in_scope(item)),
-        key=lambda item: (
-            item["source_id"], item["normalized_page"], item["block_order"], item["evidence_id"],
-        ),
-    )
-    return _pack_review(source_view, concepts, evidence, title)
-
-
-def proposal():
-    return {
-        "assignments": [
-            {
-                "concept": index, "action": "keep", "target": None,
-                "issue": "none", "reason": "來源有定義。", "evidence": [index],
-            }
-            for index in range(5)
-        ],
-        "alias_edits": [], "claim_edits": [], "relation_edits": [],
-    }
+from structure_fixtures import _block, _page, build_knowledge_structure
+from backend.tests.review_test_support import Archive, prepare, proposal, view, wire_proposal
 
 
 def test_complete_unit_grouping_preserves_individual_points_sources_and_original():
@@ -139,7 +32,6 @@ def test_complete_unit_grouping_preserves_individual_points_sources_and_original
 
 
 def test_applied_groups_preserve_canonical_owners_and_literal_guard():
-    from test_knowledge_structure_v1 import _block, _page
     from knowledge_map.structure import (SemanticState, build_document_context, apply_semantic_response,
                                          validate_knowledge_structure)
     from knowledge_map.material_review import apply_review
@@ -174,7 +66,6 @@ def test_applied_groups_preserve_canonical_owners_and_literal_guard():
 
 
 def test_review_context_keeps_the_whole_page_of_a_cross_page_citation():
-    from test_knowledge_structure_v1 import _block, _page
     from knowledge_map.structure import SemanticState, build_document_context, apply_semantic_response
     from runtime.review.material_review import review_inputs
     context = build_document_context([
@@ -194,8 +85,6 @@ def test_review_context_keeps_the_whole_page_of_a_cross_page_citation():
 
 
 def test_local_translation_issue_preserves_original_without_blocking_other_review_edits(tmp_path, monkeypatch):
-    from test_knowledge_structure_v1 import _block, _page
-    from test_review_parallel_feasibility import Archive
     from knowledge_map.structure import SemanticState, build_document_context, apply_semantic_response, validate_knowledge_structure
     from runtime.review.material_review import review_structure
     context = build_document_context([_page(1, [
@@ -222,7 +111,7 @@ def test_local_translation_issue_preserves_original_without_blocking_other_revie
                 {'claim': 1, 'meaning': '上限為5。', 'evidence': [1], 'reason': '整理說明。'},
             ]})
     monkeypatch.setattr('runtime.review.material_review.request_semantics', model)
-    from test_material_consolidation import keep_consolidation_response
+    from backend.tests.consolidation_test_support import keep_consolidation_response
     monkeypatch.setattr('runtime.review.material_consolidation.request_semantics',
                         lambda _client, **kwargs: keep_consolidation_response(kwargs['request']))
     archive = Archive(tmp_path / 'archive'); archive.review_reuses = []
@@ -435,7 +324,6 @@ def test_relation_reverse_and_prerequisite_integrity():
 
 @pytest.mark.parametrize('action', ['reverse', 'retype', 'blocked', 'unchanged', 'unrelated'])
 def test_applied_relation_keeps_original_and_new_review_evidence(action):
-    from test_knowledge_structure_v1 import _block, _page
     from knowledge_map.structure import SemanticState, build_document_context, apply_semantic_response, validate_knowledge_structure
     from knowledge_map.material_review import apply_review
     from runtime.review.material_review import review_inputs
@@ -560,7 +448,6 @@ def test_combining_disjoint_units_remaps_handles_and_rejects_overlapping_opinion
 
 @pytest.mark.parametrize('conflicting', [False, True])
 def test_cross_unit_shared_claim_edits_are_coordinated_without_overwriting_source(conflicting):
-    from test_knowledge_structure_v1 import _block, _page
     from knowledge_map.structure import SemanticState, build_document_context, apply_semantic_response, validate_knowledge_structure
     from knowledge_map.material_review import apply_review
     from runtime.review.material_review import review_inputs
@@ -617,7 +504,7 @@ def test_proposed_prerequisite_protects_endpoints_from_simultaneous_grouping():
 
 @pytest.mark.parametrize('opposed', [False, True])
 def test_retyped_relation_collision_preserves_all_support_or_rejects_direction_conflict(opposed):
-    from test_material_consolidation import document
+    from backend.tests.consolidation_test_support import document
     from knowledge_map.material_review import apply_review
     from knowledge_map.structure_validation import validate_knowledge_structure
     from runtime.review.material_review import review_inputs

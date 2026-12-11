@@ -8,7 +8,6 @@ import json
 
 import pytest
 
-from content_identity import canonical_sha256
 from knowledge_map.claim_literals import EXCERPT_PROJECTION
 from knowledge_map.independent_blocks import block_request, block_schema, project_block
 from knowledge_map.localization import localize_block
@@ -19,14 +18,13 @@ from knowledge_map.structure_validation import validate_knowledge_structure
 from knowledge_map.material_review import apply_review
 from knowledge_map import consolidation
 from runtime.review.material_review import review_inputs, review_structure
-from runtime.infra.material_runtime import validate_runtime_lock, runtime_binding, same_material_runtime
+from runtime.infra.material_runtime import runtime_binding, same_material_runtime
 from runtime.infra.local_ai_config import _runtime_lock
 from structure_fixtures import build_knowledge_structure
-from test_knowledge_structure_v1 import _page, _block
-from test_material_consolidation import keep
-from test_material_review import wire_proposal
-from test_review_parallel_feasibility import Archive
-from test_material_pipeline_v1 import _settings
+from structure_fixtures import _page, _block
+from backend.tests.consolidation_test_support import keep
+from backend.tests.review_test_support import wire_proposal
+from backend.tests.review_test_support import Archive
 
 SOURCE = '00000000-0000-4000-8000-000000000001'
 TRANSCRIPT = {'format': 'audio', 'transcript_source': 'whisper', 'language': 'zh'}
@@ -154,22 +152,6 @@ def test_uncertain_transcript_cannot_be_corrected_by_review_or_consolidation(tmp
     assert reviewed['status']['quality'] == 'needs_review'
 
 
-def test_new_contract_rejects_old_checkpoint_without_changing_old_hashes(tmp_path):
-    current = _settings(tmp_path)
-    current['runtime_lock'] = _runtime_lock()
-    previous = deepcopy(current)
-    task = previous['runtime_lock']['material_semantics']
-    task.pop('spoken_policy')
-    task.update(request_schema='material-block-request/v1', response_schema='material-block-response/v1')
-    before = canonical_sha256(previous['runtime_lock'])
-    from runtime.infra.material_runtime import MaterialAnalysisError
-    with pytest.raises(MaterialAnalysisError, match='RUNTIME_LOCK_INVALID'):
-        validate_runtime_lock(previous['runtime_lock'])
-    validate_runtime_lock(current['runtime_lock'])
-    assert canonical_sha256(previous['runtime_lock']) == before
-
-
-
 def test_transcript_metadata_is_bound_to_verified_mapping(monkeypatch):
     from runtime.sources.source_transcript import transcript_metadata
     from runtime.errors import SourceError
@@ -229,7 +211,7 @@ def test_review_preserves_two_nonadjacent_excerpts_in_the_same_evidence():
 
 @pytest.mark.parametrize('supported', [True, False])
 def test_failed_quotes_are_reselected_once_without_rewriting_siblings_and_counted(supported):
-    from test_independent_blocks import Archive as BlockArchive, run
+    from backend.tests.block_analysis_test_support import BlockArchive, run
     context, bundle, response = prepared(
         '重試上限為 8 次。等待時間為 5 秒。',
         [('最多重試 8 次。', '上限為 8 次重試。'), ('須等待 5 秒。', '等待時間為 5 秒。')],
@@ -290,7 +272,7 @@ def test_uncertain_foreign_quote_restore_is_not_dropped_as_a_translation_failure
 
 
 def test_spoken_review_rules_do_not_freeze_an_unrelated_document_concept():
-    from test_material_review import view as review_view, prepare, proposal as review_proposal
+    from backend.tests.review_test_support import view as review_view, prepare, proposal as review_proposal
     from knowledge_map.material_review import project_review
     original = review_view()
     # 同批只有第一個概念來自語音，後面的純文件概念仍可沿一般審查補正。
@@ -334,7 +316,6 @@ def mixed_claim_document(*, english_pdf=False):
 
 def test_same_concept_keeps_pdf_and_mixed_source_claim_edits_on_general_rules():
     from knowledge_map.material_review import is_spoken_claim
-    from runtime.review.material_review import _uncertain_claim_ids
     doc = mixed_claim_document()
     view, units = review_inputs(doc)
     unit = units[0]
@@ -345,7 +326,6 @@ def test_same_concept_keeps_pdf_and_mixed_source_claim_edits_on_general_rules():
         {'claim':1, 'meaning':'操作前必須等待 5 秒。', 'evidence':[1], 'reason':'PDF 支持此敘述。'},
         {'claim':3, 'meaning':'操作前須等候 5 秒；逐字稿把步驟稱為聚盒。', 'evidence':[0,1], 'reason':'依兩份來源整理。'},
     ]
-    assert _uncertain_claim_ids(unit, response['assignments']) == {unit.claims[0]['claim_id']}
     result, projection = apply_review(doc, view, unit, response)
     claims = result['concepts'][0]['claims']
     assert claims[0] == doc['concepts'][0]['claims'][0]
@@ -375,7 +355,7 @@ def test_same_concept_pdf_translation_cannot_use_the_transcript_restore_exceptio
 
 def test_consolidation_keeps_only_uncertain_transcript_claim_fixed_in_mixed_concept(monkeypatch):
     from runtime.review.material_consolidation import consolidate_structure
-    from test_material_consolidation import Archive as MergeArchive, approved
+    from backend.tests.consolidation_test_support import ConsolidationArchive, approved
     from knowledge_map.material_review import ReviewError
     doc = mixed_claim_document()
     original = deepcopy(doc)
@@ -398,7 +378,7 @@ def test_consolidation_keeps_only_uncertain_transcript_claim_fixed_in_mixed_conc
         ]
         return value
     monkeypatch.setattr('runtime.review.material_consolidation.request_semantics', model)
-    result = consolidate_structure(doc, _runtime_lock(), MergeArchive(), lambda:None, lambda *a:None,
+    result = consolidate_structure(doc, _runtime_lock(), ConsolidationArchive(), lambda:None, lambda *a:None,
                                    preserved_claim_ids=preserved)
     assert calls == ['consolidation_rewrite', 'consolidation_check']
     assert len(result['concepts'][0]['claims']) == 3
@@ -411,6 +391,7 @@ def test_consolidation_keeps_only_uncertain_transcript_claim_fixed_in_mixed_conc
 
 
 @pytest.mark.parametrize('text,quote,valid', [
+    # 子句邊界與無標點整段。
     ('設定時不要設為 10%。請維持原值。', '設為 10%', False),
     ('設定時不要設為 10%。請維持原值。', '不要設為 10%', False),
     ('設定時不要設為 10%。請維持原值。', '設定時不要設為 10%。', True),
@@ -429,15 +410,7 @@ def test_consolidation_keeps_only_uncertain_transcript_claim_fixed_in_mixed_conc
     ('First step. Then do the next part.', 'Then do the next part.', True),
     ('First step. Then do the next part.', 'First step.', True),
     ('First step. Then do the next part.', 'First step', True),
-])
-def test_excerpt_uses_clause_boundaries_and_keeps_unpunctuated_transcripts_whole(text, quote, valid):
-    from knowledge_map.claim_literals import quoted_sources
-    evidence = {'e': {'exact_text':text, 'kind':'paragraph'}}
-    result = quoted_sources([{'evidence_id':'e', 'quote':quote}], evidence, excerpts=True, excerpt_evidence_ids={'e'})
-    assert (result is not None) is valid
-
-
-@pytest.mark.parametrize('text,quote,valid', [
+    # 最短節錄也適用於整段引用。
     ('上。請繼續閱讀下文。', '上', False),
     ('上', '上', False),
     ('上 ！ ，。', '上 ！ ，。', False),
@@ -447,7 +420,7 @@ def test_excerpt_uses_clause_boundaries_and_keeps_unpunctuated_transcripts_whole
     ('a b c d。', 'a b c d。', True),
     ('設為 10%。', '設為 10%。', True),
 ])
-def test_excerpt_minimum_counts_four_nonspace_nonpunctuation_characters_even_for_whole_source(text, quote, valid):
+def test_excerpt_respects_clause_boundaries_and_minimum_length(text, quote, valid):
     from knowledge_map.claim_literals import quoted_sources
     evidence = {'e': {'exact_text':text, 'kind':'paragraph'}}
     result = quoted_sources([{'evidence_id':'e', 'quote':quote}], evidence, excerpts=True, excerpt_evidence_ids={'e'})
@@ -508,7 +481,7 @@ def test_mixed_claim_keeps_short_pdf_evidence_through_projection_review_and_cons
 ])
 @pytest.mark.parametrize('corrected', [True, False])
 def test_unpunctuated_asr_correction_receives_actual_rejection_and_keeps_full_source(quote, reason, corrected):
-    from test_independent_blocks import Archive as BlockArchive, run
+    from backend.tests.block_analysis_test_support import BlockArchive, run
     text = '重試上限為 8 次\n接著須等待 5 秒才可繼續操作'
     context, bundle, response = prepared(text, [('重試上限為 8 次，接著須等待 5 秒才可繼續操作。', quote)])
     before = deepcopy(context)

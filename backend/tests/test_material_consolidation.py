@@ -4,45 +4,11 @@ import pytest
 
 from knowledge_map import consolidation as merge
 from knowledge_map.material_review import ReviewError
-from knowledge_map.structure import SemanticState, apply_semantic_response, build_document_context
 from knowledge_map.structure_rules import _revision
 from knowledge_map.structure_validation import validate_knowledge_structure
 from runtime.review.material_consolidation import consolidate_structure
 from runtime.infra.semantic_service import SemanticServiceError
-from structure_fixtures import build_knowledge_structure
-from test_knowledge_structure_v1 import _block, _page
-
-
-def document(texts=None, labels=None, relations=None):
-    texts = texts or ['任務重試最多 8 次，仍未完成就停止。',
-                      '任務重試最多 8 次，仍未完成就停止。',
-                      '實驗乙在 k=5 時比較停止策略，僅適用測試環境。']
-    labels = labels or ['有限重試', '重試上限', '有限重試']
-    context = build_document_context([_page(i + 1, [_block(i + 1, 0, 'paragraph', t)])
-                                      for i, t in enumerate(texts)], page_count=len(texts))
-    state = SemanticState()
-    apply_semantic_response({'concepts': [{'k': str(i), 'l': label, 'a': [],
-        'c': [{'m': None, 's': [i]}]} for i, label in enumerate(labels)],
-        'relations': relations or []}, context=context,
-        bundle={'evidence': context['evidence'], 'sections': context['sections']}, state=state)
-    return build_knowledge_structure(context, state, source_sha256='1' * 64,
-        run_id='00000000-0000-4000-8000-000000000001', produced_at='2026-09-21T00:00:00+00:00',
-        runtime_lock_sha256='2' * 64, model_id='google/gemma-4-31B-it-qat-w4a16-ct',
-        model_revision='52f3f65bc7a02d555763bc923bd1d9094898219d', semantic_calls=1, ocr_calls=0)
-
-
-def keep(payload):
-    return {'concepts': [{'concepts': [c['h']], 'title_from': c['h'],
-        'claims': [{'claims': [h], 'text': None} for h in c['claims']], 'reason': '獨立觀念。'}
-        for c in payload['concepts']]}
-
-
-def keep_consolidation_response(request):
-    if request["operation"] == "consolidation_candidates":
-        return {"groups": []}
-    if request["operation"] == "consolidation_rewrite":
-        return keep(request)
-    return approved(request)
+from backend.tests.consolidation_test_support import ConsolidationArchive, approved, document, keep
 
 
 def proposal(doc):
@@ -138,28 +104,13 @@ def test_relations_remap_union_sources_and_prevent_new_cycles():
         merge.apply(doc, merge.project(doc, [0, 1, 2], proposal(doc)))
 
 
-class Archive:
-    def __init__(self):
-        self.values = {}
-    def save_review(self, key, value):
-        self.values[key] = deepcopy(value)
-    def load_review(self, key, **kwargs):
-        return self.values.get('cache-' + key)
-
-
 def config():
     return {'material_review': {'consolidation_policy': merge.POLICY, 'prompt': 'synthetic'}}
 
 
-def approved(request):
-    return {'checks': [{'concept': h, 'equivalent_concepts': True, 'preserves_unique_information': True,
-        'sources_support_text': True, 'duplicates_removed': True, 'reason': '逐項保留來源與獨有條件。'}
-        for h in request['check_concepts']]}
-
-
 def test_runtime_cross_catalog_capacity_boundaries_still_merges_and_reuses_cache(monkeypatch):
     doc = document()
-    archive = Archive()
+    archive = ConsolidationArchive()
     calls = []
     def model(_client, **kw):
         request = kw['request']
@@ -187,7 +138,7 @@ def test_runtime_cross_catalog_capacity_boundaries_still_merges_and_reuses_cache
 
 def test_semantic_rejection_keeps_distinct_definitions_and_records_failed_check(monkeypatch):
     doc = document()
-    archive = Archive()
+    archive = ConsolidationArchive()
     operations = []
     def model(_client, **kw):
         request = kw['request']
@@ -210,7 +161,7 @@ def test_semantic_rejection_keeps_distinct_definitions_and_records_failed_check(
 def test_incremental_unchanged_content_still_runs_global_consolidation(monkeypatch):
     from runtime.review.material_review import review_structure
     doc = document()
-    archive = Archive()
+    archive = ConsolidationArchive()
     def model(_client, **kw):
         request = kw['request']
         if request['operation'] == 'consolidation_candidates':
@@ -236,7 +187,7 @@ def test_same_names_are_compared_even_if_catalog_model_misses_them():
 
 
 def test_replaying_multiple_rejections_keeps_a_fresh_repair_opportunity(monkeypatch):
-    class ReplayArchive(Archive):
+    class ReplayArchive(ConsolidationArchive):
         def load_review(self, key, *, validate_response=None):
             saved = super().load_review(key)
             if saved is not None:
@@ -288,7 +239,7 @@ def test_replaying_multiple_rejections_keeps_a_fresh_repair_opportunity(monkeypa
 
 def test_semantic_then_literal_rejection_can_both_be_repaired(monkeypatch):
     doc = document(['任務最多重試 8 次。任務最多重試 8 次。'], ['重試上限'])
-    archive = Archive()
+    archive = ConsolidationArchive()
     drafts = []
     def model(_client, **kw):
         request = kw['request']
@@ -314,7 +265,7 @@ def test_semantic_then_literal_rejection_can_both_be_repaired(monkeypatch):
 
 def test_failed_large_batch_retries_complete_candidate_components(monkeypatch):
     doc = document(labels=['重試上限', '最多重試次數', '不同實驗'])
-    archive = Archive()
+    archive = ConsolidationArchive()
     batches = []
     def model(_client, **kw):
         request = kw['request']
@@ -343,7 +294,7 @@ def test_failed_large_batch_retries_complete_candidate_components(monkeypatch):
 
 def test_equivalence_check_only_applies_when_multiple_nodes_were_merged(monkeypatch):
     doc = document(['任務失敗就停止。'], ['停止條件'])
-    archive = Archive()
+    archive = ConsolidationArchive()
     operations = []
     def model(_client, **kw):
         request = kw['request']
@@ -362,7 +313,7 @@ def test_equivalence_check_only_applies_when_multiple_nodes_were_merged(monkeypa
 
 def test_single_group_over_capacity_stays_unmerged_and_needs_review(monkeypatch):
     doc = document()
-    archive = Archive()
+    archive = ConsolidationArchive()
     def model(_client, **kw):
         request = kw['request']
         if request['operation'] == 'consolidation_candidates':
@@ -400,5 +351,5 @@ def test_self_repeated_candidate_group_is_ignored(monkeypatch):
             return proposal(doc)
         return approved(request)
     monkeypatch.setattr('runtime.review.material_consolidation.request_semantics', model)
-    result = consolidate_structure(doc, config(), Archive(), lambda: None, lambda *a: None)
+    result = consolidate_structure(doc, config(), ConsolidationArchive(), lambda: None, lambda *a: None)
     assert len(result['concepts']) == 2 and validate_knowledge_structure(result)

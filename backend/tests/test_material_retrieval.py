@@ -1,6 +1,8 @@
 from copy import deepcopy
 
-from knowledge_map.retrieval import build_passages, distinct_passages, rank_texts, terms, text_ranges
+import pytest
+
+from knowledge_map.retrieval import build_passages, distinct_passages, rank_texts, terms
 
 
 def document():
@@ -23,8 +25,11 @@ def test_index_keeps_original_locator_negation_and_search_aliases():
     assert '先到' in terms(' '.join(row['hints']))
 
 
-def test_large_evidence_can_be_retrieved_in_parts_without_losing_characters():
-    source = ('第一個步驟必須保留。\n第二步不可略過條件。\n' * 180) + '最後的例外條件。'
+@pytest.mark.parametrize('source', [
+    pytest.param(('第一個步驟必須保留。\n第二步不可略過條件。\n' * 180) + '最後的例外條件。', id='prose'),
+    pytest.param('TCP\x00 SYN-ACK != ACK\n' * 300, id='technical-literals'),
+])
+def test_large_evidence_can_be_retrieved_in_parts_without_losing_characters(source):
     value = document(); value['evidence'][0]['exact_text'] = source
     rows = build_passages(value)
     assert len(rows) > 1
@@ -54,27 +59,30 @@ def test_empty_or_unmatched_query_does_not_return_random_source():
     assert rank_texts('Photosynthesis', ['queue operations']) == []
 
 
-def test_splitting_preserves_technical_literals():
-    value = 'TCP\x00 SYN-ACK != ACK\n' * 300
-    assert ''.join(value[start:end] for start, end in text_ranges(value)) == value
+@pytest.fixture
+def podcast_request():
+    return {'claims': [{
+        'label': '佇列', 'text': '佇列採先進先出；空佇列不可取出元素。',
+        'evidence': [{'evidence_id': 'e1'}],
+    }]}
 
 
-def test_podcast_context_marks_missing_middle_and_preserves_contiguous_parts(monkeypatch):
+def test_podcast_context_marks_missing_middle_and_preserves_contiguous_parts(monkeypatch, podcast_request):
     from runtime.podcast import podcast_sources
     value=document();value['evidence'][0]['exact_text']='條件與例外必須保留。'*900
     rows=build_passages(value)
     chosen=[rows[0],rows[-2],rows[-1]]
     monkeypatch.setattr(podcast_sources.retrieval,'evidence_context',lambda *a:chosen)
-    context=podcast_sources.source_context(None,None,None,None,{'claims':[{'label':'佇列','text':'佇列採先進先出；空佇列不可取出元素。','evidence':[{'evidence_id':'e1'}]}]})
+    context=podcast_sources.source_context(None,None,None,None,podcast_request)
     assert context['p1']['blocks'][0]['text']==rows[0]['text']+'\n[…]\n'+rows[-2]['text']+rows[-1]['text']
 
 
-def test_podcast_keeps_all_required_text_when_optional_neighbors_do_not_fit(monkeypatch):
+def test_podcast_keeps_all_required_text_when_optional_neighbors_do_not_fit(monkeypatch, podcast_request):
     from runtime.podcast import podcast_sources
     required=build_passages(document())[0]
     neighbor=deepcopy(required);neighbor.update(position=1,evidence_id='other',text='額外背景。'*2500)
     neighbor['evidence']['evidence_id']='other';neighbor['end']=len(neighbor['text'])
     monkeypatch.setattr(podcast_sources.retrieval,'evidence_context',lambda *a:[required,neighbor])
-    context=podcast_sources.source_context(None,None,None,None,{'claims':[{'label':'佇列','text':'佇列採先進先出；空佇列不可取出元素。','evidence':[{'evidence_id':'e1'}]}]})
+    context=podcast_sources.source_context(None,None,None,None,podcast_request)
     assert [b['evidence_id'] for b in context['p1']['blocks']]==['e1']
     assert context['p1']['blocks'][0]['text']==required['text']

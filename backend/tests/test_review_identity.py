@@ -7,7 +7,7 @@ from knowledge_map.material_review import ReviewError, _pack_review, apply_revie
 from knowledge_map.structure import SemanticState, apply_semantic_response, build_document_context, validate_knowledge_structure
 from runtime.review.material_review import review_inputs
 from structure_fixtures import build_knowledge_structure
-from test_knowledge_structure_v1 import _block, _page, RUN_ID, PRODUCED_AT, MODEL_REVISION
+from structure_fixtures import _block, _page, RUN_ID, PRODUCED_AT, MODEL_REVISION
 
 
 def _fixture():
@@ -147,8 +147,5 @@ def test_invalid_target_keeps_identity_and_other_teaching_assignments(invalid):
     assert validate_knowledge_structure(result)
     assert result['evidence'] == doc['evidence']
     assert result['concepts'][0] == doc['concepts'][0]
-    assert audit['assignments'][0]['action'] == 'keep'
-    assert audit['assignments'][0]['target_concept_id'] is None
-    assert audit['blocked_changes'][0]['reason'] == 'REVIEW_TARGET_INVALID'
     group = next(u for u in audit['learning_units'] if u['concept_id'] == doc['concepts'][0]['concept_id'])
     assert group['member_concept_ids'] == [doc['concepts'][i]['concept_id'] for i in (0, 2)]

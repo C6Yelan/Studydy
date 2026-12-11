@@ -47,7 +47,7 @@ def revisions(closed_loop, monkeypatch):
     monkeypatch.setattr(processing, "runtime_preflight", lambda config: runtime_binding(config))
     monkeypatch.setattr(material_pipeline, "material_request_fits", lambda *_, **kwargs: True)
     actual = material_pipeline.analyze_material
-    from test_material_consolidation import keep_consolidation_response
+    from backend.tests.consolidation_test_support import keep_consolidation_response
 
     monkeypatch.setattr('runtime.review.material_review.request_semantics',
                         lambda _client, **kw: keep_response(kw['request']))

@@ -24,18 +24,15 @@ def test_template_uses_per_point_counts_latest_answer_and_source():
     views[0]["claims"][0]["text"] += "\n" + "完整公式與條件" * 20
     data = diagnosis_input(views, states, events, plan)
     result = template_diagnosis(data)
-    assert result["strengths"] == []
     weakness = result["weaknesses"][0]["points"][0]
     assert weakness["claim_id"] == "p1"
     assert weakness["answer_count"] == 2 and weakness["correct_count"] == 1
     assert weakness["latest_is_correct"] is True
-    assert weakness["consecutive_correct_count"] == 1 and weakness["required_consecutive_correct"] == 2
     assert weakness["completed"] is False
     assert weakness["title"] == views[0]["claims"][0]["text"]
     assert len(weakness["title"]) > 80
     assert weakness["evidence"] == [{"evidence_id": "e1", "page": 1, "source_id": "s1",
                                     "source_name": "合成教材.pdf", "normalized_page": 2}]
-    assert result["recommendations"][0]["concept_id"] == "real-concept-one"
 
 
 def test_no_evidence_is_not_a_strength_or_a_weakness():

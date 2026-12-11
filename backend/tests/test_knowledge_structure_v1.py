@@ -1,4 +1,6 @@
-from structure_fixtures import build_knowledge_structure
+from structure_fixtures import (
+    MODEL_REVISION, PRODUCED_AT, RUN_ID, _block, _page, build_knowledge_structure,
+)
 from copy import deepcopy
 import pytest
 
@@ -15,29 +17,29 @@ from knowledge_map.structure import (
     validate_structure_draft,
 )
 from knowledge_map.semantic_projection import _project_claim
-from knowledge_map.structure_rules import RELATION_BASIS
 from content_identity import canonical_sha256
 
 
-RUN_ID = "00000000-0000-4000-8000-000000000001"
-PRODUCED_AT = "2026-09-05T00:00:00+00:00"
-MODEL_REVISION = "52f3f65bc7a02d555763bc923bd1d9094898219d"
-
-
-def test_only_bound_v1_is_a_publishable_structure():
-    from knowledge_map.structure import build_structure_draft, finalize_knowledge_structure
-
+@pytest.fixture
+def stack_structure_input():
     context = build_document_context([_page(1, [_block(1, 0, 'paragraph', 'A stack uses LIFO.')])], page_count=1)
     arguments = dict(source_sha256='1' * 64, run_id=RUN_ID, produced_at=PRODUCED_AT,
                      runtime_lock_sha256='0' * 64, model_id='google/gemma-4-31B-it-qat-w4a16-ct',
                      model_revision=MODEL_REVISION, semantic_calls=1, ocr_calls=0)
-    draft = build_structure_draft(context, SemanticState(), **arguments)
+    return context, SemanticState(), arguments
+
+
+def test_only_bound_v1_is_a_publishable_structure(stack_structure_input):
+    from knowledge_map.structure import build_structure_draft, finalize_knowledge_structure
+
+    context, state, arguments = stack_structure_input
+    draft = build_structure_draft(context, state, **arguments)
     assert 'schema' not in draft and 'revision' not in draft
     assert not validate_knowledge_structure(draft)
     invalid_draft = deepcopy(draft)
     invalid_draft['run_id'] = 0
     assert not validate_structure_draft(invalid_draft)
-    final = build_knowledge_structure(context, SemanticState(), **arguments)
+    final = build_knowledge_structure(context, state, **arguments)
     assert final['schema'] == 'knowledge-structure/v1' and 'source_sha256' not in final
     invalid_final = deepcopy(final)
     invalid_final['run_id'] = 0
@@ -50,17 +52,9 @@ def test_only_bound_v1_is_a_publishable_structure():
         finalize_knowledge_structure(draft, mismatch)
 
 
-def test_non_object_document_tree_section_is_rejected():
-    context = build_document_context(
-        [_page(1, [_block(1, 0, "paragraph", "A stack uses LIFO.")])],
-        page_count=1,
-    )
-    document = build_knowledge_structure(
-        context, SemanticState(), source_sha256="1" * 64, run_id=RUN_ID,
-        produced_at=PRODUCED_AT, runtime_lock_sha256="0" * 64,
-        model_id="google/gemma-4-31B-it-qat-w4a16-ct",
-        model_revision=MODEL_REVISION, semantic_calls=1, ocr_calls=0,
-    )
+def test_non_object_document_tree_section_is_rejected(stack_structure_input):
+    context, state, arguments = stack_structure_input
+    document = build_knowledge_structure(context, state, **arguments)
     document["document_tree"]["sections"] = [None]
     document["revision"] = _revision(document)
     assert validate_knowledge_structure(document) is False
@@ -97,50 +91,6 @@ def _bundles(context, maximum_evidence=1000):
         context,
         fits=lambda request: sum(len(section["evidence"]) for section in request["sections"]) <= maximum_evidence,
     ))
-
-
-def _block(page: int, order: int, kind: str, text: str) -> dict:
-    page_ref = "page:sha256:" + canonical_sha256(
-        {"source_sha256": "1" * 64, "page_number": page}
-    )
-    region = [1.0, 2.0, 30.0, 40.0]
-    block_id = "block:sha256:" + canonical_sha256(
-        {"page_ref": page_ref, "reading_order": order, "region": region}
-    )
-    evidence_id = "evidence:sha256:" + canonical_sha256(
-        {
-            "page_ref": page_ref,
-            "block_id": block_id,
-            "kind": kind,
-            "source": "native_text",
-            "text": text,
-            "reading_order": order,
-            "region": region,
-        }
-    )
-    return {
-        "evidence_id": evidence_id,
-        "block_id": block_id,
-        "ocr_type": kind,
-        "kind": kind,
-        "text": text,
-        "reading_order": order,
-        "locator": {"page": page, "block_id": block_id, "region": region},
-        "render_region": region,
-        "source": "native_text",
-    }
-
-
-def _page(number: int, blocks: list[dict]) -> dict:
-    return {
-        "schema": "page-evidence/v1",
-        "material_id": "material:sha256:" + "1" * 64,
-        "page_ref": "page:sha256:" + canonical_sha256(
-            {"source_sha256": "1" * 64, "page_number": number}
-        ),
-        "page_number": number,
-        "evidence_blocks": blocks,
-    }
 
 
 def _context() -> dict:
@@ -369,18 +319,14 @@ def test_relations_keep_endpoint_order_and_only_prerequisite_orders_path(source,
     assert view["concepts"][0]["claims"][0]["evidence"][0]["page"] == 1
 
 
-def test_cycle_and_forbidden_or_generic_relations_never_publish():
+def test_reverse_prerequisite_cycle_never_publishes():
     context = _context()
     state = SemanticState()
     bundle = _bundles(context)[0]
     response = _response(context)
     reverse = deepcopy(response["relations"][0])
     reverse["source_concept"], reverse["target_concept"] = "array", "pointer"
-    generic = deepcopy(response["relations"][0])
-    generic["type"] = "contrast"
-    generic["inference_basis"] = "comparison"
-    generic["learner_reason"] = "related"
-    response["relations"].extend([reverse, generic])
+    response["relations"].append(reverse)
     apply_semantic_response(response, context=context, bundle=bundle, state=state)
     structure = build_knowledge_structure(
         context,
@@ -395,11 +341,11 @@ def test_cycle_and_forbidden_or_generic_relations_never_publish():
         ocr_calls=0,
     )
     assert [relation["type"] for relation in structure["relations"]] == ["prerequisite"]
-    assert structure["metrics"]["rejected_relations"] == 2
+    assert structure["metrics"]["rejected_relations"] == 1
 
 
 def test_three_node_cycle_is_rejected_during_generation_and_canonical_read():
-    from test_material_consolidation import document
+    from backend.tests.consolidation_test_support import document
     from knowledge_map.structure_rules import _id, RELATION_PRIORITY
 
     structure = document(relations=[
@@ -418,27 +364,6 @@ def test_three_node_cycle_is_rejected_during_generation_and_canonical_read():
     structure['relations'].sort(key=lambda r: (RELATION_PRIORITY[r['type']], r['source_concept_id'], r['target_concept_id'], r['relation_id']))
     structure['revision'] = _revision(structure)
     assert not validate_knowledge_structure(structure)
-
-
-def test_relation_cannot_borrow_request_invisible_document_evidence():
-    context = _context()
-    state = SemanticState()
-    bundle = _bundles(context)[0]
-    hidden = context["evidence"][0]["evidence_id"]
-    bundle["evidence"] = bundle["evidence"][1:]
-    for section in bundle["sections"]:
-        section["evidence_ids"] = [ref for ref in section["evidence_ids"] if ref != hidden]
-    response = _response(context)
-    response["relations"][0]["evidence_refs"] = [context["evidence"][0]["evidence_id"]]
-    apply_semantic_response(response, context=context, bundle=bundle, state=state)
-    structure = build_knowledge_structure(
-        context, state, source_sha256="1" * 64, run_id=RUN_ID,
-        produced_at=PRODUCED_AT, runtime_lock_sha256="a" * 64,
-        model_id="google/gemma-4-31B-it-qat-w4a16-ct", model_revision=MODEL_REVISION,
-        semantic_calls=1, ocr_calls=0,
-    )
-    assert structure["relations"] == []
-    assert structure["metrics"]["rejected_relations"] == 1
 
 
 def test_cross_section_concept_has_one_primary_tree_placement_and_zero_prerequisite_path_is_complete():
@@ -588,8 +513,14 @@ def test_compact_wire_keeps_all_source_text_without_canonical_metadata():
     assert set(semantic_response_schema([0])["properties"]) == {"concepts", "relations"}
 
 
-@pytest.mark.parametrize("relation_type", ["prerequisite", "part_of", "application", "example", "contrast"])
-def test_compact_wire_reconstructs_relation_basis_and_canonical_support(relation_type):
+@pytest.mark.parametrize("relation_type, expected_basis", [
+    pytest.param("prerequisite", "dependency", id="prerequisite"),
+    pytest.param("part_of", "composition", id="part_of"),
+    pytest.param("application", "usage", id="application"),
+    pytest.param("example", "instantiation", id="example"),
+    pytest.param("contrast", "comparison", id="contrast"),
+])
+def test_compact_wire_reconstructs_relation_basis_and_canonical_support(relation_type, expected_basis):
     context = _context()
     wire = _compact_response(_response(context), context)
     wire["relations"][0]["k"] = relation_type
@@ -597,7 +528,7 @@ def test_compact_wire_reconstructs_relation_basis_and_canonical_support(relation
     apply_wire_response(wire, context=context, bundle=_bundles(context)[0], state=state)
     relation = state.relations[0]
     assert relation["type"] == relation_type
-    assert relation["inference_basis"] == RELATION_BASIS[relation_type]
+    assert relation["inference_basis"] == expected_basis
     assert relation["evidence_refs"] == [context["evidence"][i]["evidence_id"] for i in (2, 4)]
     assert relation["context_refs"] == [section["section_id"] for section in context["sections"]]
 

@@ -6,7 +6,7 @@ from knowledge_map.source_identity import unchanged_claims, unchanged_concepts, 
 from knowledge_map.structure import SemanticState, apply_semantic_response, build_document_context
 from pdf_evidence.source_set import rebase_page
 from structure_fixtures import build_knowledge_structure
-from test_knowledge_structure_v1 import MODEL_REVISION, PRODUCED_AT, RUN_ID, _block, _page
+from structure_fixtures import MODEL_REVISION, PRODUCED_AT, RUN_ID, _block, _page
 
 
 def structure(context, state, digest):

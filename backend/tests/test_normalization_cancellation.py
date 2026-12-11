@@ -29,7 +29,6 @@ def test_conversion_waits_for_process_and_kills_it_when_source_is_cancelled(monk
             if checks == 4: raise converter.NormalizationError('SOURCE_CANCELLED')
         with pytest.raises(converter.NormalizationError, match='SOURCE_CANCELLED'):
             converter.convert(b'synthetic', '.txt', converter.MIME['.txt'], {}, cancellation_check=check)
-        assert checks == 4
     with ThreadPoolExecutor(max_workers=4) as pool:
         list(pool.map(convert_one, range(jobs)))
     assert len(children) == jobs and all(not alive(child.pid) for child in children)

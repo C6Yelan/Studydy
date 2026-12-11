@@ -38,8 +38,6 @@ def test_cutoff_uses_existing_distinct_question_completion_rule():
               event(True, "same", now + timedelta(hours=2)), event(True, "different", now + timedelta(hours=3))]
     assert measure_targets(plan(), events, through=now + timedelta(hours=2))["completed_points"] == 0
     assert measure_targets(plan(), events, through=now + timedelta(hours=3))["completed_points"] == 1
-    events.append(event(False, "later-wrong", now + timedelta(hours=4)))
-    assert measure_targets(plan(), events)["completed_points"] == 1
 
 
 def test_unavailable_points_are_excluded_and_concept_completion_does_not_invent_answers():

@@ -6,7 +6,7 @@ import pytest
 
 from knowledge_map.material_review import ReviewError, validate_proposal
 from runtime.review.material_review import _checked_review, _review_response_schema
-from test_material_review import prepare, proposal, wire_proposal, view
+from backend.tests.review_test_support import prepare, proposal, wire_proposal, view
 
 
 def assignment_variants(schema, handle):
@@ -377,7 +377,7 @@ def test_oversized_correction_reports_only_prior_model_call(tmp_path, monkeypatc
 
 def test_conflicting_relation_edits_are_archived_and_reused_without_model_repair(tmp_path, monkeypatch):
     from knowledge_map.material_review import project_review
-    from test_material_review import view
+    from backend.tests.review_test_support import view
     response = proposal()
     response['relation_edits'] = [
         {'relation': 0, 'action': 'reverse', 'relation_type': None, 'evidence': [0, 1], 'reason': 'Synthetic direction edit.'},

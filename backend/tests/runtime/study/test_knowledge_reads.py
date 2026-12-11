@@ -101,7 +101,7 @@ def test_relation_only_evidence_survives_read_projection_and_existing_index_repa
     from runtime.materials.material_processing import claim_next_material_processing_run, _record_progress
     from runtime.storage.knowledge_structures import KnowledgeStructureStoreError
     from structure_fixtures import build_knowledge_structure
-    from test_knowledge_structure_v1 import _block, _page
+    from structure_fixtures import _block, _page
 
     owner, _, settings, _, dsn, _ = closed_loop
     passages = ['Queues remove the first item.', 'Stacks remove the last item.',

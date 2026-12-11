@@ -38,27 +38,17 @@ def test_ocr_child_uses_configured_cache_without_inheriting_credentials(tmp_path
         child.abort()
 
 
-def test_close_reaps_child_that_ignores_stdin_eof(monkeypatch):
+@pytest.mark.parametrize("code,error", [
+    pytest.param("import sys, time\nsys.stdin.buffer.read()\ntime.sleep(10)", "CHILD_TIMEOUT", id="stdin-eof-timeout"),
+    pytest.param("raise SystemExit(7)", "CHILD_EXITED", id="nonzero-exit"),
+])
+def test_child_close_reports_failure_reaps_child_and_can_repeat(monkeypatch, code, error):
     import pdf_evidence.local_ai_process as process_module
 
-    monkeypatch.setattr(process_module, "_OCR_CLOSE_TIMEOUT_SECONDS", 0.02)
-    child = LocalAIProcess(
-        [sys.executable, "-c", "import sys, time\nsys.stdin.buffer.read()\ntime.sleep(10)"],
-        request_limit=100,
-        response_limit=100,
-    )
-    with pytest.raises(LocalAIError, match="CHILD_TIMEOUT"):
+    if error == "CHILD_TIMEOUT":
+        monkeypatch.setattr(process_module, "_OCR_CLOSE_TIMEOUT_SECONDS", 0.02)
+    child = LocalAIProcess([sys.executable, "-c", code], request_limit=100, response_limit=100)
+    with pytest.raises(LocalAIError, match=error):
         child.close()
     assert child._process.poll() is not None
-    child.close()
-
-
-def test_nonzero_child_exit_is_reported_and_close_can_repeat():
-    child = LocalAIProcess(
-        [sys.executable, "-c", "raise SystemExit(7)"],
-        request_limit=10,
-        response_limit=10,
-    )
-    with pytest.raises(LocalAIError, match="CHILD_EXITED"):
-        child.close()
     child.close()

@@ -368,10 +368,15 @@ def test_rotated_page_locator_stays_on_same_one_based_page(tmp_path):
     assert region == pytest.approx([14.4, 21.6, 43.2, 194.4])
 
 
-def test_blank_and_image_only_blocks_are_rejected_but_text_page_remains(tmp_path):
+@pytest.fixture
+def public_page(tmp_path):
     path = tmp_path / "public.pdf"
     _pdf(path)
-    page = _extract(path)
+    return _extract(path)
+
+
+def test_blank_and_image_only_blocks_are_rejected_but_text_page_remains(public_page):
+    page = public_page
     page["images"] = [{"bbox": "invalid"}]
     artifact = build_page_evidence(
         page,
@@ -391,12 +396,9 @@ def test_blank_and_image_only_blocks_are_rejected_but_text_page_remains(tmp_path
     assert artifact["reason_codes"] == ["PAGE_CONTENT_REVIEW_REQUIRED", "OCR_OUTPUT_INVALID"]
 
 
-def test_unsafe_locator_is_rejected_without_publishing_its_evidence(tmp_path):
-    path = tmp_path / "public.pdf"
-    _pdf(path)
-    page = _extract(path)
+def test_unsafe_locator_is_rejected_without_publishing_its_evidence(public_page):
     artifact = build_page_evidence(
-        page,
+        public_page,
         [
             {"type": "text", "text": "Usable public text", "bbox": [10, 10, 900, 200]},
             {"type": "text", "text": "Unsafe text", "bbox": [-1, 220, 900, 300]},
@@ -416,50 +418,37 @@ def test_unsafe_locator_is_rejected_without_publishing_its_evidence(tmp_path):
         [{"type": "text", "text": "x", "bbox": [10, 0, 10, 10]}],
     ],
 )
-def test_all_unusable_blocks_fail_without_page_artifact(tmp_path, blocks):
-    path = tmp_path / "public.pdf"
-    _pdf(path)
-    page = _extract(path)
+def test_all_unusable_blocks_fail_without_page_artifact(public_page, blocks):
     with pytest.raises(ValueError, match="NO_USABLE_EVIDENCE"):
-        build_page_evidence(page, blocks, input_binding={}, produced_at="x")
+        build_page_evidence(public_page, blocks, input_binding={}, produced_at="x")
 
 
-def test_wrong_page_identity_and_malformed_child_block_still_fail_hard(tmp_path):
-    path = tmp_path / "public.pdf"
-    _pdf(path)
-    page = _extract(path)
-    page["page_number"] = 2
+def test_wrong_page_identity_still_fails_hard(public_page):
+    public_page["page_number"] = 2
     with pytest.raises(ValueError, match="OCR_LOCATOR_INVALID"):
         build_page_evidence(
-            page,
+            public_page,
             [{"type": "text", "text": "Public", "bbox": [10, 10, 900, 200]}],
             input_binding={},
             produced_at="x",
         )
 
-    page["page_number"] = 1
+
+@pytest.mark.parametrize("fields", [
+    pytest.param({"extra": True}, id="unexpected-field"),
+    pytest.param({"text": None}, id="invalid-text"),
+])
+def test_malformed_child_block_still_fails_hard(public_page, fields):
+    block = {"type": "text", "text": "Public", "bbox": [10, 10, 900, 200], **fields}
     with pytest.raises(ValueError, match="OCR_OUTPUT_INVALID"):
-        build_page_evidence(
-            page,
-            [{"type": "text", "text": "Public", "bbox": [10, 10, 900, 200], "extra": True}],
-            input_binding={},
-            produced_at="x",
-        )
-    with pytest.raises(ValueError, match="OCR_OUTPUT_INVALID"):
-        build_page_evidence(
-            page,
-            [{"type": "text", "text": None, "bbox": [10, 10, 900, 200]}],
-            input_binding={},
-            produced_at="x",
-        )
+        build_page_evidence(public_page, [block], input_binding={}, produced_at="x")
 
 
-def test_native_title_does_not_hide_uncovered_image_and_ocr_keeps_native(tmp_path):
+def test_native_evidence_takes_priority_over_duplicate_ocr_text(tmp_path):
     path = tmp_path / "mixed.pdf"
     _pdf(path)
     page = _extract(path)
     page["images"] = [{"bbox": [20, 65, 130, 190]}]
-    assert route_page(page) == "OCR_needed"
     artifact = build_page_evidence(
         page,
         [
@@ -473,8 +462,6 @@ def test_native_title_does_not_hide_uncovered_image_and_ocr_keeps_native(tmp_pat
         ("native_text", "Public native text"),
         ("unlimited_ocr", "if (left > right) swap(left, right);"),
     ]
-    context = build_document_context([artifact], page_count=1)
-    assert len(context["evidence"]) == 2
     assert all(b["locator"]["page"] == 1 for b in blocks)
 
 

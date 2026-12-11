@@ -5,8 +5,8 @@ import pytest
 from knowledge_map.localization import POLICY
 from knowledge_map.material_review import ReviewError
 from runtime.review.material_review import _checked_review
-from test_material_review import view, prepare, proposal, wire_proposal
-from test_review_parallel_feasibility import Archive
+from backend.tests.review_test_support import view, prepare, proposal, wire_proposal
+from backend.tests.review_test_support import Archive
 
 
 @pytest.mark.parametrize('edit', ['corrected', 'omitted', 'invalid_literal'])

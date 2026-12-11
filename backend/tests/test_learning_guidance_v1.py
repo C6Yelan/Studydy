@@ -1,6 +1,8 @@
 from datetime import UTC, datetime
 from uuid import uuid4
 
+import pytest
+
 from learning_adaptation.learner_progress import _next_action
 from learning_adaptation.learning_states import ConceptLearningState, progress_plan
 from learning_adaptation.map_context import ClaimContext, ConceptContext, MapContext, EvidenceContext
@@ -50,16 +52,20 @@ def _session(context: MapContext, current: str, *, no_safe=(), deferred=()) -> S
     )
 
 
-def test_prerequisite_gap_advises_without_redirecting_current_concept():
+@pytest.mark.parametrize("foundation, application, reason, prerequisites", [
+    pytest.param("not_started", "not_started", "canonical_prerequisite_gap", [A], id="prerequisite-gap"),
+    pytest.param("completed", "in_progress", "current_concept", [], id="completed-prerequisite"),
+])
+def test_prerequisite_advisory_keeps_current_target(foundation, application, reason, prerequisites):
     context = _context()
     study = _session(context, B)
-    action = _next_action(progress_plan(context), study, [_state(A, "not_started"), _state(B, "not_started")], cycles=[])
+    action = _next_action(progress_plan(context), study, [_state(A, foundation), _state(B, application)], cycles=[])
     assert study.current_concept_id == B
     assert action.action == "assess"
     assert action.target_concept_id == B
     assert action.target_claim_id == CLAIM_B
-    assert action.reason == "canonical_prerequisite_gap"
-    assert action.prerequisite_concept_ids == [A]
+    assert action.reason == reason
+    assert action.prerequisite_concept_ids == prerequisites
 
 
 def test_unavailable_concept_can_advance_without_becoming_completed():
@@ -99,14 +105,6 @@ def test_guidance_moves_past_completed_claim_after_all_claims_are_covered():
     action = _next_action(progress_plan(context), session, list(states), cycles=[])
     assert action.action == "advance"
     assert action.target_concept_id == B
-
-
-def test_completed_prerequisite_removes_advisory_without_changing_target():
-    context = _context()
-    action = _next_action(progress_plan(context), _session(context, B), [_state(A, "completed"), _state(B, "in_progress")], cycles=[])
-    assert action.action == "assess" and action.target_claim_id == CLAIM_B
-    assert action.target_concept_id == B and action.prerequisite_concept_ids == []
-    assert action.reason == "current_concept"
 
 
 def test_multiple_canonical_prerequisites_do_not_include_other_path_steps():

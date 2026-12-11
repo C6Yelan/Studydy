@@ -219,6 +219,27 @@ def test_wrong_contract_is_rejected_by_lock_and_client_before_network(field, val
             preflight_semantic_service(lock, client=client)
 
 
+@pytest.mark.parametrize("field, value", [
+    ("request_schema", "material-block-request/v1"),
+    ("response_schema", "material-block-response/v1"),
+    ("spoken_policy", None),
+])
+def test_runtime_lock_rejects_outdated_material_contract(field, value):
+    from copy import deepcopy
+    from runtime.infra.material_runtime import MaterialAnalysisError, validate_runtime_lock
+
+    lock = _lock()
+    validate_runtime_lock(lock)
+    if value is None:
+        del lock["material_semantics"][field]
+    else:
+        lock["material_semantics"][field] = value
+    before = deepcopy(lock)
+    with pytest.raises(MaterialAnalysisError, match="RUNTIME_LOCK_INVALID"):
+        validate_runtime_lock(lock)
+    assert lock == before
+
+
 @pytest.mark.parametrize('endpoint', ['http://gemma:8000', 'https://model.example.test'])
 def test_deployment_endpoint_routes_all_requests_without_rewriting_snapshot(monkeypatch, endpoint):
     from copy import deepcopy

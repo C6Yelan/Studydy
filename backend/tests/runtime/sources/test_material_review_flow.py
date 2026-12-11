@@ -15,7 +15,7 @@ from backend.tests.source_revision_test_support import keep_response, revisions
 
 def test_consolidation_review_only_preserves_source_locations_and_old_revision(revisions, monkeypatch):
     from runtime.storage.knowledge_reads import resolve_evidence_source
-    from test_material_consolidation import approved
+    from backend.tests.consolidation_test_support import approved
     owner, material, settings, dsn, add, start, execute, first, original, requests = revisions
     second = add('Same-definition.pdf', original['evidence'][0]['exact_text'])
     start([second], 'append-duplicate', original['revision'])
@@ -54,7 +54,7 @@ def test_consolidation_review_only_preserves_source_locations_and_old_revision(r
 
 def test_failed_consolidation_reuses_rejected_draft_only_as_repair_input(revisions, monkeypatch):
     from runtime.infra.semantic_service import SemanticServiceError
-    from test_material_consolidation import approved, keep
+    from backend.tests.consolidation_test_support import approved, keep
     owner, material, settings, dsn, add, start, execute, first, original, requests = revisions
     monkeypatch.setattr('runtime.review.material_review.request_semantics', lambda _client, **kw: keep_response(kw['request']))
     def fail(_client, **kw):
