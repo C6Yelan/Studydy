@@ -14,17 +14,31 @@ import pymupdf
 import pytest
 
 from knowledge_map.structure import (
-    SemanticState, apply_semantic_response, build_document_context,
-    build_semantic_bundles, semantic_request, semantic_response_schema,
+    SemanticState,
+    apply_semantic_response,
+    build_document_context,
+    build_semantic_bundles,
+    semantic_request,
+    semantic_response_schema,
 )
-from pdf_evidence.ocr_page_evidence import _native_text_blocks, build_native_page_evidence, build_page_evidence, extract_page, route_page
+from pdf_evidence.ocr_page_evidence import (
+    _native_text_blocks,
+    build_native_page_evidence,
+    build_page_evidence,
+    extract_page,
+    route_page,
+)
 from content_identity import canonical_bytes
 
 
 def test_canonical_bytes_preserves_existing_utf8_and_lone_surrogates():
     valid = {"text": "中文 😀 \\ud800"}
     assert canonical_bytes(valid) == json.dumps(
-        valid, ensure_ascii=False, allow_nan=False, separators=(",", ":"), sort_keys=True,
+        valid,
+        ensure_ascii=False,
+        allow_nan=False,
+        separators=(",", ":"),
+        sort_keys=True,
     ).encode("utf-8")
     invalid = {"text": "native \ud800 glyph \udfff"}
     assert json.loads(canonical_bytes(invalid)) == invalid
@@ -45,48 +59,90 @@ def test_surrogate_native_glyph_uses_full_page_ocr(tmp_path, monkeypatch):
     page = _extract(path)
     assert route_page(page) == "OCR_needed"
     artifact = build_page_evidence(
-        page, [{"type": "text", "text": "Public native text", "bbox": [100, 100, 900, 300]}],
-        input_binding={}, produced_at="2026-10-12T00:00:00Z",
+        page,
+        [{"type": "text", "text": "Public native text", "bbox": [100, 100, 900, 300]}],
+        input_binding={},
+        produced_at="2026-10-12T00:00:00Z",
     )
-    assert [block["text"] for block in artifact["evidence_blocks"]] == ["Public native text"]
-    assert all(block["source"] == "unlimited_ocr" for block in artifact["evidence_blocks"])
+    assert [block["text"] for block in artifact["evidence_blocks"]] == [
+        "Public native text"
+    ]
+    assert all(
+        block["source"] == "unlimited_ocr" for block in artifact["evidence_blocks"]
+    )
 
 
 def test_wrapped_statement_crosses_pdf_blocks_but_not_columns_or_new_items():
     """PDF 物件邊界不等於句界；跨欄與新條列不能被拼成同一陳述。"""
+
     def block(text, x, y):
-        return {"type": 0, "lines": [{"bbox": [x, y, x + 180, y + 15],
-                                     "spans": [{"text": text, "size": 12}]}]}
-    page = {"geometry": {"unrotated_points": [0, 0, 612, 792]},
-            "native_evidence": {"raw_text": {"blocks": [
-                block("The sensor returns", 72, 100),
-                block("three samples.", 84, 119),
-                block("• The interval is 17 ms.", 72, 138),
-                block("Left column", 72, 180),
-                block("Right column", 330, 180),
-            ]}}}
+        return {
+            "type": 0,
+            "lines": [
+                {"bbox": [x, y, x + 180, y + 15], "spans": [{"text": text, "size": 12}]}
+            ],
+        }
+
+    page = {
+        "geometry": {"unrotated_points": [0, 0, 612, 792]},
+        "native_evidence": {
+            "raw_text": {
+                "blocks": [
+                    block("The sensor returns", 72, 100),
+                    block("three samples.", 84, 119),
+                    block("• The interval is 17 ms.", 72, 138),
+                    block("Left column", 72, 180),
+                    block("Right column", 330, 180),
+                ]
+            }
+        },
+    }
     texts = [b["text"] for b in _native_text_blocks(page)]
-    assert texts == ["The sensor returns\nthree samples.", "• The interval is 17 ms.",
-                     "Left column", "Right column"]
+    assert texts == [
+        "The sensor returns\nthree samples.",
+        "• The interval is 17 ms.",
+        "Left column",
+        "Right column",
+    ]
 
 
 def test_formal_definition_keeps_indented_body_and_separates_next_definition():
     """定義分隔符與縮排共同定界，不依函式名稱或 PDF 物件邊界切句。"""
+
     def line(text, x, y):
         return {"bbox": [x, y, x + 220, y + 15], "spans": [{"text": text, "size": 12}]}
-    page = {"geometry": {"unrotated_points": [0, 0, 612, 792]},
-            "native_evidence": {"raw_text": {"blocks": [
-                {"type": 0, "lines": [line("For any buffer", 72, 100), line("Buffer Allocate(limit) ::=", 72, 119)]},
-                {"type": 0, "lines": [
-                    line("create an empty buffer", 144, 138),
-                    line("Boolean Available(buffer) ::=", 72, 157),
-                ]},
-                {"type": 0, "lines": [
-                    line("if buffer has room", 144, 176),
-                    line("return TRUE", 144, 195),
-                    line("Boolean Ready(buffer) ::= TRUE", 72, 214),
-                ]},
-            ]}}}
+
+    page = {
+        "geometry": {"unrotated_points": [0, 0, 612, 792]},
+        "native_evidence": {
+            "raw_text": {
+                "blocks": [
+                    {
+                        "type": 0,
+                        "lines": [
+                            line("For any buffer", 72, 100),
+                            line("Buffer Allocate(limit) ::=", 72, 119),
+                        ],
+                    },
+                    {
+                        "type": 0,
+                        "lines": [
+                            line("create an empty buffer", 144, 138),
+                            line("Boolean Available(buffer) ::=", 72, 157),
+                        ],
+                    },
+                    {
+                        "type": 0,
+                        "lines": [
+                            line("if buffer has room", 144, 176),
+                            line("return TRUE", 144, 195),
+                            line("Boolean Ready(buffer) ::= TRUE", 72, 214),
+                        ],
+                    },
+                ]
+            }
+        },
+    }
     assert [b["text"] for b in _native_text_blocks(page)] == [
         "For any buffer",
         "Buffer Allocate(limit) ::=\ncreate an empty buffer",
@@ -128,7 +184,9 @@ def test_200dpi_rgb_page_identity_and_ocr_locator(tmp_path):
         [
             {
                 "type": long_ocr_type if ordinal == 0 else "text",
-                "text": "  first line\n    second line" if ordinal == 0 else f"Public OCR text {ordinal}",
+                "text": "  first line\n    second line"
+                if ordinal == 0
+                else f"Public OCR text {ordinal}",
                 "bbox": [100, 100, 900, 300],
             }
             for ordinal in range(65)
@@ -195,8 +253,7 @@ def test_non_centered_native_heading_starts_stable_following_page_section(
 
     with pymupdf.open(path) as document:
         pages = [
-            extract_page(document, source_sha256, page_number)
-            for page_number in (1, 2)
+            extract_page(document, source_sha256, page_number) for page_number in (1, 2)
         ]
     assert [route_page(page) for page in pages] == [
         "native_sufficient",
@@ -211,12 +268,14 @@ def test_non_centered_native_heading_starts_stable_following_page_section(
         for page in pages
     ]
 
-    assert [
-        block["kind"] for block in artifacts[0]["evidence_blocks"]
-    ] == ["heading", "paragraph"]
-    assert [
-        block["reading_order"] for block in artifacts[0]["evidence_blocks"]
-    ] == [0, 1]
+    assert [block["kind"] for block in artifacts[0]["evidence_blocks"]] == [
+        "heading",
+        "paragraph",
+    ]
+    assert [block["reading_order"] for block in artifacts[0]["evidence_blocks"]] == [
+        0,
+        1,
+    ]
     assert all(
         block["block_id"] == block["locator"]["block_id"]
         and block["locator"]["page"] == 1
@@ -269,10 +328,7 @@ def test_native_body_and_small_emphasis_do_not_become_headings(tmp_path):
         produced_at="x",
     )
 
-    assert all(
-        block["kind"] == "paragraph"
-        for block in artifact["evidence_blocks"]
-    )
+    assert all(block["kind"] == "paragraph" for block in artifact["evidence_blocks"])
 
 
 def test_empty_and_garbled_native_text_route_to_ocr(tmp_path):
@@ -285,7 +341,12 @@ def test_empty_and_garbled_native_text_route_to_ocr(tmp_path):
 
     page = _extract(path)
     page["native_evidence"]["raw_text"] = {
-        "blocks": [{"type": 0, "lines": [{"bbox": [1, 1, 20, 20], "spans": [{"text": "��������"}]}]}]
+        "blocks": [
+            {
+                "type": 0,
+                "lines": [{"bbox": [1, 1, 20, 20], "spans": [{"text": "��������"}]}],
+            }
+        ]
     }
     assert route_page(page) == "OCR_needed"
 
@@ -299,7 +360,9 @@ def test_running_metadata_is_preserved_but_not_a_claim_source(tmp_path):
         page.insert_text((300, 782), str(number), fontsize=8)
         page.insert_text((400, 782), "Publisher Copyright 2025", fontsize=8)
         page.insert_text((72, 70), "Sensors", fontsize=22)
-        page.insert_text((72, 120), "A sensor sends readings\nto the controller.", fontsize=12)
+        page.insert_text(
+            (72, 120), "A sensor sends readings\nto the controller.", fontsize=12
+        )
         page.insert_text((72, 210), "Copyright protects this text.", fontsize=12)
         page.insert_text((72, 745), "int capacity[17];", fontsize=12)
         page.insert_text((300, 745), 'char label[] = "Copyright 2025";', fontsize=8)
@@ -308,9 +371,14 @@ def test_running_metadata_is_preserved_but_not_a_claim_source(tmp_path):
     document.close()
     sha = hashlib.sha256(path.read_bytes()).hexdigest()
     with pymupdf.open(path) as document:
-        pages = [build_native_page_evidence(
-            extract_page(document, sha, n), input_binding={}, produced_at="x",
-        ) for n in range(1, 4)]
+        pages = [
+            build_native_page_evidence(
+                extract_page(document, sha, n),
+                input_binding={},
+                produced_at="x",
+            )
+            for n in range(1, 4)
+        ]
     context = build_document_context(pages, page_count=3)
     state = SemanticState()
     bundle = next(build_semantic_bundles(context, fits=lambda _: True))
@@ -324,18 +392,42 @@ def test_running_metadata_is_preserved_but_not_a_claim_source(tmp_path):
     assert any(row[3] == "int capacity[17];" for row in rows)
     assert any(row[3] == 'char label[] = "Copyright 2025";' for row in rows)
     assert any(row[3] == "42" for row in rows)
-    concept_schema = semantic_response_schema([row[0] for row in rows])["properties"]["concepts"]["items"]
+    concept_schema = semantic_response_schema([row[0] for row in rows])["properties"][
+        "concepts"
+    ]["items"]
     claim_schema = concept_schema["properties"]["c"]["items"]
     allowed = claim_schema["properties"]["s"]["items"]["enum"]
-    footer = next(i for i, e in enumerate(context["evidence"]) if "Publisher Copyright" in e["exact_text"])
+    footer = next(
+        i
+        for i, e in enumerate(context["evidence"])
+        if "Publisher Copyright" in e["exact_text"]
+    )
     body = next(row[0] for row in rows if row[3].startswith("A sensor sends"))
     assert footer not in allowed
     assert context["evidence"][body]["exact_text"].startswith("A sensor sends")
-    apply_semantic_response({"concepts": [{"k": "sensor", "l": "Sensor", "a": [], "c": [
-        {"m": "A sensor sends readings to a controller.", "s": [footer]},
-        {"m": None, "s": [footer]},
-        {"m": None, "s": [body]},
-    ]}], "relations": []}, context=context, bundle=bundle, state=state)
+    apply_semantic_response(
+        {
+            "concepts": [
+                {
+                    "k": "sensor",
+                    "l": "Sensor",
+                    "a": [],
+                    "c": [
+                        {
+                            "m": "A sensor sends readings to a controller.",
+                            "s": [footer],
+                        },
+                        {"m": None, "s": [footer]},
+                        {"m": None, "s": [body]},
+                    ],
+                }
+            ],
+            "relations": [],
+        },
+        context=context,
+        bundle=bundle,
+        state=state,
+    )
     assert state.rejected_claims == 2
     assert len(state.concepts["sensor"]["claims"]) == 1
     assert "controller" in state.concepts["sensor"]["claims"][0]["text"]
@@ -396,12 +488,17 @@ def test_blank_and_image_only_blocks_are_rejected_but_text_page_remains(public_p
         input_binding={},
         produced_at="x",
     )
-    assert [block["text"] for block in artifact["evidence_blocks"]] == ["Usable public text"]
+    assert [block["text"] for block in artifact["evidence_blocks"]] == [
+        "Usable public text"
+    ]
     assert artifact["processing"] == "partial"
     assert artifact["quality"] == "needs_review"
     assert artifact["decision"] == "review"
     assert artifact["images"] == []
-    assert artifact["reason_codes"] == ["PAGE_CONTENT_REVIEW_REQUIRED", "OCR_OUTPUT_INVALID"]
+    assert artifact["reason_codes"] == [
+        "PAGE_CONTENT_REVIEW_REQUIRED",
+        "OCR_OUTPUT_INVALID",
+    ]
 
 
 def test_unsafe_locator_is_rejected_without_publishing_its_evidence(public_page):
@@ -414,7 +511,9 @@ def test_unsafe_locator_is_rejected_without_publishing_its_evidence(public_page)
         input_binding={},
         produced_at="x",
     )
-    assert [block["text"] for block in artifact["evidence_blocks"]] == ["Usable public text"]
+    assert [block["text"] for block in artifact["evidence_blocks"]] == [
+        "Usable public text"
+    ]
     assert all(block["locator"]["page"] == 1 for block in artifact["evidence_blocks"])
     assert "OCR_OUTPUT_INVALID" in artifact["reason_codes"]
 
@@ -442,10 +541,13 @@ def test_wrong_page_identity_still_fails_hard(public_page):
         )
 
 
-@pytest.mark.parametrize("fields", [
-    pytest.param({"extra": True}, id="unexpected-field"),
-    pytest.param({"text": None}, id="invalid-text"),
-])
+@pytest.mark.parametrize(
+    "fields",
+    [
+        pytest.param({"extra": True}, id="unexpected-field"),
+        pytest.param({"text": None}, id="invalid-text"),
+    ],
+)
 def test_malformed_child_block_still_fails_hard(public_page, fields):
     block = {"type": "text", "text": "Public", "bbox": [10, 10, 900, 200], **fields}
     with pytest.raises(ValueError, match="OCR_OUTPUT_INVALID"):
@@ -461,9 +563,14 @@ def test_native_evidence_takes_priority_over_duplicate_ocr_text(tmp_path):
         page,
         [
             {"type": "text", "text": "Public native text", "bbox": [100, 50, 950, 180]},
-            {"type": "code", "text": "if (left > right) swap(left, right);", "bbox": [150, 310, 900, 850]},
+            {
+                "type": "code",
+                "text": "if (left > right) swap(left, right);",
+                "bbox": [150, 310, 900, 850],
+            },
         ],
-        input_binding={}, produced_at="x",
+        input_binding={},
+        produced_at="x",
     )
     blocks = artifact["evidence_blocks"]
     assert [(b["source"], b["text"]) for b in blocks] == [
@@ -494,17 +601,25 @@ def test_wrapped_native_unit_and_image_ocr_both_reach_whole_evidence_claim(tmp_p
     artifact = build_page_evidence(
         page,
         [{"type": "code", "text": "int values[4];", "bbox": [100, 330, 800, 730]}],
-        input_binding={}, produced_at="x",
+        input_binding={},
+        produced_at="x",
     )
     texts = ["The buffer holds\nfour values.", "int values[4];"]
-    assert [(block["source"], block["text"]) for block in artifact["evidence_blocks"]] == [
-        ("native_text", texts[0]), ("unlimited_ocr", texts[1]),
+    assert [
+        (block["source"], block["text"]) for block in artifact["evidence_blocks"]
+    ] == [
+        ("native_text", texts[0]),
+        ("unlimited_ocr", texts[1]),
     ]
     context = build_document_context([artifact], page_count=1)
     state = SemanticState()
     apply_semantic_response(
-        {"concepts": [{"k": "buffer", "l": "Buffer", "a": [],
-                       "c": [{"m": None, "s": [0, 1]}]}], "relations": []},
+        {
+            "concepts": [
+                {"k": "buffer", "l": "Buffer", "a": [], "c": [{"m": None, "s": [0, 1]}]}
+            ],
+            "relations": [],
+        },
         context=context,
         bundle={"sections": context["sections"], "evidence": context["evidence"]},
         state=state,
@@ -524,41 +639,57 @@ def test_unrecovered_image_retains_native_with_review_status(tmp_path):
     assert artifact["evidence_blocks"][0]["text"] == "Public native text"
 
 
-
 def test_numbered_heading_at_page_bottom_keeps_following_page_definition(tmp_path):
     path = tmp_path / "cross-page-heading.pdf"
     document = pymupdf.open()
     first = document.new_page(width=595, height=842)
-    first.insert_text((40, 80), "Ordinary body text establishes the dominant font size.", fontsize=11)
+    first.insert_text(
+        (40, 80), "Ordinary body text establishes the dominant font size.", fontsize=11
+    )
     first.insert_text((40, 780), "9. Direct proportion", fontsize=16.5)
     first.insert_text((300, 820), "Publisher", fontsize=16.5)
     second = document.new_page(width=595, height=842)
-    second.insert_text((40, 60), "A proportional relationship has a constant ratio.", fontsize=11)
+    second.insert_text(
+        (40, 60), "A proportional relationship has a constant ratio.", fontsize=11
+    )
     document.save(path)
     document.close()
     sha = hashlib.sha256(path.read_bytes()).hexdigest()
     with pymupdf.open(path) as document:
-        pages = [build_native_page_evidence(
-            extract_page(document, sha, n), input_binding={}, produced_at="x",
-        ) for n in (1, 2)]
-    heading = next(b for b in pages[0]["evidence_blocks"] if b["text"] == "9. Direct proportion")
+        pages = [
+            build_native_page_evidence(
+                extract_page(document, sha, n),
+                input_binding={},
+                produced_at="x",
+            )
+            for n in (1, 2)
+        ]
+    heading = next(
+        b for b in pages[0]["evidence_blocks"] if b["text"] == "9. Direct proportion"
+    )
     footer = next(b for b in pages[0]["evidence_blocks"] if b["text"] == "Publisher")
     assert heading["kind"] == "heading"
     assert footer["kind"] == "paragraph"
     context = build_document_context(pages, page_count=2)
-    section = next(s for s in context["sections"] if s["title"] == "9. Direct proportion")
-    definition = next(e for e in context["evidence"] if "constant ratio" in e["exact_text"])
+    section = next(
+        s for s in context["sections"] if s["title"] == "9. Direct proportion"
+    )
+    definition = next(
+        e for e in context["evidence"] if "constant ratio" in e["exact_text"]
+    )
     assert definition["section_id"] == section["section_id"]
     assert definition["page"] == 2
 
 
 def test_native_chinese_word_wrap_keeps_formula_literals(tmp_path):
-    path = tmp_path/'word-wrap.pdf'
+    path = tmp_path / "word-wrap.pdf"
     with pymupdf.open() as document:
         page = document.new_page()
-        for y,text in [(40,'需要更'),(54,'多資料'),(68,'x_i = 1 / 2')]:
-            page.insert_text((40,y),text,fontname='china-s',fontsize=11)
+        for y, text in [(40, "需要更"), (54, "多資料"), (68, "x_i = 1 / 2")]:
+            page.insert_text((40, y), text, fontname="china-s", fontsize=11)
         document.save(path)
     with pymupdf.open(path) as document:
-        blocks = _native_text_blocks(extract_page(document, hashlib.sha256(path.read_bytes()).hexdigest(), 1))
-    assert [block['text'] for block in blocks] == ['需要更多資料\nx_i = 1 / 2']
+        blocks = _native_text_blocks(
+            extract_page(document, hashlib.sha256(path.read_bytes()).hexdigest(), 1)
+        )
+    assert [block["text"] for block in blocks] == ["需要更多資料\nx_i = 1 / 2"]

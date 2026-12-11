@@ -50,7 +50,10 @@ def test_single_video_urls_including_shorts_resolve_to_one_id(url):
 @pytest.mark.parametrize(
     "url, reason",
     [
-        ("https://www.youtube.com/playlist?list=PL0123456789", "YOUTUBE_PLAYLIST_REJECTED"),
+        (
+            "https://www.youtube.com/playlist?list=PL0123456789",
+            "YOUTUBE_PLAYLIST_REJECTED",
+        ),
         ("https://example.com/watch?v=iG9CE55wbtY", "YOUTUBE_URL_INVALID"),
         ("https://www.youtube.com/watch?v=short", "YOUTUBE_URL_INVALID"),
         ("https://www.youtube.com/@channel", "YOUTUBE_URL_INVALID"),
@@ -63,7 +66,14 @@ def test_playlists_and_other_urls_are_rejected(url, reason):
 
 
 def _info(**changes):
-    return {"id": "iG9CE55wbtY", "duration": 600, "live_status": "not_live", "availability": "public", "age_limit": 0, **changes}
+    return {
+        "id": "iG9CE55wbtY",
+        "duration": 600,
+        "live_status": "not_live",
+        "availability": "public",
+        "age_limit": 0,
+        **changes,
+    }
 
 
 @pytest.mark.parametrize(
@@ -89,19 +99,40 @@ def test_accepted_youtube_video_includes_finished_streams_and_two_hours():
 
 
 def _tracks(*languages):
-    return {language: [{"ext": "vtt", "url": f"https://example.invalid/{language}"}] for language in languages}
+    return {
+        language: [{"ext": "vtt", "url": f"https://example.invalid/{language}"}]
+        for language in languages
+    }
 
 
 def test_uploader_subtitles_prefer_traditional_then_simplified_then_original_language():
-    assert pick_subtitle(_info(language="en", subtitles=_tracks("en", "zh-CN", "zh-TW"))) == "zh-TW"
-    assert pick_subtitle(_info(language="en", subtitles=_tracks("en", "zh-Hans"))) == "zh-Hans"
+    assert (
+        pick_subtitle(_info(language="en", subtitles=_tracks("en", "zh-CN", "zh-TW")))
+        == "zh-TW"
+    )
+    assert (
+        pick_subtitle(_info(language="en", subtitles=_tracks("en", "zh-Hans")))
+        == "zh-Hans"
+    )
     assert pick_subtitle(_info(language="ja", subtitles=_tracks("ja", "en"))) == "ja"
     assert pick_subtitle(_info(language="en", subtitles=_tracks("en-US"))) == "en-US"
     assert pick_subtitle(_info(language="en-US", subtitles=_tracks("en", "fr"))) == "en"
     # 只有其他語言、或只有自動字幕時改用本機辨識。
     assert pick_subtitle(_info(language="en", subtitles=_tracks("fr"))) is None
-    assert pick_subtitle(_info(language="en", subtitles={}, automatic_captions=_tracks("en", "zh-TW"))) is None
-    assert pick_subtitle(_info(language="en", subtitles={"en": [{"ext": "json3", "url": "x"}]})) is None
+    assert (
+        pick_subtitle(
+            _info(
+                language="en", subtitles={}, automatic_captions=_tracks("en", "zh-TW")
+            )
+        )
+        is None
+    )
+    assert (
+        pick_subtitle(
+            _info(language="en", subtitles={"en": [{"ext": "json3", "url": "x"}]})
+        )
+        is None
+    )
 
 
 def test_vtt_cues_strip_markup_and_merge_repeated_lines():
@@ -128,7 +159,10 @@ def test_transcript_pages_follow_two_minute_windows_without_empty_pages():
         ],
         400,
     )
-    assert [(page["start_seconds"], page["end_seconds"]) for page in pages] == [(0, 125), (360, 400)]
+    assert [(page["start_seconds"], page["end_seconds"]) for page in pages] == [
+        (0, 125),
+        (360, 400),
+    ]
     assert [len(page["segments"]) for page in pages] == [2, 1]
 
 
@@ -153,7 +187,10 @@ def test_probe_rejects_media_longer_than_the_limit(tmp_path, monkeypatch):
     source = tmp_path / "speech.wav"
     _wave(3, source)
     media.probe(source, tmp_path)
-    assert round(json.loads((tmp_path / "probe.json").read_text())["duration_seconds"]) == 3
+    assert (
+        round(json.loads((tmp_path / "probe.json").read_text())["duration_seconds"])
+        == 3
+    )
     monkeypatch.setattr(media, "MAX_MEDIA_SECONDS", 1)
     with pytest.raises(ValueError, match="MEDIA_TOO_LONG"):
         media.probe(source, tmp_path)
@@ -177,7 +214,9 @@ def _zip(entries):
 def test_image_set_becomes_one_page_per_image_in_order(tmp_path):
     media = _media_module()
     source = tmp_path / "images.zip"
-    source.write_bytes(_zip([("0001.png", _png("first")), ("0002.png", _png("second"))]))
+    source.write_bytes(
+        _zip([("0001.png", _png("first")), ("0002.png", _png("second"))])
+    )
     output = tmp_path / "output"
     output.mkdir()
     media.image_set(source, output)
@@ -188,7 +227,9 @@ def test_image_set_becomes_one_page_per_image_in_order(tmp_path):
         {"image_number": 2},
     ]
     with pymupdf.open(output / "normalized.pdf") as document:
-        assert max(document[0].rect.width, document[0].rect.height) == pytest.approx(842)
+        assert max(document[0].rect.width, document[0].rect.height) == pytest.approx(
+            842
+        )
 
 
 @pytest.mark.parametrize(
@@ -219,12 +260,23 @@ def test_image_type_must_match_its_extension(tmp_path):
 @pytest.mark.parametrize(
     ("orientation", "rotation"),
     # PyMuPDF 的 rotate 為逆時針：6（順時針 90 度）是 270；5、7 只補旋轉、不處理鏡像。
-    [pytest.param(None, 0, id="no_exif"), (1, 0), (2, 0), (3, 180), (4, 0), (5, 90), (7, 270), (8, 90)],
+    [
+        pytest.param(None, 0, id="no_exif"),
+        (1, 0),
+        (2, 0),
+        (3, 180),
+        (4, 0),
+        (5, 90),
+        (7, 270),
+        (8, 90),
+    ],
 )
 def test_jpeg_orientation_is_read_from_exif(orientation, rotation):
     data = b"\xff\xd8"
     if orientation is not None:
-        entry = b"\x01\x12\x00\x03\x00\x00\x00\x01" + bytes([0, orientation]) + b"\x00\x00"
+        entry = (
+            b"\x01\x12\x00\x03\x00\x00\x00\x01" + bytes([0, orientation]) + b"\x00\x00"
+        )
         tiff = b"MM\x00\x2a\x00\x00\x00\x08" + b"\x00\x01" + entry + b"\x00\x00\x00\x00"
         app1 = b"Exif\x00\x00" + tiff
         data += b"\xff\xe1" + (len(app1) + 2).to_bytes(2, "big") + app1
@@ -234,24 +286,37 @@ def test_jpeg_orientation_is_read_from_exif(orientation, rotation):
 @pytest.fixture
 def youtube_transcript(tmp_path):
     source = tmp_path / "transcript.json"
+
     def write(segments, duration, **media):
-        source.write_text(json.dumps({
-            "schema": "media-transcript/v1",
-            "format": "youtube",
-            "duration_seconds": duration,
-            "media": {"video_id": "iG9CE55wbtY", **media},
-            "segments": segments,
-        }, ensure_ascii=False))
+        source.write_text(
+            json.dumps(
+                {
+                    "schema": "media-transcript/v1",
+                    "format": "youtube",
+                    "duration_seconds": duration,
+                    "media": {"video_id": "iG9CE55wbtY", **media},
+                    "segments": segments,
+                },
+                ensure_ascii=False,
+            )
+        )
         return source
+
     return write
 
 
-def test_transcript_pdf_keeps_one_page_per_window_and_time_mapping(tmp_path, youtube_transcript):
-    source = youtube_transcript([
-        {"start": 1, "end": 4, "text": "堆疊遵守後進先出。" * 40},
-        {"start": 130, "end": 140, "text": "佇列遵守先進先出。"},
-        {"start": 400, "end": 401, "text": "片尾之後的字幕不成頁"},
-    ], 300, transcript_source="uploader_subtitles")
+def test_transcript_pdf_keeps_one_page_per_window_and_time_mapping(
+    tmp_path, youtube_transcript
+):
+    source = youtube_transcript(
+        [
+            {"start": 1, "end": 4, "text": "堆疊遵守後進先出。" * 40},
+            {"start": 130, "end": 140, "text": "佇列遵守先進先出。"},
+            {"start": 400, "end": 401, "text": "片尾之後的字幕不成頁"},
+        ],
+        300,
+        transcript_source="uploader_subtitles",
+    )
     output = tmp_path / "output"
     output.mkdir()
     _media_module().transcript(source, output)
@@ -264,7 +329,10 @@ def test_transcript_pdf_keeps_one_page_per_window_and_time_mapping(tmp_path, you
     ]
     with pymupdf.open(output / "normalized.pdf") as document:
         assert len(document) == 2
-        assert "後進先出" in document[0].get_text() and "先進先出" in document[1].get_text()
+        assert (
+            "後進先出" in document[0].get_text()
+            and "先進先出" in document[1].get_text()
+        )
         assert "片尾" not in "".join(page.get_text() for page in document)
 
 
@@ -273,8 +341,12 @@ def test_phone_photo_with_exif_orientation_is_upright_and_stays_compressed(tmp_p
 
     upright = numpy.full((300, 400, 3), 255, numpy.uint8)
     upright[:60, :80] = 0  # 正向時左上角的黑塊
-    stored = numpy.ascontiguousarray(numpy.rot90(upright, 1))  # 手機直拍：像素逆時針轉，EXIF 6
-    pixmap = pymupdf.Pixmap(pymupdf.csRGB, stored.shape[1], stored.shape[0], stored.tobytes(), False)
+    stored = numpy.ascontiguousarray(
+        numpy.rot90(upright, 1)
+    )  # 手機直拍：像素逆時針轉，EXIF 6
+    pixmap = pymupdf.Pixmap(
+        pymupdf.csRGB, stored.shape[1], stored.shape[0], stored.tobytes(), False
+    )
     tiff = b"MM\x00\x2a\x00\x00\x00\x08\x00\x01\x01\x12\x00\x03\x00\x00\x00\x01\x00\x06\x00\x00\x00\x00\x00\x00"
     app1 = b"Exif\x00\x00" + tiff
     jpeg = pixmap.tobytes("jpg", jpg_quality=90)
@@ -292,12 +364,17 @@ def test_phone_photo_with_exif_orientation_is_upright_and_stays_compressed(tmp_p
             page = document[0]
             assert page.rect.width > page.rect.height
             render = page.get_pixmap(dpi=36)
-            assert render.pixel(3, 3)[0] < 60 and render.pixel(render.width - 4, render.height - 4)[0] > 200
+            assert (
+                render.pixel(3, 3)[0] < 60
+                and render.pixel(render.width - 4, render.height - 4)[0] > 200
+            )
             # 嵌入的是壓縮影像，不是未壓縮像素。
             assert (output / "normalized.pdf").stat().st_size < 400 * 300 * 3 / 2
 
 
-def test_video_audio_is_transcoded_when_the_track_cannot_be_copied(tmp_path, monkeypatch):
+def test_video_audio_is_transcoded_when_the_track_cannot_be_copied(
+    tmp_path, monkeypatch
+):
     import numpy
 
     video = tmp_path / "lecture.mp4"
@@ -314,7 +391,9 @@ def test_video_audio_is_transcoded_when_the_track_cannot_be_copied(tmp_path, mon
             for packet in sound.encode(frame):
                 output.mux(packet)
         for index in range(10):
-            image = av.VideoFrame.from_ndarray(numpy.zeros((48, 64, 3), numpy.uint8), format="rgb24")
+            image = av.VideoFrame.from_ndarray(
+                numpy.zeros((48, 64, 3), numpy.uint8), format="rgb24"
+            )
             for packet in picture.encode(image):
                 output.mux(packet)
         for stream in (picture, sound):
@@ -325,7 +404,9 @@ def test_video_audio_is_transcoded_when_the_track_cannot_be_copied(tmp_path, mon
     def refuse(self, *args, **kwargs):
         raise ValueError("codec not supported in container")
 
-    monkeypatch.setattr(av.container.OutputContainer, "add_stream_from_template", refuse)
+    monkeypatch.setattr(
+        av.container.OutputContainer, "add_stream_from_template", refuse
+    )
     media.extract(video, tmp_path)
     with av.open(str(tmp_path / "audio.m4a")) as stored:
         assert [stream.type for stream in stored.streams] == ["audio"]
@@ -333,13 +414,18 @@ def test_video_audio_is_transcoded_when_the_track_cannot_be_copied(tmp_path, mon
         assert stored.streams.audio[0].codec_context.sample_rate == 24000
 
 
-def test_transcript_paragraphs_remain_separate_native_evidence(tmp_path, youtube_transcript):
+def test_transcript_paragraphs_remain_separate_native_evidence(
+    tmp_path, youtube_transcript
+):
     from pdf_evidence.ocr_page_evidence import extract_page, _native_text_blocks
-    text = 'Diffusion 模型逐步加入雜訊並學習反向去噪這是文字段落邊界的測試資料'
-    segments = [{'start':i * 5, 'end':i * 5 + 4, 'text':text} for i in range(20)]
+
+    text = "Diffusion 模型逐步加入雜訊並學習反向去噪這是文字段落邊界的測試資料"
+    segments = [{"start": i * 5, "end": i * 5 + 4, "text": text} for i in range(20)]
     _media_module().transcript(youtube_transcript(segments, 120), tmp_path)
-    with pymupdf.open(tmp_path/'normalized.pdf') as document:
-        blocks = _native_text_blocks(extract_page(document, 'a'*64, 1))
+    with pymupdf.open(tmp_path / "normalized.pdf") as document:
+        blocks = _native_text_blocks(extract_page(document, "a" * 64, 1))
     assert len(blocks) > 1
-    assert all('Diffusion' in block['text'] for block in blocks)
-    assert ''.join(''.join(block['text'].split()) for block in blocks) == ''.join((text*20).split())
+    assert all("Diffusion" in block["text"] for block in blocks)
+    assert "".join("".join(block["text"].split()) for block in blocks) == "".join(
+        (text * 20).split()
+    )

@@ -3,13 +3,22 @@
 對象：runtime.learning.learning_activity 的活動／等級規則與 runtime.podcast.podcast_progress 的收聽計算。
 環境：不需資料庫。
 """
+
 from datetime import date, datetime, timedelta
 from types import SimpleNamespace
 from zoneinfo import ZoneInfo
 
 from runtime.podcast.podcast_progress import credit_limit
 from runtime.learning.learning_activity import (
-    card_xp, credited_marks, first_completions, level_for, level_requirement, listening_xp, rhythm_window, streak_days, xp_threshold,
+    card_xp,
+    credited_marks,
+    first_completions,
+    level_for,
+    level_requirement,
+    listening_xp,
+    rhythm_window,
+    streak_days,
+    xp_threshold,
 )
 
 TAIPEI = ZoneInfo("Asia/Taipei")
@@ -18,7 +27,16 @@ TAIPEI = ZoneInfo("Asia/Taipei")
 def test_levels_follow_a_segmented_curve_that_jumps_every_few_levels():
     # 1→2 需 100，段內每級 +50；第 5、10、15、20、30 級進入新的一段，需求明顯跳一階。
     assert [level_requirement(n) for n in range(1, 7)] == [100, 150, 200, 250, 500, 600]
-    assert [level_requirement(n) for n in (9, 10, 14, 15, 19, 20, 29, 30)] == [900, 1400, 2000, 2600, 3400, 4500, 7200, 9000]
+    assert [level_requirement(n) for n in (9, 10, 14, 15, 19, 20, 29, 30)] == [
+        900,
+        1400,
+        2000,
+        2600,
+        3400,
+        4500,
+        7200,
+        9000,
+    ]
     needs = [level_requirement(n) for n in range(1, 60)]
     assert all(later > earlier for earlier, later in zip(needs, needs[1:]))
     assert level_for(0) == (1, 0, 100)
@@ -41,7 +59,11 @@ def test_rhythm_windows_page_back_by_whole_periods():
     assert (end, (end - start).days + 1, start.weekday()) == (date(2026, 10, 25), 91, 0)
     assert rhythm_window("quarter", 1, today)[1] == start - timedelta(days=1)
     start, end = rhythm_window("year", 0, today)
-    assert (end, (end - start).days + 1, start.weekday()) == (date(2026, 10, 25), 364, 0)
+    assert (end, (end - start).days + 1, start.weekday()) == (
+        date(2026, 10, 25),
+        364,
+        0,
+    )
     assert rhythm_window("year", 1, today)[1] == start - timedelta(days=1)
 
 
@@ -58,13 +80,20 @@ def test_card_marks_count_each_card_once_a_day_skip_rapid_clicks_and_cap_at_40()
     start = datetime(2026, 10, 21, 23, 59, 50, tzinfo=TAIPEI)
     events = [
         (start, "s", "a"),
-        (start + timedelta(seconds=1), "s", "b"),     # 不到 3 秒：算標記，不計分
-        (start + timedelta(seconds=4), "s", "b"),     # 隔 3 秒：計分
-        (start + timedelta(seconds=8), "s", "a"),     # 同一張卡同一天只算一張
-        (start + timedelta(seconds=12), "t", "a2"),   # 移到新版的卡沿用原卡身分；已過午夜，算在隔天
+        (start + timedelta(seconds=1), "s", "b"),  # 不到 3 秒：算標記，不計分
+        (start + timedelta(seconds=4), "s", "b"),  # 隔 3 秒：計分
+        (start + timedelta(seconds=8), "s", "a"),  # 同一張卡同一天只算一張
+        (
+            start + timedelta(seconds=12),
+            "t",
+            "a2",
+        ),  # 移到新版的卡沿用原卡身分；已過午夜，算在隔天
     ]
     origins = {("t", "a2"): ("s", "a")}
-    assert credited_marks(events, origins, TAIPEI) == {date(2026, 10, 21): (2, 2), date(2026, 10, 22): (1, 1)}
+    assert credited_marks(events, origins, TAIPEI) == {
+        date(2026, 10, 21): (2, 2),
+        date(2026, 10, 22): (1, 1),
+    }
     assert credited_marks(events[:2], {}, TAIPEI) == {date(2026, 10, 21): (2, 1)}
     assert (card_xp(0), card_xp(3), card_xp(20), card_xp(500)) == (0, 6, 40, 40)
 
@@ -80,18 +109,29 @@ def test_streak_keeps_until_today_ends_and_breaks_on_a_gap():
 
 def _event(concept, claim, correct, question, minute):
     return SimpleNamespace(
-        target_concept_id=concept, target_claim_id=claim, is_correct=correct,
-        semantic_identity=question, created_at=datetime(2026, 10, 22, 9, minute, tzinfo=TAIPEI),
+        target_concept_id=concept,
+        target_claim_id=claim,
+        is_correct=correct,
+        semantic_identity=question,
+        created_at=datetime(2026, 10, 22, 9, minute, tzinfo=TAIPEI),
     )
 
 
-PLAN = {"concepts": [
-    {"concept_id": "a", "targets": [
-        {"claim_id": "a1", "covered_claim_ids": ["a1", "a1b"]},
-        {"claim_id": "a2", "covered_claim_ids": ["a2"]},
-    ]},
-    {"concept_id": "b", "targets": [{"claim_id": "b1", "covered_claim_ids": ["b1"]}]},
-]}
+PLAN = {
+    "concepts": [
+        {
+            "concept_id": "a",
+            "targets": [
+                {"claim_id": "a1", "covered_claim_ids": ["a1", "a1b"]},
+                {"claim_id": "a2", "covered_claim_ids": ["a2"]},
+            ],
+        },
+        {
+            "concept_id": "b",
+            "targets": [{"claim_id": "b1", "covered_claim_ids": ["b1"]}],
+        },
+    ]
+}
 
 
 def test_first_completion_follows_the_claim_completion_rule():
@@ -108,7 +148,9 @@ def test_first_completion_follows_the_claim_completion_rule():
     done = first_completions(PLAN, events, set())
     assert done == {"a": events[4].created_at, "b": events[3].created_at}
     # 覆蓋重點（a1b）的作答也算該重點的歷史。
-    covered = first_completions(PLAN, [_event("a", "a1b", True, "q", 1), _event("a", "a2", True, "r", 2)], set())
+    covered = first_completions(
+        PLAN, [_event("a", "a1b", True, "q", 1), _event("a", "a2", True, "r", 2)], set()
+    )
     assert covered["a"].minute == 2
 
 

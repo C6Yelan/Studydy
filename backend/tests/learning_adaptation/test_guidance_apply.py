@@ -12,11 +12,23 @@ import pytest
 from fastapi.testclient import TestClient
 
 from learning_adaptation import assessment_sets as sets
-from learning_adaptation.learner_progress import LearnerProgressError, apply_guidance, derive_learner_progress
+from learning_adaptation.learner_progress import (
+    LearnerProgressError,
+    apply_guidance,
+    derive_learner_progress,
+)
 from backend.tests.product_fixtures import read_study_session
 from runtime.accounts.learner_session import TrustedLearner
 from backend.tests.product_fixtures import HEADERS, ORIGIN, _app, closed_loop
-from backend.tests.assessment_fixtures import create_other, other_model, answer, finish, concept_fixture, create, read
+from backend.tests.assessment_fixtures import (
+    create_other,
+    other_model,
+    answer,
+    finish,
+    concept_fixture,
+    create,
+    read,
+)
 
 
 pytestmark = pytest.mark.integration
@@ -24,17 +36,24 @@ pytestmark = pytest.mark.integration
 
 def progress(fixture):
     return derive_learner_progress(
-        fixture["learner"], fixture["study"].study_session_id, dsn=fixture["dsn"],
+        fixture["learner"],
+        fixture["study"].study_session_id,
+        dsn=fixture["dsn"],
     )
 
 
 def apply(fixture, revision):
     return apply_guidance(
-        fixture["learner"], fixture["study"].study_session_id, revision, dsn=fixture["dsn"],
+        fixture["learner"],
+        fixture["study"].study_session_id,
+        revision,
+        dsn=fixture["dsn"],
     )
 
 
-def test_apply_advance_complete_and_replay_preserves_session_and_answers(closed_loop, tmp_path, monkeypatch):
+def test_apply_advance_complete_and_replay_preserves_session_and_answers(
+    closed_loop, tmp_path, monkeypatch
+):
     fixture = concept_fixture(closed_loop, 1)
     root = create(fixture)
     finish(fixture)
@@ -46,9 +65,13 @@ def test_apply_advance_complete_and_replay_preserves_session_and_answers(closed_
     client.cookies.set("studydy_session", fixture["token"])
     study_session_id = fixture["study"].study_session_id
     url = f"/v1/study-sessions/{study_session_id}/guidance/apply"
-    body = {"schema": "guidance-apply/v1", "guidance_revision": before.guidance_revision}
+    body = {
+        "schema": "guidance-apply/v1",
+        "guidance_revision": before.guidance_revision,
+    }
     stale = client.post(
-        url, headers=HEADERS,
+        url,
+        headers=HEADERS,
         json={**body, "guidance_revision": "learner-guidance:sha256:" + "f" * 64},
     )
     assert stale.status_code == 409
@@ -67,13 +90,19 @@ def test_apply_advance_complete_and_replay_preserves_session_and_answers(closed_
     final = progress(fixture)
     assert final.next_action.action == "complete"
     assert apply(fixture, final.guidance_revision).study_session_id == study_session_id
-    stored = read_study_session(fixture["learner"], study_session_id, dsn=fixture["dsn"])
+    stored = read_study_session(
+        fixture["learner"], study_session_id, dsn=fixture["dsn"]
+    )
     assert stored.status == "completed"
     assert stored.completed_at is not None
     apply(fixture, final.guidance_revision)
-    assert read_study_session(fixture["learner"], study_session_id, dsn=fixture["dsn"]) == stored
+    assert (
+        read_study_session(fixture["learner"], study_session_id, dsn=fixture["dsn"])
+        == stored
+    )
     invalid = client.post(
-        url, headers=HEADERS,
+        url,
+        headers=HEADERS,
         json={**body, "current_concept_id": before.current_concept_id},
     )
     assert invalid.status_code == 400
@@ -97,8 +126,10 @@ def test_active_and_stale_guidance_never_change_focus(closed_loop):
     assert progress(fixture).current_concept_id == before.current_concept_id
     with pytest.raises(LearnerProgressError):
         apply_guidance(
-            TrustedLearner(uuid4()), fixture["study"].study_session_id,
-            current.guidance_revision, dsn=fixture["dsn"],
+            TrustedLearner(uuid4()),
+            fixture["study"].study_session_id,
+            current.guidance_revision,
+            dsn=fixture["dsn"],
         )
 
 
@@ -121,6 +152,8 @@ def test_concurrent_same_revision_advances_only_once(closed_loop):
         for result in results
     )
     study = read_study_session(
-        fixture["learner"], fixture["study"].study_session_id, dsn=fixture["dsn"],
+        fixture["learner"],
+        fixture["study"].study_session_id,
+        dsn=fixture["dsn"],
     )
     assert study.status == "active"

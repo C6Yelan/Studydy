@@ -30,13 +30,15 @@ def test_real_normalization_browser(closed_loop, monkeypatch):
 
     monkeypatch.setattr(httpx.HTTPTransport, "handle_request", reject)
     monkeypatch.setenv("STUDYDY_E2E_NORMALIZATION_REAL", "true")
-    app = api.create_app(api.ApiSettings(
-        profile="local",
-        public_origin=f"http://127.0.0.1:{PORT}",
-        secure_cookie=False,
-        local_config=settings,
-        dsn=dsn,
-    ))
+    app = api.create_app(
+        api.ApiSettings(
+            profile="local",
+            public_origin=f"http://127.0.0.1:{PORT}",
+            secure_cookie=False,
+            local_config=settings,
+            dsn=dsn,
+        )
+    )
     stop = Event()
 
     def convert_only():

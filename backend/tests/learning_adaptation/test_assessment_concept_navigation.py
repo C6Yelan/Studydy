@@ -34,7 +34,9 @@ pytestmark = pytest.mark.integration
 
 
 def test_enter_and_start_b_while_a_is_generating_then_submit_a_without_changing_b_focus(
-    closed_loop, tmp_path, monkeypatch,
+    closed_loop,
+    tmp_path,
+    monkeypatch,
 ):
     f = concept_fixture(closed_loop, 1)
     first = create(f)
@@ -47,7 +49,10 @@ def test_enter_and_start_b_while_a_is_generating_then_submit_a_without_changing_
     response = client.post(
         f"/v1/study-sessions/{study_session_id}/focus",
         headers=HEADERS,
-        json={"schema": "study-session-focus/v1", "current_concept_id": other["concept_id"]},
+        json={
+            "schema": "study-session-focus/v1",
+            "current_concept_id": other["concept_id"],
+        },
     )
     assert response.status_code == 200, response.json()
     assert response.json()["current_concept_id"] == other["concept_id"]
@@ -57,7 +62,10 @@ def test_enter_and_start_b_while_a_is_generating_then_submit_a_without_changing_
     created = client.post(
         base,
         headers={**HEADERS, "Idempotency-Key": "new-concept"},
-        json={"schema": "assessment-set-create/v1", "target_concept_id": other["concept_id"]},
+        json={
+            "schema": "assessment-set-create/v1",
+            "target_concept_id": other["concept_id"],
+        },
     )
     assert created.status_code == 202, created.json()
     second = UUID(created.json()["set_id"])
@@ -70,7 +78,10 @@ def test_enter_and_start_b_while_a_is_generating_then_submit_a_without_changing_
     duplicate = client.post(
         base,
         headers={**HEADERS, "Idempotency-Key": "same-concept-duplicate"},
-        json={"schema": "assessment-set-create/v1", "target_concept_id": f["concept"]["concept_id"]},
+        json={
+            "schema": "assessment-set-create/v1",
+            "target_concept_id": f["concept"]["concept_id"],
+        },
     )
     assert duplicate.status_code == 409
     assert duplicate.json()["reason_code"] == "ASSESSMENT_SET_ACTIVE"
@@ -84,17 +95,27 @@ def test_enter_and_start_b_while_a_is_generating_then_submit_a_without_changing_
     send(f, first, answers_for(f, first))
     assert read(f, first)["status"] == "completed"
     assert read(f, second)["answered_count"] == 0
-    assert read_study_session(f["learner"], study_session_id, dsn=f["dsn"]).current_concept_id == other["concept_id"]
+    assert (
+        read_study_session(
+            f["learner"], study_session_id, dsn=f["dsn"]
+        ).current_concept_id
+        == other["concept_id"]
+    )
     send(f, second, answers_for(f, second))
     assert read(f, second)["status"] == "completed"
     view = client.get(workspace, params=params)
     assert view.status_code == 200, view.json()
-    assert {group["set_id"]: group["status"] for group in view.json()["assessment_sets"]} == {
-        str(first): "completed", str(second): "completed",
+    assert {
+        group["set_id"]: group["status"] for group in view.json()["assessment_sets"]
+    } == {
+        str(first): "completed",
+        str(second): "completed",
     }
 
 
-def test_other_concept_work_does_not_block_remediation_or_failed_item_retry(closed_loop):
+def test_other_concept_work_does_not_block_remediation_or_failed_item_retry(
+    closed_loop,
+):
     f = concept_fixture(closed_loop, 1)
     root = create(f)
     finish(f)
@@ -109,7 +130,9 @@ def test_other_concept_work_does_not_block_remediation_or_failed_item_retry(clos
     reserved_child = sets.claim_set_work(dsn=f["dsn"])
     assert reserved_child.set_id == child
 
-    sets.execute_set_work(reserved_child, dsn=f["dsn"], semantic_call=model_for(f, fail={0}))
+    sets.execute_set_work(
+        reserved_child, dsn=f["dsn"], semantic_call=model_for(f, fail={0})
+    )
     assert read(f, child)["status"] == "failed"
     assert read(f, child)["can_retry"]
     change(f, child, "retry")

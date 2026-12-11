@@ -35,10 +35,15 @@ API_PORT = int(os.environ.get("STUDYDY_E2E_API_PORT", "8209"))
 def browser_app(settings, dsn):
     from runtime.api import app as api_app
 
-    return api_app.create_app(api_app.ApiSettings(
-        profile="local", public_origin=f"http://127.0.0.1:{PORT}", secure_cookie=False,
-        local_config=settings, dsn=dsn,
-    ))
+    return api_app.create_app(
+        api_app.ApiSettings(
+            profile="local",
+            public_origin=f"http://127.0.0.1:{PORT}",
+            secure_cookie=False,
+            local_config=settings,
+            dsn=dsn,
+        )
+    )
 
 
 def _port_is_free() -> bool:
@@ -69,13 +74,19 @@ def local_api(app):
     with socket.socket() as listener:
         listener.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
         listener.bind(("127.0.0.1", API_PORT))
-        server = uvicorn.Server(uvicorn.Config(app, lifespan="off", log_level="error", access_log=False))
-        thread = threading.Thread(target=server.run, kwargs={"sockets": [listener]}, daemon=True)
+        server = uvicorn.Server(
+            uvicorn.Config(app, lifespan="off", log_level="error", access_log=False)
+        )
+        thread = threading.Thread(
+            target=server.run, kwargs={"sockets": [listener]}, daemon=True
+        )
         thread.start()
         try:
             deadline = time.monotonic() + 10
-            while not server.started and thread.is_alive() and time.monotonic() < deadline:
-                time.sleep(.05)
+            while (
+                not server.started and thread.is_alive() and time.monotonic() < deadline
+            ):
+                time.sleep(0.05)
             assert server.started
             yield
         finally:
@@ -84,7 +95,9 @@ def local_api(app):
             assert not thread.is_alive()
 
 
-def main(spec: str = "e2e/mock/knowledge-map-details.spec.ts", *, timeout_seconds: int = 120) -> int:
+def main(
+    spec: str = "e2e/mock/knowledge-map-details.spec.ts", *, timeout_seconds: int = 120
+) -> int:
     if not _port_is_free():
         print("BROWSER_E2E_PORT_OCCUPIED")
         return 1

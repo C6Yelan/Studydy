@@ -17,12 +17,23 @@ def build_knowledge_structure(context, state, **kwargs):
         for page in range(1, draft["page_count"] + 1)
     ]
     sources = list(dict.fromkeys(page["source_id"] for page in pages))
-    manifest = {"schema": "source-set/v2", "items": [{
-        "source_id": identity, "original_name": "Synthetic.pdf",
-        "original_sha256": digest, "normalized_sha256": digest,
-        **({"transcript": context["spoken_sources"][identity]}
-           if identity in context.get("spoken_sources", {}) else {}),
-    } for identity in sources]}
+    manifest = {
+        "schema": "source-set/v2",
+        "items": [
+            {
+                "source_id": identity,
+                "original_name": "Synthetic.pdf",
+                "original_sha256": digest,
+                "normalized_sha256": digest,
+                **(
+                    {"transcript": context["spoken_sources"][identity]}
+                    if identity in context.get("spoken_sources", {})
+                    else {}
+                ),
+            }
+            for identity in sources
+        ],
+    }
     bundle = {
         "schema": "bundle-manifest/v2",
         "source_set_digest": digest,
@@ -30,15 +41,18 @@ def build_knowledge_structure(context, state, **kwargs):
         "source_names": ["Synthetic.pdf"] * len(sources),
         "pages": pages,
     }
-    return finalize_knowledge_structure(draft, {
-        "schema": "structure-input-binding/v2",
-        "source_set_id": source_id,
-        "source_set_digest": digest,
-        "bundle_manifest_sha256": canonical_sha256(bundle),
-        "manifest": manifest,
-        "bundle": bundle,
-        "base_revision": None,
-    })
+    return finalize_knowledge_structure(
+        draft,
+        {
+            "schema": "structure-input-binding/v2",
+            "source_set_id": source_id,
+            "source_set_digest": digest,
+            "bundle_manifest_sha256": canonical_sha256(bundle),
+            "manifest": manifest,
+            "bundle": bundle,
+            "base_revision": None,
+        },
+    )
 
 
 RUN_ID = "00000000-0000-4000-8000-000000000001"
@@ -82,9 +96,8 @@ def _page(number: int, blocks: list[dict]) -> dict:
     return {
         "schema": "page-evidence/v1",
         "material_id": "material:sha256:" + "1" * 64,
-        "page_ref": "page:sha256:" + canonical_sha256(
-            {"source_sha256": "1" * 64, "page_number": number}
-        ),
+        "page_ref": "page:sha256:"
+        + canonical_sha256({"source_sha256": "1" * 64, "page_number": number}),
         "page_number": number,
         "evidence_blocks": blocks,
     }

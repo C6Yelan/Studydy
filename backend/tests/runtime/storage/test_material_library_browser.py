@@ -8,7 +8,11 @@ import httpx
 
 import runtime.api.app as api_app
 from backend.tests.browser_e2e_runner import browser_app, local_api, main as run_browser
-from backend.tests.product_fixtures import library_materials, product_snapshot, closed_loop
+from backend.tests.product_fixtures import (
+    library_materials,
+    product_snapshot,
+    closed_loop,
+)
 
 import pytest
 
@@ -16,7 +20,9 @@ import pytest
 pytestmark = pytest.mark.integration
 
 
-def test_library_browser_reads_existing_records_without_generation(library_materials, monkeypatch):
+def test_library_browser_reads_existing_records_without_generation(
+    library_materials, monkeypatch
+):
     fixture = library_materials
     monkeypatch.setattr(api_app, "runtime_binding", lambda _: {})
     app = browser_app(fixture["settings"], fixture["dsn"])
@@ -30,7 +36,9 @@ def test_library_browser_reads_existing_records_without_generation(library_mater
         if request.method == "GET":
             read_paths.append(path)
         # 頁首會領取未看過的升級／徽章；沒有可領取時不改資料，由下方 DB 快照確認。
-        elif not path.startswith(("/v1/session", "/v1/learning-activity/celebrations/claim")):
+        elif not path.startswith(
+            ("/v1/session", "/v1/learning-activity/celebrations/claim")
+        ):
             writes.append(path)
         return await call_next(request)
 
@@ -48,6 +56,9 @@ def test_library_browser_reads_existing_records_without_generation(library_mater
     assert writes == [] and model_calls == []
     material_id = fixture["first"].material_id
     for structure in (fixture["structure"], fixture["second_structure"]):
-        assert f"/v1/materials/{material_id}/knowledge-structures/{structure['revision']}" in read_paths
+        assert (
+            f"/v1/materials/{material_id}/knowledge-structures/{structure['revision']}"
+            in read_paths
+        )
         assert f"/v1/material-processing-runs/{structure['run_id']}" in read_paths
     assert f"/v1/artifacts/{fixture['first'].artifact_id}" in read_paths

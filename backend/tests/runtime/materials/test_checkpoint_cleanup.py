@@ -33,24 +33,34 @@ def _review_semantics(monkeypatch, reject_claim):
         calls.append(request)
         handle = request["sections"][0]["evidence"][0][0]
         return {
-            "concepts": [{
-                "l": "佇列",
-                "a": [],
-                "c": [{"m": "佇列會先移除最早加入的元素。", "s": [handle]}]
-                + ([{"m": "沒有來源的敘述。", "s": [999999]}] if reject_claim else []),
-            }],
+            "concepts": [
+                {
+                    "l": "佇列",
+                    "a": [],
+                    "c": [{"m": "佇列會先移除最早加入的元素。", "s": [handle]}]
+                    + (
+                        [{"m": "沒有來源的敘述。", "s": [999999]}]
+                        if reject_claim
+                        else []
+                    ),
+                }
+            ],
             "relations": [],
         }
 
     def analyze(*args, **kwargs):
-        return material_pipeline.analyze_material(*args, **kwargs, semantic_call=semantic)
+        return material_pipeline.analyze_material(
+            *args, **kwargs, semantic_call=semantic
+        )
 
     monkeypatch.setattr(processing, "analyze_material", analyze)
     return calls
 
 
 @pytest.mark.parametrize("reject_claim", [False, True])
-def test_published_checkpoint_is_removed_even_when_quality_needs_review(revisions, monkeypatch, reject_claim):
+def test_published_checkpoint_is_removed_even_when_quality_needs_review(
+    revisions, monkeypatch, reject_claim
+):
     learner, material, _, dsn, add, start, execute, _, old, _ = revisions
     calls = _review_semantics(monkeypatch, reject_claim)
     archives = []
@@ -68,7 +78,10 @@ def test_published_checkpoint_is_removed_even_when_quality_needs_review(revision
     assert result.status == ("partial" if reject_claim else "succeeded")
     assert result.error_code is None
     document = read_knowledge_structure(
-        learner.learner_id, material, run_id=run.run_id, dsn=dsn,
+        learner.learner_id,
+        material,
+        run_id=run.run_id,
+        dsn=dsn,
     ).document
     if reject_claim:
         assert "CLAIMS_REJECTED" in document["status"]["reason_codes"]
@@ -93,7 +106,9 @@ def test_published_checkpoint_is_removed_even_when_quality_needs_review(revision
 
 
 @pytest.mark.parametrize("corrupt_checkpoint", [False, True])
-def test_cleanup_failure_keeps_published_result_and_reconciles_without_model(revisions, monkeypatch, caplog, corrupt_checkpoint):
+def test_cleanup_failure_keeps_published_result_and_reconciles_without_model(
+    revisions, monkeypatch, caplog, corrupt_checkpoint
+):
     learner, material, _, dsn, add, start, execute, _, old, _ = revisions
     calls = _review_semantics(monkeypatch, True)
     second = add("B.pdf", "A queue removes the first inserted element first.")
@@ -128,7 +143,9 @@ def test_cleanup_failure_keeps_published_result_and_reconciles_without_model(rev
     assert len(calls) == 1
 
 
-def test_unpublished_or_different_input_failure_keeps_its_checkpoint(revisions, monkeypatch):
+def test_unpublished_or_different_input_failure_keeps_its_checkpoint(
+    revisions, monkeypatch
+):
     learner, material, _, dsn, add, start, execute, _, old, _ = revisions
     second = add("B.pdf", "A queue removes the first inserted element first.")
     failed_run = start([second], "publication-failed", old["revision"])
@@ -140,7 +157,11 @@ def test_unpublished_or_different_input_failure_keeps_its_checkpoint(revisions, 
         patch.setattr(processing, "publish_knowledge_structure", fail_publication)
         assert execute().status == "failed"
 
-    checkpoint = _material_directory(learner.learner_id, material) / failed_run.run_id.hex / "checkpoint.json"
+    checkpoint = (
+        _material_directory(learner.learner_id, material)
+        / failed_run.run_id.hex
+        / "checkpoint.json"
+    )
     assert json.loads(checkpoint.read_text())["data"]["complete"] is True
     saved_checkpoint = checkpoint.read_bytes()
     reconcile_published_checkpoints(dsn=dsn)

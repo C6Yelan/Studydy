@@ -16,10 +16,15 @@ pytestmark = pytest.mark.integration
 def test_account_browser_with_real_api_and_database(closed_loop, monkeypatch):
     learner, source, settings, structure, dsn, _ = closed_loop
     monkeypatch.setattr(api_app, "runtime_binding", lambda _: {})
-    app = api_app.create_app(api_app.ApiSettings(
-        profile="local", public_origin=f"http://127.0.0.1:{PORT}",
-        secure_cookie=False, local_config=settings, dsn=dsn,
-    ))
+    app = api_app.create_app(
+        api_app.ApiSettings(
+            profile="local",
+            public_origin=f"http://127.0.0.1:{PORT}",
+            secure_cookie=False,
+            local_config=settings,
+            dsn=dsn,
+        )
+    )
     monkeypatch.setenv("STUDYDY_E2E_ACCOUNT_LEARNER", str(learner.learner_id))
     monkeypatch.setenv("STUDYDY_E2E_ACCOUNT_MATERIAL", str(source.material_id))
     monkeypatch.setenv("STUDYDY_E2E_ACCOUNT_RUN", structure["run_id"])

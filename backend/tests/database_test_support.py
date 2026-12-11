@@ -2,6 +2,7 @@
 
 供 conftest 建立和清理逐案例的 PostgreSQL 資料庫。連線設定可離線檢查；預檢及連線池清理會使用測試資料庫。
 """
+
 from collections.abc import Mapping
 import time
 
@@ -34,18 +35,22 @@ def _test_postgres_dsn_from_environment(
     """只接受明確 test control database；錯誤不回顯 DSN。"""
 
     # libpq 可用 hostaddr／service 或環境覆蓋實際目的地；預設容器也不可繼承。
-    if any(environment.get(key) for key in (
-        "PGHOST", "PGHOSTADDR", "PGPORT", "PGSERVICE", "PGSERVICEFILE", "PGSYSCONFDIR"
-    )):
+    if any(
+        environment.get(key)
+        for key in (
+            "PGHOST",
+            "PGHOSTADDR",
+            "PGPORT",
+            "PGSERVICE",
+            "PGSERVICEFILE",
+            "PGSYSCONFDIR",
+        )
+    ):
         raise ValueError("TEST_POSTGRES_DSN_INVALID")
     raw_dsn = environment.get(TEST_POSTGRES_DSN_ENVIRONMENT)
     if raw_dsn is None:
         return None
-    if (
-        not isinstance(raw_dsn, str)
-        or not raw_dsn
-        or "\x00" in raw_dsn
-    ):
+    if not isinstance(raw_dsn, str) or not raw_dsn or "\x00" in raw_dsn:
         raise ValueError("TEST_POSTGRES_DSN_INVALID")
     try:
         fields = conninfo_to_dict(raw_dsn)
@@ -60,10 +65,7 @@ def _test_postgres_dsn_from_environment(
         or "service" in fields
         or not isinstance(host, str)
         or "," in host
-        or (
-            host not in {"", "127.0.0.1", "localhost"}
-            and not host.startswith("/")
-        )
+        or (host not in {"", "127.0.0.1", "localhost"} and not host.startswith("/"))
     ):
         raise ValueError("TEST_POSTGRES_DSN_INVALID")
     production_dsn = environment.get("STUDYDY_DATABASE_DSN")
@@ -74,8 +76,7 @@ def _test_postgres_dsn_from_environment(
             raise ValueError("TEST_POSTGRES_DSN_INVALID") from None
         target_fields = ("host", "hostaddr", "port", "dbname", "user", "service")
         if all(
-            fields.get(name) == production_fields.get(name)
-            for name in target_fields
+            fields.get(name) == production_fields.get(name) for name in target_fields
         ):
             raise ValueError("TEST_POSTGRES_DSN_INVALID")
     fields.setdefault("connect_timeout", "2")
@@ -87,14 +88,11 @@ def _wait_for_postgres(dsn: DatabaseDsn) -> None:
     while True:
         try:
             with psycopg.connect(dsn) as connection:
-                version = connection.execute(
-                    "SHOW server_version_num"
-                ).fetchone()
+                version = connection.execute("SHOW server_version_num").fetchone()
                 if version is None or not 180_000 <= int(version[0]) < 190_000:
                     pytest.fail("DISPOSABLE_POSTGRES_VERSION_MISMATCH", pytrace=False)
                 is_superuser = connection.execute(
-                    "SELECT rolsuper FROM pg_roles "
-                    "WHERE rolname=current_user"
+                    "SELECT rolsuper FROM pg_roles WHERE rolname=current_user"
                 ).fetchone()
                 if is_superuser != (True,):
                     pytest.fail(

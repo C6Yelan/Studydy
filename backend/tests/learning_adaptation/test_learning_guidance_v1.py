@@ -13,7 +13,12 @@ import pytest
 
 from learning_adaptation.learner_progress import _next_action
 from learning_adaptation.learning_states import ConceptLearningState, progress_plan
-from learning_adaptation.map_context import ClaimContext, ConceptContext, MapContext, EvidenceContext
+from learning_adaptation.map_context import (
+    ClaimContext,
+    ConceptContext,
+    MapContext,
+    EvidenceContext,
+)
 from learning_adaptation.study_sessions import StoredStudySession
 
 
@@ -29,8 +34,12 @@ def _context() -> MapContext:
         uuid4(),
         "knowledge-structure:sha256:" + "c" * 64,
         (
-            ConceptContext(A, "Foundation", (ClaimContext(CLAIM_A, "A", EVIDENCE),), ()),
-            ConceptContext(B, "Application", (ClaimContext(CLAIM_B, "B", EVIDENCE),), (A,)),
+            ConceptContext(
+                A, "Foundation", (ClaimContext(CLAIM_A, "A", EVIDENCE),), ()
+            ),
+            ConceptContext(
+                B, "Application", (ClaimContext(CLAIM_B, "B", EVIDENCE),), (A,)
+            ),
         ),
         (A, B),
     )
@@ -52,22 +61,56 @@ def _state(concept_id: str, status: str) -> ConceptLearningState:
     )
 
 
-def _session(context: MapContext, current: str, *, no_safe=(), deferred=()) -> StoredStudySession:
+def _session(
+    context: MapContext, current: str, *, no_safe=(), deferred=()
+) -> StoredStudySession:
     return StoredStudySession(
-        uuid4(), uuid4(), context.material_id, context.knowledge_structure_revision,
-        current, tuple(no_safe), tuple(deferred), "active", datetime.now(UTC), None,
-        0, b"x" * 32, b"y" * 32,
+        uuid4(),
+        uuid4(),
+        context.material_id,
+        context.knowledge_structure_revision,
+        current,
+        tuple(no_safe),
+        tuple(deferred),
+        "active",
+        datetime.now(UTC),
+        None,
+        0,
+        b"x" * 32,
+        b"y" * 32,
     )
 
 
-@pytest.mark.parametrize("foundation, application, reason, prerequisites", [
-    pytest.param("not_started", "not_started", "canonical_prerequisite_gap", [A], id="prerequisite-gap"),
-    pytest.param("completed", "in_progress", "current_concept", [], id="completed-prerequisite"),
-])
-def test_prerequisite_advisory_keeps_current_target(foundation, application, reason, prerequisites):
+@pytest.mark.parametrize(
+    "foundation, application, reason, prerequisites",
+    [
+        pytest.param(
+            "not_started",
+            "not_started",
+            "canonical_prerequisite_gap",
+            [A],
+            id="prerequisite-gap",
+        ),
+        pytest.param(
+            "completed",
+            "in_progress",
+            "current_concept",
+            [],
+            id="completed-prerequisite",
+        ),
+    ],
+)
+def test_prerequisite_advisory_keeps_current_target(
+    foundation, application, reason, prerequisites
+):
     context = _context()
     study = _session(context, B)
-    action = _next_action(progress_plan(context), study, [_state(A, foundation), _state(B, application)], cycles=[])
+    action = _next_action(
+        progress_plan(context),
+        study,
+        [_state(A, foundation), _state(B, application)],
+        cycles=[],
+    )
     assert study.current_concept_id == B
     assert action.action == "assess"
     assert action.target_concept_id == B
@@ -78,14 +121,20 @@ def test_prerequisite_advisory_keeps_current_target(foundation, application, rea
 
 def test_unavailable_concept_can_advance_without_becoming_completed():
     context = _context()
-    states = [_state(A, 'not_started').model_copy(update={'assessable_claim_ids': []}),
-              _state(B, 'not_started')]
-    action = _next_action(progress_plan(context), _session(context, A), states, cycles=[])
-    assert action.action == 'advance' and action.target_concept_id == B
-    states[1] = _state(B, 'completed')
-    action = _next_action(progress_plan(context), _session(context, B), states, cycles=[])
-    assert action.action == 'complete'
-    assert states[0].status == 'not_started'
+    states = [
+        _state(A, "not_started").model_copy(update={"assessable_claim_ids": []}),
+        _state(B, "not_started"),
+    ]
+    action = _next_action(
+        progress_plan(context), _session(context, A), states, cycles=[]
+    )
+    assert action.action == "advance" and action.target_concept_id == B
+    states[1] = _state(B, "completed")
+    action = _next_action(
+        progress_plan(context), _session(context, B), states, cycles=[]
+    )
+    assert action.action == "complete"
+    assert states[0].status == "not_started"
     assert context.initial_learning_path == (A, B)
 
 
@@ -95,18 +144,46 @@ def test_guidance_moves_past_completed_claim_after_all_claims_are_covered():
     from learning_adaptation.learning_states import derive_learning_states
 
     context = _context()
-    context = MapContext(context.material_id, context.knowledge_structure_revision, (
-        ConceptContext(A, "Foundation", (
-            ClaimContext(CLAIM_A, "First", EVIDENCE), ClaimContext(CLAIM_B, "Second", EVIDENCE),
-        ), ()), context.concepts[1],
-    ), context.initial_learning_path)
+    context = MapContext(
+        context.material_id,
+        context.knowledge_structure_revision,
+        (
+            ConceptContext(
+                A,
+                "Foundation",
+                (
+                    ClaimContext(CLAIM_A, "First", EVIDENCE),
+                    ClaimContext(CLAIM_B, "Second", EVIDENCE),
+                ),
+                (),
+            ),
+            context.concepts[1],
+        ),
+        context.initial_learning_path,
+    )
     session = _session(context, A)
-    events = tuple(StoredAnswerEvent(
-        uuid4(), session.study_session_id, context.material_id,
-        context.knowledge_structure_revision, f"assessment-{n}", f"question-{n}",
-        f"semantic-{n}", True, A, claim, (), "correct", True, n,
-        datetime.now(UTC), b"x" * 32, b"y" * 32,
-    ) for n, claim in enumerate((CLAIM_A, CLAIM_A, CLAIM_B), 1))
+    events = tuple(
+        StoredAnswerEvent(
+            uuid4(),
+            session.study_session_id,
+            context.material_id,
+            context.knowledge_structure_revision,
+            f"assessment-{n}",
+            f"question-{n}",
+            f"semantic-{n}",
+            True,
+            A,
+            claim,
+            (),
+            "correct",
+            True,
+            n,
+            datetime.now(UTC),
+            b"x" * 32,
+            b"y" * 32,
+        )
+        for n, claim in enumerate((CLAIM_A, CLAIM_A, CLAIM_B), 1)
+    )
     states = derive_learning_states(progress_plan(context), events)
     assert states[0].status == "completed"
     assert states[0].qualified_correct_items == 3
@@ -125,13 +202,22 @@ def test_multiple_canonical_prerequisites_do_not_include_other_path_steps():
         concepts=(
             context.concepts[0],
             replace(context.concepts[1], prerequisite_ids=(A, extra)),
-            ConceptContext(extra, "Extra", (ClaimContext("claim-extra", "Extra", ()),), ()),
-            ConceptContext(unrelated, "Other", (ClaimContext("claim-other", "Other", ()),), ()),
+            ConceptContext(
+                extra, "Extra", (ClaimContext("claim-extra", "Extra", ()),), ()
+            ),
+            ConceptContext(
+                unrelated, "Other", (ClaimContext("claim-other", "Other", ()),), ()
+            ),
         ),
         initial_learning_path=(A, extra, unrelated, B),
     )
-    states = [_state(concept_id, "not_started") for concept_id in context.initial_learning_path]
-    action = _next_action(progress_plan(context), _session(context, B), states, cycles=[])
+    states = [
+        _state(concept_id, "not_started")
+        for concept_id in context.initial_learning_path
+    ]
+    action = _next_action(
+        progress_plan(context), _session(context, B), states, cycles=[]
+    )
     assert action.action == "assess"
     assert action.target_concept_id == B
     assert action.prerequisite_concept_ids == [A, extra]
@@ -140,25 +226,34 @@ def test_multiple_canonical_prerequisites_do_not_include_other_path_steps():
 
 def test_practice_cycle_does_not_override_completed_concept():
     context = _context()
-    states = [_state(A, 'completed'), _state(B, 'completed')]
-    cycle = {'concept_id': B, 'outcome': 'needs_review', 'active_set_id': None}
+    states = [_state(A, "completed"), _state(B, "completed")]
+    cycle = {"concept_id": B, "outcome": "needs_review", "active_set_id": None}
     action = _next_action(progress_plan(context), _session(context, B), states, [cycle])
-    assert action.action == 'complete'
-    cycle['active_set_id'] = 'practice'
-    assert _next_action(progress_plan(context), _session(context, B), states, [cycle]).action == 'continue_set'
+    assert action.action == "complete"
+    cycle["active_set_id"] = "practice"
+    assert (
+        _next_action(
+            progress_plan(context), _session(context, B), states, [cycle]
+        ).action
+        == "continue_set"
+    )
 
 
 def test_completed_current_still_advances_or_completes():
     context = _context()
     action = _next_action(
-        progress_plan(context), _session(context, A),
-        [_state(A, "completed"), _state(B, "not_started")], cycles=[],
+        progress_plan(context),
+        _session(context, A),
+        [_state(A, "completed"), _state(B, "not_started")],
+        cycles=[],
     )
     assert action.action == "advance"
     assert action.target_concept_id == B
     action = _next_action(
-        progress_plan(context), _session(context, B),
-        [_state(A, "completed"), _state(B, "completed")], cycles=[],
+        progress_plan(context),
+        _session(context, B),
+        [_state(A, "completed"), _state(B, "completed")],
+        cycles=[],
     )
     assert action.action == "complete"
     assert action.target_concept_id is None

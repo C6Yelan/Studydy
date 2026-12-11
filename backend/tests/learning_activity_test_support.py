@@ -24,14 +24,22 @@ def activity(fixture, now=None):
 
 def rhythm(fixture, period="week", now=None):
     with database_session(fixture["dsn"]) as db:
-        return learning_rhythm(db, fixture["learner"].learner_id, period=period, now=now)
+        return learning_rhythm(
+            db, fixture["learner"].learner_id, period=period, now=now
+        )
 
 
 def ready_podcast(fixture):
     owner, dsn = fixture["learner"].learner_id, fixture["dsn"]
     identity = podcasts.create_podcast(
-        owner, fixture["source"].material_id, fixture["document"]["revision"], "合成教學",
-        [c["concept_id"] for c in fixture["document"]["concepts"]], "podcast", delivery="solo", dsn=dsn,
+        owner,
+        fixture["source"].material_id,
+        fixture["document"]["revision"],
+        "合成教學",
+        [c["concept_id"] for c in fixture["document"]["concepts"]],
+        "podcast",
+        delivery="solo",
+        dsn=dsn,
     )["podcast_id"]
     from backend.tests.podcast_test_support import complete
 

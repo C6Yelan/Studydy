@@ -28,7 +28,9 @@ def test_polling_preserves_busy_idle_and_error_delays(drain, delays, caplog):
             waits.append(delay)
             return len(waits) == 4
 
-    worker = workers.BackgroundWorker(step, name="test", error_code="TEST_WORKER_FAILED", drain=drain)
+    worker = workers.BackgroundWorker(
+        step, name="test", error_code="TEST_WORKER_FAILED", drain=drain
+    )
     worker.stop_event = StopAfterThreeSteps()
     worker.loop()
     assert waits == delays
@@ -39,7 +41,9 @@ def test_polling_preserves_busy_idle_and_error_delays(drain, delays, caplog):
 
 @pytest.mark.parametrize("topic_progress", [False, True])
 @pytest.mark.parametrize("research_progress", [False, True])
-def test_research_runs_both_steps_in_order(monkeypatch, topic_progress, research_progress):
+def test_research_runs_both_steps_in_order(
+    monkeypatch, topic_progress, research_progress
+):
     from runtime.research import research, topics
 
     calls = []
@@ -77,13 +81,16 @@ def test_research_runs_both_steps_in_order(monkeypatch, topic_progress, research
 
 def test_background_stop_reports_a_thread_still_running():
     from threading import Event
+
     entered, release = Event(), Event()
 
     def blocked():
         entered.set()
         release.wait(5)
 
-    worker = workers.BackgroundWorker(blocked, name="test", error_code="TEST_WORKER_FAILED", drain=True)
+    worker = workers.BackgroundWorker(
+        blocked, name="test", error_code="TEST_WORKER_FAILED", drain=True
+    )
     worker.start()
     try:
         assert entered.wait(1)
@@ -135,15 +142,26 @@ def test_configured_worker_counts_start_and_stop_every_thread(monkeypatch):
         assert ready()
         names = sorted(worker.thread.name for worker in started)
         assert [n for n in names if n.startswith("studydy-cards")] == [
-            "studydy-cards", "studydy-cards-2", "studydy-cards-3"]
+            "studydy-cards",
+            "studydy-cards-2",
+            "studydy-cards-3",
+        ]
         assert [n for n in names if n.startswith("studydy-podcast-worker")] == [
-            "studydy-podcast-worker"]
-        coordinator = next(w for w in started if w.thread.name == "studydy-podcast-worker")
+            "studydy-podcast-worker"
+        ]
+        coordinator = next(
+            w for w in started if w.thread.name == "studydy-podcast-worker"
+        )
         assert coordinator.step.keywords["workers"] == 2
-        assert [n for n in names if n.startswith("studydy-research")] == ["studydy-research"]
+        assert [n for n in names if n.startswith("studydy-research")] == [
+            "studydy-research"
+        ]
         video = [w for w in started if w.thread.name.startswith("podcast-video-worker")]
         assert sorted(w.thread.name for w in video) == [
-            "podcast-video-worker", "podcast-video-worker-2", "podcast-video-worker-3"]
+            "podcast-video-worker",
+            "podcast-video-worker-2",
+            "podcast-video-worker-3",
+        ]
         assert all(w.step.keywords["workers"] == 3 for w in video)
     release.set()
     assert all(not worker.thread.is_alive() for worker in started)

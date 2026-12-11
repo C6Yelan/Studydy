@@ -48,17 +48,23 @@ def test_research_save_fences_final_and_intermediate_results(closed_loop, condit
         changed.append(True)
         row.error_code = "RESEARCH_SEARCH_FAILED"
 
-    assert research.save(state, save_result, dsn=dsn, release=False) is (condition == "current")
+    assert research.save(state, save_result, dsn=dsn, release=False) is (
+        condition == "current"
+    )
     assert research.save(state, save_result, dsn=dsn) is (condition == "current")
     assert len(changed) == (2 if condition == "current" else 0)
     with database_session(dsn) as db:
         row = db.get(MaterialResearch, view["research_id"])
-        assert row.error_code == ("RESEARCH_SEARCH_FAILED" if condition == "current" else None)
+        assert row.error_code == (
+            "RESEARCH_SEARCH_FAILED" if condition == "current" else None
+        )
 
 
 @pytest.mark.parametrize("condition", ["current", "expired", "replaced"])
 @pytest.mark.parametrize("failure", [False, True])
-def test_topic_generation_fences_success_and_failure(closed_loop, monkeypatch, condition, failure):
+def test_topic_generation_fences_success_and_failure(
+    closed_loop, monkeypatch, condition, failure
+):
     learner, _, _, _, dsn, _ = closed_loop
     view = topics.create(learner.learner_id, "合成主題", "fencing", dsn=dsn)
 
@@ -85,7 +91,9 @@ def test_topic_generation_fences_success_and_failure(closed_loop, monkeypatch, c
 
 @pytest.mark.parametrize("condition", ["current", "expired", "replaced"])
 @pytest.mark.parametrize("operation", ["alignment", "success", "failure"])
-def test_scene_saves_fence_every_checkpoint_and_completion(closed_loop, condition, operation):
+def test_scene_saves_fence_every_checkpoint_and_completion(
+    closed_loop, condition, operation
+):
     dsn = closed_loop[4]
     ready(closed_loop)
     state = scenes.claim(dsn=dsn)
@@ -131,8 +139,13 @@ def test_research_upload_fences_artifact_creation(closed_loop, condition):
 
     def upload():
         return upload_source(
-            learner.learner_id, source.material_id, pdf("Synthetic fenced source"),
-            "fenced.pdf", "application/pdf", "fenced-upload", dsn=dsn,
+            learner.learner_id,
+            source.material_id,
+            pdf("Synthetic fenced source"),
+            "fenced.pdf",
+            "application/pdf",
+            "fenced-upload",
+            dsn=dsn,
             research_attempt=(view["research_id"], token),
         )
 
@@ -142,7 +155,9 @@ def test_research_upload_fences_artifact_creation(closed_loop, condition):
         with pytest.raises(SourceError, match="REQUEST_INVALID"):
             upload()
     with database_session(dsn) as db:
-        assert db.scalar(select(func.count()).select_from(Artifact)) == count + (condition == "current")
+        assert db.scalar(select(func.count()).select_from(Artifact)) == count + (
+            condition == "current"
+        )
 
 
 @pytest.mark.parametrize("condition", ["current", "expired", "replaced"])
@@ -160,9 +175,18 @@ def test_research_revision_handoff_fences_new_runs(closed_loop, monkeypatch, con
         change_lease(db, MaterialResearch, identity, condition)
         count = db.scalar(select(func.count()).select_from(MaterialProcessingRun))
     if condition == "current":
-        assert research.submit(learner.learner_id, identity, config, dsn=dsn, attempt_token=token)["status"] == "submitted"
+        assert (
+            research.submit(
+                learner.learner_id, identity, config, dsn=dsn, attempt_token=token
+            )["status"]
+            == "submitted"
+        )
     else:
         with pytest.raises(SourceError, match="SOURCE_NOT_READY"):
-            research.submit(learner.learner_id, identity, config, dsn=dsn, attempt_token=token)
+            research.submit(
+                learner.learner_id, identity, config, dsn=dsn, attempt_token=token
+            )
     with database_session(dsn) as db:
-        assert db.scalar(select(func.count()).select_from(MaterialProcessingRun)) == count + (condition == "current")
+        assert db.scalar(
+            select(func.count()).select_from(MaterialProcessingRun)
+        ) == count + (condition == "current")

@@ -2,6 +2,7 @@
 
 對象：筆記介面經 API 使用 runtime.notes.material_notes 的生成和讀取流程。
 """
+
 import json
 from threading import Event
 from sqlalchemy import select
@@ -21,7 +22,9 @@ import pytest
 pytestmark = pytest.mark.integration
 
 
-def test_notes_browser_persists_annotations_and_generates_full_notes(closed_loop, monkeypatch):
+def test_notes_browser_persists_annotations_and_generates_full_notes(
+    closed_loop, monkeypatch
+):
     f = concept_fixture(closed_loop, 2)
     app = assessment_browser_app(f, monkeypatch)
     drain(f)
@@ -32,9 +35,18 @@ def test_notes_browser_persists_annotations_and_generates_full_notes(closed_loop
         mn.step(dsn=f["dsn"], call=answer, stop=stop)
 
     monkeypatch.setenv("STUDYDY_E2E_NOTES", "true")
-    monkeypatch.setenv("STUDYDY_E2E_NOTES_DATA", json.dumps({"material": str(f["source"].material_id)}))
+    monkeypatch.setenv(
+        "STUDYDY_E2E_NOTES_DATA", json.dumps({"material": str(f["source"].material_id)})
+    )
     with browser_worker(step, stop), local_api(app):
         assert run_browser("e2e/api/notes.spec.ts") == 0
     with database_session(f["dsn"]) as db:
-        values = db.scalars(select(NoteAnnotation).where(NoteAnnotation.material_id == f["source"].material_id)).all()
-        assert sorted(value.body for value in values) == ["完整筆記的複習想法", "真 API 保存我的複習想法"]
+        values = db.scalars(
+            select(NoteAnnotation).where(
+                NoteAnnotation.material_id == f["source"].material_id
+            )
+        ).all()
+        assert sorted(value.body for value in values) == [
+            "完整筆記的複習想法",
+            "真 API 保存我的複習想法",
+        ]

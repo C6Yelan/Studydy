@@ -13,8 +13,16 @@ from backend.tests.maintenance_test_support import maintained
 from runtime.materials import maintenance_reanalysis as maintenance
 from runtime.sources.source_revisions import retry_revision, SourceError
 from runtime.storage.database import database_session
-from runtime.storage.knowledge_structures import read_knowledge_structure, _prune_unreferenced_structures
-from runtime.storage.tables import MaterialProcessingRun, Material, MaterialNotes, KnowledgeChapters
+from runtime.storage.knowledge_structures import (
+    read_knowledge_structure,
+    _prune_unreferenced_structures,
+)
+from runtime.storage.tables import (
+    MaterialProcessingRun,
+    Material,
+    MaterialNotes,
+    KnowledgeChapters,
+)
 
 
 pytestmark = pytest.mark.integration
@@ -28,14 +36,23 @@ def test_full_reanalysis_keeps_old_version_and_has_one_budget(maintained):
     assert completed.status == "succeeded", completed.error_code
     assert any("sections" in request for request in sent)
     assert any("concepts" in request for request in sent)
-    document = read_knowledge_structure(owner.learner_id, material, run_id=run_id, dsn=dsn).document
+    document = read_knowledge_structure(
+        owner.learner_id, material, run_id=run_id, dsn=dsn
+    ).document
     assert document["revision"] != original["revision"]
     assert document["source_set_sha256"] == original["source_set_sha256"]
     assert len(document["concepts"]) == len(original["concepts"])
     assert maintenance.enqueue(settings, dsn=dsn) == run_id  # head已換也不建立第二次。
     with database_session(dsn) as session:
-        _prune_unreferenced_structures(session, owner.learner_id, material, document["revision"])
-    assert read_knowledge_structure(owner.learner_id, material, revision=original["revision"], dsn=dsn).document == original
+        _prune_unreferenced_structures(
+            session, owner.learner_id, material, document["revision"]
+        )
+    assert (
+        read_knowledge_structure(
+            owner.learner_id, material, revision=original["revision"], dsn=dsn
+        ).document
+        == original
+    )
     report = maintenance.status(dsn=dsn)
     assert report["budget"]["reserved_calls"] == len(sent)
     assert report["chapters"] == report["summary"] == "pending"
@@ -49,14 +66,23 @@ def test_maintenance_run_may_publish_a_replaced_source_set(revisions, maintained
     run_id = start([replacement], "replaced-sources", original["revision"]).run_id
     with database_session(dsn) as session:
         session.get(MaterialProcessingRun, run_id).maintenance = {
-            "mode": "demo-full-reanalysis/v1", "limit": 2000, "reserved_calls": 0}
+            "mode": "demo-full-reanalysis/v1",
+            "limit": 2000,
+            "reserved_calls": 0,
+        }
     completed = execute()
     assert completed.status == "succeeded", completed.error_code
-    document = read_knowledge_structure(owner.learner_id, material, run_id=run_id, dsn=dsn).document
+    document = read_knowledge_structure(
+        owner.learner_id, material, run_id=run_id, dsn=dsn
+    ).document
     assert document["source_set_sha256"] != original["source_set_sha256"]
     with database_session(dsn) as session:
         assert session.get(Material, material).head_revision == document["revision"]
-        assert session.get(MaterialProcessingRun, run_id).maintenance["reserved_calls"] == len(sent) > 0
+        assert (
+            session.get(MaterialProcessingRun, run_id).maintenance["reserved_calls"]
+            == len(sent)
+            > 0
+        )
 
 
 def test_exhaustion_preserves_head_and_cannot_reset_through_retry(maintained):
@@ -73,7 +99,9 @@ def test_exhaustion_preserves_head_and_cannot_reset_through_retry(maintained):
         assert session.get(Material, material).head_revision == original["revision"]
     assert maintenance.enqueue(settings, dsn=dsn) == run_id
     with pytest.raises(SourceError, match="REQUEST_INVALID"):
-        retry_revision(owner.learner_id, run_id, "cannot-reset-budget", settings, dsn=dsn)
+        retry_revision(
+            owner.learner_id, run_id, "cannot-reset-budget", settings, dsn=dsn
+        )
 
 
 @pytest.fixture
@@ -84,18 +112,27 @@ def published_maintenance(maintained):
     revision = maintenance.status(dsn=dsn)["revision"]
     # 只執行本次發布的新摘要工作。
     with database_session(dsn) as session:
-        session.execute(delete(MaterialNotes).where(MaterialNotes.structure_revision != revision))
+        session.execute(
+            delete(MaterialNotes).where(MaterialNotes.structure_revision != revision)
+        )
     return maintained, run_id, revision
 
 
 @pytest.mark.parametrize("maintained", [2], indirect=True)
-def test_automatic_chapters_and_summary_share_actual_call_reservations(published_maintenance):
+def test_automatic_chapters_and_summary_share_actual_call_reservations(
+    published_maintenance,
+):
     from runtime.materials import knowledge_chapters
     from runtime.notes import material_notes
+
     maintained, _, revision = published_maintenance
     dsn, sent = maintained[3], maintained[6]
     with database_session(dsn) as session:
-        session.execute(delete(KnowledgeChapters).where(KnowledgeChapters.structure_revision != revision))
+        session.execute(
+            delete(KnowledgeChapters).where(
+                KnowledgeChapters.structure_revision != revision
+            )
+        )
     before = len(sent)
     assert knowledge_chapters.step(dsn=dsn)
     assert material_notes.step(dsn=dsn)
@@ -106,8 +143,11 @@ def test_automatic_chapters_and_summary_share_actual_call_reservations(published
     assert report["budget"]["reserved_calls"] == len(sent)
 
 
-def test_completed_summary_manual_regeneration_is_outside_maintenance_budget(published_maintenance):
+def test_completed_summary_manual_regeneration_is_outside_maintenance_budget(
+    published_maintenance,
+):
     from runtime.notes import material_notes
+
     maintained, _, revision = published_maintenance
     owner, material, _, dsn, _, _, sent = maintained
     assert material_notes.step(dsn=dsn)
@@ -124,6 +164,7 @@ def test_completed_summary_manual_regeneration_is_outside_maintenance_budget(pub
 
 def test_unpublished_summary_retry_keeps_exhausted_budget(published_maintenance):
     from runtime.notes import material_notes
+
     maintained, run_id, revision = published_maintenance
     owner, material, _, dsn, _, _, sent = maintained
     with database_session(dsn) as session:
@@ -134,7 +175,9 @@ def test_unpublished_summary_retry_keeps_exhausted_budget(published_maintenance)
     material_notes.generate(owner.learner_id, material, revision, "summary", 0, dsn=dsn)
     assert material_notes.step(dsn=dsn)
     with database_session(dsn) as session:
-        row = session.get(MaterialNotes, (owner.learner_id, material, revision, "summary"))
+        row = session.get(
+            MaterialNotes, (owner.learner_id, material, revision, "summary")
+        )
         assert row.generation == 0 and row.status == "failed"
         assert row.error_code == "MATERIAL_MODEL_BUDGET_EXHAUSTED"
     assert len(sent) == before

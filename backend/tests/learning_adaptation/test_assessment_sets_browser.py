@@ -10,7 +10,10 @@ from uuid import UUID
 import pytest
 from sqlalchemy import select
 
-from backend.tests.assessment_browser_support import assessment_browser_app, assessment_browser_worker
+from backend.tests.assessment_browser_support import (
+    assessment_browser_app,
+    assessment_browser_worker,
+)
 from backend.tests.browser_test_support import block_model_http
 from runtime.storage.tables import AssessmentSet, AnswerEvent
 from runtime.storage.database import database_session
@@ -24,7 +27,9 @@ pytestmark = pytest.mark.integration
 
 # 分別驗證 409 同步後的交卷回應遺失、直接交卷回應遺失；版面由 study-* mock 驗證。
 @pytest.mark.parametrize("scenario", ["version-conflict", "response-lost"])
-def test_whole_set_browser_submits_once_and_restores_all_answers(closed_loop, monkeypatch, scenario):
+def test_whole_set_browser_submits_once_and_restores_all_answers(
+    closed_loop, monkeypatch, scenario
+):
     fixture = concept_fixture(closed_loop, 3)
     app = assessment_browser_app(fixture, monkeypatch)
 
@@ -55,25 +60,43 @@ def test_whole_set_browser_submits_once_and_restores_all_answers(closed_loop, mo
 
     block_model_http(monkeypatch)
     monkeypatch.setenv("STUDYDY_E2E_ASSESSMENT_SET", "true")
-    monkeypatch.setenv("STUDYDY_E2E_SET_DATA", json.dumps({
-        "material": str(fixture["source"].material_id),
-        "run": str(fixture["run"].run_id),
-        "revision": fixture["document"]["revision"],
-        "session": str(fixture["study"].study_session_id),
-        "concept": fixture["concept"]["concept_id"],
-        "scenario": scenario,
-    }))
+    monkeypatch.setenv(
+        "STUDYDY_E2E_SET_DATA",
+        json.dumps(
+            {
+                "material": str(fixture["source"].material_id),
+                "run": str(fixture["run"].run_id),
+                "revision": fixture["document"]["revision"],
+                "session": str(fixture["study"].study_session_id),
+                "concept": fixture["concept"]["concept_id"],
+                "scenario": scenario,
+            }
+        ),
+    )
 
-    with assessment_browser_worker(fixture["dsn"], lambda _: model, stop, release=release), local_api(app):
+    with (
+        assessment_browser_worker(
+            fixture["dsn"], lambda _: model, stop, release=release
+        ),
+        local_api(app),
+    ):
         assert run_browser("e2e/api/assessment-sets.spec.ts") == 0
 
     with database_session(fixture["dsn"]) as session:
-        groups = list(session.scalars(select(AssessmentSet).where(
-            AssessmentSet.study_session_id == fixture["study"].study_session_id,
-        )))
-        answers = list(session.scalars(select(AnswerEvent).where(
-            AnswerEvent.study_session_id == fixture["study"].study_session_id,
-        )))
+        groups = list(
+            session.scalars(
+                select(AssessmentSet).where(
+                    AssessmentSet.study_session_id == fixture["study"].study_session_id,
+                )
+            )
+        )
+        answers = list(
+            session.scalars(
+                select(AnswerEvent).where(
+                    AnswerEvent.study_session_id == fixture["study"].study_session_id,
+                )
+            )
+        )
         assert len(groups) == 1
         assert groups[0].status == "completed"
         assert len(answers) == 3

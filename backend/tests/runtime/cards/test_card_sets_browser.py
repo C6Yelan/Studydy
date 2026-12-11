@@ -21,8 +21,10 @@ pytestmark = pytest.mark.integration
 def test_card_sets_browser(closed_loop, monkeypatch):
     _, _, settings, _, dsn, _ = closed_loop
     monkeypatch.setenv("STUDYDY_E2E_CARDS", "true")
+
     def reject(*args, **kwargs):
         raise AssertionError("MODEL_NOT_ALLOWED")
+
     monkeypatch.setattr(httpx.HTTPTransport, "handle_request", reject)
     app = browser_app(settings, dsn)
     stop = Event()
@@ -30,7 +32,7 @@ def test_card_sets_browser(closed_loop, monkeypatch):
 
     def generate():
         try:
-            while not stop.wait(.05):
+            while not stop.wait(0.05):
                 card_generation.step(dsn=dsn, call=response)
         except Exception as error:
             failures.append(error)
@@ -46,6 +48,10 @@ def test_card_sets_browser(closed_loop, monkeypatch):
     assert not worker.is_alive()
     assert failures == []
     with psycopg.connect(dsn) as connection:
-        assert connection.execute("SELECT count(*) FROM study_sessions").fetchone() == (0,)
-        assert connection.execute("SELECT count(*) FROM answer_events").fetchone() == (0,)
+        assert connection.execute("SELECT count(*) FROM study_sessions").fetchone() == (
+            0,
+        )
+        assert connection.execute("SELECT count(*) FROM answer_events").fetchone() == (
+            0,
+        )
         assert connection.execute("SELECT count(*) FROM materials").fetchone() == (1,)

@@ -15,8 +15,26 @@ import runtime.workers as workers
 pytestmark = pytest.mark.integration
 
 
-START_ORDER = ("runtime", "voice", "scene", "video", "research", "card", "podcast", "chapters")
-STOP_ORDER = ("chapters", "podcast", "scene", "video", "research", "card", "voice", "runtime")
+START_ORDER = (
+    "runtime",
+    "voice",
+    "scene",
+    "video",
+    "research",
+    "card",
+    "podcast",
+    "chapters",
+)
+STOP_ORDER = (
+    "chapters",
+    "podcast",
+    "scene",
+    "video",
+    "research",
+    "card",
+    "voice",
+    "runtime",
+)
 
 
 def application(monkeypatch, *, fail_start=None, fail_stop=None):
@@ -48,8 +66,11 @@ def application(monkeypatch, *, fail_start=None, fail_stop=None):
 
     monkeypatch.setattr(workers, "RuntimeWorkers", lambda *_: Worker("runtime"))
     monkeypatch.setattr(
-        workers, "BackgroundWorker",
-        lambda *_, error_code, **__: Worker(error_code.removesuffix("_WORKER_FAILED").lower()),
+        workers,
+        "BackgroundWorker",
+        lambda *_, error_code, **__: Worker(
+            error_code.removesuffix("_WORKER_FAILED").lower()
+        ),
     )
     monkeypatch.setattr(api, "runtime_binding", lambda _: {})
     settings = api.ApiSettings(
@@ -78,7 +99,11 @@ def test_partial_startup_closes_every_started_worker(monkeypatch, failed):
 @pytest.mark.parametrize("failed", [None, *STOP_ORDER], ids=["normal", *STOP_ORDER])
 def test_stop_order_is_preserved_even_when_a_worker_fails(monkeypatch, failed):
     app, active, events = application(monkeypatch, fail_stop=failed)
-    outcome = nullcontext() if failed is None else pytest.raises(RuntimeError, match="synthetic shutdown failure")
+    outcome = (
+        nullcontext()
+        if failed is None
+        else pytest.raises(RuntimeError, match="synthetic shutdown failure")
+    )
     with outcome, TestClient(app) as client:
         if failed is None:
             assert active == set(START_ORDER)
@@ -93,8 +118,11 @@ def test_stop_order_is_preserved_even_when_a_worker_fails(monkeypatch, failed):
 
 
 @pytest.mark.parametrize("failed", START_ORDER)
-def test_readiness_requires_started_workers_and_database_without_changing_api(monkeypatch, failed):
+def test_readiness_requires_started_workers_and_database_without_changing_api(
+    monkeypatch, failed
+):
     app, active, _ = application(monkeypatch)
+
     def unexpected_database_check(_):
         pytest.fail("workers must be ready before checking the database")
 

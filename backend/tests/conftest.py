@@ -121,7 +121,9 @@ def clean_database_dsn(postgres_dsn: str):
     database_name = f"studydy_case_{uuid4().hex}"
     connection_fields = conninfo_to_dict(postgres_dsn)
     with psycopg.connect(postgres_dsn, autocommit=True) as connection:
-        connection.execute(sql.SQL("CREATE DATABASE {}").format(sql.Identifier(database_name)))
+        connection.execute(
+            sql.SQL("CREATE DATABASE {}").format(sql.Identifier(database_name))
+        )
     connection_fields["dbname"] = database_name
     case_dsn = DatabaseDsn(make_conninfo(**connection_fields))
     try:
@@ -138,4 +140,6 @@ def clean_database_dsn(postgres_dsn: str):
                 "WHERE datname=%s AND pid<>pg_backend_pid()",
                 (database_name,),
             )
-            connection.execute(sql.SQL("DROP DATABASE {}").format(sql.Identifier(database_name)))
+            connection.execute(
+                sql.SQL("DROP DATABASE {}").format(sql.Identifier(database_name))
+            )

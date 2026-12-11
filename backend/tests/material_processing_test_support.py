@@ -3,7 +3,11 @@
 供教材、來源、學習和 Podcast 測試重用 runtime.materials.material_processing 的領取與進度保存。
 流程：待領取工作 → 依階段寫入進度 → 可發布的 run。需隔離 PostgreSQL。
 """
-from runtime.materials.material_processing import _record_progress, claim_next_material_processing_run
+
+from runtime.materials.material_processing import (
+    _record_progress,
+    claim_next_material_processing_run,
+)
 
 
 def advance_run_to_publishing(run_id, *, dsn):

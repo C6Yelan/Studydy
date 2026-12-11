@@ -14,7 +14,10 @@ from fastapi.testclient import TestClient
 
 import runtime.api.app as api
 from backend.tests.product_fixtures import publish_fixture_structure
-from runtime.materials.material_processing import claim_next_material_processing_run, _record_progress
+from runtime.materials.material_processing import (
+    claim_next_material_processing_run,
+    _record_progress,
+)
 from runtime.sources import media_sources
 from runtime.sources.source_revisions import create_revision
 from runtime.sources.source_resolver import _input, bind_structure_input
@@ -26,7 +29,11 @@ HEADERS = {"Origin": "http://127.0.0.1:4173"}
 
 TRANSCRIPT = [
     {"start": 3.0, "end": 9.0, "text": "堆疊遵守後進先出，最後放入的資料最先取出。"},
-    {"start": 131.0, "end": 140.0, "text": "佇列遵守先進先出，最早排入的資料最先取出。"},
+    {
+        "start": 131.0,
+        "end": 140.0,
+        "text": "佇列遵守先進先出，最早排入的資料最先取出。",
+    },
 ]
 
 
@@ -81,7 +88,12 @@ def _fake_stt(monkeypatch, segments=TRANSCRIPT):
     def transcribe(job, speech, check):
         check()
         calls.append({"job": dict(job), "speech": speech[:4]})
-        return {"segments": segments, "language": "zh", "provider": "fake-stt", "device": "test"}
+        return {
+            "segments": segments,
+            "language": "zh",
+            "provider": "fake-stt",
+            "device": "test",
+        }
 
     monkeypatch.setattr(media_sources, "transcribe_speech", transcribe)
     return calls
@@ -103,7 +115,9 @@ def _youtube(monkeypatch, **changes):
         "availability": "public",
         "age_limit": 0,
         "language": "zh-TW",
-        "subtitles": {"zh-TW": [{"ext": "vtt", "url": "https://example.invalid/zh-TW.vtt"}]},
+        "subtitles": {
+            "zh-TW": [{"ext": "vtt", "url": "https://example.invalid/zh-TW.vtt"}]
+        },
         **changes,
     }
     monkeypatch.setattr(media_sources, "youtube_info", lambda video_id: info)
@@ -124,12 +138,16 @@ def _publish(closed_loop, material_id, normalization_id, key, monkeypatch, tmp_p
 
     learner, _, settings, _, dsn, _ = closed_loop
     owner = learner.learner_id
-    run = create_revision(owner, material_id, [normalization_id], key, settings, dsn=dsn)
+    run = create_revision(
+        owner, material_id, [normalization_id], key, settings, dsn=dsn
+    )
     claim = claim_next_material_processing_run(dsn=dsn)
     assert claim.run.run_id == run.run_id
     for stage in ("evidence", "semantics", "publishing"):
         _record_progress(run.run_id, stage, 1, 1, dsn=dsn)
-    monkeypatch.setattr(material_pipeline, "material_request_fits", lambda *_, **__: True)
+    monkeypatch.setattr(
+        material_pipeline, "material_request_fits", lambda *_, **__: True
+    )
     with open_verified_artifact(owner, run.source_artifact_id, dsn=dsn) as pdf:
         source_path = tmp_path / f"{key}.pdf"
         source_path.write_bytes(pdf.file.read())
@@ -138,22 +156,36 @@ def _publish(closed_loop, material_id, normalization_id, key, monkeypatch, tmp_p
     def semantics(_client, **request):
         payload = request["request"]
         rows = [item for section in payload["sections"] for item in section["evidence"]]
-        pages = {item["page"]: item["source_id"] for item in payload.get("source_pages", [])}
+        pages = {
+            item["page"]: item["source_id"] for item in payload.get("source_pages", [])
+        }
         handles = [
-            {"e": item[0], "q": item[3]} if pages.get(item[1]) in payload.get("spoken_sources", {}) else item[0]
+            {"e": item[0], "q": item[3]}
+            if pages.get(item[1]) in payload.get("spoken_sources", {})
+            else item[0]
             for item in rows
         ]
         return {
-            "concepts": [{"l": "資料結構", "a": [], "c": [{"m": "堆疊與佇列", "s": handles}]}],
+            "concepts": [
+                {"l": "資料結構", "a": [], "c": [{"m": "堆疊與佇列", "s": handles}]}
+            ],
             "relations": [],
         }
 
     document = material_pipeline.analyze_material(
-        [{"media_type": "application/pdf", "source_path": str(source_path), "expected_source_sha256": source_sha}],
+        [
+            {
+                "media_type": "application/pdf",
+                "source_path": str(source_path),
+                "expected_source_sha256": source_sha,
+            }
+        ],
         _input(owner, run.run_id, dsn=dsn),
         settings,
         run_id=str(run.run_id),
         semantic_call=semantics,
     )
     document = bind_structure_input(owner, run.run_id, document, dsn=dsn)
-    return document, publish_fixture_structure(owner, material_id, run.run_id, document, dsn=dsn)
+    return document, publish_fixture_structure(
+        owner, material_id, run.run_id, document, dsn=dsn
+    )

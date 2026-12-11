@@ -34,13 +34,21 @@ def unused(closed_loop):
     learner, original_source, settings, original, dsn, token = closed_loop
     source = seed_pdf(learner.learner_id, io.BytesIO(_pdf()), "discard-source", dsn=dsn)
     return SimpleNamespace(
-        learner=learner, source=source, original_source=original_source, original=original,
-        settings=settings, dsn=dsn, token=SessionToken(token), root=artifacts._root(),
+        learner=learner,
+        source=source,
+        original_source=original_source,
+        original=original,
+        settings=settings,
+        dsn=dsn,
+        token=SessionToken(token),
+        root=artifacts._root(),
     )
 
 
 def create(f, key="discard-run"):
-    return seed_run(f.learner.learner_id, f.source.material_id, key, f.settings, dsn=f.dsn)
+    return seed_run(
+        f.learner.learner_id, f.source.material_id, key, f.settings, dsn=f.dsn
+    )
 
 
 def claim(f, stage="evidence"):
@@ -55,10 +63,14 @@ def claim(f, stage="evidence"):
 
 
 def request(f):
-    return discard.request_material_discard(f.learner.learner_id, f.source.material_id, dsn=f.dsn)
+    return discard.request_material_discard(
+        f.learner.learner_id, f.source.material_id, dsn=f.dsn
+    )
 
 
-def ordered_race(monkeypatch, f, run, first, second, first_module, second_module, *, lock_material):
+def ordered_race(
+    monkeypatch, f, run, first, second, first_module, second_module, *, lock_material
+):
     held, contender, release = Event(), Event(), Event()
     identity = local()
 
@@ -67,10 +79,16 @@ def ordered_race(monkeypatch, f, run, first, second, first_module, second_module
         with database_session(dsn) as session:
             if identity.role == "first":
                 if lock_material:
-                    session.scalar(select(Material).where(
-                        Material.material_id == f.source.material_id,
-                    ).with_for_update())
-                session.scalar(select(RunRow).where(RunRow.run_id == run.run_id).with_for_update())
+                    session.scalar(
+                        select(Material)
+                        .where(
+                            Material.material_id == f.source.material_id,
+                        )
+                        .with_for_update()
+                    )
+                session.scalar(
+                    select(RunRow).where(RunRow.run_id == run.run_id).with_for_update()
+                )
                 held.set()
                 assert release.wait(5)
             else:

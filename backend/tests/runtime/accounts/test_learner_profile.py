@@ -2,6 +2,7 @@
 
 對象：個人資料 API 與 runtime.accounts.learner_session 的顯示名稱讀寫。
 """
+
 from uuid import uuid4
 
 from fastapi.testclient import TestClient
@@ -22,15 +23,23 @@ def _client(dsn, token, tmp_path, monkeypatch):
 
 
 def _save(client, name):
-    return client.post("/v1/profile", headers=HEADERS,
-                       json={"schema": "learner-profile-update/v1", "display_name": name})
+    return client.post(
+        "/v1/profile",
+        headers=HEADERS,
+        json={"schema": "learner-profile-update/v1", "display_name": name},
+    )
 
 
-def test_display_name_is_normalized_validated_and_owner_scoped(closed_loop, tmp_path, monkeypatch):
+def test_display_name_is_normalized_validated_and_owner_scoped(
+    closed_loop, tmp_path, monkeypatch
+):
     learner, _, _, _, dsn, token = closed_loop
     client = _client(dsn, token, tmp_path, monkeypatch)
     # 舊帳號沒有名稱，不需回填。
-    assert client.get("/v1/profile").json() == {"schema": "learner-profile/v1", "display_name": None}
+    assert client.get("/v1/profile").json() == {
+        "schema": "learner-profile/v1",
+        "display_name": None,
+    }
 
     # NFC 正規化（e + 組合重音 → é）並去除前後空白，含全形空白。
     saved = _save(client, "　 René 以安 ")
@@ -49,20 +58,42 @@ def test_display_name_is_normalized_validated_and_owner_scoped(closed_loop, tmp_
     assert _save(client, "以安").json()["display_name"] == "以安"
     assert _save(client, None).json()["display_name"] is None
 
-    assert client.post("/v1/profile", headers=HEADERS, json={"display_name": "以安"}).status_code == 400
-    assert client.post("/v1/profile", headers=HEADERS, json={
-        "schema": "learner-profile-update/v1", "display_name": "以安", "learner_id": str(uuid4()),
-    }).status_code == 400
-    assert client.get("/v1/profile", params={"learner_id": str(uuid4())}).status_code == 400
+    assert (
+        client.post(
+            "/v1/profile", headers=HEADERS, json={"display_name": "以安"}
+        ).status_code
+        == 400
+    )
+    assert (
+        client.post(
+            "/v1/profile",
+            headers=HEADERS,
+            json={
+                "schema": "learner-profile-update/v1",
+                "display_name": "以安",
+                "learner_id": str(uuid4()),
+            },
+        ).status_code
+        == 400
+    )
+    assert (
+        client.get("/v1/profile", params={"learner_id": str(uuid4())}).status_code
+        == 400
+    )
 
     _save(client, "以安")
-    other = register_account(f"other_{uuid4().hex[:8]}@example.com", "Synthetic test password 42", dsn=dsn)
+    other = register_account(
+        f"other_{uuid4().hex[:8]}@example.com", "Synthetic test password 42", dsn=dsn
+    )
     foreign = _client(dsn, other.raw_token, tmp_path, monkeypatch)
     assert foreign.get("/v1/profile").json()["display_name"] is None
     assert _save(foreign, "別人").status_code == 200
     assert client.get("/v1/profile").json()["display_name"] == "以安"
     # 身分契約不變，名稱只經由 profile 讀取。
-    assert client.get("/v1/session").json() == {"schema": "learner-identity/v1", "learner_id": str(learner.learner_id)}
+    assert client.get("/v1/session").json() == {
+        "schema": "learner-identity/v1",
+        "learner_id": str(learner.learner_id),
+    }
 
     client.cookies.clear()
     assert client.get("/v1/profile").status_code == 401

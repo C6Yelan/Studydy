@@ -8,7 +8,13 @@ from copy import deepcopy
 
 from learning_adaptation import assessment_sets as sets
 from backend.tests.product_fixtures import read_answer_events
-from backend.tests.assessment_fixtures import answer, concept_fixture, create, model_for, read
+from backend.tests.assessment_fixtures import (
+    answer,
+    concept_fixture,
+    create,
+    model_for,
+    read,
+)
 from backend.tests.product_fixtures import closed_loop
 
 import pytest
@@ -17,7 +23,9 @@ import pytest
 pytestmark = pytest.mark.integration
 
 
-def test_review_flag_keeps_safe_question_with_quality_issues_and_rejects_duplicate(closed_loop):
+def test_review_flag_keeps_safe_question_with_quality_issues_and_rejects_duplicate(
+    closed_loop,
+):
     fixture = concept_fixture(closed_loop, 2, source_review_required=True)
     set_id = create(fixture)
     base_model = model_for(fixture)
@@ -39,13 +47,20 @@ def test_review_flag_keeps_safe_question_with_quality_issues_and_rejects_duplica
     group = read(fixture, set_id)
     assert group["status"] == "partial_ready"
     assert group["verified_count"] == 1
-    assert read_answer_events(
-        fixture["learner"], fixture["study"].study_session_id, dsn=fixture["dsn"],
-    ) == ()
+    assert (
+        read_answer_events(
+            fixture["learner"],
+            fixture["study"].study_session_id,
+            dsn=fixture["dsn"],
+        )
+        == ()
+    )
     assert any(call["request"].get("prior_questions") for call in model_calls)
 
 
-def test_bounded_prior_context_still_rejects_exact_duplicate_outside_context(closed_loop):
+def test_bounded_prior_context_still_rejects_exact_duplicate_outside_context(
+    closed_loop,
+):
     fixture = concept_fixture(closed_loop, 1)
     published_prompts = []
 
@@ -58,7 +73,10 @@ def test_bounded_prior_context_still_rejects_exact_duplicate_outside_context(clo
         def model(client, **kwargs):
             nonlocal prior_prompts
             if kwargs["task"] == "assessment":
-                prior_prompts = [question["prompt"] for question in kwargs["request"]["prior_questions"]]
+                prior_prompts = [
+                    question["prompt"]
+                    for question in kwargs["request"]["prior_questions"]
+                ]
                 response = base_model(client, **kwargs)
                 for candidate in response["candidates"]:
                     original_prompt_by_generated_prompt[prompt] = candidate["prompt"]
@@ -68,7 +86,9 @@ def test_bounded_prior_context_still_rejects_exact_duplicate_outside_context(clo
             # 基礎模型用原題幹查答案；測試交給 checker 的仍是新題幹。
             request = deepcopy(kwargs["request"])
             for question in request["questions"]:
-                question["prompt"] = original_prompt_by_generated_prompt[question["prompt"]]
+                question["prompt"] = original_prompt_by_generated_prompt[
+                    question["prompt"]
+                ]
             return base_model(client, **{**kwargs, "request": request})
 
         while work := sets.claim_set_work(dsn=fixture["dsn"]):
