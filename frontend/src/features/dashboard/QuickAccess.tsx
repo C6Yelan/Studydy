@@ -1,3 +1,11 @@
+/**
+ * 在首頁提供繼續學習與收聽的捷徑。
+ *
+ * 主要內容：接續學習大卡、最近未聽完的節目摘要、續聽入口。
+ * 關係：由 Dashboard 掛載，使用首頁提供的下一步及 Podcast 收聽資料。
+ * 流程位置：現有學習紀錄 → 捷徑摘要 → 各功能頁。
+ */
+
 import { useEffect, useState } from "react";
 import type { StudydyApiClient } from "../../api/client";
 import type { PodcastSummary } from "../../api/contracts";

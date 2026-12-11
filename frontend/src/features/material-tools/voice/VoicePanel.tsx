@@ -1,3 +1,11 @@
+/**
+ * 管理與指定教材版本綁定的小幫手問答。
+ *
+ * 主要內容：對話與回合、文字與錄音提交、輪詢、引用及音訊播放。
+ * 關係：由 MaterialTools 或 Podcast 小幫手入口使用，透過 API 與語音工具運作。
+ * 流程位置：教材與提問脈絡 → 問答及產音進度 → 回答和原文。
+ */
+
 import { MathText } from "../../../ui/MathText";
 import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react';
 import { InlineConfirm } from '../../../ui/InlineConfirm';

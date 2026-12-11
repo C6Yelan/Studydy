@@ -1,3 +1,11 @@
+/**
+ * 在首頁繪製可操作的教材群島。
+ *
+ * 主要內容：SVG 海圖與教材標籤、鏡頭縮放移動、地圖定位與教材入口。
+ * 關係：由 Dashboard 使用，位置由 island-layout.ts 推算，島嶼由 IslandArt 繪製。
+ * 流程位置：教材和進度 → 配置島嶼及鏡頭 → 教材導覽。
+ */
+
 import { useCallback, useEffect, useMemo, useRef, type CSSProperties, type KeyboardEvent, type PointerEvent, type RefObject } from "react";
 import type { MaterialLibraryItem } from "../../api/contracts";
 import { writeRoute } from "../../app/routes";
@@ -196,6 +204,7 @@ export function IslandMap({ materials, progress, goals, goalsReady }: {
     pointers.current.set(event.pointerId, point);
     if (pointers.current.size === 1) gesture.current = { startX: point.x, startY: point.y, moved: false };
   };
+  // 雙指移動同時計算縮放與中點位移，讓手勢下的地圖位置跟著手指移動。
   const onPointerMove = (event: PointerEvent<HTMLDivElement>) => {
     const previous = pointers.current.get(event.pointerId);
     if (!previous) return;

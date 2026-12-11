@@ -1,4 +1,9 @@
 /* 學習標記按鈕（還不熟／熟悉了）：卡組瀏覽與需要加強頁共用，放在卡片下方。 */
+/*
+ * 主要內容：熟悉標記按鈕、目前標記樣式、需要加強頁及完成畫面。
+ * 關係：由 CardMarks 與 CardReviewPage 載入，供卡片翻閱介面共用。
+ * 流程位置：標記與複習狀態 → 樣式 → 按鈕回饋與完成畫面。
+ */
 .review-grades { display: flex; gap: 12px; }
 .review-grades button {
   display: flex;

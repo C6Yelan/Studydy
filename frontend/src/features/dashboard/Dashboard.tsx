@@ -1,3 +1,11 @@
+/**
+ * 呈現登入首頁的教材進度與主要學習入口。
+ *
+ * 主要內容：教材清單、今日目標與招呼、島嶼地圖和捷徑。
+ * 關係：由功能路由載入，組合學習活動、IslandMap 和 QuickAccess。
+ * 流程位置：教材及今日學習活動 → 首頁 → 繼續學習或開啟功能。
+ */
+
 import { useStudyStart } from "../study-session/useStudyStart";
 import { useEffect, useMemo, useState } from "react";
 import type { StudydyApiClient } from "../../api/client";

@@ -1,3 +1,11 @@
+/**
+ * 呈現單題作答與交卷後的解說。
+ *
+ * 主要內容：選項、答案結果、解析及 Evidence。
+ * 關係：由 AssessmentPaper 提供題目和作答資料，來源由 SourceButton 開啟。
+ * 流程位置：題目與答案 → 單題面板 → 作答或查看解說。
+ */
+
 import { MathText } from "../../ui/MathText";
 import { SourceButton, evidencePlace, sourceLinks } from "../../ui/SourceButton";
 import type { StudydyApiClient } from "../../api/client";

@@ -1,3 +1,11 @@
+/**
+ * 提供整組概念卡的打包匯出入口。
+ *
+ * 主要內容：整組匯出格式、分批上傳卡面、失敗時清除暫存。
+ * 關係：由卡組瀏覽頁掛載，使用 ExportControls、卡面工具和 API。
+ * 流程位置：指定卡組版本 → 繪製及上傳卡面 → 檔案下載。
+ */
+
 import type { StudydyApiClient } from "../../api/client";
 import type { CardStudyView } from "../../api/contracts";
 import { ExportControls } from "./ExportControls";
@@ -37,6 +45,7 @@ export function CardExports({ api, view }: { api: StudydyApiClient; view: CardSt
       await api.downloadExport(`${path}/download`, {});
       complete = true;
     } finally {
+      // 產生卡面、上傳或下載任一步失敗時，通知伺服器清除這次尚未完成的匯出暫存。
       if (!complete) await api.studyTools(path, undefined, undefined, "DELETE").catch(() => {});
     }
   }} />;

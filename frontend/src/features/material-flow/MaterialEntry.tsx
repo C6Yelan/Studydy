@@ -1,3 +1,11 @@
+/**
+ * 依教材目前狀態導向適合的內頁。
+ *
+ * 主要內容：讀取教材摘要、優先開啟已發布地圖，其次導向進行中的工作、找不到提示。
+ * 關係：由 MaterialFlow 在開啟教材根路徑時掛載，使用 material-memory 暫存讀取結果。
+ * 流程位置：教材根網址 → 教材狀態 → 處理、地圖或來源頁。
+ */
+
 import { useEffect, useState } from "react";
 import { errorMessage, isNotFound, type StudydyApiClient } from "../../api/client";
 import { writeRoute } from "../../app/routes";

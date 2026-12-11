@@ -1,3 +1,11 @@
+/**
+ * 計算地圖分區、焦點圖與學習路線的可見範圍。
+ *
+ * 主要內容：分區核對及導覽範圍、兩跳子圖與關係、路線位置及鏡頭框選。
+ * 關係：供 KnowledgeMapPage 與 KnowledgeMapWorkspace 使用，輸入來自教材大綱及地圖資料。
+ * 流程位置：地圖與選取概念 → 可見節點、路線與鏡頭 → 畫布。
+ */
+
 import type { KnowledgeStructureView, KnowledgeOutlineView, KnowledgeRegionsView } from "../../api/contracts";
 
 type MapView = Pick<KnowledgeOutlineView, "relations" | "initial_learning_path"> & { concepts: Pick<KnowledgeStructureView["concepts"][number], "concept_id" | "label" | "aliases">[] };

@@ -1,4 +1,9 @@
 /* 製卡只選概念；右側列完整重點與原文來源。 */
+/*
+ * 主要內容：概念選取網格、選擇控制、預覽重點與引用。
+ * 關係：由 CreateCardSet 與 Flashcard 載入，搭配 material-flow 的建立版型。
+ * 流程位置：概念選取及內容 → 卡片選擇樣式 → 建立與預覽。
+ */
 .cards-concept-list.card-picker-grid { grid-template-columns:repeat(auto-fit,minmax(9rem,1fr)); }
 .card-picker-option { position:relative; display:flex; align-items:center; min-width:0; gap:6px; padding:4px 8px; border:1px solid var(--border-light); border-radius:14px; background:var(--surface); }
 .card-picker-option.is-selected { border-color:#c8d7f5; background:var(--studydy-blue-soft); }

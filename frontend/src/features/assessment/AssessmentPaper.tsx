@@ -1,3 +1,11 @@
+/**
+ * 呈現作答專注畫面及準備中的題目進度。
+ *
+ * 主要內容：題目切換、離開按鈕、題目準備佔位。
+ * 關係：由 AssessmentSetPanel 控制，單題內容交給 AssessmentPanel。
+ * 流程位置：題組狀態及目前題號 → 作答畫面 → 選題或離開。
+ */
+
 import { useRef, useState, type ReactNode } from "react";
 import type { AssessmentRecordView, KnowledgeStructureView } from "../../api/contracts";
 import type { StudydyApiClient } from "../../api/client";

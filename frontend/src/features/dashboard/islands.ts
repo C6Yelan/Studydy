@@ -1,3 +1,11 @@
+/**
+ * 把教材與學習進度轉成首頁島嶼狀態。
+ *
+ * 主要內容：目前學習會話、島嶼狀態及標籤、教材與概念進度讀取。
+ * 關係：由 Dashboard 和 IslandMap 使用，讀取教材和進度 API。
+ * 流程位置：教材資料與學習紀錄 → 島嶼狀態 → 首頁入口。
+ */
+
 import { useEffect, useState } from "react";
 import { errorMessage, type StudydyApiClient } from "../../api/client";
 import type { MaterialLibraryItem, StudySessionLink } from "../../api/contracts";

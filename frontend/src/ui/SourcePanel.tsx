@@ -1,3 +1,11 @@
+/**
+ * 在全站共用面板顯示解析後的原文來源。
+ *
+ * 主要內容：來源面板的開關、來源摘錄、文件及影音的定位。
+ * 關係：由 AppShell 掛載，SourceButton 讀取來源後呼叫 openSource。
+ * 流程位置：來源按鈕 → 全站來源面板 → 原文及媒體位置。
+ */
+
 import { useEffect, useRef, useSyncExternalStore } from "react";
 import { createPortal } from "react-dom";
 import type { EvidenceSourceView } from "../api/contracts";

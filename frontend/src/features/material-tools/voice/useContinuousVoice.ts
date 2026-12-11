@@ -1,3 +1,11 @@
+/**
+ * 在連續語音模式中從麥克風產生可上傳的錄音。
+ *
+ * 主要內容：載入偵測資源、啟停錄音及暫停、釋放媒體資源。
+ * 關係：由 VoicePanel 使用，語音活動判斷由 voice-vad.ts 提供。
+ * 流程位置：麥克風及問答狀態 → 偵測並分段錄音 → 小幫手提問。
+ */
+
 import { useEffect, useRef, useState } from 'react';
 import type { createVoiceVad } from './voice-vad';
 

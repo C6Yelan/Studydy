@@ -1,3 +1,11 @@
+/**
+ * 核對概念重點顯示不會改寫學習內容。
+ *
+ * 主要內容：原文空白還原、既有程式碼和摘要保留。
+ * 關係：由 npm test 執行，直接呼叫 claimText。
+ * 流程位置：Claim 樣本 → 顯示文字 → 核對原文與摘要。
+ */
+
 import assert from "node:assert/strict";
 import test from "node:test";
 import { claimText } from "./claim-text.ts";

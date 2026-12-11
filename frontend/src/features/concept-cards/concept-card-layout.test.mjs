@@ -1,3 +1,11 @@
+/**
+ * 核對卡片的文字排版和關係呈現規則。
+ *
+ * 主要內容：中英文斷行及公式、引文文字、關係方向及分類依據。
+ * 關係：由 npm test 執行，測試卡片的文字、內容及關係工具。
+ * 流程位置：卡片與來源樣本 → 版面及內容工具 → 核對呈現結果。
+ */
+
 import test from "node:test";
 import assert from "node:assert/strict";
 import { cardRelations, relationPresentation } from "./card-relation.ts";

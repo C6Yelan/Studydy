@@ -1,3 +1,11 @@
+/**
+ * 呈現分析工作目前的處理量及來源。
+ *
+ * 主要內容：目前階段和活動、完成比例、工作來源列表。
+ * 關係：由 RunView 使用，依 material-flow.ts 的階段與比例工具處理 API 工作資料。
+ * 流程位置：工作進度 → 階段與計數 → 進度條和來源。
+ */
+
 import { ProcessingSources } from "./ProcessingSources";
 import { Progress } from "../../ui/Progress";
 import type { MaterialProcessingRunView } from "../../api/contracts";

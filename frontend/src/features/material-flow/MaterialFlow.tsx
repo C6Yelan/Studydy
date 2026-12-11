@@ -1,3 +1,11 @@
+/**
+ * 依路由分派登入後的功能頁。
+ *
+ * 主要內容：全站和教材子頁分流、延後載入較大的頁面、對應頁型的讀取佔位。
+ * 關係：由 App 傳入 API 和路由，組合教材流程及各功能頁。
+ * 流程位置：登入後路由 → 功能頁選擇 → 頁面內容。
+ */
+
 import { lazy, Suspense, useEffect, useRef } from "react";
 import type { ResearchDraft } from "../material-tools/research/research";
 import type { StudydyApiClient } from "../../api/client";

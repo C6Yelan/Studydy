@@ -1,3 +1,11 @@
+/**
+ * 協調單一 Podcast 的製作狀態與分集播放。
+ *
+ * 主要內容：節目輪詢、分集選取、播放器及逐字稿、小幫手入口。
+ * 關係：由 Podcast 詳情路由載入，使用進度、影片及逐字稿元件。
+ * 流程位置：Podcast ID → 製作或發布內容 → 收聽、閱讀與提問。
+ */
+
 import { ListBreadcrumb } from "../../ui/Breadcrumb";
 import { PodcastExports } from "../exports/PodcastExports";
 import { DeleteVideoControl, usePodcastVideo } from "./PodcastVideo";

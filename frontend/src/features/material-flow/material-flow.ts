@@ -1,3 +1,11 @@
+/**
+ * 把教材處理工作資料整理成可讀的進度與錯誤。
+ *
+ * 主要內容：階段標籤、分段進度計算、失敗提示與檔案大小。
+ * 關係：由處理、來源及上傳畫面共用，輸入取自 API 的工作資料。
+ * 流程位置：工作狀態與計數 → 顯示內容 → 教材流程。
+ */
+
 import type { MaterialProcessingRunView } from "../../api/contracts";
 
 export const automaticPollIntervalMs = 1_500;

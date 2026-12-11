@@ -1,3 +1,11 @@
+/**
+ * 讓筆記正文中的文字能選取並加上筆記標記。
+ *
+ * 主要內容：段落選取位置、重疊標記呈現、標記操作與原文導覽。
+ * 關係：由 Notes 傳入筆記及繪製函式，提交透過筆記 API。
+ * 流程位置：筆記正文與選取範圍 → 加入標記 → 重新顯示筆記。
+ */
+
 import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { errorMessage, type StudydyApiClient } from "../../api/client";
@@ -74,6 +82,7 @@ function selectionRanges(root: HTMLElement, range: Range) {
     if (!atomic && span.contains(range.startContainer)) { prefix.setEnd(range.startContainer, range.startOffset); from = prefix.toString().length; }
     if (!atomic && span.contains(range.endContainer)) { prefix.setEnd(range.endContainer, range.endOffset); to = prefix.toString().length; }
     if (from >= to) continue;
+    // 瀏覽器的 Range 位移以 UTF-16 單位計算，儲存前改用 API 採用的 Unicode 字元位置。
     const start = Number(span.dataset.start) + Array.from(text.slice(0, from)).length;
     const end = Number(span.dataset.start) + Array.from(text.slice(0, to)).length;
     const path = JSON.parse(span.dataset.path!);

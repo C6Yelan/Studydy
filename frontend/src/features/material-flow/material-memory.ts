@@ -1,3 +1,11 @@
+/**
+ * 在同一前端工作階段保留最近讀取的教材摘要。
+ *
+ * 主要內容：讀寫指定教材摘要、找出最新發布版本。
+ * 關係：供教材路由、內容頁和處理頁使用，按 API 用戶端分開保存。
+ * 流程位置：已讀教材 → 暫存及版本選擇 → 後續頁面。
+ */
+
 import { useSyncExternalStore } from 'react';
 import type { StudydyApiClient } from '../../api/client';
 import type { MaterialLibraryItem } from '../../api/contracts';

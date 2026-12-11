@@ -1,3 +1,8 @@
+/**
+ * 語音小幫手的對話、回合與逐句音訊型別（只有型別）。
+ *
+ * 關係：由 VoicePanel.tsx、VoiceAnswerAudio.tsx、answerSources.ts 使用；證據型別取自 api/contracts.ts。
+ */
 import type { EvidenceView, PodcastContext } from '../../../api/contracts';
 export type Conversation = {conversation_id:string; material_id:string; knowledge_structure_revision:string;title:string;created_at:string};
 export type VoiceSentence = {index:number;text:string;status:"pending"|"running"|"ready"|"failed"|"cancelled";audio_url:string|null;duration_seconds:number|null};

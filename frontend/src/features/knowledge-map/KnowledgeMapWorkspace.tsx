@@ -1,3 +1,11 @@
+/**
+ * 呈現可探索及展開概念的知識地圖工作區。
+ *
+ * 主要內容：島嶼畫布與關係、學習路線和概念導覽、概念卡與學習進度。
+ * 關係：由 KnowledgeMapPage 提供教材地圖，使用 React Flow 與 knowledge-map.ts。
+ * 流程位置：大綱、概念與進度 → 互動畫布 → 原文、筆記或學習操作。
+ */
+
 import { MapExports } from "../exports/MapExports";
 import { openNoteTarget, useConceptNoteTarget } from "../notes/note-location";
 import { relationStyles } from "./map-appearance";

@@ -1,3 +1,11 @@
+/**
+ * 呈現研究找到的候選來源供使用者選取。
+ *
+ * 主要內容：來源分類及原因、摘要與細節、可採用來源的選擇。
+ * 關係：由 ResearchDetail 與 TopicPage 使用，選取結果由呼叫端管理。
+ * 流程位置：研究候選 → 清單與詳情 → 選擇匯入來源。
+ */
+
 import { SelectionToggle } from "../../../ui/SelectionToggle";
 import './research.css';
 import { useEffect, useRef, useState } from 'react';
@@ -97,6 +105,7 @@ export function SourceCandidates({ candidates, selected, disabled, onChange, rea
   const [detail, setDetail] = useState<Candidate | null>(null);
   const list = useRef<HTMLDivElement>(null);
   const selectAll = useRef<HTMLInputElement>(null);
+  // 全選以可匯入的完整清單為準，搜尋及分頁只限制目前看得到的列。
   const eligible = candidates.filter(candidate => candidate.eligible);
   const allSelected = eligible.length > 0 && eligible.every(candidate => selected.includes(candidate.id));
   const partiallySelected = !allSelected && eligible.some(candidate => selected.includes(candidate.id));

@@ -1,3 +1,11 @@
+/**
+ * 呈現教材新版承接的提示與確認流程。
+ *
+ * 主要內容：更新提醒、承接預覽及選擇、確認與返回舊入口。
+ * 關係：由 AppShell 顯示，也可從卡組開啟，資料來自承接 API。
+ * 流程位置：已有新版本 → 預覽承接項目 → 移動或返回舊入口。
+ */
+
 import { useStudyStart } from "../study-session/useStudyStart";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { ApiClientError, errorMessage, type StudydyApiClient } from "../../api/client";
@@ -137,6 +145,7 @@ export function VersionMoveNotice({ apiClient, materialId, compact = false, entr
   };
   const confirm = async () => {
     if (!preview?.preview_digest || !preview.to_revision || busy) return;
+    // 送出預覽摘要讓伺服器核對確認時所看到的版本與可搬移項目，避免用舊預覽套用變更。
     const body = {
       schema: "version-move-create/v1" as const,
       to_revision: preview.to_revision,

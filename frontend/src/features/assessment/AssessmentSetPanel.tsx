@@ -1,3 +1,11 @@
+/**
+ * 協調題組準備、作答、交卷與補強的畫面狀態。
+ *
+ * 主要內容：題組讀取及輪詢、交卷及解說、初篩後的補強入口。
+ * 關係：由學習頁傳入教材與焦點，透過 API 管理題組並用 AssessmentPaper 呈現。
+ * 流程位置：學習焦點 → 準備題組 → 作答、結果或補強。
+ */
+
 import { useAssessmentPresence } from "./useAssessmentPresence";
 import { AssessmentPaper, QuestionPreparation, QuizLeave } from "./AssessmentPaper";
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
@@ -152,6 +160,7 @@ export function AssessmentSetPanel({
     ) {
       throw new Error("題組與目前觀念不一致，請重新開啟學習紀錄。");
     }
+    // 輪詢和操作回應可能先後抵達，保留較新的題組及測驗輪次版本。
     const previous = latestGroup.current;
     if (
       previous?.set_id === next.set_id &&
@@ -298,6 +307,7 @@ export function AssessmentSetPanel({
     }
   };
 
+  // 對同一份初篩的補強重用請求識別碼，避免使用者重試時建立第二份題組。
   const startRemediation = async () => {
     if (!group || busy) return;
     const cycle = group.cycle;
@@ -362,6 +372,7 @@ export function AssessmentSetPanel({
   const submit = async () => {
     if (!group?.can_complete || busy || submissionNeedsRefresh) return;
     if (!submissionIntent.current) {
+      // 第一次交卷固定答案、題組版本及請求識別碼，連線結果不明時可以重送完全相同的交卷。
       const answers = group.items.flatMap(({ assessment, feedback }) =>
         assessment
           ? [

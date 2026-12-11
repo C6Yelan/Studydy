@@ -1,3 +1,11 @@
+/**
+ * 在處理前確認來源並管理教材來源。
+ *
+ * 主要內容：來源清單與對照、正規化狀態和重試、逐字稿及建立選項。
+ * 關係：由 MaterialFlow 掛載，透過 API 讀取教材和來源，交由分析啟動控制送出。
+ * 流程位置：教材草稿或既有教材 → 確認來源與設定 → 啟動或更新分析。
+ */
+
 import { CreationLearningSettings, type CreationSettings } from "../learning-goals/CreationLearningSettings";
 import { sourceMetadata, sourceTotals, sourceTotalsLabel } from "./source-summary";
 import "./source-transcript.css";
@@ -95,6 +103,7 @@ export function SourceView({
   const [reload, setReload] = useState(0);
   const heading = useRef<HTMLHeadingElement>(null);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  // 只替第一次看到的來源設定預設選取，避免輪詢時重新勾上使用者已取消的檔案。
   const seenSources = useRef(new Set<string>());
   const intent = useRef({ signature: "", key: crypto.randomUUID() });
   useEffect(() => {
@@ -176,6 +185,7 @@ export function SourceView({
   const selectedSources = selectedIds.flatMap((id) =>
     staged.filter((source) => source.normalization_id === id),
   );
+  // 已發布的教材仍顯示整份來源清單，追加分析則只送本次選取的來源。
   const displayedSources = currentStructure ? (sourceList?.sources ?? []) : selectedSources;
   const visibleSources=displayedSources.filter(source=>!currentStructure||(source.display_name??source.original_name).toLocaleLowerCase().includes(sourceQuery.trim().toLocaleLowerCase()));
   const adjustingSources=!currentStructure||hasActiveRun||staged.length>0;
@@ -214,6 +224,7 @@ export function SourceView({
         else await apiClient.clearDraftLearningGoal(materialId);
       }
       const ids = selectedSources.map((source) => source.normalization_id);
+      // 重試同一批來源沿用請求識別碼，換基底版本或調整來源順序後才算新的一次分析。
       const signature = JSON.stringify([baseRevision, ids]);
       if (intent.current.signature !== signature)
         intent.current = { signature, key: crypto.randomUUID() };

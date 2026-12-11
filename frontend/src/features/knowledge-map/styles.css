@@ -1,4 +1,9 @@
 /* 地圖頁首與檢視切換。 */
+/*
+ * 主要內容：節點與連線、章節導覽及概念詳情、響應式畫布。
+ * 關係：由 KnowledgeMapPage 與 MaterialFlow 載入，搭配 React Flow 的基礎樣式。
+ * 流程位置：畫布、分區和概念元件 → 地圖樣式 → 可探索地圖。
+ */
 .map-workspace {
   width: 100%;
   min-height: 100%;

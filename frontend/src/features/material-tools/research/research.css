@@ -1,4 +1,9 @@
 /* 找更多資料、從主題建立教材共用的研究流程與來源卡（與建立教材版型 flow.css 搭配）。 */
+/*
+ * 主要內容：研究階段、候選來源與摘要、來源卡選取樣式。
+ * 關係：由 ResearchPanel、ResearchDetail、ResearchProgress 和 SourceCandidates 載入。
+ * 流程位置：研究與候選元件 → 共用樣式 → 教材研究及主題建立。
+ */
 
 /* ── 共用階段元素 ── */
 .tool-stage { min-width:0; }

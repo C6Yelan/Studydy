@@ -1,3 +1,11 @@
+/**
+ * 播放分集媒體並維持收聽進度。
+ *
+ * 主要內容：音訊與影片播放控制、續聽位置、進度保存與播放設定。
+ * 關係：由 PodcastPage 傳入分集及媒體，供逐字稿同步目前時間。
+ * 流程位置：分集媒體與續聽紀錄 → 播放控制 → 收聽進度。
+ */
+
 import { useCallback, useEffect, useRef, useState, type SyntheticEvent } from "react";
 import type { PodcastProgressUpdate, PodcastView } from "../../api/contracts";
 import { type VideoView, type usePodcastVideo } from "./PodcastVideo";

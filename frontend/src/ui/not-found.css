@@ -1,4 +1,9 @@
 /* 找不到頁面：白卡置中，吉祥物後方襯一個淡色的 404。 */
+/*
+ * 主要內容：內容置中與插圖、說明和導覽按鈕。
+ * 關係：由 NotFoundView 載入，配合 AppShell 的內容區。
+ * 流程位置：找不到頁面 → 空狀態版型 → 首頁或清單入口。
+ */
 .app-shell .app-main > .not-found,
 .not-found {
   display: grid;

@@ -1,3 +1,11 @@
+/**
+ * 在瀏覽器端集中處理 Studydy API 的請求與錯誤。
+ *
+ * 主要內容：工作階段與請求取消、各學習功能的 API 方法、回應檢查與讀取快取。
+ * 關係：由 App 建立並傳給頁面，透過 response-validation 核對 API 回傳資料。
+ * 流程位置：功能頁操作 → StudydyApiClient → 後端 API → 通過驗證的資料。
+ */
+
 import { browserId } from "./browser-id.ts";
 import * as validate from "./response-validation.ts";
 import type {
@@ -245,6 +253,7 @@ export class StudydyApiClient {
     this.pending.clear();
   }
 
+  // 已失效的用戶端不能再發出後續請求，包含在舊畫面中等待前一步完成的操作。
   private requireActive(): void {
     if (!this.active)
       throw new ApiClientError("api", "工作階段已結束，請重新登入。", {
@@ -252,6 +261,7 @@ export class StudydyApiClient {
       });
   }
 
+  // 同一個用戶端的並行呼叫共用一次更新請求，避免同時更新工作階段。
   async ensureSession(): Promise<LearnerIdentity> {
     this.requireActive();
     if (!this.sessionReady) {
@@ -403,6 +413,7 @@ export class StudydyApiClient {
       });
     };
     try {
+      // 取消也必須能結束仍在讀取回應本文的請求，避免登出後才把私人資料交給頁面。
       return await Promise.race([read(), cancelled]);
     } finally {
       clearTimeout(timer);

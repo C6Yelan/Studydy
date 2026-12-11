@@ -1,3 +1,11 @@
+/**
+ * 為概念卡組織有來源的重點文字與引文。
+ *
+ * 主要內容：重點原文空白、分組 Evidence、關係來源整理。
+ * 關係：供 Flashcard 和卡面工具使用，資料來自綁定的概念與引用。
+ * 流程位置：卡片和概念 → 整理文字及來源 → 卡片詳情。
+ */
+
 import type { ConceptCard, EvidenceView, ConceptCardContext } from "../../api/contracts";
 import { claimText } from "../../ui/claim-text.ts";
 import { cardRelations, hasCardEvidence } from "./card-relation.ts";

@@ -1,3 +1,10 @@
+/*
+ * 定義教材小幫手及補充工具的共用外觀。
+ *
+ * 主要內容：補充工具表單、問答與錄音介面、主題表單共用控制項。
+ * 關係：由 MaterialTools 和 TopicPage 載入，研究候選另用 research.css。
+ * 流程位置：工具表單及語音元件 → 共用樣式 → 教材工具畫面。
+ */
 .supplementary-page :is(input[type=search],select,textarea), .topic-page :is(input:not([type=checkbox]),textarea,select) { width:100%; min-width:0; min-height:42px; padding:9px 12px; border:1px solid var(--border); border-radius:var(--radius-input); background:var(--surface); color:var(--text-primary); font:inherit; font-size:14px; font-weight:400; line-height:1.6; }
 .supplementary-page textarea, .topic-page textarea { resize:vertical; }
 .supplementary-page :is(select,textarea):focus-visible, .topic-page :is(select,textarea):focus-visible { outline:3px solid #0757ff40; outline-offset:2px; }

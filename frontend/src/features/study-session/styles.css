@@ -1,3 +1,10 @@
+/*
+ * 定義學習工作區的各區塊配置。
+ *
+ * 主要內容：目前概念卡、題組與歷史側欄、學習進度與導覽。
+ * 關係：由 StudySessionPage 載入，與 assessment 的題組樣式搭配。
+ * 流程位置：學習工作區元件 → 版面及視覺 → 概念與作答頁。
+ */
 .study-session-page {
   width: 100%;
   margin: 0 auto;

@@ -1,3 +1,12 @@
+/**
+ * 組合全站導覽與各功能頁共用的外框。
+ *
+ * 主要內容：側欄與底部頁籤、作答專注模式、教材更新提示與全站彈窗。
+ * 關係：由 App 掛載，組合教材側欄、搜尋、來源面板和成就通知。
+ * 流程位置：目前路由與登入身分 → AppShell → 導覽和頁面內容。
+ * 修改時要注意：移動樣式載入時保留匯入順序，這會影響同權重規則的覆寫。
+ */
+
 import { createContext, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { StudydyApiClient } from "../api/client";
 import { type AppRoute } from "./routes";

@@ -1,3 +1,11 @@
+/**
+ * 整理小幫手回答引用的原文片段。
+ *
+ * 主要內容：依證據識別組合引用、維持原文與段落順序。
+ * 關係：由 VoicePanel 供回答來源顯示，輸入是 VoiceTurn 的回答。
+ * 流程位置：回答中的引用 → 整理證據 → 原文來源按鈕。
+ */
+
 import type { EvidenceView } from '../../../api/contracts';
 import type { VoiceTurn } from './types';
 

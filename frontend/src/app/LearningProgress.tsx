@@ -1,3 +1,11 @@
+/**
+ * 共用學習活動讀取並在全站顯示成就慶祝。
+ *
+ * 主要內容：useLearningActivity、升級通知、徽章通知序列。
+ * 關係：由 AppShell 掛載慶祝對話框，各學習頁也可透過 hook 讀取 API 進度。
+ * 流程位置：學習活動 → 更新進度並領取事件 → 慶祝對話框。
+ */
+
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { StudydyApiClient } from "../api/client";
 import type { LearningActivityView } from "../api/contracts";

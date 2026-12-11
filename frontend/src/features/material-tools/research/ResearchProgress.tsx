@@ -1,3 +1,11 @@
+/**
+ * 將研究工作資料整理成階段與來源進度。
+ *
+ * 主要內容：目前階段、實際計數、候選來源摘要。
+ * 關係：由 ResearchDetail 及 TopicPage 使用，資料來自研究工作回應。
+ * 流程位置：研究進度與候選資料 → 階段呈現 → 查看研究狀態。
+ */
+
 import './research.css';
 import { useEffect, useState } from 'react';
 import { materialElapsedLabel } from '../../material-flow/material-flow';

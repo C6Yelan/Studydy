@@ -1,3 +1,11 @@
+/**
+ * 協調教材處理進度、失敗和完成畫面。
+ *
+ * 主要內容：輪詢工作、階段與來源進度、重試與完成後導覽。
+ * 關係：由 MaterialFlow 掛載，透過 API 讀取工作並組合進度及結果元件。
+ * 流程位置：工作 ID → 輪詢處理狀態 → 結果、重試或地圖。
+ */
+
 import { ProcessingSources } from "./ProcessingSources";
 import { MaterialRunWorkspaceContext } from "../../app/AppShell";
 import { headStructure, rememberMaterial } from "./material-memory";

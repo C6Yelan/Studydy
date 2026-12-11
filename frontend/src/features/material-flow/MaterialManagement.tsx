@@ -1,3 +1,11 @@
+/**
+ * 提供清單中單份教材的管理操作。
+ *
+ * 主要內容：管理選單與焦點、改名、刪除確認及錯誤狀態。
+ * 關係：由 MaterialLibrary 使用，改名與刪除透過 API 同步回清單。
+ * 流程位置：教材項目 → 選單操作 → 表單或刪除結果。
+ */
+
 import { useEffect, useRef, useState } from "react";
 import { InlineConfirm } from "../../ui/InlineConfirm";
 import { errorMessage, type StudydyApiClient } from "../../api/client";

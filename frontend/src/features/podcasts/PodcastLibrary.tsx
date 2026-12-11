@@ -1,3 +1,11 @@
+/**
+ * 呈現全站或指定教材的 Podcast 清單。
+ *
+ * 主要內容：節目封面、製作與收聽狀態、管理與播放入口。
+ * 關係：由 MaterialFlow 和 MaterialContent 掛載，資料來自 Podcast 清單及進度 API。
+ * 流程位置：節目與收聽紀錄 → Podcast 清單 → 播放、建立或管理。
+ */
+
 import { useEffect, useRef, useState } from "react";
 import { errorMessage, type StudydyApiClient } from "../../api/client";
 import type { PodcastSummary, MaterialLibraryItem } from "../../api/contracts";

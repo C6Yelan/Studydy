@@ -1,3 +1,11 @@
+/**
+ * 在教材工具中啟動補充研究並瀏覽歷史。
+ *
+ * 主要內容：研究需求表單、研究清單與狀態、既有研究入口。
+ * 關係：由 MaterialContent 掛載，透過教材工具 API 讀寫研究工作。
+ * 流程位置：教材與研究需求 → 建立或選取研究 → 研究詳情。
+ */
+
 import './research.css';
 import { InlineConfirm } from '../../../ui/InlineConfirm';
 import { useCallback, useEffect, useRef, useState } from 'react';

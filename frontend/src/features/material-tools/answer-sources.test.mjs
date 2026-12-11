@@ -1,3 +1,11 @@
+/**
+ * 核對小幫手答案的引用能照原文呈現。
+ *
+ * 主要內容：片段順序、非連續段落、程式碼及數字保持原樣。
+ * 關係：由 npm test 執行，直接測試 voice/answerSources.ts。
+ * 流程位置：帶引用的回答樣本 → 引文整理 → 核對片段與原文。
+ */
+
 import assert from "node:assert/strict";
 import test from "node:test";
 import { answerSources } from "./voice/answerSources.ts";

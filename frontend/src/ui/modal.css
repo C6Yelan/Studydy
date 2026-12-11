@@ -1,3 +1,10 @@
+/*
+ * 定義共用對話框的外觀與畫面覆蓋。
+ *
+ * 主要內容：對話框框體與背景、標頭與關閉控制。
+ * 關係：由 AppShell 載入，供 Modal 及沿用其類別的對話框使用。
+ * 流程位置：對話框結構 → 共用樣式 → 各功能對話框。
+ */
 @media (max-width: 720px) {
   /* 觸控目標至少 44px（搜尋、更新預覽、概念預覽等對話框的關閉鈕）。 */
   .header-dialog .header-dialog-close { width: 44px; height: 44px; }

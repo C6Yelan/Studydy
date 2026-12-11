@@ -1,3 +1,11 @@
+/**
+ * 共用分步建立流程的介面元件。
+ *
+ * 主要內容：步驟標籤及進度、流程頁首與階段區塊、底部操作列。
+ * 關係：由上傳、來源確認、處理結果及其他建立頁共用，樣式來自 flow.css。
+ * 流程位置：流程種類和當前步驟 → 共用版型 → 各階段內容。
+ */
+
 import type { ReactNode, Ref } from "react";
 import { Icon, type IconName } from "../../ui/Icon";
 import "./flow.css";

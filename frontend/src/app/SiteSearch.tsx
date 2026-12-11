@@ -1,3 +1,11 @@
+/**
+ * 提供側欄的全站搜尋入口與結果導覽。
+ *
+ * 主要內容：搜尋對話框、分類結果與關鍵字標示、鍵盤導覽。
+ * 關係：由 AppShell 掛載，搭配 globalSearch.ts 與 API 的教材庫搜尋。
+ * 流程位置：側欄輸入或快捷鍵 → 搜尋結果 → 教材、概念、卡組或 Podcast。
+ */
+
 import { useEffect, useRef, useState } from "react";
 import { errorMessage, type StudydyApiClient } from "../api/client";
 import type { LibrarySearchView, LibrarySearchCategory } from "../api/contracts";

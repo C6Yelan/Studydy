@@ -1,3 +1,11 @@
+/**
+ * 協調學習工作區中的概念、題組與下一步導覽。
+ *
+ * 主要內容：恢復工作區、選概念及作答、學習進度與歷史。
+ * 關係：由 MaterialFlow 依學習路由掛載，透過 API 恢復工作區並組合題組及學習提示。
+ * 流程位置：教材版本與學習會話 → 學習工作區 → 作答、回顧或前進。
+ */
+
 import { Progress } from "../../ui/Progress";
 import { useStudyStart } from "./useStudyStart";
 import { useContext, useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";

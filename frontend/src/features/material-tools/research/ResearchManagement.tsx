@@ -1,3 +1,11 @@
+/**
+ * 提供既有研究紀錄的刪除操作。
+ *
+ * 主要內容：刪除確認、提交及錯誤提示、清單更新通知。
+ * 關係：由 ResearchPanel 使用，透過研究 API 刪除。
+ * 流程位置：研究紀錄 → 確認刪除 → 通知清單。
+ */
+
 import { useEffect, useRef, useState } from 'react';
 import { InlineConfirm } from '../../../ui/InlineConfirm';
 import { errorMessage, type StudydyApiClient } from '../../../api/client';

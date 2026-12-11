@@ -1,3 +1,11 @@
+/**
+ * 讓使用者在卡組或複習清單中找指定概念卡。
+ *
+ * 主要內容：清單搜尋、目前卡片標示、選卡通知。
+ * 關係：由卡組瀏覽與需要加強頁使用，卡片切換由呼叫端管理。
+ * 流程位置：可翻閱的卡片 → 搜尋與選取 → 指定卡片。
+ */
+
 import { useEffect, useRef, useState } from "react";
 import { MathText } from "../../ui/MathText";
 

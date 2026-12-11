@@ -1,3 +1,11 @@
+/**
+ * 共用教材補充研究的工作狀態與摘要資料。
+ *
+ * 主要內容：研究進行中狀態集合、研究工作摘要與類型定義。
+ * 關係：由研究清單及詳情使用，輸入來自教材工具 API。
+ * 流程位置：研究資料 → 狀態與摘要 → 清單和工作畫面。
+ */
+
 import type { Candidate } from './SourceCandidates';
 
 type TaskDraft = { selected: string[]; editing: boolean; sourceQuery: string };

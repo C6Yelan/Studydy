@@ -1,3 +1,11 @@
+/**
+ * 提供 Podcast 清單中的管理操作。
+ *
+ * 主要內容：管理選單、行內改名和刪除確認、失敗提示與資料更新。
+ * 關係：由 PodcastLibrary 使用，透過 Podcast API 操作並通知清單。
+ * 流程位置：節目狀態 → 管理操作 → 更新或移除清單項目。
+ */
+
 import { useEffect, useRef, useState } from "react";
 import { InlineConfirm } from "../../ui/InlineConfirm";
 import { errorMessage, type StudydyApiClient } from "../../api/client";

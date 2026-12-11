@@ -1,3 +1,11 @@
+/**
+ * 瀏覽指定卡組的卡面及學習標記。
+ *
+ * 主要內容：卡組和分批卡片讀取、翻卡與洗牌、詳情及匯出。
+ * 關係：由卡組路由載入，組合 CardNavFrame、VisualConceptCard 等元件。
+ * 流程位置：卡組 ID → 卡片及版本資料 → 翻閱、標記或匯出。
+ */
+
 import { openCardSetUpdate } from "../material-flow/VersionMoveNotice";
 import { cardPngName } from "./card-png-name";
 import { ListBreadcrumb } from "../../ui/Breadcrumb";

@@ -1,3 +1,11 @@
+/**
+ * 提供已建立教材的設定及管理頁。
+ *
+ * 主要內容：名稱設定、來源和教材更新入口、刪除區。
+ * 關係：由 MaterialFlow 掛載，透過 API 與共用管理控制項更新教材。
+ * 流程位置：教材資料 → 設定和管理操作 → 教材更新或刪除。
+ */
+
 import { useEffect, useRef, useState } from "react";
 import { ApiClientError, errorMessage, isNotFound, type StudydyApiClient } from "../../api/client";
 import type { MaterialLibraryItem } from "../../api/contracts";

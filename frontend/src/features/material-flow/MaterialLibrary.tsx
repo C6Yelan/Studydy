@@ -1,3 +1,11 @@
+/**
+ * 呈現教材庫與各教材的目前狀態。
+ *
+ * 主要內容：教材清單和篩選、處理狀態與教材入口、管理與空清單。
+ * 關係：由 MaterialFlow 使用，透過 API 讀取教材並用 MaterialManagement 管理。
+ * 流程位置：教材庫資料 → 清單和狀態 → 開啟或管理教材。
+ */
+
 import { sourceTotalsLabel } from "./source-summary";
 import { useStudyStart } from "../study-session/useStudyStart";
 import { useEffect, useRef, useState, type ReactNode } from "react";

@@ -1,3 +1,10 @@
+/*
+ * 安排教材筆記的閱讀、章節導覽和標記版面。
+ *
+ * 主要內容：筆記頁框、正文與目錄、選取標記及註記。
+ * 關係：由 Notes 載入，與教材內容頁的外框搭配。
+ * 流程位置：筆記正文和標記元件 → 樣式 → 筆記閱讀頁。
+ */
 .material-content.notes-material-content { display: flex; flex-direction: column; height: calc(100dvh - var(--shell-offset)); min-height: 0; padding: 0; }
 .notes-material-content > :not(.material-content-body) { flex-shrink: 0; }
 .notes-material-content > .material-content-body { flex: 1; min-height: 0; }

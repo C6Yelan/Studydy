@@ -1,3 +1,11 @@
+/**
+ * 驗證 Studydy API 的回應在瀏覽器可安全使用。
+ *
+ * 主要內容：資料結構與版本檢查、教材和來源身分核對、狀態與計數檢查。
+ * 關係：由 StudydyApiClient 呼叫，回應通過驗證後才依 contracts.ts 的型別提供給頁面。
+ * 流程位置：後端 JSON → 回應驗證 → 前端資料。
+ */
+
 import type {
   MaterialNotesView, NoteHighlight, AssessmentPresence, CelebrationClaim,
   LearningGoalView, LearningGoalsView,
@@ -135,6 +143,7 @@ function strings(value: unknown): value is string[] {
   return Array.isArray(value) && value.every((item) => typeof item === "string" && item.length > 0);
 }
 
+// 回應中的時間除了須符合格式，也要有有效的日曆日期，避免 JavaScript 自動把越界日期挪到下個月。
 function timestamp(value: unknown): value is string {
   if (
     typeof value !== "string" ||
@@ -243,6 +252,7 @@ export function materialRun(value: unknown): value is MaterialProcessingRunView 
   if (!timestamp(item.updated_at) || !(item.completed_at === null || timestamp(item.completed_at)))
     return false;
   if (item.status === "succeeded" || item.status === "partial") {
+    // 能開啟地圖的工作必須帶有發布版本，且該版本綁定的頁數須對得上本次處理。
     const binding = object(item.output_binding);
     return (
       !!binding &&

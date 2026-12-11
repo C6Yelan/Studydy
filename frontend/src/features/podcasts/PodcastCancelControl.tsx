@@ -1,3 +1,11 @@
+/**
+ * 在停止製作或刪除 Podcast 前要求確認。
+ *
+ * 主要內容：確認與取消、忙碌狀態。
+ * 關係：由 PodcastProgress 和 PodcastLibrary 使用，執行交給呼叫端。
+ * 流程位置：取消或刪除入口 → 確認 → 送出操作。
+ */
+
 import { useState } from 'react';
 import { InlineConfirm } from '../../ui/InlineConfirm';
 

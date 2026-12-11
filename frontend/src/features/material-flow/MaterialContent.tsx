@@ -1,3 +1,11 @@
+/**
+ * 以教材和目前版本組合教材的各個內頁。
+ *
+ * 主要內容：教材讀取及版本查找、筆記與補充研究、教材的卡組與 Podcast 清單。
+ * 關係：由 MaterialFlow 掛載，透過教材 API 和 material-memory 取得資料。
+ * 流程位置：教材路由 → 教材及版本 → 對應內容頁。
+ */
+
 import { writeRoute } from "../../app/routes";
 import { Notes } from "../notes/Notes";
 import { useEffect, useState, type ReactNode } from "react";

@@ -1,3 +1,10 @@
+/*
+ * 定義全站搜尋入口與對話框的基礎樣式。
+ *
+ * 主要內容：側欄按鈕、輸入列與對話框配置。
+ * 關係：由 AppShell 載入，供 SiteSearch 使用，結果樣式在 site-search.css。
+ * 流程位置：側欄與 Modal → 搜尋基礎樣式 → 結果版面。
+ */
 .search-dialog form {
   display: flex;
   align-items: center;

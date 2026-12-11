@@ -1,3 +1,11 @@
+/**
+ * 呈現教材筆記並提供生成及閱讀操作。
+ *
+ * 主要內容：查詢不同筆記類型、章節與公式呈現、筆記生成與註記。
+ * 關係：由 MaterialContent 載入，透過 NotesProgress 和 NoteMarkup 組合工作與正文。
+ * 流程位置：教材版本及筆記種類 → 讀取或生成筆記 → 閱讀、定位與標記。
+ */
+
 import { Icon } from "../../ui/Icon";
 import { Progress } from "../../ui/Progress";
 import { MathText } from "../../ui/MathText";

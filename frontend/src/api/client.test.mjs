@@ -1,3 +1,11 @@
+/**
+ * 驗證瀏覽器 API 用戶端的對外行為。
+ *
+ * 主要內容：測試登入與失效、資料身分與版本、各功能的回應及下載處理。
+ * 關係：由 npm test 執行，以替身 fetch 提供回應給 StudydyApiClient。
+ * 流程位置：樣本回應 → 用戶端請求 → 核對回傳資料與錯誤。
+ */
+
 import assert from "node:assert/strict";
 import test from "node:test";
 import { workspaceView } from "../../e2e/fixtures/knowledge-read-views.mjs";

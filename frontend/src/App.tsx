@@ -1,3 +1,11 @@
+/**
+ * 依登入狀態與網址切換整站畫面。
+ *
+ * 主要內容：登入恢復與失效處理、跨分頁帳號同步、登入後導覽。
+ * 關係：由 main.tsx 掛載，透過 StudydyApiClient 管理工作階段並交給 AppShell 與 MaterialFlow。
+ * 流程位置：瀏覽器網址和登入狀態 → App → 登入頁或登入後的功能頁。
+ */
+
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import { ApiClientError, errorMessage, StudydyApiClient } from "./api/client";
@@ -54,6 +62,7 @@ export default function App() {
   const clientVersion = useRef(0);
   const channel = useRef<BroadcastChannel | null>(null);
 
+  // 先撤下私人畫面並取消舊用戶端請求，避免登出或切換帳號後，遲到的回應把舊資料放回畫面。
   const clearPrivateView = useCallback((forgetHint = true) => {
     if (forgetHint) saveSessionHint(null);
     currentClient.current?.invalidate();
@@ -83,6 +92,7 @@ export default function App() {
   const startSession = useCallback(() => {
     setSession({ status: "starting" });
     const api = newClient();
+    // 提示只讓介面提早掛載，實際的私人資料請求仍由伺服器核對登入與帳號權限。
     const remembered = readSessionHint();
     if (remembered) {
       if (onAccountPath())

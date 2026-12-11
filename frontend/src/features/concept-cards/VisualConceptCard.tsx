@@ -1,3 +1,11 @@
+/**
+ * 顯示已設計的概念卡面並管理繪製結果。
+ *
+ * 主要內容：卡面圖像快取、不同頁面切換、畫面載入與失敗狀態。
+ * 關係：由卡組瀏覽及複習頁使用，透過 ConceptCardArtwork 繪製。
+ * 流程位置：卡片設計與頁碼 → 非同步繪圖 → 目前卡面。
+ */
+
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import type { DesignedConceptCard, ConceptCardContext, CardDesignPage } from "../../api/contracts";
 type ArtworkModule = typeof import("./ConceptCardArtwork");

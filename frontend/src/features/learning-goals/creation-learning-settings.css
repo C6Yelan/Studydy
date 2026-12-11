@@ -1,3 +1,10 @@
+/*
+ * 定義建立教材時的學習目標設定外觀。
+ *
+ * 主要內容：目標開關、日期提示、設定對話框。
+ * 關係：由 CreationLearningSettings 載入，搭配 GoalFields 共用樣式。
+ * 流程位置：教材建立表單 → 目標設定樣式 → 選填目標。
+ */
 .creation-learning-settings { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .35rem .75rem; }
 .creation-learning-settings > div { min-width: 0; }
 .creation-learning-settings small { display: block; line-height: 1.5; }

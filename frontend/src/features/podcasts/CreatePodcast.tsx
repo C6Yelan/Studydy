@@ -1,3 +1,11 @@
+/**
+ * 引導使用者從教材中的概念建立 Podcast。
+ *
+ * 主要內容：選教材與概念、講解及媒體設定、提交生成。
+ * 關係：由 Podcast 建立路由掛載，使用 ConceptPick 與 Podcast API。
+ * 流程位置：教材及概念 → 選擇講法與媒體 → Podcast 生成。
+ */
+
 import { useEffect, useRef, useState } from "react";
 import { errorMessage, type StudydyApiClient } from "../../api/client";
 import type { KnowledgeOutlineView, KnowledgeRegionsView } from "../../api/contracts";

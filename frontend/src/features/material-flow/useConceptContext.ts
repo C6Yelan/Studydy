@@ -1,3 +1,11 @@
+/**
+ * 依教材版本及概念請求可顯示的知識內容。
+ *
+ * 主要內容：讀取指定概念與來源、非同步結果的更新。
+ * 關係：由需要顯示概念詳情的功能使用，資料來自概念 API。
+ * 流程位置：教材版本與概念選擇 → 讀取概念內容 → 概念預覽。
+ */
+
 import { useEffect, useState } from "react";
 import { errorMessage, type StudydyApiClient } from "../../api/client";
 import type { KnowledgeConceptsView } from "../../api/contracts";

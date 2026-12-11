@@ -1,3 +1,10 @@
+/*
+ * 定義 Podcast 清單、播放器與製作頁的共用外觀。
+ *
+ * 主要內容：節目封面和清單、分集播放及逐字稿、製作進度。
+ * 關係：由 MaterialFlow 載入，供 Podcast 功能各頁共用。
+ * 流程位置：Podcast 元件和狀態 → 共用樣式 → 清單與播放。
+ */
 .podcast-library .library-header { margin-bottom: 14px; }
 .podcast-library .library-header p { color: var(--text-secondary); margin: 8px 0 0; }
 .podcast-cover { display: inline-grid; place-items: center; width: 66px; height: 66px; border-radius: 20px; background: var(--studydy-blue-soft); color: var(--studydy-blue); flex: 0 0 auto; }

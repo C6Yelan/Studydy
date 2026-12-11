@@ -1,3 +1,11 @@
+/**
+ * 建立在瀏覽器內執行的語音活動偵測器。
+ *
+ * 主要內容：以同站資源載入模型、管理麥克風串流、回報說話起訖。
+ * 關係：由 useContinuousVoice 初始化，語音模型資源由 Vite 提供。
+ * 流程位置：麥克風與同站模型 → 語音活動偵測 → 錄音片段。
+ */
+
 import { MicVAD, utils } from '@ricky0123/vad-web';
 
 declare const __VOICE_ASSET_BASE__: string;

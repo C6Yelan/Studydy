@@ -1,3 +1,11 @@
+/**
+ * 整理並驗證上傳前的本機檔案與影片網址。
+ *
+ * 主要內容：來源型別與大小限制、圖片組打包、YouTube 網址及佇列操作。
+ * 關係：由 UploadView 使用，來源支援條件來自 API。
+ * 流程位置：檔案或網址 → 驗證、分類與打包 → 上傳佇列。
+ */
+
 import type { StudydyApiClient } from "../../api/client";
 import type { FormatCapability, SourceCapabilities } from "../../api/contracts";
 
@@ -64,6 +72,7 @@ function mediaDuration(file: File): Promise<number | null> {
   });
 }
 
+// 正式格式依支援的副檔名找出，再用瀏覽器知道的文件型別攔下不一致的檔案。
 function fileProblem(file: File, format: FormatCapability): string | null {
   if (file.size === 0) return "教材不可為空白檔案。";
   if (
@@ -123,6 +132,7 @@ export async function queueFiles(
     }
     if (format.kind === "audio" || format.kind === "video") {
       const seconds = await mediaDuration(file);
+      // 瀏覽器無法取得媒體長度時仍可上傳，由伺服器核對長度。
       if (seconds !== null && seconds > capabilities.max_media_seconds + 1) {
         rejected.push(`「${file.name}」：長度超過 ${capabilities.max_media_seconds / 3600} 小時上限。`);
         continue;
@@ -180,6 +190,7 @@ export async function packImages(images: File[]): Promise<Blob> {
   const encoder = new TextEncoder();
   for (const [index, image] of images.entries()) {
     const extension = image.name.toLowerCase().match(/\.(png|jpe?g|webp)$/)![1];
+    // 檔名帶有依使用者排序的序號，讓解包後的頁序與上傳畫面一致。
     const name = new Uint8Array(encoder.encode(`${String(index + 1).padStart(4, "0")}.${extension}`));
     const data = new Uint8Array(await image.arrayBuffer());
     const crc = crc32(data);

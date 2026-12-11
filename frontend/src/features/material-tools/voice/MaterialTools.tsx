@@ -1,3 +1,11 @@
+/**
+ * 以教材及其版本開啟共用的小幫手對話框。
+ *
+ * 主要內容：小幫手入口、對話框開關、焦點恢復及對話脈絡傳遞。
+ * 關係：由 MaterialRail 掛載，問答交給 VoicePanel。
+ * 流程位置：教材版本或 Podcast 片段 → 開啟小幫手 → 問答。
+ */
+
 import { useEffect, useRef, useState, type RefObject } from 'react';
 import { createPortal } from 'react-dom';
 import type { StudydyApiClient } from '../../../api/client';

@@ -1,4 +1,9 @@
 /* 標題列：左側卡組名稱與張數，右側清單、洗牌、匯出（沒有獨立的一列）。 */
+/*
+ * 主要內容：頁首操作、翻閱區與清單欄、響應式配置。
+ * 關係：由 CardNavFrame 載入，供卡組及複習版面共用。
+ * 流程位置：翻閱元件 → 卡片及清單配置 → 瀏覽畫面。
+ */
 .cards-study-heading { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:8px 16px; min-height:40px; margin:0 0 10px; padding:0 4px; }
 .cards-study-title { display:flex; flex-wrap:wrap; align-items:baseline; gap:2px 12px; min-width:0; }
 .cards-study-heading h1 { margin:0; font-size:20px; font-weight:900; letter-spacing:0; overflow-wrap:anywhere; }

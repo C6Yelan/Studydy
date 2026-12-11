@@ -1,3 +1,11 @@
+/**
+ * 以不同期間呈現學習活動與每日表現。
+ *
+ * 主要內容：期間切換與翻頁、學習節奏圖、選取日期詳情。
+ * 關係：由 ProfilePage 掛載，使用學習節奏 API。
+ * 流程位置：指定期間 → 讀取每日活動 → 節奏圖及明細。
+ */
+
 import { useEffect, useState } from "react";
 import type { StudydyApiClient } from "../../api/client";
 import type { LearningActivityDay, LearningRhythmPeriod, LearningRhythmView } from "../../api/contracts";

@@ -1,3 +1,11 @@
+/**
+ * 共用顯示比例的環形進度。
+ *
+ * 主要內容：環形比例、色調與圓心內容。
+ * 關係：由學習及工作進度元件使用，和 Progress 共用 progress.css。
+ * 流程位置：進度比例 → ProgressRing → 圓環與標示。
+ */
+
 import "./progress.css";
 /** 圓形進度；ratio 為 0–1，children 顯示在圓心。 */
 export function ProgressRing({ ratio, tone = "default", size = 38, children }: {

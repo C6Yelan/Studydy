@@ -1,3 +1,11 @@
+/**
+ * 管理 Podcast 分集影片的狀態及移除操作。
+ *
+ * 主要內容：影片資料讀取、就緒或處理狀態、刪除影片確認。
+ * 關係：由 PodcastPage 使用，查詢及刪除交給 Podcast API。
+ * 流程位置：節目與分集 → 影片狀態 → 播放或移除影片。
+ */
+
 import { useEffect, useState } from 'react';
 import { errorMessage, type StudydyApiClient } from '../../api/client';
 import { InlineConfirm } from '../../ui/InlineConfirm';
@@ -21,6 +29,7 @@ export function usePodcastVideo(api: StudydyApiClient, podcastId: string, index:
     if(!audioSha)return;
     const read=async()=>{
       try {
+        // 同一集的音訊或講稿可能換版，影片就緒時須核對兩者身分後才能交給播放器。
         const value=await api.studyTools<VideoView>(path);
         if(value.schema!=='podcast-video/v1'||value.podcast_id!==podcastId||value.episode_index!==index
           ||(value.status==='ready'&&(!value.video||value.video.audio_sha256!==audioSha||(scriptSha&&value.video.script_sha256!==scriptSha))))throw Error('影片與本集來源不一致。');

@@ -1,3 +1,11 @@
+/**
+ * 把小幫手的逐句音訊依序播放並提供整段播放。
+ *
+ * 主要內容：逐句佇列、播放模式切換、音訊中止與播放控制。
+ * 關係：由 VoicePanel 使用，整段音訊由 AnswerAudio 播放。
+ * 流程位置：回答音訊狀態 → 逐句或整段播放 → 使用者聽到回答。
+ */
+
 import { useEffect, useRef, useState } from 'react';
 import { AnswerAudio } from './AnswerAudio';
 import type { VoiceSentence } from './types';
@@ -19,6 +27,7 @@ export function VoiceAnswerAudio(props: Props) {
   return <SentenceAudio {...props} sentences={props.sentences} onStarted={() => setStarted(true)} onFinished={() => setFinished(true)}/>;
 }
 
+// 合成音訊會分批抵達，播放器依句序接續，等待目前該播的句子就緒。
 function SentenceAudio({ sentences, status, activeAudio, autoPlay, register, ...actions }: Props & {
   sentences: VoiceSentence[]; onStarted: () => void; onFinished: () => void;
 }) {

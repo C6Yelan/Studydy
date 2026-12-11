@@ -1,3 +1,11 @@
+/**
+ * 顯示帳號空間的用量與分類明細。
+ *
+ * 主要內容：用量進度、分類及保留額度、管理來源入口。
+ * 關係：由 ProfilePage 掛載，資料來自帳號空間 API。
+ * 流程位置：帳號空間回應 → 用量摘要 → 展開明細或前往管理。
+ */
+
 import { useEffect, useId, useState } from "react";
 import { formatBytes, type StudydyApiClient } from "../../api/client";
 import type { AccountStorage } from "../../api/contracts";

@@ -1,3 +1,11 @@
+/**
+ * 顯示教材補充研究的進度與可採用的來源。
+ *
+ * 主要內容：輪詢研究、候選來源勾選、匯入和管理操作。
+ * 關係：由教材內容路由載入，組合 ResearchProgress 與 SourceCandidates。
+ * 流程位置：研究工作 → 候選來源與使用者選擇 → 加入教材。
+ */
+
 import { LearningSteps, topicSteps } from '../../material-flow/Flow';
 import './research.css';
 import { useEffect, useRef, useState, type ReactNode } from 'react';

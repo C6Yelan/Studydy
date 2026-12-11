@@ -1,3 +1,11 @@
+/**
+ * 呈現目前需要加強的概念卡。
+ *
+ * 主要內容：指定範圍的複習清單、逐卡翻閱與標記、完成提示。
+ * 關係：由卡片路由載入，透過 API 讀取需加強紀錄及卡組。
+ * 流程位置：複習範圍 → 卡片與來源 → 更新熟悉程度。
+ */
+
 import { cardPngName } from "./card-png-name";
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { ApiClientError, errorMessage, type StudydyApiClient } from "../../api/client";

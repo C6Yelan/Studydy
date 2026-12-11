@@ -1,3 +1,11 @@
+/**
+ * 列出全部或指定教材的卡組。
+ *
+ * 主要內容：卡組摘要、製卡進度與空狀態、管理和需加強入口。
+ * 關係：由功能路由及教材內容頁使用，從 API 取得卡組並交給 CardSetManagement。
+ * 流程位置：卡組資料 → 全站或教材清單 → 開啟及管理卡組。
+ */
+
 import { openCardSetUpdate } from "../material-flow/VersionMoveNotice";
 import { useCallback, useEffect, useRef, useState, type CSSProperties } from "react";
 import { InlineConfirm } from "../../ui/InlineConfirm";

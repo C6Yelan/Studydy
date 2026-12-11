@@ -1,3 +1,11 @@
+/**
+ * 找出可繼續收聽的 Podcast。
+ *
+ * 主要內容：讀取分集收聽紀錄、篩選仍可續聽的節目。
+ * 關係：供 PodcastLibrary 與首頁捷徑使用，透過 API 讀取收聽進度。
+ * 流程位置：已製作節目 → 伺服器收聽進度 → 續聽清單。
+ */
+
 import type { StudydyApiClient } from "../../api/client";
 import type { PodcastSummary } from "../../api/contracts";
 

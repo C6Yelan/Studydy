@@ -1,3 +1,11 @@
+/**
+ * 把使用者選擇的教材來源排隊並上傳。
+ *
+ * 主要內容：檔案、圖片組與 YouTube、建立草稿、分段上傳及錯誤。
+ * 關係：由 MaterialFlow 掛載，使用 source-uploads.ts 和資料 API。
+ * 流程位置：本機檔案或網址 → 草稿與上傳佇列 → 來源確認。
+ */
+
 import { useEffect, useRef, useState } from "react";
 import { SourceUploadPicker } from "./SourceUploadPicker";
 import { errorMessage, type StudydyApiClient } from "../../api/client";
@@ -26,6 +34,7 @@ export function UploadView({ apiClient, materialId }: { apiClient: StudydyApiCli
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const submitting = useRef(false);
+  // 保留草稿識別碼及建立請求的鍵，部分來源上傳失敗時可在原草稿接著處理。
   const draft = useRef<{ key: string; name: string; id: string | null } | null>(null);
   useEffect(() => {
     let cancelled = false;

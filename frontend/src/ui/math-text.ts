@@ -1,3 +1,11 @@
+/**
+ * 切分可排版的公式與應原樣顯示的文字。
+ *
+ * 主要內容：mathParts 公式切分、指定記法轉換、mathPlainText 清理定界符號。
+ * 關係：由 MathText 使用，也供搜尋和無障礙文字處理。
+ * 流程位置：來源文字 → 辨識公式和普通文字 → 顯示或純文字。
+ */
+
 type MathPart = { kind: "text" | "code"; text: string } | { kind: "math"; text: string; latex: string; display: boolean };
 
 // 僅轉換已決定的字面記法；未知識別符與程式碼保持原文。

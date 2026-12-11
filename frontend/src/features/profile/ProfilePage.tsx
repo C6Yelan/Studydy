@@ -1,3 +1,11 @@
+/**
+ * 組合個人檔案、學習與帳號管理畫面。
+ *
+ * 主要內容：個人名稱和登出、學習摘要與節奏、空間和裝置設定。
+ * 關係：由 MaterialFlow 載入，結合學習活動、ProfileStorage 和 AccountSettings。
+ * 流程位置：登入帳號 → 個人與學習資料 → 檢視或管理帳號。
+ */
+
 import type { StudydyApiClient } from "../../api/client";
 import { useProfile } from "../../app/useProfile";
 import { useLearningActivity } from "../../app/LearningProgress";

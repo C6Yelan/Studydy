@@ -1,3 +1,11 @@
+/**
+ * 提供登入與註冊介面。
+ *
+ * 主要內容：帳號表單、欄位提示、提交失敗與登出重試提示。
+ * 關係：由 App 傳入帳號操作與目前模式，搭配首頁的島嶼插畫。
+ * 流程位置：帳號輸入 → AccountPage → App 驗證並導覽。
+ */
+
 import { useRef, useState } from "react";
 import { ApiClientError, errorMessage } from "../../api/client";
 import { Icon } from "../../ui/Icon";

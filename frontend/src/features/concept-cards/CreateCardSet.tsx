@@ -1,3 +1,11 @@
+/**
+ * 引導使用者選教材與概念來建立或調整卡組。
+ *
+ * 主要內容：選教材和概念、預覽來源、卡組提交。
+ * 關係：由卡組功能路由載入，使用 ConceptPick 與卡組 API。
+ * 流程位置：教材與概念選擇 → 卡組設定 → 生成或更新。
+ */
+
 import { ListBreadcrumb } from "../../ui/Breadcrumb";
 import { useEffect, useRef, useState } from "react";
 import { ApiClientError, errorMessage, isNotFound, type StudydyApiClient } from "../../api/client";

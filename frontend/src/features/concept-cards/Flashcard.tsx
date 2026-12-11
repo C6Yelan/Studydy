@@ -1,3 +1,11 @@
+/**
+ * 呈現單張概念卡的完整重點、關係及引用。
+ *
+ * 主要內容：卡片詳情、重點與關係、來源標籤。
+ * 關係：由卡組與複習頁供使用者查看詳情，透過卡片資料及 Evidence 呈現。
+ * 流程位置：卡片與概念資料 → 詳情 → 原文來源。
+ */
+
 import type { MouseEvent } from "react";
 import "./card-practice.css";
 import { MathText } from "../../ui/MathText";

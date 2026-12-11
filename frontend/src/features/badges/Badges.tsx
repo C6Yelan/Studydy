@@ -1,3 +1,11 @@
+/**
+ * 依學習活動呈現可辨識的徽章及進度。
+ *
+ * 主要內容：已知徽章、徽章系列與即將達成、獲得徽章慶祝。
+ * 關係：由 AchievementsPage 展示徽章，LearningProgress 用它顯示獲得通知。
+ * 流程位置：API 徽章與進度 → 徽章資料和外觀 → 成就頁或慶祝。
+ */
+
 import { Progress } from "../../ui/Progress";
 import type { LearningActivityView, LearningBadge, LearningBadgeId } from "../../api/contracts";
 import { useEffect } from "react";

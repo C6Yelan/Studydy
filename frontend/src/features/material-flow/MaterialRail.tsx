@@ -1,3 +1,11 @@
+/**
+ * 提供教材內的側欄導覽及焦點概念入口。
+ *
+ * 主要內容：返回教材清單、教材功能連結、焦點概念狀態。
+ * 關係：由 AppShell 載入，地圖以 useMapFocusConcept 更新目前概念。
+ * 流程位置：教材路由和概念焦點 → 教材側欄 → 子頁導覽。
+ */
+
 import { useEffect, useRef, useState, type MouseEvent, type ReactNode } from "react";
 import type { StudydyApiClient } from "../../api/client";
 import type { MaterialLibraryItem } from "../../api/contracts";

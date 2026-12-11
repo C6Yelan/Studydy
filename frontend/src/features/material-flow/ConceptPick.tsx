@@ -1,3 +1,11 @@
+/**
+ * 共用從教材挑選概念的表單及預覽。
+ *
+ * 主要內容：概念分組、搜尋與選取工具、頁首和選取結果。
+ * 關係：由卡組及 Podcast 建立流程使用，概念資料來自教材。
+ * 流程位置：教材概念 → 搜尋及選擇 → 製作內容的概念清單。
+ */
+
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import type { KnowledgeRegionsView } from "../../api/contracts";
 import { mapRegions } from "../knowledge-map/knowledge-map";

@@ -1,3 +1,11 @@
+/**
+ * 讓使用者建立教材時選填學習目標。
+ *
+ * 主要內容：目標開關、日期與完成比例、設定對話框。
+ * 關係：由教材建立流程使用，與 GoalEditor 共用 GoalFields。
+ * 流程位置：建立教材表單 → 選填目標 → 隨教材設定提交。
+ */
+
 import { useEffect, useRef, useState } from "react";
 import { GoalFields, type GoalFormValues } from "./GoalEditor";
 import "./creation-learning-settings.css";

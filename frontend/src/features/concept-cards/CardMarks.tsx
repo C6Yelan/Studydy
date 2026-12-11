@@ -1,3 +1,11 @@
+/**
+ * 提供卡片熟悉程度的共用標記。
+ *
+ * 主要內容：標記文字、提交標記、目前標記按鈕。
+ * 關係：由 CardSetPage 和 CardReviewPage 使用，透過 API 保存標記。
+ * 流程位置：卡片與目前標記 → 使用者選擇 → 紀錄及畫面回饋。
+ */
+
 import { useRef, useState } from "react";
 import type { StudydyApiClient } from "../../api/client";
 import type { CardReviewRating, CardReviewView } from "../../api/contracts";

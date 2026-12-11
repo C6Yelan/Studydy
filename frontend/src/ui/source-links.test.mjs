@@ -1,3 +1,11 @@
+/**
+ * 驗證來源分組和引用編號呈現。
+ *
+ * 主要內容：來源檔與正規化頁碼分組、引文保留、連續引用區間。
+ * 關係：由 npm test 執行，直接測試 source-links.ts。
+ * 流程位置：引用樣本 → 來源工具 → 核對分組與文字。
+ */
+
 import assert from "node:assert/strict";
 import test from "node:test";
 

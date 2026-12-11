@@ -1,3 +1,11 @@
+/**
+ * 呈現教材的學習診斷與概念難度。
+ *
+ * 主要內容：診斷及難度讀取、難度標籤、重點與補強入口。
+ * 關係：由學習及概念畫面使用，透過 API 讀取指定教材版本。
+ * 流程位置：教材版本 → 診斷與難度 → 補強建議及提示。
+ */
+
 import { MathText } from "../../ui/MathText";
 import { ExportControls } from "../exports/ExportControls";
 import { ProgressRing } from "../../ui/ProgressRing";

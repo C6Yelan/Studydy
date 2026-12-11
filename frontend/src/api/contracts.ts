@@ -1,3 +1,9 @@
+/**
+ * 前端與後端 API 之間的回應與請求型別（只有型別，不含執行邏輯）。
+ *
+ * 主要內容：錯誤原因碼、教材／知識結構／題組／卡片／Podcast／筆記等回應形狀。
+ * 關係：由 api/client.ts 與 api/response-validation.ts 使用，各功能頁從這裡取型別；形狀須與後端 OpenAPI 一致。
+ */
 export type KnownApiReasonCode =
   | "LEARNING_GOAL_PUBLISHED"
   | "LEARNING_GOAL_STALE"

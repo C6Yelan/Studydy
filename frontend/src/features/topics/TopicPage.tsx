@@ -1,3 +1,11 @@
+/**
+ * 引導使用者從學習主題建立教材。
+ *
+ * 主要內容：主題規劃、研究進度及來源選擇、建立教材與進度導覽。
+ * 關係：由 MaterialFlow 及建立內容頁使用，與研究元件共用候選來源呈現。
+ * 流程位置：學習主題 → 規劃與研究 → 選來源建立教材。
+ */
+
 import { CreationLearningSettings, type CreationSettings } from "../learning-goals/CreationLearningSettings";
 import { MaterialNameField } from "../../ui/MaterialNameField";
 import {useEffect,useRef,useState,type ReactNode} from 'react';

@@ -1,3 +1,11 @@
+/**
+ * 播放小幫手已產生的整段回答音訊。
+ *
+ * 主要內容：音訊註冊與播放控制、狀態與錯誤提示。
+ * 關係：由 VoiceAnswerAudio 使用，播放由小幫手問答協調。
+ * 流程位置：回答音訊網址 → 播放控制 → 讀出回答。
+ */
+
 import { useEffect, useRef, useState } from 'react';
 import { formatTime } from '../../podcasts/PodcastPlayer';
 

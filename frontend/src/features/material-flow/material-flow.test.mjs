@@ -1,3 +1,11 @@
+/**
+ * 核對教材流程的進度、來源摘要及記憶資料。
+ *
+ * 主要內容：工作量顯示、失敗與刪除文案、教材快取、來源計量。
+ * 關係：由 npm test 執行，直接呼叫教材流程相關工具。
+ * 流程位置：教材及工作樣本 → 資料整理工具 → 核對畫面用資料。
+ */
+
 import assert from "node:assert/strict";
 import test from "node:test";
 

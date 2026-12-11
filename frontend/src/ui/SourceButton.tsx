@@ -1,3 +1,11 @@
+/**
+ * 提供可開啟證據原文的來源按鈕與引用清單。
+ *
+ * 主要內容：來源標籤與頁段格式、引用清單、按需讀取來源。
+ * 關係：由概念及問答等畫面使用，透過 API 解析 Evidence 後交給 SourcePanel。
+ * 流程位置：Evidence → 來源按鈕 → 讀取並開啟原文。
+ */
+
 import { useEffect, useRef, useState } from "react";
 import { errorMessage, type StudydyApiClient } from "../api/client";
 import type { EvidenceSourceView, EvidenceView } from "../api/contracts";
