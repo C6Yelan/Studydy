@@ -25,6 +25,7 @@ from .protocol import (
 )
 
 
+# 修改提示時，同步更新 local_ai/runtime-lock.json 的 ocr.prompt。
 OCR_PROMPT = "<image>document parsing."
 DET_BLOCK = re.compile(
     r"<\|det\|>\s*([A-Za-z_][\w-]*)\s*(\[[^\]]+\])\s*<\|/det\|>(.*?)(?=<\|det\|>|\Z)",
@@ -59,8 +60,10 @@ def parse_det_blocks(model_text: str) -> list[dict[str, Any]]:
                 type(number) not in {int, float} or not math.isfinite(number)
                 for number in bbox
             )
-            or not (0 <= bbox[0] < bbox[2] <= 1000 and 0 <= bbox[1] < bbox[3] <= 1000)
         ):
+            raise ProtocolError("OCR_OUTPUT_INVALID")
+        x0, y0, x1, y1 = bbox
+        if not (0 <= x0 < x1 <= 1000 and 0 <= y0 < y1 <= 1000):
             raise ProtocolError("OCR_OUTPUT_INVALID")
         text = match.group(3)
         blocks.append({"type": match.group(1), "bbox": bbox, "text": text})
@@ -187,7 +190,7 @@ def main() -> int:
         model, tokenizer = load_ocr_model(Path(sys.argv[1]))
         serve(model, tokenizer)
         return 0
-    except (ProtocolError, OSError, RuntimeError, ValueError):
+    except (OSError, RuntimeError, ValueError):
         return 1
     finally:
         del model

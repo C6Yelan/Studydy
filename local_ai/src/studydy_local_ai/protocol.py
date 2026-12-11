@@ -34,16 +34,17 @@ def _reject_constant(_: str) -> None:
     raise ProtocolError("CHILD_REQUEST_INVALID")
 
 
-def _depth(value: Any, current: int = 0) -> int:
+def _check_depth(value: Any, current: int = 0) -> None:
     if current > 32:
         raise ProtocolError("PROTOCOL_LIMIT_EXCEEDED")
     if isinstance(value, dict):
-        return max(
-            (_depth(item, current + 1) for item in value.values()), default=current
-        )
-    if isinstance(value, list):
-        return max((_depth(item, current + 1) for item in value), default=current)
-    return current
+        children = value.values()
+    elif isinstance(value, list):
+        children = value
+    else:
+        return
+    for item in children:
+        _check_depth(item, current + 1)
 
 
 def decode_json_object(encoded: bytes, max_bytes: int) -> dict[str, Any]:
@@ -55,13 +56,11 @@ def decode_json_object(encoded: bytes, max_bytes: int) -> dict[str, Any]:
             object_pairs_hook=_object_without_duplicates,
             parse_constant=_reject_constant,
         )
-    except ProtocolError:
-        raise
-    except (RecursionError, UnicodeDecodeError, ValueError) as error:
+    except (RecursionError, ValueError) as error:
         raise ProtocolError("CHILD_REQUEST_INVALID") from error
     if not isinstance(value, dict):
         raise ProtocolError("CHILD_REQUEST_INVALID")
-    _depth(value)
+    _check_depth(value)
     return value
 
 
@@ -139,7 +138,5 @@ def validate_ocr_request(request: Any) -> dict[str, Any]:
     return {
         "request_id": _request_id(request["request_id"]),
         "render_sha256": render["sha256"],
-        "width": width,
-        "height": height,
         "png_bytes": png_bytes,
     }
