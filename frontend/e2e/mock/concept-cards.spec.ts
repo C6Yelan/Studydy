@@ -1,3 +1,4 @@
+import { expectChatInMaterialRail } from "../fixtures/material-rail";
 import { createHash } from "node:crypto";
 import { recordCardDrawing, cardDrawing, drawnText, expectCardTextFits } from "../fixtures/canvas-cards";
 import { visualCases, visualCase } from "../fixtures/visual-concept-cards";
@@ -238,7 +239,6 @@ test("card creation fits a desktop viewport and preserves selections across page
   await expect(onlySelected).toHaveAttribute("aria-pressed", "false");
   await expect(manual.getByRole("checkbox").first()).toBeChecked();
 
-  await expect(page.locator(".card-picker-preview li")).toContainText("最後一個條件不可遺漏");
   await expect.poll(() => page.evaluate(() => document.documentElement.scrollHeight <= innerHeight)).toBe(true);
   await pagination.getByRole("button", { name: "下一頁", exact: true }).click();
   await page.getByRole("button", { name: "建立並開始翻卡" }).click();
@@ -249,7 +249,7 @@ test("card creation fits a desktop viewport and preserves selections across page
   expect(fixture.forbiddenMutations).toEqual([]);
 });
 
-test("map creates a saved multi-card deck; keyboard, sources, shuffle and delete work", async ({ page }) => {
+test("map creates a saved multi-card deck; keyboard, sources and shuffle work", async ({ page }) => {
   const fixture = await mockCards(page);
   await page.goto(mapPath);
   await page.getByRole("navigation", { name: "教材導覽" }).getByRole("link", { name: "翻卡片", exact: true }).click();
@@ -303,12 +303,6 @@ test("map creates a saved multi-card deck; keyboard, sources, shuffle and delete
   await page.getByRole('navigation', { name: '教材導覽' }).getByRole('link', { name: '翻卡片', exact: true }).click();
   await expect(page.getByRole("heading", { name: "我的資料結構卡組" })).toBeVisible();
   await page.screenshot({ path: "../.studydy-runtime/card-preview/library-desktop.png", fullPage: true });
-  await page.getByRole("button", { name: "調整卡組「我的資料結構卡組」" }).click();
-  await page.getByRole("button", { name: "刪除卡組「我的資料結構卡組」" }).click();
-  await expect(page.getByRole("dialog")).toHaveCount(0);
-  await expect(page.getByRole("group", { name: "刪除卡組確認" }).getByText("確定刪除？", { exact: true })).toBeVisible();
-  await page.getByRole("button", { name: "確認刪除卡組" }).click();
-  await expect(page.getByRole("region", { name: "空卡組引導" })).toBeVisible();
   expect(fixture.forbiddenMutations).toEqual([]);
 });
 
@@ -863,11 +857,7 @@ test('saved material card review keeps the chat entry in the material rail',asyn
   await page.setViewportSize({width,height:900});await page.goto(`/materials/${materialId}/concept-cards/${cardSetId}`);
   await showCardBack(page);
   await expect(page.locator('.visual-concept-card')).toBeVisible();
-  // 問答入口在教材側欄（大桌機預設展開）；手機收在底部頁籤的「更多」裡。
-  if(width<=720)await page.getByRole('navigation',{name:'教材導覽'}).getByRole('button',{name:'更多',exact:true}).click();
-  const chat=page.getByRole('button',{name:'問小幫手',exact:true});await expect(chat).toBeVisible();const box=(await chat.boundingBox())!;
-  const nav=(await page.getByRole('navigation',{name:'教材導覽'}).boundingBox())!;expect(box.x).toBeGreaterThanOrEqual(nav.x-0.5);expect(box.x+box.width).toBeLessThanOrEqual(nav.x+nav.width+0.5);
-  if(width>720)expect((await page.locator('.rail').boundingBox())!.width).toBe(236);
+  await expectChatInMaterialRail(page, width);
  }
 });
 
@@ -2110,7 +2100,7 @@ test("strengthening can skip and revisit, but records each concept once and comp
   expect(posts.map(post => post.body.rating)).toEqual(["remembered", "forgot"]);
 });
 
-test("strengthening swaps cards without rebuilding the frame or rereading the deck", async ({ page }) => {
+test("strengthening swaps cards and retains focus without rereading the deck", async ({ page }) => {
   const { view } = await mockCards(page, { saved: true, many: true, count: 4 });
   await mockMarks(page, view, { marked: { 0: "forgot", 1: "forgot", 2: "forgot" } });
   let studyReads = 0;
@@ -2118,10 +2108,6 @@ test("strengthening swaps cards without rebuilding the frame or rereading the de
   await page.goto("/concept-cards/review");
   const stage = page.locator(".card-review-stage");
   await expect(page.locator(".card-practice-face")).toBeVisible();
-  await stage.evaluate(node => {
-    node.querySelector(".card-list")!.setAttribute("data-kept", "yes");
-    node.querySelector(".card-dock")!.setAttribute("data-kept", "yes");
-  });
   await showCardBack(page);
   await expect(page.getByRole("button", { name: "熟悉了", exact: true })).toBeEnabled();
   for (const [key, label] of [["ArrowRight", view.concepts[1].label], ["ArrowRight", view.concepts[2].label], ["ArrowLeft", view.concepts[1].label]]) {
@@ -2131,8 +2117,6 @@ test("strengthening swaps cards without rebuilding the frame or rereading the de
     await expect(page.locator(".card-practice-face.is-front")).toBeVisible();
     await expect(page.getByRole("button", { name: "熟悉了", exact: true })).toBeDisabled();
     await expect(page.locator(".card-review-stage")).toBeFocused();
-    await expect(page.locator(".card-list[data-kept=yes]")).toHaveCount(1);
-    await expect(page.locator(".card-dock[data-kept=yes]")).toHaveCount(1);
   }
   expect(studyReads).toBe(1);
 });

@@ -1,24 +1,12 @@
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test } from "@playwright/test";
+import { expectOnlyUiHints, loginToApi } from "../fixtures/api-login";
 
 test.skip(process.env.STUDYDY_E2E_CARDS !== "true", "Requires isolated card API/DB fixture");
-
-async function login(page: Page) {
-  await page.goto("/login");
-  await page.getByLabel("Email", { exact: true }).fill("learner_test@example.com");
-  await page.getByLabel("密碼", { exact: true }).fill("Synthetic test password 42");
-  await page.getByRole("button", { name: "登入", exact: true }).click();
-  await expect(page.getByRole("heading", { name: "歡迎回來！今天想探索哪座島？", exact: true })).toBeVisible();
-}
-
-// 教材與卡組內容不得保存在瀏覽器；這些操作只留下公開登入身分提示。
-async function expectOnlyUiHints(page: Page) {
-  await expect.poll(() => page.evaluate(() => Object.keys(localStorage).sort())).toEqual(["studydy.session-hint"]);
-}
 
 test("real API persists selected cards across fresh login and resolves original evidence", async ({ browser }) => {
   const first = await browser.newContext();
   const page = await first.newPage();
-  await login(page);
+  await loginToApi(page, "/login");
   await page.getByRole("navigation", { name: "主要導覽" }).getByRole("link", { name: /^翻卡片/ }).click();
   await page.getByRole("button", { name: "建立卡組", exact: true }).click();
   await expect(page).toHaveURL(/\/concept-cards\/new$/);
@@ -48,7 +36,7 @@ test("real API persists selected cards across fresh login and resolves original 
   await first.close();
   const second = await browser.newContext();
   const reopened = await second.newPage();
-  await login(reopened);
+  await loginToApi(reopened, "/login");
   await reopened.getByRole("navigation", { name: "主要導覽" }).getByRole("link", { name: /^翻卡片/ }).click();
   await reopened.getByRole("button", { name: "開始翻卡", exact: true }).click();
   await expect(reopened).toHaveURL(new RegExp(`${savedPath}$`));

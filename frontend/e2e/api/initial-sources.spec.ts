@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { loginToApi } from "../fixtures/api-login";
 import { readFileSync } from "node:fs";
 import type {
   MaterialLibraryItem,
@@ -13,16 +14,11 @@ test.skip(
 
 test("mixed sources build one map and resolve every evidence source", async ({ page }) => {
   await page.setViewportSize({ width: 1536, height: 844 });
-  await page.goto("/login");
-  await page.getByLabel("Email", { exact: true }).fill("learner_test@example.com");
-  await page.getByLabel("密碼", { exact: true }).fill("Synthetic test password 42");
-  await page.getByRole("button", { name: "登入", exact: true }).click();
-  await expect(
-    page.getByRole("heading", { name: "歡迎回來！今天想探索哪座島？", level: 1, exact: true }),
-  ).toBeVisible();
+  await loginToApi(page, "/login");
   await page.goto("/upload");
-  await expect(page.getByLabel("選擇教材檔案", { exact: true })).toBeEnabled();
-  await page.getByLabel("選擇教材檔案", { exact: true }).setInputFiles([
+  const picker = page.getByLabel("選擇教材檔案", { exact: true });
+  await expect(picker).toBeEnabled();
+  await picker.setInputFiles([
     {
       name: "Initial.pdf",
       mimeType: "application/pdf",
@@ -76,38 +72,41 @@ test("mixed sources build one map and resolve every evidence source", async ({ p
       `/v1/materials/${materialId}/knowledge-structures/${encodeURIComponent(after.head_revision!)}`,
     )
   ).json();
+  const evidenceItems = map.concepts.flatMap((concept) =>
+    concept.claims.flatMap((claim) => claim.evidence),
+  );
   const names = new Set<string>();
-  for (const concept of map.concepts)
-    for (const claim of concept.claims)
-      for (const evidence of claim.evidence) {
-        const expectedSource = listing.sources.find(
-          (source) => source.source_id === evidence.source_id,
-        )!;
-        expect(expectedSource).toBeDefined();
-        expect(evidence.source_name).toBe(expectedSource.original_name);
-        expect(evidence.normalized_page).toBe(1);
-        const response = await page.request.get(
-          `${map.source_resolver}/${evidence.evidence_id}/source`,
-        );
-        expect(response.status()).toBe(200);
-        const source = await response.json();
-        names.add(source.original_name);
-        expect(source.original_name).toBe(expectedSource.original_name);
-        expect(source.normalized_page).toBe(evidence.normalized_page);
-        expect(source.original_url).toBe(
-          `/v1/artifacts/${expectedSource.original_artifact_id}/download`,
-        );
-        expect(source.preview_url).toBe(
-          `/v1/artifacts/${expectedSource.normalized_artifact_id}#page=${evidence.normalized_page}`,
-        );
-        const preview = await page.request.get(source.preview_url.split("#")[0]);
-        expect(preview.status()).toBe(200);
-        expect((await preview.body()).subarray(0, 4).toString()).toBe("%PDF");
-      }
+  const previewUrls = new Set<string>();
+  for (const evidence of evidenceItems) {
+    const expectedSource = listing.sources.find(
+      (source) => source.source_id === evidence.source_id,
+    )!;
+    expect(expectedSource).toBeDefined();
+    expect(evidence.source_name).toBe(expectedSource.original_name);
+    expect(evidence.normalized_page).toBe(1);
+    const response = await page.request.get(
+      `${map.source_resolver}/${evidence.evidence_id}/source`,
+    );
+    expect(response.status()).toBe(200);
+    const source = await response.json();
+    names.add(source.original_name);
+    expect(source.original_name).toBe(expectedSource.original_name);
+    expect(source.normalized_page).toBe(evidence.normalized_page);
+    expect(source.original_url).toBe(
+      `/v1/artifacts/${expectedSource.original_artifact_id}/download`,
+    );
+    expect(source.preview_url).toBe(
+      `/v1/artifacts/${expectedSource.normalized_artifact_id}#page=${evidence.normalized_page}`,
+    );
+    previewUrls.add(source.preview_url.split("#")[0]);
+  }
+  for (const url of previewUrls) {
+    const preview = await page.request.get(url);
+    expect(preview.status()).toBe(200);
+    expect((await preview.body()).subarray(0, 4).toString()).toBe("%PDF");
+  }
   expect([...names].sort()).toEqual(["Initial.pdf", "Queue.txt", "Tree.md"].sort());
   expect(
-    map.concepts
-      .flatMap((c) => c.claims.flatMap((claim) => claim.evidence))
-      .find((e) => e.page === 1)?.source_name,
+    evidenceItems.find((evidence) => evidence.page === 1)?.source_name,
   ).toBe("Tree.md");
 });

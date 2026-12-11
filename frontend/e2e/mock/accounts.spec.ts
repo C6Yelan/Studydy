@@ -1,10 +1,10 @@
-import { emptyCelebrationClaim, emptyLearningActivity } from "../fixtures/learning-activity";
+import { emptyCelebrationClaim, emptyLearningActivity, emptyCardReviews, learnerIdentity } from "../fixtures/learning-activity";
 import { expect, test, type Page, type Route } from "@playwright/test";
 
 const origin = process.env.STUDYDY_E2E_BASE_URL ?? "http://127.0.0.1:4390";
 const password = "Synthetic test password 42";
 const learnerId = "11111111-1111-4111-8111-111111111111";
-const identity = { schema: "learner-identity/v1", learner_id: learnerId };
+const identity = learnerIdentity(learnerId);
 type AuthMode = "login" | "register";
 type Outage = "network" | "gateway" | "pending";
 type BootstrapWindow = Window & { bootstrapStarted: boolean; releaseBootstrap: () => void };
@@ -84,7 +84,7 @@ test.beforeEach(async ({ page }) => {
       // 側欄「翻卡片」的不熟卡數；新帳號沒有卡片。
       case "/v1/card-reviews":
         expect(request.method()).toBe("GET");
-        return route.fulfill({ json: { schema: "card-reviews/v2", forgot_count: 0, sets: [], marks: [], cards: [] } });
+        return route.fulfill({ json: emptyCardReviews });
       default:
         throw new Error(`Unexpected account mock request: ${request.method()} ${path}`);
     }

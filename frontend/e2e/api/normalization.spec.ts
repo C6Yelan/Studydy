@@ -1,4 +1,5 @@
 import { expect, test } from "@playwright/test";
+import { loginToApi } from "../fixtures/api-login";
 
 test.skip(
   process.env.STUDYDY_E2E_NORMALIZATION_REAL !== "true",
@@ -9,15 +10,12 @@ const sourceText =
   "Stacks\nA stack follows LIFO order.\nPush adds an item to the top. Pop removes the top item.\n";
 
 test("conversion preserves the original file and waits for explicit analysis", async ({ page }) => {
-  await page.goto("/login");
-  await page.getByLabel("Email", { exact: true }).fill("learner_test@example.com");
-  await page.getByLabel("密碼", { exact: true }).fill("Synthetic test password 42");
-  await page.getByRole("button", { name: "登入", exact: true }).click();
-  await expect(page.getByRole("heading", { name: "歡迎回來！今天想探索哪座島？", exact: true })).toBeVisible();
+  await loginToApi(page, "/login");
   await page.getByRole("link", { name: "新增教材", exact: true }).click();
   // 上傳限制讀完前選檔區是停用的，先等它讀完。
-  await expect(page.locator(".upload-types")).toContainText("TXT");
-  await page.getByLabel("選擇教材檔案", { exact: true }).setInputFiles({
+  const picker = page.getByLabel("選擇教材檔案", { exact: true });
+  await expect(picker).toBeEnabled();
+  await picker.setInputFiles({
     name: "normalization.txt",
     mimeType: "text/plain",
     buffer: Buffer.from(sourceText),

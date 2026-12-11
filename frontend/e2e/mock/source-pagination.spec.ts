@@ -67,3 +67,49 @@ test('phone research detail scrolls its whole read-only source list above the ta
   expect(box.y + box.height).toBeLessThanOrEqual(tabs.y);
   await last.click({ trial: true });
 });
+
+for (const mode of ['research', 'topic'] as const) {
+ for (const width of [1536, 1024, 390]) {
+  const title = mode === 'research' ? 'verified source pagination follows every long title' : 'verified topic source pagination follows long titles';
+  test(`${title} at ${width}px`, async ({ page }) => {
+   await page.setViewportSize({ width, height: width === 390 ? 844 : 1024 });
+   await mockKnowledgeMapApi(page, structureView());
+   const work = {
+    research_id: researchId, material_id: mode === 'research' ? materialId : null,
+    query: mode === 'research' ? '已核對來源分頁' : 'TCP',
+    status: 'searching', selection: [], run_id: null, error_code: null,
+    ...(mode === 'research' ? { created_at: '2026-10-01T00:00:00Z' } : {}),
+    candidates: Array.from({length:13},(_,i)=>({id:`source-${i}`,kind:'paper',title:i%3===0?'Исследование вероятностных моделей и механизмов обучения с очень длинным названием '.repeat(4):`核對來源 ${i+1}`,authors:'Test',year:2026,url:`https://example.org/paper/${i}`,license:'CC BY',license_url:null,eligible:true,state:'candidate'})),
+    progress:{stage:'reading',summary:'',finish_reason:null,waiting_until:null,topics:[],total_topics:3,completed_topics:1},
+   };
+   if (mode === 'research') {
+    await page.route(`**/v1/research/${researchId}`, route => json(route, work));
+    await page.goto(`/materials/${materialId}/research/${researchId}`);
+   } else {
+    const topic = { topic_id: topicId, request: 'TCP', version: 3, status: 'approved', research_id: researchId, error_code: null,
+     proposal: { title: 'TCP 入門', goals: ['理解握手，不討論進階壅塞演算法'], topics: ['SYN、SYN-ACK、ACK'] },
+     research: work,
+    };
+    await page.route('**/v1/materials', route => json(route, { schema: 'material-library/v1', materials: [] }));
+    await page.route('**/v1/topics', route => json(route, { topics: [topic] }));
+    await page.route(`**/v1/topics/${topicId}`, route => json(route, topic));
+    await page.goto(`/topics/${topicId}`);
+   }
+   const found=page.getByRole('region',{name:'已核對來源',exact:true});
+   const cards=found.getByRole('article'),pagination=found.getByRole('navigation',{name:'來源分頁'});
+   await expect(cards).toHaveCount(10);
+   await expect(pagination).toBeVisible();
+   const bounds=await cards.evaluateAll(elements=>elements.map(element=>element.getBoundingClientRect().bottom));
+   expect((await pagination.boundingBox())!.y).toBeGreaterThanOrEqual(Math.max(...bounds));
+   await pagination.getByRole('button',{name:'下一頁',exact:true}).click();
+   await expect(cards).toHaveCount(3);
+   await expect(cards.first()).toContainText(work.candidates[10].title);
+   await expect(pagination).toContainText('11–13 / 已載入 13 份');
+   if (mode === 'research') {
+    await pagination.getByRole('button',{name:'上一頁',exact:true}).click();
+    await expect(cards).toHaveCount(10);
+   }
+   expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBe(width);
+  });
+ }
+}

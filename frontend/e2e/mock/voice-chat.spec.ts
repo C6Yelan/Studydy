@@ -107,7 +107,9 @@ test('compact widget has one entry, chat bubbles, secondary sources and a growin
  // 回到桌機寬度（手機的入口收在「更多」裡，關閉後焦點要回到看得見的入口）。
  await page.setViewportSize({width:1440,height:900});
  await input.fill('換行');await input.press('Shift+Enter');await input.pressSequentially('補充');await input.dispatchEvent('keydown',{key:'Enter',isComposing:true});expect(mock.questions).toHaveLength(1);await input.press('Enter');await expect.poll(()=>mock.questions.length).toBe(2);expect(mock.questions.at(-1)).toBe('換行\n補充');await expect(input).toHaveValue('');
- for(let i=0;i<3;i++){await page.getByRole('button',{name:'關閉',exact:true}).click();await expect(page.getByRole('button',{name:'問小幫手',exact:true})).toBeFocused();await open(page);}
+ await panel.getByRole('button',{name:'關閉',exact:true}).click();
+ await expect(page.getByRole('button',{name:'問小幫手',exact:true})).toBeFocused();
+ await open(page);
  await page.getByRole('button',{name:'對話紀錄',exact:true}).click();await page.keyboard.press('Escape');await expect(panel).toBeVisible();await expect(page.getByRole('button',{name:'對話紀錄',exact:true})).toBeFocused();await page.keyboard.press('Escape');await expect(panel).toHaveCount(0);
 });
 
@@ -371,25 +373,44 @@ test('sources use structured references without rewriting numeric literals and h
  await expect(page.locator('.voice-history select')).toHaveCount(0);
 });
 
-test('missing microphone explains recovery in Chinese and leaves text usable',async({page})=>{
- await mockVoice(page);
- await page.addInitScript(()=>Object.defineProperty(navigator.mediaDevices,'getUserMedia',{value:()=>Promise.reject(new DOMException('Requested device not found','NotFoundError'))}));
- await page.goto(mapPath);await open(page);await page.getByRole('switch',{name:'語音模式'}).click();
- await expect(page.getByRole('alert')).toContainText('找不到麥克風，請確認已連接麥克風，或改用文字提問。');
- await expect(page.getByRole('switch',{name:'語音模式'})).toHaveAttribute('aria-checked','false');
- await page.getByLabel('問題／辨識文字').fill('堆疊是什麼？');
- await page.getByRole('button',{name:'送出問題',exact:true}).click();
- await expect(page.locator('.voice-answer')).toContainText('堆疊採用後進先出');
-});
-
-test('microphone permission denial turns voice mode off and leaves text usable',async({page})=>{
- await mockVoice(page);
- await page.addInitScript(()=>Object.defineProperty(navigator.mediaDevices,'getUserMedia',{value:()=>Promise.reject(new DOMException('Permission denied','NotAllowedError'))}));
- await page.goto(mapPath);await open(page);await page.getByRole('switch',{name:'語音模式'}).click();
- await expect(page.getByRole('alert')).toContainText('Permission denied');
- await expect(page.getByRole('switch',{name:'語音模式'})).toHaveAttribute('aria-checked','false');
- await expect(page.getByLabel('問題／辨識文字')).toBeEnabled();
-});
+for (const { title, errorName, message, alert, sendText } of [
+  {
+    title: "missing microphone explains recovery in Chinese and leaves text usable",
+    errorName: "NotFoundError",
+    message: "Requested device not found",
+    alert: "找不到麥克風，請確認已連接麥克風，或改用文字提問。",
+    sendText: true,
+  },
+  {
+    title: "microphone permission denial turns voice mode off and leaves text usable",
+    errorName: "NotAllowedError",
+    message: "Permission denied",
+    alert: "Permission denied",
+    sendText: false,
+  },
+]) {
+  test(title, async ({ page }) => {
+    await mockVoice(page);
+    await page.addInitScript(({ errorName, message }) => {
+      Object.defineProperty(navigator.mediaDevices, "getUserMedia", {
+        value: () => Promise.reject(new DOMException(message, errorName)),
+      });
+    }, { errorName, message });
+    await page.goto(mapPath);
+    await open(page);
+    const voice = page.getByRole("switch", { name: "語音模式" });
+    await voice.click();
+    await expect(page.getByRole("alert")).toContainText(alert);
+    await expect(voice).toHaveAttribute("aria-checked", "false");
+    const question = page.getByLabel("問題／辨識文字");
+    await expect(question).toBeEnabled();
+    if (sendText) {
+      await question.fill("堆疊是什麼？");
+      await page.getByRole("button", { name: "送出問題", exact: true }).click();
+      await expect(page.locator(".voice-answer")).toContainText("堆疊採用後進先出");
+    }
+  });
+}
 
 test('closing during microphone permission releases a late stream without sending audio',async({page})=>{
  const mock=await mockVoice(page);

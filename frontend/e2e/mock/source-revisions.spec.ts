@@ -355,21 +355,3 @@ test('update processing places cancellation and the current map in one card foot
  // 第一次分析也在教材內，同樣是教材側欄（還沒有地圖時只開放原始檔案與教材設定）。
  await expect(header).toBeVisible();await expect(header.getByRole('link', { name: '原始檔案',exact:true,includeHidden:true})).toHaveAttribute('aria-current', 'page');await expect(page.getByRole('navigation',{name:'主要導覽',exact:true})).toHaveCount(0);
 });
-
-
-test("library cards show server source totals with known and unknown media duration", async ({page},testInfo) => {
-  await mockKnowledgeMapApi(page);
-  const item={...material,source_count:3,source_totals:{page_count:12,image_count:3,media_seconds:833 as number|null}};
-  await mockMaterial(page,()=>item);
-  await page.goto('/materials');
-  const card=page.getByRole('article',{name:material.display_name,exact:true});
-  await expect(card).toContainText('共 12 頁 · 3 張圖片 · 影音 13 分 53 秒');
-  for(const [width,height] of [[1440,900],[1300,900],[1200,900],[1024,768],[390,844]]){
-    await page.setViewportSize({width,height});
-    await page.screenshot({path:testInfo.outputPath(`library-source-totals-${width}.png`),animations:'disabled'});
-    expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
-  }
-  item.source_totals.media_seconds=null;
-  await page.reload();
-  await expect(card.locator('.library-metadata').last()).toHaveText('共 12 頁 · 3 張圖片');
-});

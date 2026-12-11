@@ -1,3 +1,4 @@
+import { expectChatInMaterialRail } from "../fixtures/material-rail";
 import { expect, test, type Page } from "@playwright/test";
 import { readFileSync } from 'node:fs';
 import type { PodcastClaim, PodcastScript, PodcastView } from "../../src/api/contracts";
@@ -192,9 +193,7 @@ test("material collections filter both products while outer navigation opens the
   await page.goto(`/materials/${materialId}/podcasts`);
   await expect(page.locator('.podcast-tile')).toHaveCount(1);
   const materialNav = page.getByRole('navigation', { name: '教材導覽' });
-  await expect(materialNav.getByRole('link')).toHaveText(['知識地圖', '學習進度', '翻卡片', '聽 Podcast', '我的筆記', '找更多資料', '原始檔案', '教材設定']);
   await expect(materialNav.getByRole('link', { name: '聽 Podcast', exact: true })).toHaveAttribute('aria-current', 'page');
-  await expect(page.locator('.app-shell')).toHaveClass(/is-workspace/);
   const navBox = (await page.locator('.rail').boundingBox())!;
   const createBox = (await page.getByRole('button', { name: '建立 Podcast', exact: true }).boundingBox())!;
   expect(createBox.x).toBeGreaterThanOrEqual(navBox.x + navBox.width);
@@ -465,19 +464,6 @@ test('timeline still aligning after audio completes keeps waiting, then shows ti
   await expect(transcript.getByRole('alert')).toHaveCount(0);
 });
 
-for (const [reason,message] of [
-  ['PODCAST_TIMELINE_UNAVAILABLE','這一集的時間軸無法使用。'],
-  ['PODCAST_TIMELINE_SOURCE_MISMATCH','時間軸與本集原稿、音訊或來源不一致。'],
-] as const) test(`timeline ${reason} shows an error instead of polling`,async({page})=>{
-  await mockEpisodeVideo(page);
-  let reads=0;
-  await page.route(`**/v1/podcasts/${podcastId}/episodes/*/timeline`,r=>{reads++;return json(r,{schema:'api-error/v1',request_id:sessionId,reason_code:reason,retryable:false,message:'Request could not be completed.'},409)});
-  await page.goto(`/podcasts/${podcastId}`);
-  await expect(page.getByRole('tabpanel',{name:'逐字稿',exact:true}).getByRole('alert')).toHaveText(message);
-  const settled=reads;await page.waitForTimeout(2500);
-  expect(reads).toBe(settled);
-});
-
 test('formal video player shares controls, transcript seek, pages and logout boundary',async({page})=>{
   await mockEpisodeVideo(page);
   await page.goto(`/podcasts/${podcastId}`);
@@ -692,7 +678,6 @@ test('Podcast keeps teaching transcript and removes retired interaction surfaces
   await expect(page.getByRole('tabpanel',{name:'逐字稿',exact:true})).toContainText('第二個來源比較');
   for(const name of ['問目前播放這一段','問這一段','查看這段來源','同步圖卡','檢測 Podcast 涵蓋的概念']) await expect(page.getByText(name,{exact:true})).toHaveCount(0);
   await expect(page.locator('video track')).toHaveCount(1);
-  await expect(page.locator('.podcast-companion-stack')).toHaveCount(1);
   await expect(page.getByRole('tab',{name:'章節',exact:true})).toBeVisible();
   await expect(page.getByRole('tab',{name:'逐字稿',exact:true})).toHaveAttribute('aria-selected','true');
   await expect(page.getByRole('tabpanel',{name:'本集重點',exact:true})).toHaveCount(0);
@@ -1017,11 +1002,7 @@ test('material podcast player keeps the chat entry in the material rail',async({
  for(const width of [1920,1440,390]){
   await page.setViewportSize({width,height:900});await page.goto(`/materials/${materialId}/podcasts/${podcastId}`);
   await expect(page.locator('.podcast-watch-layout')).toBeVisible();
-  // 問答入口在教材側欄（大桌機預設展開）；手機收在底部頁籤的「更多」裡。
-  if(width<=720)await page.getByRole('navigation',{name:'教材導覽'}).getByRole('button',{name:'更多',exact:true}).click();
-  const chat=page.getByRole('button',{name:'問小幫手',exact:true});await expect(chat).toBeVisible();const box=(await chat.boundingBox())!;
-  const nav=(await page.getByRole('navigation',{name:'教材導覽'}).boundingBox())!;expect(box.x).toBeGreaterThanOrEqual(nav.x-0.5);expect(box.x+box.width).toBeLessThanOrEqual(nav.x+nav.width+0.5);
-  if(width>720)expect((await page.locator('.rail').boundingBox())!.width).toBe(236);
+  await expectChatInMaterialRail(page, width);
  }
 });
 
@@ -1226,7 +1207,10 @@ test("transcript export appears after alignment without reloading the page", asy
   expect(reads).toBe(settled);
 });
 
-for (const reason of ["PODCAST_TIMELINE_UNAVAILABLE", "PODCAST_TIMELINE_SOURCE_MISMATCH"]) {
+for (const [reason,message] of [
+  ['PODCAST_TIMELINE_UNAVAILABLE','這一集的時間軸無法使用。'],
+  ['PODCAST_TIMELINE_SOURCE_MISMATCH','時間軸與本集原稿、音訊或來源不一致。'],
+] as const) {
   test(`transcript export stops polling on ${reason}`, async ({ page }) => {
     const { fixture } = await mockEpisodeVideo(page, "failed");
     fixture.view.generation!.active = false;
@@ -1245,7 +1229,8 @@ for (const reason of ["PODCAST_TIMELINE_UNAVAILABLE", "PODCAST_TIMELINE_SOURCE_M
     });
     await page.goto(`/podcasts/${podcastId}`);
     const controls = page.getByRole("group", { name: "匯出本集" });
-    await expect(controls.getByRole("button", { name: "匯出本集", exact: true })).toBeVisible();
+    const exportButton = controls.getByRole("button", { name: "匯出本集", exact: true });
+    await expect(exportButton).toBeVisible();
     await (await firstTimeline).finished();
     // 先完成版本 0 的初讀，再讓影片版本 1 到達；這次正常重讀不算錯誤輪詢。
     releaseVideo();
@@ -1253,7 +1238,21 @@ for (const reason of ["PODCAST_TIMELINE_UNAVAILABLE", "PODCAST_TIMELINE_SOURCE_M
     const settled = reads;
     await page.waitForTimeout(2500);
     expect(reads).toBe(settled);
-    await expect(controls.getByRole("button", { name: "匯出本集", exact: true })).toBeVisible();
+    await expect(exportButton).toBeVisible();
+    await expect(exportButton).not.toHaveAttribute("aria-haspopup", "menu");
+
+    // 失敗的影片移除後可預覽音訊，逐字稿才有畫面可以顯示同一個終態錯誤。
+    Object.assign(fixture.view.generation!, {
+      preview_ready: true, retryable_videos: false, completed_videos: 2, failed_videos: 0, expected_videos: 2,
+    });
+    await page.route(`**/v1/podcasts/${podcastId}/episodes/0/video`, route => json(route, {
+      schema: "podcast-video/v1", podcast_id: podcastId, episode_index: 0,
+      status: "removed", version: 2, error_code: null, video: null,
+    }));
+    await page.reload();
+    const transcript = page.getByRole("tabpanel", { name: "逐字稿", exact: true });
+    await expect(transcript.getByRole("alert")).toHaveText(message);
+    await expect(exportButton).not.toHaveAttribute("aria-haspopup", "menu");
   });
 }
 

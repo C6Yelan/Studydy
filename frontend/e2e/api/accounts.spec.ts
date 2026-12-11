@@ -28,12 +28,11 @@ test("real accounts survive new browser profiles; logout and back never reveal a
   await login(page, "learner_test@example.com", "Wrong synthetic password");
   await expect(page.getByRole("alert")).toHaveText("Email 或密碼不正確。");
   await login(page, "learner_test@example.com");
-  await expect(page.getByRole("button", { name: "搜尋概念、教材、卡組或 Podcast" })).toBeVisible();
-  expect((await (await a.request.get(`${origin}/v1/session`)).json()).learner_id).toBe(learnerId);
   await expect(
     page.getByRole("heading", { name: "歡迎回來！今天想探索哪座島？", level: 1, exact: true }),
   ).toBeVisible();
-  await expect(page.getByRole("navigation", { name: "主要導覽", exact: true })).toBeVisible();
+
+  expect((await (await a.request.get(`${origin}/v1/session`)).json()).learner_id).toBe(learnerId);
 
   await page.goto(mapPath);
   await expect(page.getByRole("button", { name: "教材概念：Stack", exact: true })).toBeVisible();

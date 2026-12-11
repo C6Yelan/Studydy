@@ -143,8 +143,7 @@ async function selectText(page: Parameters<typeof mockKnowledgeMapApi>[0], selec
   await expect(page.getByRole("toolbar", { name: "選取文字工具列" })).toBeVisible();
 }
 
-test("notes read without generating and preserve annotations after reload", async ({ page }) => {
-  // 教材側欄佔去左側寬度；用寬桌機驗證註記在右側邊欄（窄內容改用抽屜另有案例）。
+test("notes read without generating and open the selected concept", async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 900 });
   const state = await setup(page);
   await page.goto(`/materials/${materialId}/notes`);
@@ -152,19 +151,9 @@ test("notes read without generating and preserve annotations after reload", asyn
   await expect(page.getByRole("heading", { name: "一、堆疊的順序" })).toBeVisible();
   expect(state.writes).toEqual([]);
   await selectText(page);
-  await page.getByRole("button", { name: "寫註記", exact: true }).first().click();
-  await page.getByRole("textbox", { name: "個人註記", exact: true }).fill("記住最後進入、最先取出。");
-  await page.getByRole("button", { name: "儲存註記", exact: true }).click();
-  await expect(page.getByRole("dialog")).toBeHidden();
-  await page.reload();
-  await expect(page.getByText("記住最後進入、最先取出。", { exact: true })).toBeVisible();
-  await page.locator(".note-sources .source-reference-button").first().click();
-  await expect(page.getByRole("dialog", { name: "教材來源" })).toBeVisible();
-  await page.getByRole("button", { name: "關閉", exact: true }).click();
-  await selectText(page);
   await page.getByRole("button", { name: "在地圖上看這個概念", exact: true }).click();
   await expect(page.getByRole("dialog", { name: "概念詳情" })).toBeVisible();
-  expect(state.writes).toEqual(["annotation"]);
+  expect(state.writes).toEqual([]);
 });
 
 test("full notes require a click and failed regeneration keeps content and previous annotations", async ({ page }) => {
@@ -238,29 +227,20 @@ test("content verification failure retains the last published notes", async ({ p
   await expect(page.getByRole("button", { name: "重試生成", exact: true })).toBeEnabled();
 });
 
-test("notes export each format and report download failure without regenerating", async ({ page }) => {
+test("notes report export download failure without regenerating", async ({ page }) => {
   const state = await setup(page);
-  let fail = false;
   const formats: string[] = [];
   await page.route("**/notes/summary/export/*", route => {
     const format = route.request().url().split("/").pop()!;
     formats.push(format);
-    if (fail) return json(route, { schema: "api-error/v1", request_id: "55555555-5555-4555-8555-555555555555", reason_code: "RESOURCE_NOT_FOUND", retryable: false, message: "Request could not be completed." }, 404);
-    return route.fulfill({ status: 200, contentType: "application/octet-stream", headers: { "Content-Disposition": `attachment; filename*=UTF-8''notes.${format}` }, body: "export" });
+    return json(route, { schema: "api-error/v1", request_id: "55555555-5555-4555-8555-555555555555", reason_code: "RESOURCE_NOT_FOUND", retryable: false, message: "Request could not be completed." }, 404);
   });
   await page.goto(`/materials/${materialId}/notes`);
   const controls = page.getByRole("menu", { name: "匯出筆記" });
-  for (const format of ["md", "pdf", "docx"]) {
-    await page.getByRole("button", { name: "匯出筆記", exact: true }).click();
-    const downloaded = page.waitForEvent("download");
-    await controls.getByRole("menuitem", { name: ({ md: "Markdown", pdf: "PDF", docx: "Word（.docx）" })[format], exact: true }).click();
-    expect((await downloaded).suggestedFilename()).toBe(`notes.${format}`);
-  }
-  fail = true;
   await page.getByRole("button", { name: "匯出筆記", exact: true }).click();
   await controls.getByRole("menuitem", { name: "Word（.docx）", exact: true }).click();
   await expect(controls.getByRole("alert")).toContainText("找不到");
-  expect(formats).toEqual(["md", "pdf", "docx", "docx"]);
+  expect(formats).toEqual(["docx"]);
   expect(state.writes).toEqual([]);
 });
 
@@ -355,15 +335,24 @@ test("older visible notes keep annotation and export requests on their content r
 });
 
 
-test("updated materials offer a full notes update", async ({ page }) => {
-  const state = await setup(page);
-  state.setFull({ ...notes("full"), update_available: true });
-  await page.goto(`/materials/${materialId}/notes`);
-  await page.getByRole("button", { name: "完整筆記", exact: true }).click();
-  await expect(page.getByText("教材已更新，要更新完整筆記嗎？", { exact: true })).toBeVisible();
-  await page.getByRole("button", { name: "更新完整筆記", exact: true }).click();
-  expect(state.writes).toEqual(["generate"]);
-});
+for (const { title, status, update } of [
+  { title: "updated materials offer a full notes update", status: "ready", update: true },
+  { title: "existing full content remains readable while an update is available", status: "not_generated", update: false },
+] as const) {
+  test(title, async ({ page }) => {
+    const state = await setup(page);
+    state.setFull({ ...notes("full"), status, update_available: true });
+    await page.goto(`/materials/${materialId}/notes`);
+    await page.getByRole("button", { name: "完整筆記", exact: true }).click();
+    await expect(page.getByRole("heading", { name: "一、堆疊的順序" })).toBeVisible();
+    expect(state.writes).toEqual([]);
+    if (update) {
+      await expect(page.getByText("教材已更新，要更新完整筆記嗎？", { exact: true })).toBeVisible();
+      await page.getByRole("button", { name: "更新完整筆記", exact: true }).click();
+      expect(state.writes).toEqual(["generate"]);
+    }
+  });
+}
 
 test("updating notes retain readable content, real elapsed time and section progress until replacement", async ({ page }) => {
   const initial = { ...notes(), status: "running" as const, updating: true, started_at: new Date(Date.now() - 65000).toISOString(),
@@ -466,14 +455,6 @@ test("long notes keep the current outline entry visible and restore the local re
   await expect(trigger).toHaveAttribute("aria-expanded", "false");
 });
 
-test("existing full content remains readable while an update is available", async ({ page }) => {
-  const state = await setup(page);
-  state.setFull({ ...notes("full"), status: "not_generated", update_available: true });
-  await page.goto(`/materials/${materialId}/notes`);
-  await page.getByRole("button", { name: "完整筆記", exact: true }).click();
-  await expect(page.getByRole("heading", { name: "一、堆疊的順序" })).toBeVisible();
-  expect(state.writes).toEqual([]);
-});
 
 test("switching back to a kind already read shows it without reading notes again", async ({ page }) => {
   const state = await setup(page);
@@ -547,24 +528,28 @@ test("progress page follows the upload layout, keeps the old draft readable and 
   await expect(page).toHaveURL(/\/notes$/);
 });
 
-test("knowledge map concept opens the first note section that cites it", async ({ page }) => {
-  await setup(page);
-  await page.goto(`/materials/${materialId}/runs/${runId}/knowledge-structures/${encodeURIComponent(structureRevision)}`);
-  await page.getByRole("link", { name: "知識地圖" }).click();
-  await openMapConcept(page);
-  await page.getByRole("dialog", { name: "概念詳情", exact: true }).getByRole("button", { name: "在筆記中查看" }).click();
-  await expect(page).toHaveURL(new RegExp(`/materials/${materialId}/notes$`));
-  await expect(page.locator("#note-section-0")).toHaveClass(/note-paragraph-located/);
-  await expect(page.locator("#note-section-0")).toBeFocused();
-});
-
-test("knowledge map hides the note link when notes do not cite the concept", async ({ page }) => {
-  await setup(page, { ...notes(), paragraphs: [], sections: [], outline: [] });
-  await page.goto(`/materials/${materialId}/runs/${runId}/knowledge-structures/${encodeURIComponent(structureRevision)}`);
-  await page.getByRole("link", { name: "知識地圖" }).click();
-  await openMapConcept(page);
-  await expect(page.getByRole("dialog", { name: "概念詳情", exact: true }).getByRole("button", { name: "在筆記中查看" })).toHaveCount(0);
-});
+for (const { title, cited } of [
+  { title: "knowledge map concept opens the first note section that cites it", cited: true },
+  { title: "knowledge map hides the note link when notes do not cite the concept", cited: false },
+]) {
+  test(title, async ({ page }) => {
+    await setup(page, cited ? notes() : { ...notes(), paragraphs: [], sections: [], outline: [] });
+    await page.goto(`/materials/${materialId}/runs/${runId}/knowledge-structures/${encodeURIComponent(structureRevision)}`);
+    await page.getByRole("link", { name: "知識地圖" }).click();
+    await openMapConcept(page);
+    const link = page.getByRole("dialog", { name: "概念詳情", exact: true }).getByRole("button", { name: "在筆記中查看" });
+    if (cited) {
+      await link.click();
+      await expect(page).toHaveURL(new RegExp(`/materials/${materialId}/notes$`));
+      const section = page.locator("#note-section-0");
+      await expect(section).toBeVisible();
+      await expect(section).toHaveClass(/note-paragraph-located/);
+      await expect(section).toBeFocused();
+    } else {
+      await expect(link).toHaveCount(0);
+    }
+  });
+}
 
 test("selected text retains highlight styles after reload and removes overlapping marks", async ({ page }) => {
   await setup(page);

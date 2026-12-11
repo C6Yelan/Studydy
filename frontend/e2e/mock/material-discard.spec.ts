@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import type { MaterialLibraryItem } from "../../src/api/contracts";
-import { emptyCelebrationClaim, emptyLearningActivity } from "../fixtures/learning-activity";
+import { emptyCelebrationClaim, emptyLearningActivity, emptyCardReviews, learnerIdentity } from "../fixtures/learning-activity";
 
 const id = (value: number) => `10000000-0000-4000-8000-${String(value).padStart(12, "0")}`;
 const revision = `knowledge-structure:sha256:${"a".repeat(64)}`;
@@ -70,7 +70,7 @@ test.beforeEach(async ({ page }) => {
     }
     if (["/v1/session", "/v1/session/refresh"].includes(path)) {
       expect(route.request().method()).toBe(path.endsWith("/refresh") ? "POST" : "GET");
-      return route.fulfill({ json: { schema: "learner-identity/v1", learner_id: id(900) } });
+      return route.fulfill({ json: learnerIdentity(id(900)) });
     }
     if (path === "/v1/topics") {
       expect(route.request().method()).toBe("GET");
@@ -88,12 +88,16 @@ test.beforeEach(async ({ page }) => {
     // 外殼的慶祝動畫讀取學習活動；這些案例不涉及學習紀錄。
     if (path === "/v1/learning-activity") return route.fulfill({ json: emptyLearningActivity });
     // 側欄「翻卡片」的不熟卡數；這些案例沒有卡片。
-    if (path === "/v1/card-reviews") return route.fulfill({ json: { schema: "card-reviews/v2", forgot_count: 0, sets: [], marks: [], cards: [] } });
+    if (path === "/v1/card-reviews") return route.fulfill({ json: emptyCardReviews });
     // 我的群島卡片讀概念進度摘要；這些案例不涉及進度，回 404 就只少顯示「點亮」進度。
     if (path.endsWith("/progress-summary")) return route.fulfill({ status: 404, json: {} });
     throw new Error(`Unexpected material management request: ${route.request().method()} ${path}`);
   });
 });
+
+function managementOpener(card: ReturnType<Page["locator"]>) {
+  return card.getByRole("button", { name: /^管理「/ });
+}
 
 async function mockLibrary(page: Page, readItems: () => MaterialLibraryItem[]) {
   let reads = 0;
@@ -214,7 +218,7 @@ for (const viewport of [
     });
     await page.goto("/materials");
     const card = page.getByRole("article").first();
-    const opener = card.getByRole("button", { name: /^管理「/ });
+    const opener = managementOpener(card);
     await opener.click();
     await card.getByRole("button", { name: "重新命名", exact: true }).click();
     const input = card.getByRole("textbox", { name: "教材名稱", exact: true });
@@ -274,7 +278,7 @@ for (const viewport of [
     });
     await page.goto("/materials");
     const card = page.getByRole("article").first();
-    const opener = card.getByRole("button", { name: /^管理「/ });
+    const opener = managementOpener(card);
     await opener.click();
     await card.getByRole("button", { name: "刪除教材", exact: true }).click();
     const confirm = card.getByRole("group", { name: "刪除教材確認" });
@@ -424,8 +428,8 @@ for (const touch of [false, true])
       const second = cards.nth(1);
       const menu = first.locator("details");
       const otherMenu = second.locator("details");
-      const trigger = menu.locator("summary");
-      const otherTrigger = otherMenu.locator("summary");
+      const trigger = managementOpener(first);
+      const otherTrigger = managementOpener(second);
       const activate = async (
         locator: ReturnType<Page["locator"]>,
         position?: { x: number; y: number },

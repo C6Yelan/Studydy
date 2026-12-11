@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import { loginToApi } from "../fixtures/api-login";
 
 test.skip(
   process.env.STUDYDY_E2E_CONCEPT_NAVIGATION !== "true",
@@ -21,13 +22,7 @@ async function openConcept(page: Page, label: string) {
 
 test("unfinished A does not block B and switching back resumes A", async ({ page }) => {
   await page.setViewportSize({ width: 1536, height: 900 });
-  await page.goto("/");
-  await page.getByLabel("Email", { exact: true }).fill("learner_test@example.com");
-  await page.getByLabel("密碼", { exact: true }).fill("Synthetic test password 42");
-  await page.getByRole("button", { name: "登入", exact: true }).click();
-  await expect(
-    page.getByRole("heading", { name: "歡迎回來！今天想探索哪座島？", level: 1, exact: true }),
-  ).toBeVisible();
+  await loginToApi(page);
   await page.goto(studyPath);
   await page.getByRole("button", { name: "開始學習", exact: true }).click();
   await expect(page.getByRole("status").filter({ hasText: "已準備 0 / 1 題" })).toBeVisible();
@@ -68,24 +63,22 @@ test("unfinished A does not block B and switching back resumes A", async ({ page
   expect(new Set(activeSets.map((set: { set_id: string }) => set.set_id))).toEqual(new Set([firstSetId, secondSetId]));
 
   await page.request.post("/v1/__test/navigation/release", { headers: { Origin: origin } });
-  await expect(page.locator(".assessment-set-item")).toHaveCount(1);
-  const readySetResponse = await page.request.get(`${assessmentSetsPath}/${firstSetId}`);
-  const readySet = await readySetResponse.json();
-  expect(readySet.status).toBe("ready");
+  const readFirstSet = async () => (await page.request.get(`${assessmentSetsPath}/${firstSetId}`)).json();
+  // 解除產題閘門只會喚醒 worker。確認 A 已發布，再完成 B 並回到 A。
+  await expect.poll(async () => (await readFirstSet()).status).toBe("ready");
+  const readySet = await readFirstSet();
   await page.getByRole("radio", { name: /EXTERNAL/ }).check();
   await page.getByRole("button", { name: "交卷", exact: true }).click();
   await expect(
     page.getByText("可檢測的重點皆已完成。", { exact: true }),
   ).toBeVisible();
-  const unansweredSetResponse = await page.request.get(`${assessmentSetsPath}/${firstSetId}`);
-  const unansweredSet = await unansweredSetResponse.json();
+  const unansweredSet = await readFirstSet();
   expect(unansweredSet.answered_count).toBe(0);
 
   await page.getByRole("button", { name: "繼續下一個概念", exact: true }).click();
   await expect(page).toHaveURL(firstSetUrl);
   await expect(page.getByRole("radio", { name: /\bcode0\b/ })).toBeEnabled();
-  const resumedSetResponse = await page.request.get(`${assessmentSetsPath}/${firstSetId}`);
-  const resumedSet = await resumedSetResponse.json();
+  const resumedSet = await readFirstSet();
   expect(resumedSet.assessment_revisions).toEqual(readySet.assessment_revisions);
   expect(resumedSet.answered_count).toBe(0);
   await expect(page.getByText("題組狀態已更新，請重新讀取後繼續。", { exact: true })).toHaveCount(

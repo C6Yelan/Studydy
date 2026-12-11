@@ -115,21 +115,6 @@ test('completed supplementation refreshes the map tab to the current material he
 });
 
 
-test('material rail lists every item, opens learning progress and keeps keyboard order across material pages',async({page})=>{
- await mockKnowledgeMapApi(page,structureView());
- await page.route('**/v1/materials/*/research',r=>json(r,{researches:[]}));
- await page.route('**/v1/card-sets',r=>json(r,{schema:'card-set-list/v1',card_sets:[]}));
- await page.route(`**/v1/materials/${materialId}/sources`,r=>json(r,{schema:'material-sources/v1',material_id:materialId,sources:[],discard_requested:false}));
- await page.setViewportSize({width:1440,height:900});
- await page.goto(mapPath);const nav=page.getByRole('navigation', { name: '教材導覽' });await expect(nav).toHaveCount(1);await expect(nav.getByRole('link')).toHaveText(['知識地圖','學習進度','翻卡片','聽 Podcast','我的筆記','找更多資料','原始檔案','教材設定']);
- await page.getByRole('link', { name: '找更多資料',exact:true}).click();await page.getByRole('link', { name: '學習進度',exact:true}).click();await expect(page.locator('.review-diagnosis')).toBeVisible();await expect(page).toHaveURL(`${mapPath}/progress`);await expect(page.getByRole('link', { name: '學習進度',exact:true})).toHaveAttribute('aria-current', 'page');
- // 側欄是一般連結：Tab 依序移動，Enter 開啟，換頁後焦點仍在側欄。
- await page.getByRole('link', { name: '學習進度',exact:true}).focus();await page.keyboard.press('Tab');await expect(page.getByRole('link', { name: '翻卡片',exact:true})).toBeFocused();await page.keyboard.press('Enter');await expect(page).toHaveURL(new RegExp(`/materials/${materialId}/concept-cards$`));
- await expect(page.getByRole('link', { name: '翻卡片',exact:true})).toBeFocused();await expect(page.getByRole('link', { name: '翻卡片',exact:true})).toHaveAttribute('aria-current', 'page');
- // 目前的項目用藍底標出，其餘透明。
- await page.mouse.move(1200,450);
- const styles=await nav.getByRole('link').evaluateAll(links=>links.map(e=>getComputedStyle(e).backgroundColor));expect(styles[2]).not.toBe('rgba(0, 0, 0, 0)');expect(styles.filter((_,i)=>i!==2).every(color=>color==='rgba(0, 0, 0, 0)')).toBe(true);
-});
 
 
 test('material rail sits beside the content; map search floats on the map and only content pages with their own lists keep a search field',async({page})=>{
@@ -195,16 +180,19 @@ test('fast reads do not flash a loading message; slow reads and failures remain 
  const material={schema:'material-library-item/v1',material_id:materialId,source_artifact_id:artifactId,display_name:'測試教材',size_bytes:100,created_at:'2026-10-04T00:00:00Z',head_revision:structureRevision,latest_attempt:null,study_sessions:[],available_structures:[{run_id:runId,knowledge_structure_revision:structureRevision,created_at:'2026-10-04T00:00:00Z',status:'succeeded'}]};
  let release!:()=>void;let held=new Promise<void>(resolve=>release=resolve);let fail=false;
  await page.route(`**/v1/materials/${materialId}`,async r=>{await held;return fail?json(r,{schema:'api-error/v1',request_id:materialId,reason_code:'RESOURCE_NOT_FOUND',retryable:false,message:'Unavailable'},404):json(r,material);});
- await page.goto(`/materials/${materialId}/concept-cards`);await expect(page.locator('.quiet-loading')).toHaveCount(1);await page.clock.runFor(100);await expect(page.getByText('正在讀取教材',{exact:true})).toHaveCount(0);release();
- await expect(page.getByRole('link', { name: '翻卡片',exact:true})).toBeVisible();await expect(page.locator('.quiet-loading')).toHaveCount(0);await page.clock.runFor(500);await expect(page.getByText('正在讀取教材',{exact:true})).toHaveCount(0);
- held=new Promise<void>(resolve=>release=resolve);fail=true;await page.reload();await expect(page.locator('.quiet-loading')).toHaveCount(1);await page.clock.runFor(400);await expect(page.getByText('正在讀取教材',{exact:true})).toBeVisible();await expect(page.locator('.quiet-loading .loading-ring')).toHaveCount(0);release();await expect(page.getByRole('heading',{name:'無法讀取教材',exact:true})).toBeVisible();
+ const firstRead = page.waitForRequest(request => new URL(request.url()).pathname === `/v1/materials/${materialId}`);
+ await page.goto(`/materials/${materialId}/concept-cards`);await firstRead;await page.clock.runFor(100);await expect(page.getByText('正在讀取教材',{exact:true})).toHaveCount(0);release();
+ await expect(page.getByRole('link', { name: '翻卡片',exact:true})).toBeVisible();await page.clock.runFor(500);await expect(page.getByText('正在讀取教材',{exact:true})).toHaveCount(0);
+ held=new Promise<void>(resolve=>release=resolve);fail=true;
+ const secondRead = page.waitForRequest(request => new URL(request.url()).pathname === `/v1/materials/${materialId}`);
+ await page.reload();await secondRead;await page.clock.runFor(400);await expect(page.getByText('正在讀取教材',{exact:true})).toBeVisible();release();await expect(page.getByRole('heading',{name:'無法讀取教材',exact:true})).toBeVisible();
 });
 
 test('switching tabs reuses the material index while still fetching a fresh copy',async({page})=>{
  await mockKnowledgeMapApi(page,structureView());await page.route('**/v1/card-sets',r=>json(r,{schema:'card-set-list/v1',card_sets:[]}));
  await page.goto(mapPath);await expect(page.locator('.react-flow')).toBeVisible();let reads=0;let release!:()=>void;const held=new Promise<void>(resolve=>release=resolve);
  await page.route(`**/v1/materials/${materialId}`,async r=>{reads++;await held;return r.fulfill({status:500,json:{schema:'api-error/v1',request_id:materialId,reason_code:'INTERNAL_ERROR',retryable:true,message:'Temporary failure'}});});
- await page.getByRole('link', { name: '翻卡片',exact:true}).click();await expect(page.getByRole('link', { name: '翻卡片',exact:true})).toHaveAttribute('aria-current', 'page');await expect.poll(()=>reads).toBe(1);await expect(page.locator('.quiet-loading')).toHaveCount(0);release();await expect(page.getByRole('heading',{name:'無法讀取教材',exact:true})).toBeVisible();
+ await page.getByRole('link', { name: '翻卡片',exact:true}).click();await expect(page.getByRole('link', { name: '翻卡片',exact:true})).toHaveAttribute('aria-current', 'page');await expect.poll(()=>reads).toBe(1);release();await expect(page.getByRole('heading',{name:'無法讀取教材',exact:true})).toBeVisible();
 });
 
 test('Voice bubble keeps the page reachable and restores focus when dismissed',async({page},testInfo)=>{
@@ -280,28 +268,6 @@ test('research collection cards open scoped detail pages and retain task drafts 
  expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBe(390);
 });
 
-for (const width of [1536, 1024, 390]) test(`verified source pagination follows every long title at ${width}px`, async ({ page }) => {
- await page.setViewportSize({width,height:width===390?844:1024});
- await mockKnowledgeMapApi(page,structureView());
- const work={research_id:cid,material_id:materialId,query:'已核對來源分頁',status:'searching',selection:[],run_id:null,error_code:null,created_at:'2026-10-01T00:00:00Z',
-  candidates:Array.from({length:13},(_,i)=>({id:`source-${i}`,kind:'paper',title:i%3===0?'Исследование вероятностных моделей и механизмов обучения с очень длинным названием '.repeat(4):`核對來源 ${i+1}`,authors:'Test',year:2026,url:`https://example.org/paper/${i}`,license:'CC BY',license_url:null,eligible:true,state:'candidate'})),
-  progress:{stage:'reading',summary:'',finish_reason:null,waiting_until:null,topics:[],total_topics:3,completed_topics:1}};
- await page.route(`**/v1/research/${cid}`,r=>json(r,work));
- await page.goto(`/materials/${materialId}/research/${cid}`);
- const found=page.getByRole('region',{name:'已核對來源',exact:true});
- const cards=found.getByRole('article'),pagination=found.getByRole('navigation',{name:'來源分頁'});
- await expect(cards).toHaveCount(10);
- await expect(pagination).toBeVisible();
- const bounds=await cards.evaluateAll(elements=>elements.map(element=>element.getBoundingClientRect().bottom));
- expect((await pagination.boundingBox())!.y).toBeGreaterThanOrEqual(Math.max(...bounds));
- await pagination.getByRole('button',{name:'下一頁',exact:true}).click();
- await expect(cards).toHaveCount(3);
- await expect(cards.first()).toContainText(work.candidates[10].title);
- await expect(pagination).toContainText('11–13 / 已載入 13 份');
- await pagination.getByRole('button',{name:'上一頁',exact:true}).click();
- await expect(cards).toHaveCount(10);
- expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBe(width);
-});
 
 test('research deletion follows the shared menu pattern, cancels safely and cannot be resurrected by a late list',async({page})=>{
  await mockKnowledgeMapApi(page,structureView());

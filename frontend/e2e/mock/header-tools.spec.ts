@@ -35,6 +35,8 @@ async function mockSearch(page: Page, respond = (query: string) => searchResult(
   return queries;
 }
 
+const searchDialog = (page: Page) => page.getByRole("dialog", { name: "全站搜尋" });
+
 test("slash opens site search and a concept opens its detail on the map", async ({ page }) => {
   await mockKnowledgeMapApi(page);
   const queries = await mockSearch(page);
@@ -42,7 +44,7 @@ test("slash opens site search and a concept opens its detail on the map", async 
   await page.goto("/materials");
   await expect(page.getByRole("button", { name: "搜尋概念、教材、卡組或 Podcast" })).toBeVisible();
   await page.locator("body").press("/");
-  const dialog = page.getByRole("dialog", { name: "全站搜尋" });
+  const dialog = searchDialog(page);
   await expect(dialog).toBeVisible();
   const input = dialog.getByRole("searchbox", { name: "搜尋概念、教材、卡組或 Podcast" });
   await expect(input).toBeFocused();
@@ -61,7 +63,7 @@ test("site search from home opens the map at the chosen concept and Enter picks 
   await mockSearch(page, (query) => searchResult(query, [{ id: firstConcept, label: "Stack" }, { id: secondConcept, label: "Array" }]));
   await page.goto("/");
   await page.getByRole("button", { name: "搜尋概念、教材、卡組或 Podcast" }).click();
-  const dialog = page.getByRole("dialog", { name: "全站搜尋" });
+  const dialog = searchDialog(page);
   await dialog.getByRole("searchbox").fill("a");
   await expect(dialog.getByRole("region", { name: "概念" }).getByRole("button")).toHaveCount(2);
   await dialog.getByRole("searchbox").press("Enter");
@@ -238,14 +240,6 @@ test("password change validates input, reports a wrong current password and then
   const dialog = page.getByRole("region", { name: "帳號設定" });
   const section = dialog.getByRole("region", { name: "修改密碼" });
   await expect(dialog.getByRole("region", { name: "個人名稱" })).toBeVisible();
-  // 帳號空間已滿：顯示已用、剩餘，以及哪些動作會被擋下（儲存空間卡在個人檔案）。
-  const storageCard = page.getByRole("region", { name: "儲存空間" });
-  await expect(storageCard.getByLabel("已用 5 GB，上限 5 GB，剩餘 0 B")).toHaveText("5 GB／5 GB");
-  await expect(storageCard).toContainText("無法上傳教材、建立 Podcast 或生成影片");
-  await storageCard.getByRole("button", { name: "各教材用量" }).click();
-  const storage = page.getByRole("region", { name: "各教材用量" });
-  await storage.getByRole("button", { name: "預留空間說明" }).focus();
-  await expect(storage.getByRole("tooltip")).toHaveText("已用包含 100 MB 預留給上傳中的檔案，以及生成中或生成失敗的 Podcast／影片；刪除生成失敗的 Podcast 會釋放這部分。");
   // 登入裝置是帳號設定之外的獨立卡片。
   // 三個登入先顯示兩個，其餘收合。
   await expect(page.getByRole("region", { name: "登入裝置" }).getByRole("listitem")).toHaveCount(2);
@@ -380,11 +374,24 @@ test("profile fits a 390px phone and jumps to account settings", async ({ page }
 
 test("storage breakdown includes reservations once and lists the three largest supplied materials",async({page},testInfo)=>{
  await mockKnowledgeMapApi(page);
+ await test.step("storage at capacity explains blocked actions and reserved space", async () => {
+  await mockAccount(page);
+  await page.goto("/profile");
+  // 帳號空間已滿：顯示已用、剩餘，以及哪些動作會被擋下（儲存空間卡在個人檔案）。
+  const storageCard = page.getByRole("region", { name: "儲存空間" });
+  await expect(storageCard.getByLabel("已用 5 GB，上限 5 GB，剩餘 0 B")).toHaveText("5 GB／5 GB");
+  await expect(storageCard).toContainText("無法上傳教材、建立 Podcast 或生成影片");
+  await storageCard.getByRole("button", { name: "各教材用量" }).click();
+  const storage = page.getByRole("region", { name: "各教材用量" });
+  await storage.getByRole("button", { name: "預留空間說明" }).focus();
+  await expect(storage.getByRole("tooltip")).toHaveText("已用包含 100 MB 預留給上傳中的檔案，以及生成中或生成失敗的 Podcast／影片；刪除生成失敗的 Podcast 會釋放這部分。");
+ });
+
  const gib=1024**3;
  const largest=Array.from({length:5},(_,index)=>({material_id:index===0?materialId:`77777777-7777-4777-8777-${String(index).padStart(12,'0')}`,display_name:index===0?'資料結構教材':`第 ${index+1} 份教材：機器學習的原理、實作與應用`,used_bytes:[gib,gib/2,gib*3/8,gib/4,gib/8][index]}));
  await page.route('**/v1/materials',route=>route.fulfill({json:{schema:'material-library/v1',materials:largest.map((material,index)=>({schema:'material-library-item/v1',material_id:material.material_id,display_name:material.display_name,source_artifact_id:null,size_bytes:material.used_bytes,created_at:'2026-10-27T00:00:00Z',latest_attempt:null,available_structures:index===0?[{run_id:runId,knowledge_structure_revision:structureRevision,status:'succeeded',created_at:'2026-10-27T00:00:00Z'}]:[],study_sessions:[]}))}}));
  await page.route('**/v1/account/storage',route=>route.fulfill({json:{schema:'account-storage/v2',used_bytes:gib*2.5,reserved_bytes:gib/4,limit_bytes:gib*5,remaining_bytes:gib*2.5,breakdown:{material_files_bytes:gib,podcast_audio_bytes:gib/2,podcast_video_bytes:gib/2,analysis_bytes:gib/4,reserved_bytes:gib/4},largest_materials:largest}}));
- await page.goto('/profile');
+ await page.reload();
  const card=page.getByRole('region',{name:'儲存空間',exact:true});
  await expect(card.getByLabel('已用 2.5 GB，上限 5 GB，剩餘 2.5 GB')).toHaveText('2.5 GB／5 GB');
  const opener=card.getByRole('button',{name:'各教材用量'});await opener.click();
@@ -428,7 +435,7 @@ for (const [category, label] of [["materials", "教材"], ["concepts", "概念"]
     });
     await page.goto("/");
     await page.getByRole("button", {name:"搜尋概念、教材、卡組或 Podcast"}).click();
-    const dialog = page.getByRole("dialog", {name:"全站搜尋"});
+    const dialog = searchDialog(page);
     await dialog.getByRole("searchbox").fill("搜尋");
     await expect(dialog.getByRole("tab", {name:/^全部\s*140$/,exact:true})).toBeVisible();
     const group=dialog.getByRole("region", {name:label,exact:true});

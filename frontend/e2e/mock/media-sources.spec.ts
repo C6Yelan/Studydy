@@ -1,7 +1,7 @@
 import { mockCreationSettings } from "../fixtures/creation-settings";
 import { expect, test, type Page, type Request } from "@playwright/test";
 import type { SourceView } from "../../src/api/contracts";
-import { emptyCelebrationClaim, emptyLearningActivity } from "../fixtures/learning-activity";
+import { mockUploadShell } from "../fixtures/learning-activity";
 import {
   materialId as mapMaterialId,
   runId as mapRunId,
@@ -27,15 +27,7 @@ async function setup(page: Page) {
     throw new Error(`Unexpected request: ${route.request().method()} ${route.request().url()}`);
   });
   const settings = await mockCreationSettings(page);
-  // 側欄「翻卡片」的不熟卡數；這些案例沒有卡片。
-  await page.route(url => url.pathname === "/v1/card-reviews", route => route.fulfill({ json: { schema: "card-reviews/v2", forgot_count: 0, sets: [], marks: [], cards: [] } }));
-  await page.route("**/v1/learning-activity/celebrations/claim", (route) => {
-    expect(route.request().method()).toBe("POST");
-    return route.fulfill({ json: emptyCelebrationClaim });
-  });
-  await page.route("**/v1/learning-activity", (route) => route.fulfill({ json: emptyLearningActivity }));
-  for (const path of ["**/v1/session", "**/v1/session/refresh"])
-    await page.route(path, (route) => route.fulfill({ json: { schema: "learner-identity/v1", learner_id: uuid(99) } }));
+  await mockUploadShell(page, uuid(99));
   await page.route("**/v1/source-capabilities", (route) =>
     route.fulfill({
       json: {

@@ -6,7 +6,7 @@ import type {
 } from "../../src/api/contracts";
 
 import { run as publishedRun } from "../fixtures/knowledge-map";
-import { emptyCelebrationClaim, emptyLearningActivity } from "../fixtures/learning-activity";
+import { emptyCelebrationClaim, emptyLearningActivity, emptyCardReviews, learnerIdentity } from "../fixtures/learning-activity";
 
 const materialId = "11111111-1111-4111-8111-111111111111";
 const runId = "22222222-2222-4222-8222-222222222222";
@@ -67,7 +67,7 @@ test.beforeEach(async ({ page }) => {
         return route.fulfill({ json: { topics: [] } });
       case "/v1/session":
       case "/v1/session/refresh":
-        return route.fulfill({ json: { schema: "learner-identity/v1", learner_id: learnerId } });
+        return route.fulfill({ json: learnerIdentity(learnerId) });
       case `/v1/materials/${materialId}`:
         return route.fulfill({json:{schema:'material-library-item/v1',material_id:materialId,source_artifact_id:artifactId,display_name:'合成測試教材',size_bytes:1000,created_at:runningRun.created_at,latest_attempt:runningRun,available_structures:[],study_sessions:[]}});
       case "/v1/materials":
@@ -84,7 +84,7 @@ test.beforeEach(async ({ page }) => {
         return route.fulfill({ json: emptyLearningActivity });
       // 側欄「翻卡片」的不熟卡數；這些案例沒有卡片。
       case "/v1/card-reviews":
-        return route.fulfill({ json: { schema: "card-reviews/v2", forgot_count: 0, sets: [], marks: [], cards: [] } });
+        return route.fulfill({ json: emptyCardReviews });
       default:
         throw new Error(`Unexpected cancellation request: ${request.method()} ${path}`);
     }

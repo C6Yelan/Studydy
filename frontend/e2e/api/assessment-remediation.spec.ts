@@ -1,4 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
+import { answerPaper } from "../fixtures/answer-paper";
+import { loginToApi } from "../fixtures/api-login";
 
 test.skip(
   process.env.STUDYDY_E2E_REMEDIATION !== "true",
@@ -10,16 +12,6 @@ const study = `/materials/${data.material}/runs/${data.run}/knowledge-structures
 const viewport = { width: 1536, height: 900 };
 const passedMessage = "可檢測的重點皆已完成。";
 
-async function login(page: Page) {
-  await page.goto("/");
-  await page.getByLabel("Email", { exact: true }).fill("learner_test@example.com");
-  await page.getByLabel("密碼", { exact: true }).fill("Synthetic test password 42");
-  await page.getByRole("button", { name: "登入", exact: true }).click();
-  await expect(
-    page.getByRole("heading", { name: "歡迎回來！今天想探索哪座島？", exact: true, level: 1 }),
-  ).toBeVisible();
-}
-
 const card = (page: Page, n: number) =>
   page.getByRole("article", { name: `第 ${n} 題`, exact: true });
 
@@ -30,17 +22,12 @@ test("wrong points directly form groups and survive lost create responses", asyn
   await page.setViewportSize(viewport);
   const errors: string[] = [];
   page.on("pageerror", (error) => errors.push(error.message));
-  await login(page);
+  await loginToApi(page);
   await page.goto(study);
   await page.getByRole("button", { name: "開始學習", exact: true }).click();
-  await expect(page.locator(".assessment-set-item")).toHaveCount(1);
+  await expect(card(page, 1)).toBeVisible();
   const rootUrl = page.url();
-  for (let n = 1; n <= 3; n++) {
-    await card(page, n)
-      .getByRole("radio", { name: n === 1 ? /\bcode0\b/ : new RegExp(`wrong${n - 1}a`) })
-      .check();
-    if (n < 3) await page.getByRole("button", { name: "下一題", exact: true }).click();
-  }
+  await answerPaper(page, [/\bcode0\b/, /wrong1a/, /wrong2a/]);
   await page.getByRole("button", { name: "交卷", exact: true }).click();
   const reviews = page.locator(".feedback-card.is-incorrect .feedback-evidence");
   await expect(reviews).toHaveCount(2);
@@ -49,17 +36,11 @@ test("wrong points directly form groups and survive lost create responses", asyn
   await expect(page.getByRole("button", { name: "再練這 2 個重點", exact: true })).toBeVisible();
   await page.reload();
   await expect(page.getByRole("button", { name: "再練這 2 個重點", exact: true })).toBeVisible();
-  let lostCreate = false;
   await page.route("**/assessment-sets/*/remediation", async (route) => {
-    if (lostCreate) {
-      await route.continue();
-      return;
-    }
-    lostCreate = true;
     const response = await route.fetch();
     expect(response.status()).toBe(202);
     await route.abort();
-  });
+  }, { times: 1 });
   // 新徽章通知顯示時仍可使用交卷後的主要補強操作。
   const badgeNotice = page.getByRole("status", { name: "獲得新徽章" });
   await expect(badgeNotice).toBeVisible();
@@ -68,27 +49,18 @@ test("wrong points directly form groups and survive lost create responses", asyn
   await badgeNotice.getByRole("button", { name: "關閉", exact: true }).click();
   await page.getByRole("button", { name: "重新讀取題組", exact: true }).click();
   await page.getByRole("button", { name: "接續再練", exact: true }).click();
-  await expect(page.locator(".assessment-set-item")).toHaveCount(1);
+  await expect(card(page, 1)).toBeVisible();
   expect(page.url()).not.toBe(rootUrl);
   await expect(page.locator(".question-paper-heading")).toContainText("Signals");
-  await card(page, 1)
-    .getByRole("radio", { name: /\bcode1\b/ })
-    .check();
-  await page.getByRole("button", { name: "下一題", exact: true }).click();
-  await card(page, 2)
-    .getByRole("radio", { name: /wrong2a/ })
-    .check();
+  await answerPaper(page, [/\bcode1\b/, /wrong2a/]);
   await page.getByRole("button", { name: "交卷", exact: true }).click();
   await expect(page.getByRole("button", { name: "再練這 2 個重點", exact: true })).toBeVisible();
   await page.reload();
   await page.getByRole("button", { name: "再練這 2 個重點", exact: true }).click();
-  await expect(page.locator(".assessment-set-item")).toHaveCount(1);
-  await card(page,1).getByRole("radio",{name:/\bcode1\b/}).check();
-  await page.getByRole("button", { name: "下一題", exact: true }).click();
-  await card(page,2).getByRole("radio",{name:/\bcode2\b/}).check();
+  await answerPaper(page, [/\bcode1\b/, /\bcode2\b/]);
   await page.getByRole("button",{name:"交卷",exact:true}).click();
   await page.getByRole("button",{name:"再練這 1 個重點",exact:true}).click();
-  await expect(page.locator(".assessment-set-item")).toHaveCount(1);
+  await expect(card(page, 1)).toBeVisible();
   // 上一次交卷讓 Signals 的錯誤率降到一半以下，進入補強題組時讀到新徽章（突破難點），先關閉提示。
   await page.getByRole("status", { name: "獲得新徽章" }).getByRole("button", { name: "關閉", exact: true }).click();
   const childUrl=page.url();
@@ -98,7 +70,7 @@ test("wrong points directly form groups and survive lost create responses", asyn
 
   const context = await browser.newContext({ viewport });
   const fresh = await context.newPage();
-  await login(fresh);
+  await loginToApi(fresh);
   await fresh.goto(childUrl);
   await expect(fresh.getByText(passedMessage, { exact: true })).toBeVisible();
   const childId = new URL(childUrl).pathname.split("/").at(-1)!;

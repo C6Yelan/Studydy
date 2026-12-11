@@ -2,7 +2,8 @@ import { answerPaper } from "../fixtures/answer-paper";
 import {expect,test} from "@playwright/test";
 import {studyLayoutFixture} from "../fixtures/study-layout.mjs";
 
-for(const kind of ["diagnostic"])test(`${kind} reports every twenty seconds and unlocks questions after submission`,async({page},testInfo)=>{
+test("diagnostic reports every twenty seconds and unlocks questions after submission",async({page},testInfo)=>{
+ const kind = "diagnostic";
  await page.clock.install();
  const fixture=await studyLayoutFixture(page,"ready",{kind,count:2,navigation:true});
  await fixture.open();await expect.poll(()=>fixture.presence.length).toBe(1);

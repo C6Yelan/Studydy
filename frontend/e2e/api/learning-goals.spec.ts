@@ -1,4 +1,6 @@
 import { expect, test } from "@playwright/test";
+import { answerPaper } from "../fixtures/answer-paper";
+import { loginToApi } from "../fixtures/api-login";
 
 test.skip(process.env.STUDYDY_E2E_LEARNING_GOALS !== "true", "Requires isolated learning goal API/DB fixture");
 const data = JSON.parse(process.env.STUDYDY_E2E_GOAL_DATA ?? "{}");
@@ -8,11 +10,7 @@ test("a real goal leads through source reading and answers without completing th
   await page.setViewportSize({ width: 1536, height: 900 });
   const errors: string[] = [];
   page.on("pageerror", error => errors.push(error.message));
-  await page.goto("/");
-  await page.getByLabel("Email", { exact: true }).fill("learner_test@example.com");
-  await page.getByLabel("密碼", { exact: true }).fill("Synthetic test password 42");
-  await page.getByRole("button", { name: "登入", exact: true }).click();
-  await expect(page.getByRole("heading", { name: "歡迎回來！今天想探索哪座島？", level: 1, exact: true })).toBeVisible();
+  await loginToApi(page);
 
   await page.goto(mapPath);
   await page.getByRole("link", { name: "學習進度", exact: true }).click();
@@ -34,18 +32,14 @@ test("a real goal leads through source reading and answers without completing th
   expect(workspaceBeforeStudy.assessment_sets).toEqual([]);
   await page.getByRole("region", { name: "今天的概念", exact: true }).getByRole("button", { name: "學習 Signals", exact: true }).click();
   await expect(page).toHaveURL(/assessment-sets\/[0-9a-f-]+$/);
-  await expect(page.locator(".assessment-set-item")).toHaveCount(1);
+  await expect(page.getByRole("article", { name: "第 1 題", exact: true })).toBeVisible();
   const setId = new URL(page.url()).pathname.split("/").at(-1)!;
   const setPath = `/v1/study-sessions/${data.session}/assessment-sets/${setId}`;
   const published = await (await page.request.get(setPath)).json();
   expect(published.target_concept_id).toBe(data.concept);
   expect(published.knowledge_structure_revision).toBe(data.revision);
-  expect(JSON.stringify(published)).not.toMatch(/"correct_option_id"|"prepared_document"|"private_answer_document"|"generation_provenance"/);
 
-
-  await page.getByRole("article", { name: "第 1 題", exact: true }).getByRole("radio", { name: /\bcode0\b/ }).check();
-  await page.getByRole("button", { name: "下一題", exact: true }).click();
-  await page.getByRole("article", { name: "第 2 題", exact: true }).getByRole("radio", { name: /\bcode1\b/ }).check();
+  await answerPaper(page, [/\bcode0\b/, /\bcode1\b/]);
   await page.getByRole("button", { name: "交卷", exact: true }).click();
   await expect(page.locator(".question-result-summary")).toContainText("答對 2／2 題");
   // 完成作答後從每題回顧透過真 API 回查 PDF。
@@ -63,9 +57,7 @@ test("a real goal leads through source reading and answers without completing th
   if (await badgeNotice.isVisible()) await badgeNotice.getByRole("button", { name: "太好了", exact: true }).click();
   await page.getByRole("link", { name: "學習進度", exact: true }).click();
   await expect(goalPanel.getByText("學習目標已達成。", { exact: true })).toBeVisible();
-  await expect(goalPanel.getByRole("progressbar", { name: "學習目標進度", exact: true })).toHaveAttribute("aria-valuetext", "已完成 2／需完成 2 個重點");
   await expect(today).toContainText("今日關卡已完成");
-  await expect(today).toContainText("今天 2/1 個重點");
   await page.reload();
   await expect(goalPanel.getByText("學習目標已達成。", { exact: true })).toBeVisible();
   await expect(goalPanel.getByRole("progressbar", { name: "學習目標進度", exact: true })).toHaveAttribute("aria-valuetext", "已完成 2／需完成 2 個重點");

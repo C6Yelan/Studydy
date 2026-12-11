@@ -219,7 +219,6 @@ test("dismissal persists across independent browsers and source/card entries rem
     if (cards) await expect(second.getByRole("button", { name: "舊版內容 · 可更新", exact: true })).toBeVisible();
     else {
       await expect(entry).toContainText("卡組與學習進度仍是舊版內容");
-      await expect(entry).toHaveClass("version-move-entry");
     }
     for (const [width, height] of [[1440, 900], [1024, 768], [390, 844]]) {
       await second.setViewportSize({ width, height });

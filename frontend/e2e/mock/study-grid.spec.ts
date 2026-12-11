@@ -2,8 +2,9 @@ import { expect, test } from "@playwright/test";
 import { studyLayoutFixture } from "../fixtures/study-layout.mjs";
 
 for (const width of [1440, 1300, 1200, 1024, 390]) {
-  for (const kind of ["diagnostic"]) test(`one question, keyboard, preserved choices and expanded review ${kind} at ${width}px`, async ({ page }, testInfo) => {
+  test(`one question, keyboard, preserved choices and expanded review diagnostic at ${width}px`, async ({ page }, testInfo) => {
     await page.setViewportSize({ width, height: width === 390 ? 844 : width === 1024 ? 768 : 900 });
+    const kind = "diagnostic";
     const fixture = await studyLayoutFixture(page, "ready", { count: 2, kind, navigation: true, });
     await fixture.open();
     const paper = page.getByRole("form", { name: "本組測驗" });
@@ -56,31 +57,19 @@ for (const width of [1440, 1300, 1200, 1024, 390]) {
   });
 }
 
-for (const kind of ["diagnostic"]) {
-  test(`preparation skeleton uses actual progress ${kind}`, async ({ page }, testInfo) => {
-    const fixture = await studyLayoutFixture(page, "preparing", { kind, count: 2, navigation: true, });
-    fixture.setPreparedCount(0); await fixture.open();
-    const label = "準備進度";
-    const progress = page.getByRole("progressbar", { name: label, exact: true });
-    await expect(progress).not.toHaveAttribute("aria-valuenow");
-    await expect(page.locator(".question-skeleton")).toBeVisible();
-    fixture.setPreparedCount(2); await expect(progress).toHaveAttribute("aria-valuenow", "2");
-    await expect(progress).toHaveAttribute("aria-valuemax", "2");
-    for (const width of [1440, 1300, 1200, 1024, 390]) {
-      await page.setViewportSize({ width, height: width === 390 ? 844 : width === 1024 ? 768 : 900 });
-      expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
-      await page.screenshot({ path: testInfo.outputPath(`preparing-${kind}-${width}.png`) });
-    }
-  });
-  test(`lost submission response restores persisted results ${kind}`, async ({ page }) => {
-    const fixture = await studyLayoutFixture(page, "ready", { kind, count: 2, navigation: true, lostSubmissionResponse: true, });
-    await fixture.open();
-    await page.getByRole("radio").first().check(); await page.getByRole("button", { name: "下一題", exact: true }).click();
-    await page.getByRole("radio").nth(1).check();
-    await page.getByRole("button", { name: "交卷", exact: true }).click();
-    await page.getByRole("button", { name: "查回交卷結果", exact: true }).click();
-    await expect(page.locator(".feedback-card")).toHaveCount(2);
-    await expect(page.locator(".question-result-summary")).toContainText("答對 1／2 題");
-    expect(fixture.requests.filter(request => request.path.endsWith("/submissions"))).toHaveLength(1);
-  });
-}
+test("preparation skeleton uses actual progress diagnostic", async ({ page }, testInfo) => {
+  const kind = "diagnostic";
+  const fixture = await studyLayoutFixture(page, "preparing", { kind, count: 2, navigation: true, });
+  fixture.setPreparedCount(0); await fixture.open();
+  const label = "準備進度";
+  const progress = page.getByRole("progressbar", { name: label, exact: true });
+  await expect(progress).not.toHaveAttribute("aria-valuenow");
+  await expect(page.locator(".question-skeleton")).toBeVisible();
+  fixture.setPreparedCount(2); await expect(progress).toHaveAttribute("aria-valuenow", "2");
+  await expect(progress).toHaveAttribute("aria-valuemax", "2");
+  for (const width of [1440, 1300, 1200, 1024, 390]) {
+    await page.setViewportSize({ width, height: width === 390 ? 844 : width === 1024 ? 768 : 900 });
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    await page.screenshot({ path: testInfo.outputPath(`preparing-${kind}-${width}.png`) });
+  }
+});

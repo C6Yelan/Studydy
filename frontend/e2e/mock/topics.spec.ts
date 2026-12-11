@@ -5,6 +5,21 @@ const rid='88888888-8888-4888-8888-888888888888';
 const plan={title:'TCP 入門',goals:['理解握手，不討論進階壅塞演算法'],topics:['SYN、SYN-ACK、ACK']};
 const candidate={id:'source',kind:'official',title:'TCP handshake',authors:'Mozilla Contributors',year:null,url:'https://developer.mozilla.org/en-US/docs/Glossary/TCP_handshake',license:'CC-BY-SA',license_url:null,eligible:true,state:'candidate'};
 
+const topicIdentity = { topic_id: id, request: "TCP", proposal: plan, error_code: null };
+const readyScope = { ...topicIdentity, version: 2, status: "ready", research_id: null };
+const approvedScope = { ...topicIdentity, version: 3, status: "approved", research_id: rid };
+
+function submittedTopic(status: "running" | "cancelled") {
+ return {
+  ...approvedScope,
+  research: {
+   research_id: rid, material_id: materialId, status: "submitted",
+   candidates: [candidate], selection: ["source"], error_code: null, run_id: runId,
+   run: { status, output_binding: null },
+  },
+ };
+}
+
 async function mockTopicApi(page:Page) {
  await mockKnowledgeMapApi(page,structureView());
  await page.route('**/v1/materials',r=>json(r,{schema:'material-library/v1',materials:[]}));
@@ -12,7 +27,7 @@ async function mockTopicApi(page:Page) {
 
 for(const width of [1920,1440,390]) test(`scope workflow at ${width}px`,async({page})=>{
  await page.setViewportSize({width,height:width===390?844:1000});
- await mockTopicApi(page);let approved=0,created=0;let topic:any={topic_id:id,request:'TCP',proposal:plan,version:2,status:'ready',research_id:null,error_code:null};
+ await mockTopicApi(page);let approved=0,created=0;let topic:any={ ...readyScope };
  await page.route('**/v1/topics',r=>r.request().method()==='POST'?json(r,topic,202):json(r,{topics:[topic]}));
  await page.route(`**/v1/topics/${id}`,r=>json(r,topic));
  await page.route(`**/v1/material-processing-runs/${runId}`,r=>{const done=topic.research?.run?.status==='succeeded';return json(r,{...runFixture,status:done?'succeeded':'pending',progress_stage:done?'completed':'queued',completed_pages:done?2:0,output_binding:done?runFixture.output_binding:null,completed_at:done?runFixture.completed_at:null});});
@@ -39,28 +54,6 @@ for(const width of [1920,1440,390]) test(`scope workflow at ${width}px`,async({p
  await page.getByRole('button',{name:'登上這座島',exact:true}).click();await expect(page).toHaveURL(new RegExp(`/runs/${runId}/knowledge-structures/`));
 });
 
-for(const width of [1536,1024,390]) test(`verified topic source pagination follows long titles at ${width}px`,async({page})=>{
- await page.setViewportSize({width,height:width===390?844:1024});
- await mockTopicApi(page);
- const sources=Array.from({length:13},(_,i)=>({...candidate,id:`source-${i}`,kind:'paper',title:i%3===0?'Исследование вероятностных моделей и механизмов обучения с очень длинным названием '.repeat(4):`核對來源 ${i+1}`}));
- const topic={topic_id:id,request:'TCP',proposal:plan,version:3,status:'approved',research_id:rid,error_code:null,
-  research:{research_id:rid,material_id:null,query:'TCP',approved_scope:plan,status:'searching',candidates:sources,selection:[],error_code:null,run_id:null,
-   progress:{stage:'reading',summary:'',finish_reason:null,waiting_until:null,topics:[],total_topics:3,completed_topics:1}}};
- await page.route('**/v1/topics',r=>json(r,{topics:[topic]}));
- await page.route(`**/v1/topics/${id}`,r=>json(r,topic));
- await page.goto(`/topics/${id}`);
- const found=page.getByRole('region',{name:'已核對來源',exact:true});
- const cards=found.getByRole('article'),pagination=found.getByRole('navigation',{name:'來源分頁'});
- await expect(cards).toHaveCount(10);
- await expect(pagination).toBeVisible();
- const bounds=await cards.evaluateAll(elements=>elements.map(element=>element.getBoundingClientRect().bottom));
- expect((await pagination.boundingBox())!.y).toBeGreaterThanOrEqual(Math.max(...bounds));
- await pagination.getByRole('button',{name:'下一頁',exact:true}).click();
- await expect(cards).toHaveCount(3);
- await expect(cards.first()).toContainText(sources[10].title);
- await expect(pagination).toContainText('11–13 / 已載入 13 份');
- expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBe(width);
-});
 
 test('empty source search offers no fake map or enabled create action',async({page})=>{
  await mockTopicApi(page);const topic={topic_id:id,request:'空結果',proposal:plan,version:3,status:'approved',research_id:rid,error_code:null,research:{research_id:rid,material_id:null,query:'空結果',approved_scope:plan,status:'selecting',candidates:[],selection:[],error_code:null,run_id:null}};
@@ -130,7 +123,7 @@ for(const width of [1920,1440,390]) test(`scope review edits preserve payload an
 test('request editing and replan keep one editable scope',async({page})=>{
  await mockTopicApi(page);
  const secondId='99999999-9999-4999-8999-999999999999';
- const first={topic_id:id,request:'TCP',proposal:plan,version:2,status:'ready',research_id:null,error_code:null};
+ const first={ ...readyScope };
  const second={...first,topic_id:secondId,request:'改學 RAG',proposal:{...plan,title:'全新 RAG 規劃',topics:['RAG']}};
  await page.route('**/v1/topics',r=>r.request().method()==='POST'?json(r,second,202):json(r,{topics:[first,second]}));
  await page.route(`**/v1/topics/${id}`,r=>json(r,first));await page.route(`**/v1/topics/${secondId}`,r=>json(r,second));
@@ -202,7 +195,7 @@ for(const width of [1920,1440,390]) test(`topic uses canonical run progress with
 for(const status of ['failed','cancelled','partial'] as const) test(`topic material run ${status} retains canonical outcome`,async({page})=>{
  await mockTopicApi(page);
  const current={...runFixture,auto_retry_count:1,auto_retry_reason:'RESTART_INTERRUPTED',status,cancel_requested_at:status==='cancelled'?runFixture.updated_at:null,progress_stage:status==='partial'?'completed':'semantics',completed_pages:status==='partial'?2:1,analysis_saved:status==='failed',output_binding:status==='partial'?runFixture.output_binding:null,error_code:status==='failed'?'MATERIAL_ANALYSIS_FAILED':null};
- const topic={topic_id:id,request:'TCP',proposal:plan,version:3,status:'approved',research_id:rid,error_code:null,research:{research_id:rid,material_id:materialId,status:'submitted',candidates:[candidate],selection:['source'],error_code:null,run_id:runId,run:{status:'running',output_binding:null}}};
+ const topic=submittedTopic("running");
  await page.route('**/v1/topics',r=>json(r,{topics:[topic]}));await page.route(`**/v1/topics/${id}`,r=>json(r,topic));await page.route(`**/v1/material-processing-runs/${runId}`,r=>json(r,current));
  await page.goto(`/topics/${id}`);await expect(page.getByRole('heading',{name:status==='failed'?'教材處理失敗':status==='cancelled'?'已取消教材處理':'TCP 入門',exact:true})).toBeVisible();
  await expect(page.getByRole('progressbar')).toHaveCount(0);
@@ -215,7 +208,7 @@ for(const status of ['failed','cancelled','partial'] as const) test(`topic mater
 
 test('cancelled topic material can be deleted and leaves once the material is gone',async({page})=>{
  await mockTopicApi(page);
- const topic={topic_id:id,request:'TCP',proposal:plan,version:3,status:'approved',research_id:rid,error_code:null,research:{research_id:rid,material_id:materialId,status:'submitted',candidates:[candidate],selection:['source'],error_code:null,run_id:runId,run:{status:'cancelled',output_binding:null}}};
+ const topic=submittedTopic("cancelled");
  let gone=false,discards=0;
  await page.route('**/v1/topics',r=>json(r,{topics:[topic]}));await page.route(`**/v1/topics/${id}`,r=>json(r,topic));
  await page.route(`**/v1/material-processing-runs/${runId}`,r=>gone?r.fulfill({status:404,json:{schema:'api-error/v1',request_id:id,reason_code:'RESOURCE_NOT_FOUND',retryable:false,message:'Request could not be completed.'}}):json(r,{...runFixture,status:'cancelled',cancel_requested_at:runFixture.updated_at,progress_stage:'semantics',completed_pages:1,output_binding:null}));
@@ -229,7 +222,7 @@ test('cancelled topic material can be deleted and leaves once the material is go
 
 test('topic run loading failures retry and unknown progress remains indeterminate',async({page})=>{
  await mockTopicApi(page);
- const topic={topic_id:id,request:'TCP',proposal:plan,version:3,status:'approved',research_id:rid,error_code:null,research:{research_id:rid,material_id:materialId,status:'submitted',candidates:[candidate],selection:['source'],error_code:null,run_id:runId,run:{status:'running',output_binding:null}}};
+ const topic=submittedTopic("running");
  await page.route('**/v1/topics',r=>json(r,{topics:[topic]}));await page.route(`**/v1/topics/${id}`,r=>json(r,topic));let fail=true;
  await page.route(`**/v1/material-processing-runs/${runId}`,r=>fail?json(r,{schema:'api-error/v1',request_id:id,reason_code:'INTERNAL_ERROR',retryable:true,message:'Retry'},500):json(r,{...runFixture,status:'running',progress_stage:'evidence',total_pages:null,completed_pages:0,completed_at:null,output_binding:null}));
  await page.goto(`/topics/${id}`);await expect(page.getByRole('alert')).toContainText('無法讀取處理狀態');await expect(page.getByRole('button',{name:'登上這座島',exact:true})).toHaveCount(0);
@@ -239,7 +232,7 @@ test('topic run loading failures retry and unknown progress remains indeterminat
 
 test('topic rejects a foreign run and ignores late responses after switching topics',async({page})=>{
  await mockTopicApi(page);
- const topic={topic_id:id,request:'TCP',proposal:plan,version:3,status:'approved',research_id:rid,error_code:null,research:{research_id:rid,material_id:materialId,status:'submitted',candidates:[candidate],selection:['source'],error_code:null,run_id:runId,run:{status:'running',output_binding:null}}};
+ const topic=submittedTopic("running");
  await page.route('**/v1/topics',r=>json(r,{topics:[topic]}));await page.route(`**/v1/topics/${id}`,r=>json(r,topic));
  let release!:()=>void;const held=new Promise<void>(resolve=>{release=resolve;});let retry=false,waiting=false;
  await page.route(`**/v1/material-processing-runs/${runId}`,async r=>{if(!retry)return json(r,{...runFixture,material_id:id});waiting=true;await held;return json(r,runFixture);});
@@ -283,7 +276,7 @@ test('failed coverage search without material submits the checked sources and ke
 
 test('approval failure stays on scope and confirmed topics can be cancelled from the library',async({page})=>{
  await mockTopicApi(page);
- let topic:any={topic_id:id,request:'TCP',proposal:plan,version:2,status:'ready',research_id:null,error_code:null};
+ let topic:any={ ...readyScope };
  await page.route('**/v1/topics',r=>json(r,{topics:topic.status==='cancelled'?[]:[topic]}));
  await page.route(`**/v1/topics/${id}`,r=>json(r,topic));
  await page.route(`**/v1/topics/${id}/approve`,r=>r.fulfill({status:409,contentType:'application/json',body:JSON.stringify({error:{code:'TOPIC_CONFLICT'}})}));
@@ -298,7 +291,7 @@ test('approval failure stays on scope and confirmed topics can be cancelled from
 });
 test('topics still being planned stay reachable from the library',async({page})=>{
  await mockTopicApi(page);
- let topic:any={topic_id:id,request:'TCP',proposal:plan,version:2,status:'ready',research_id:null,error_code:null,research:null};
+ let topic:any={ ...readyScope, research: null };
  await page.route('**/v1/topics',r=>json(r,{topics:topic.status==='cancelled'?[]:[topic]}));
  await page.route(`**/v1/topics/${id}`,r=>json(r,topic));
  await page.route(`**/v1/topics/${id}/actions`,r=>{expect(r.request().postDataJSON()).toEqual({action:'cancel',expected_version:2});topic={...topic,status:'cancelled'};return json(r,topic);});
@@ -316,7 +309,7 @@ test('topics still being planned stay reachable from the library',async({page})=
 
 test('topic analysis cancellation explains removal of search results and requires confirmation',async({page},testInfo)=>{
  await mockTopicApi(page);let gone=false,deletes=0,publishedDuringDelete=false;const captureTime=Date.now();
- const topic={topic_id:id,request:'TCP',proposal:plan,version:3,status:'approved',research_id:rid,error_code:null,research:{research_id:rid,material_id:materialId,status:'submitted',candidates:[candidate],selection:['source'],error_code:null,run_id:runId,run:{status:'running',output_binding:null}}};
+ const topic=submittedTopic("running");
  const missing={schema:'api-error/v1',request_id:id,reason_code:'RESOURCE_NOT_FOUND',retryable:false,message:'Request could not be completed.'};
  await page.route('**/v1/topics',r=>json(r,{topics:gone?[]:[topic]}));
  await page.route(`**/v1/topics/${id}`,r=>gone?r.fulfill({status:404,json:missing}):json(r,topic));

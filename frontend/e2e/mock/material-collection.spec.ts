@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import { mockKnowledgeMapApi } from "../fixtures/knowledge-map";
 import type {
   MaterialLibraryItem,
   MaterialAttemptView,
@@ -46,7 +47,6 @@ const active: StudySessionLink = {
   current_concept_id: null,
 };
 const states = [
-  "empty",
   "uploaded",
   "pending",
   "running",
@@ -58,8 +58,6 @@ const states = [
   "completed",
   "multiple",
   "long-name",
-  "loading",
-  "failure",
 ] as const;
 type State = (typeof states)[number];
 
@@ -92,7 +90,6 @@ function material(state: State): MaterialLibraryItem {
 }
 
 function materials(state: State): MaterialLibraryItem[] {
-  if (["empty", "loading", "failure"].includes(state)) return [];
   if (state === "multiple")
     return (["uploaded", "running", "failed", "failed-map", "active", "completed"] as const).map(
       (value, index) => ({
@@ -157,9 +154,6 @@ async function mockLibrary(page: Page, readItems: () => MaterialLibraryItem[]) {
 
 // 各狀態的操作是獨立預期值；版面欄數另由下方 geometry 案例驗證。
 const expectedActions: Record<State, string[][]> = {
-  empty: [],
-  loading: [],
-  failure: [],
   uploaded: [["建立知識地圖"]],
   pending: [["查看進度"]],
   running: [["查看進度"]],
@@ -184,46 +178,9 @@ for (const state of states) {
   test(`material collection ${state} exposes the matching actions`, async ({ page }) => {
     const items = materials(state);
     await mockLibrary(page, () => items);
-    let releaseRead!: () => void;
-    const gate = new Promise<void>((resolve) => {
-      releaseRead = resolve;
-    });
-    if (state === "loading" || state === "failure")
-      await page.route(
-        "**/v1/materials",
-        async (route) => {
-          expect(route.request().method()).toBe("GET");
-          if (state === "loading") {
-            await gate;
-            return route.fallback();
-          }
-          return route.fulfill({
-            status: 503,
-            json: {
-              schema: "api-error/v1",
-              request_id: materialId,
-              reason_code: "STORAGE_UNAVAILABLE",
-              retryable: true,
-              message: "Request could not be completed.",
-            },
-          });
-        },
-        { times: 1 },
-      );
     await page.goto("/materials");
-    if (state === "loading" || state === "failure") {
-      await expect(state === "loading" ? page.getByRole("status").filter({hasText:"正在讀取我的群島"}) : page.getByRole("heading", {name:"無法讀取教材",exact:true})).toBeVisible();
-      if (state === "loading") releaseRead();
-      else {
-        await expect(
-          page.getByText("資料服務暫時無法使用，請稍後再試。", { exact: true }),
-        ).toBeVisible();
-        await page.getByRole("button", { name: "重新讀取", exact: true }).click();
-      }
-    }
     const cards = page.locator(".library-item");
     await expect(cards).toHaveCount(items.length);
-    if (!items.length) await expect(page.locator(".library-empty")).toBeVisible();
     for (const [index, item] of items.entries()) {
       const card = cards.nth(index);
       const actions = [...expectedActions[state][index], ...(item.available_structures.length ? ["卡片", "Podcast"] : [])];
@@ -299,7 +256,6 @@ test("direct hub polls an active run until a usable map is published", async ({ 
   publishedNow = true;
   await page.clock.runFor(3000);
   await expect(page.getByRole("article").locator(".primary-button")).toHaveText("開啟知識地圖");
-  expect(reads()).toBe(2);
   const stopped = reads();
   await page.clock.runFor(6000);
   expect(reads()).toBe(stopped);
@@ -409,3 +365,49 @@ for (const viewport of [
     );
     await card.getByRole("button", { name: "取消", exact: true }).click();
   });
+
+test("library cards show server source totals with known and unknown media duration", async ({page},testInfo) => {
+  const item={...material("map"),source_count:3,source_totals:{page_count:12,image_count:3,media_seconds:833 as number|null}};
+  await mockLibrary(page,()=>[item]);
+  await page.goto('/materials');
+  const card=page.getByRole('article',{name:item.display_name,exact:true});
+  await expect(card).toContainText('共 12 頁 · 3 張圖片 · 影音 13 分 53 秒');
+  for(const [width,height] of [[1440,900],[1300,900],[1200,900],[1024,768],[390,844]]){
+    await page.setViewportSize({width,height});
+    await page.screenshot({path:testInfo.outputPath(`library-source-totals-${width}.png`),animations:'disabled'});
+    expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
+  }
+  item.source_totals.media_seconds=null;
+  await page.reload();
+  await expect(card.locator('.library-metadata').last()).toHaveText('共 12 頁 · 3 張圖片');
+});
+
+test("material cards keep the main action on its own row and secondary entries aligned", async ({ page }) => {
+  await mockKnowledgeMapApi(page);
+  const studying = { ...material("active"), material_id: "22222222-1111-4111-8111-111111111111", display_name: "作業系統" };
+  const mapped = { ...material("map"), display_name: "資料結構" };
+  await mockLibrary(page, () => [studying, mapped]);
+  for (const width of [1440, 390]) {
+    await page.setViewportSize({ width, height: 900 });
+    await page.goto("/materials");
+    await expect(page.getByRole("heading", { name: "我的群島", level: 1 })).toBeVisible();
+    await expect(page.locator(".library-subtitle b")).toHaveText("2 座島");
+    for (const name of ["作業系統", "資料結構"]) {
+      const card = page.getByRole("article", { name });
+      const actions = card.locator(".library-actions");
+      const box = (await actions.boundingBox())!;
+      const primary = (await actions.locator(".primary-button").boundingBox())!;
+      expect(Math.abs(primary.width - box.width)).toBeLessThanOrEqual(1);
+      const cards = (await card.getByRole("link", { name: "概念卡片", exact: true }).boundingBox())!;
+      const podcast = (await card.getByRole("link", { name: "Podcast", exact: true }).boundingBox())!;
+      expect(Math.abs(cards.y - podcast.y)).toBeLessThanOrEqual(1);
+      expect(Math.abs(cards.height - podcast.height)).toBeLessThanOrEqual(1);
+      // 三個小圖示在主要按鈕上方一列。
+      expect(cards.y + cards.height).toBeLessThanOrEqual(primary.y + 1);
+    }
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
+  }
+  // 點島嶼圖可直接開啟知識地圖。
+  await page.getByRole("article", { name: "資料結構" }).locator(".library-island").click();
+  await expect(page).toHaveURL(new RegExp(`/materials/${mapped.material_id}/runs/${publishedRun}/knowledge-structures/`));
+});

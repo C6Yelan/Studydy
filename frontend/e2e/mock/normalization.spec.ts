@@ -1,3 +1,4 @@
+import { materialSources, sourceFixtureId as uuid } from "../fixtures/material-sources";
 import { mockCreationSettings } from "../fixtures/creation-settings";
 import { expect, test, type Page } from "@playwright/test";
 import type {
@@ -5,9 +6,8 @@ import type {
   MaterialProcessingRunView,
   SourceView,
 } from "../../src/api/contracts";
-import { emptyCelebrationClaim, emptyLearningActivity } from "../fixtures/learning-activity";
+import { emptyCelebrationClaim, emptyLearningActivity, emptyCardReviews, learnerIdentity } from "../fixtures/learning-activity";
 
-const uuid = (seed: number) => `00000000-0000-4000-8000-${String(seed).padStart(12, "0")}`;
 const materialId = uuid(1);
 const sourceId = uuid(2);
 const normalizationId = uuid(3);
@@ -58,7 +58,7 @@ async function mockSources(page: Page, getSource: () => SourceView, id = materia
   await page.route(`**/v1/materials/${id}/sources`, (route) => {
     expect(route.request().method()).toBe("GET");
     return route.fulfill({
-      json: { schema: "material-sources/v1", material_id: id, sources: [getSource()] },
+      json: materialSources(id, [getSource()]),
     });
   });
 }
@@ -79,7 +79,7 @@ test.beforeEach(async ({ page }) => {
         return route.fulfill({ json: { topics: [] } });
       case "/v1/session":
       case "/v1/session/refresh":
-        return route.fulfill({ json: { schema: "learner-identity/v1", learner_id: learnerId } });
+        return route.fulfill({ json: learnerIdentity(learnerId) });
       case "/v1/source-capabilities":
         return route.fulfill({
           json: {
@@ -95,7 +95,7 @@ test.beforeEach(async ({ page }) => {
         return route.fulfill({ json: emptyLearningActivity });
       default:
         // 側欄「翻卡片」的不熟卡數；這些案例沒有卡片。
-        if (path === "/v1/card-reviews") return route.fulfill({ json: { schema: "card-reviews/v2", forgot_count: 0, sets: [], marks: [], cards: [] } });
+        if (path === "/v1/card-reviews") return route.fulfill({ json: emptyCardReviews });
         throw new Error(`Unexpected normalization request: ${request.method()} ${path}`);
     }
   });
@@ -137,7 +137,7 @@ for (const width of [1536, 390])
         uploadKeys.push(request.headers()["idempotency-key"]);
       }
       return route.fulfill({
-        json: { schema: "material-sources/v1", material_id: materialId, sources: [job()] },
+        json: materialSources(materialId, [job()]),
       });
     });
     await page.goto("/upload");
@@ -192,7 +192,7 @@ test("failed conversion recovers after explicit retry and keeps the original", a
     retries++;
     job = source({ original_name: job.original_name });
     return route.fulfill({
-      json: { schema: "material-sources/v1", material_id: materialId, sources: [job] },
+      json: materialSources(materialId, [job]),
     });
   });
   await page.goto(`/materials/${materialId}/sources`);

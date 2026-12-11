@@ -3,7 +3,7 @@ import type { MaterialProcessingRunView } from "../../src/api/contracts";
 
 import { materialStageCountLabel } from "../../src/features/material-flow/material-flow";
 import { structureView, mockKnowledgeMapApi, emptyVersionMovePreview } from "../fixtures/knowledge-map";
-import { emptyCelebrationClaim, emptyLearningActivity } from "../fixtures/learning-activity";
+import { emptyCelebrationClaim, emptyLearningActivity, emptyCardReviews, learnerIdentity } from "../fixtures/learning-activity";
 
 const materialId = "11111111-1111-4111-8111-111111111111";
 const runId = "22222222-2222-4222-8222-222222222222";
@@ -125,7 +125,7 @@ test.beforeEach(async ({ page }) => {
         return route.fulfill({ json: emptyVersionMovePreview(materialId, revision) });
       case "/v1/session":
       case "/v1/session/refresh":
-        return route.fulfill({ json: { schema: "learner-identity/v1", learner_id: learnerId } });
+        return route.fulfill({ json: learnerIdentity(learnerId) });
       case `/v1/materials/${materialId}`:
         return route.fulfill({json:{schema:'material-library-item/v1',material_id:materialId,source_artifact_id:artifactId,display_name:'合成測試教材',size_bytes:1000,created_at:base.created_at,latest_attempt:base,available_structures:[],study_sessions:[]}});
       case "/v1/materials":
@@ -137,7 +137,7 @@ test.beforeEach(async ({ page }) => {
         return route.fulfill({ json: emptyLearningActivity });
       // 側欄「翻卡片」的不熟卡數；這些案例沒有卡片。
       case "/v1/card-reviews":
-        return route.fulfill({ json: { schema: "card-reviews/v2", forgot_count: 0, sets: [], marks: [], cards: [] } });
+        return route.fulfill({ json: emptyCardReviews });
       default:
         throw new Error(`Unexpected processing request: ${request.method()} ${path}`);
     }
@@ -472,24 +472,40 @@ test("reduced motion preserves publishing status without animation", async ({ pa
 });
 
 
-test('saved page evidence offers resume after source context failure',async({page})=>{
- await mockRun(page,route=>route.fulfill({json:{...base,status:'failed',progress_stage:'evidence',total_pages:368,completed_pages:368,completed_at:clockTime.toISOString(),error_code:'DOCUMENT_EVIDENCE_INVALID',analysis_saved:true}}));
- await page.goto(runPath);
- await expect(page.getByRole('heading',{name:'教材處理失敗',exact:true})).toBeVisible();
- await expect(page.getByText('這次沒能從教材整理出可靠的知識地圖',{exact:false})).toBeVisible();
- await expect(page.getByRole('button',{name:'接續已保存的分析',exact:true})).toBeVisible();
- await expect(page.getByText(/已完成的處理進度已保存/)).toBeVisible();
- await expect(page.locator('.failure-progress')).toContainText('368 / 368 頁');
-});
-
-test('failure screen shows plain-language text for the maintenance budget limit and never the error code',async({page})=>{
- await mockRun(page,route=>route.fulfill({json:{...base,status:'failed',progress_stage:'semantics',completed_at:clockTime.toISOString(),error_code:'MATERIAL_MODEL_BUDGET_EXHAUSTED'}}));
- await page.goto(runPath);
- await expect(page.getByRole('heading',{name:'教材處理失敗',exact:true})).toBeVisible();
- await expect(page.getByRole('alert')).toContainText('這次重新分析沒有完成');
- await expect(page.locator('body')).not.toContainText('MATERIAL_MODEL_BUDGET_EXHAUSTED');
- await expect(page.locator('body')).not.toContainText('錯誤代碼');
-});
+for (const { title, run, saved } of [
+  {
+    title: "saved page evidence offers resume after source context failure",
+    run: {
+      status: "failed", progress_stage: "evidence", total_pages: 368, completed_pages: 368,
+      completed_at: clockTime.toISOString(), error_code: "DOCUMENT_EVIDENCE_INVALID", analysis_saved: true,
+    },
+    saved: true,
+  },
+  {
+    title: "failure screen shows plain-language text for the maintenance budget limit and never the error code",
+    run: {
+      status: "failed", progress_stage: "semantics",
+      completed_at: clockTime.toISOString(), error_code: "MATERIAL_MODEL_BUDGET_EXHAUSTED",
+    },
+    saved: false,
+  },
+]) {
+  test(title, async ({ page }) => {
+    await mockRun(page, route => route.fulfill({ json: { ...base, ...run } }));
+    await page.goto(runPath);
+    await expect(page.getByRole("heading", { name: "教材處理失敗", exact: true })).toBeVisible();
+    await expect(page.locator("body")).not.toContainText(run.error_code);
+    if (saved) {
+      await expect(page.getByText("這次沒能從教材整理出可靠的知識地圖")).toBeVisible();
+      await expect(page.getByRole("button", { name: "接續已保存的分析", exact: true })).toBeVisible();
+      await expect(page.getByText(/已完成的處理進度已保存/)).toBeVisible();
+      await expect(page.locator(".failure-progress")).toContainText("368 / 368 頁");
+    } else {
+      await expect(page.getByRole("alert")).toContainText("這次重新分析沒有完成");
+      await expect(page.locator("body")).not.toContainText("錯誤代碼");
+    }
+  });
+}
 
 for (const width of [1280, 390]) test(`large review progress survives reload and stale polls at ${width}px`, async ({page}) => {
   await page.setViewportSize({width, height:844});

@@ -333,6 +333,8 @@ test("phone map fills the screen above the tab bar without extra page scrolling"
   const map = (await page.locator(".map-workspace").boundingBox())!;
   const tabs = (await page.getByRole("navigation", { name: "教材導覽", exact: true }).boundingBox())!;
   expect(map.y + map.height).toBeLessThanOrEqual(tabs.y);
+  const zoomOut = (await page.getByRole("button", { name: "縮小地圖" }).boundingBox())!;
+  expect(zoomOut.y + zoomOut.height).toBeLessThanOrEqual(tabs.y);
 });
 
 test("phone More panel closes on outside tap and after choosing an item", async ({ page }) => {
@@ -352,6 +354,10 @@ test("phone More panel closes on outside tap and after choosing an item", async 
   await more.click();
   await nav.getByRole("link", { name: "我的筆記", exact: true }).click();
   await expect(more).toHaveAttribute("aria-expanded", "false");
+  await more.click();
+  await nav.getByRole("link", { name: "原始檔案", exact: true }).click();
+  await expect(page).toHaveURL(new RegExp(`/materials/${materialId}/sources$`));
+  await expect(more).toHaveAttribute("aria-expanded", "false");
 });
 
 test("material rail leads back to My Islands, on desktop and phone", async ({ page }) => {
@@ -370,4 +376,19 @@ test("material rail leads back to My Islands, on desktop and phone", async ({ pa
   expect(box.y).toBeLessThan(80);
   await phoneBack.click();
   await expect.poll(() => new URL(page.url()).pathname).toBe("/materials");
+});
+
+test('material rail opens learning progress and keeps keyboard order across material pages',async({page})=>{
+ await page.route('**/v1/materials/*/research',r=>json(r,{researches:[]}));
+ await page.route('**/v1/card-sets',r=>json(r,{schema:'card-set-list/v1',card_sets:[]}));
+ await page.route(`**/v1/materials/${materialId}/sources`,r=>json(r,{schema:'material-sources/v1',material_id:materialId,sources:[],discard_requested:false}));
+ await page.setViewportSize({width:1440,height:900});
+ await page.goto(mapPath);const nav=page.getByRole('navigation', { name: '教材導覽' });await expect(nav).toHaveCount(1);
+ await page.getByRole('link', { name: '找更多資料',exact:true}).click();await page.getByRole('link', { name: '學習進度',exact:true}).click();await expect(page.locator('.review-diagnosis')).toBeVisible();await expect(page).toHaveURL(`${mapPath}/progress`);await expect(page.getByRole('link', { name: '學習進度',exact:true})).toHaveAttribute('aria-current', 'page');
+ // 側欄是一般連結：Tab 依序移動，Enter 開啟，換頁後焦點仍在側欄。
+ await page.getByRole('link', { name: '學習進度',exact:true}).focus();await page.keyboard.press('Tab');await expect(page.getByRole('link', { name: '翻卡片',exact:true})).toBeFocused();await page.keyboard.press('Enter');await expect(page).toHaveURL(new RegExp(`/materials/${materialId}/concept-cards$`));
+ await expect(page.getByRole('link', { name: '翻卡片',exact:true})).toBeFocused();await expect(page.getByRole('link', { name: '翻卡片',exact:true})).toHaveAttribute('aria-current', 'page');
+ // 目前的項目用藍底標出，其餘透明。
+ await page.mouse.move(1200,450);
+ const styles=await nav.getByRole('link').evaluateAll(links=>links.map(e=>getComputedStyle(e).backgroundColor));expect(styles[2]).not.toBe('rgba(0, 0, 0, 0)');expect(styles.filter((_,i)=>i!==2).every(color=>color==='rgba(0, 0, 0, 0)')).toBe(true);
 });

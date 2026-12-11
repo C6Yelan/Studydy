@@ -1,3 +1,4 @@
+import { materialSources } from "../fixtures/material-sources";
 import { emptyVersionMovePreview } from "../fixtures/knowledge-map";
 import { mockCreationSettings } from "../fixtures/creation-settings";
 import { expect, test, type Locator, type Page } from "@playwright/test";
@@ -6,7 +7,7 @@ import type {
   MaterialProcessingRunView,
   SourceView,
 } from "../../src/api/contracts";
-import { emptyCelebrationClaim, emptyLearningActivity } from "../fixtures/learning-activity";
+import { emptyCelebrationClaim, emptyLearningActivity, emptyCardReviews, learnerIdentity } from "../fixtures/learning-activity";
 
 const uuid = (seed: number) => `22222222-2222-4222-8222-${String(seed).padStart(12, "0")}`;
 const materialId = uuid(1);
@@ -53,11 +54,7 @@ async function mockSources(page: Page, append = false) {
     removed: [] as string[],
     retried: [] as string[],
   };
-  const listing = () => ({
-    schema: "material-sources/v1",
-    material_id: materialId,
-    sources: state.sources,
-  });
+  const listing = () => materialSources(materialId, state.sources);
   const item = (): MaterialLibraryItem => ({
     schema: "material-library-item/v1",
     material_id: materialId,
@@ -94,7 +91,7 @@ async function mockSources(page: Page, append = false) {
       case "/v1/session":
       case "/v1/session/refresh":
         expect(request.method()).toBe(path.endsWith("/refresh") ? "POST" : "GET");
-        return route.fulfill({ json: { schema: "learner-identity/v1", learner_id: learnerId } });
+        return route.fulfill({ json: learnerIdentity(learnerId) });
       case "/v1/source-capabilities":
         expect(request.method()).toBe("GET");
         return route.fulfill({
@@ -161,13 +158,16 @@ async function mockSources(page: Page, append = false) {
         return route.fulfill({ json: emptyLearningActivity });
       default:
         // 側欄「翻卡片」的不熟卡數；這些案例沒有卡片。
-        if (path === "/v1/card-reviews") return route.fulfill({ json: { schema: "card-reviews/v2", forgot_count: 0, sets: [], marks: [], cards: [] } });
+        if (path === "/v1/card-reviews") return route.fulfill({ json: emptyCardReviews });
         throw new Error(`Unexpected source confirmation request: ${request.method()} ${path}`);
     }
   });
   const settings = !append ? await mockCreationSettings(page) : null;
   return { state, listing, settings };
 }
+
+const sourceRow = (page: Page, name: string) =>
+  page.getByRole("listitem", { name, exact: true });
 
 async function readyRows(page: Page) {
   const rows = page.locator(".source-row");
@@ -222,8 +222,7 @@ for (const width of [1536, 390])
         "Applications.txt",
       ]);
       await activate(
-        page
-          .getByRole("listitem", { name: "Applications.txt", exact: true })
+        sourceRow(page, "Applications.txt")
           .getByRole("button", { name: "移除", exact: true }),
       );
       await expect(rows).toHaveCount(2);
@@ -255,7 +254,7 @@ for (const width of [1536, 390])
       await expect(rows.first().getByRole("button", { name: "移除", exact: true })).toHaveCount(0);
       await expect(page.getByRole("button", { name: /^(上移|下移) / })).toHaveCount(0);
       const start = page.getByRole("button", { name: "確認新增並更新地圖", exact: true });
-      const application = page.getByRole("listitem", { name: "Applications.txt", exact: true });
+      const application = sourceRow(page, "Applications.txt");
       const job = state.sources[2];
       Object.assign(job, {
         status: "failed",
@@ -372,7 +371,7 @@ for (const width of [1536, 390])
       releaseRefresh();
       await expect(local).toHaveCount(0);
       await expect(page.locator(".source-row")).toHaveCount(4);
-      const row = page.getByRole("listitem", { name: "Extra.txt", exact: true });
+      const row = sourceRow(page, "Extra.txt");
       await expect(row.getByRole("status")).toHaveText("正在轉換…");
       await expect(page.locator(".source-summary")).toHaveText("3 份已準備 · 1 份正在轉換");
       Object.assign(extra, { status: "ready", normalized_artifact_id: uuid(43), page_count: 10 });

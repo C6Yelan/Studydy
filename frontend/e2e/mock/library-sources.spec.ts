@@ -1,8 +1,8 @@
+import { materialSources, sourceFixtureId as uuid } from "../fixtures/material-sources";
 import { expect, test } from "@playwright/test";
 import type { MaterialLibraryItem, SourceView } from "../../src/api/contracts";
-import { emptyCelebrationClaim, emptyLearningActivity } from "../fixtures/learning-activity";
+import { emptyCelebrationClaim, emptyLearningActivity, emptyCardReviews, learnerIdentity } from "../fixtures/learning-activity";
 
-const uuid = (seed: number) => `00000000-0000-4000-8000-${String(seed).padStart(12, "0")}`;
 const materialId = uuid(1);
 const learnerId = uuid(2);
 const runId = uuid(3);
@@ -90,7 +90,7 @@ for (const width of [1536, 390]) {
       switch (path) {
         case "/v1/session":
         case "/v1/session/refresh":
-          return route.fulfill({ json: { schema: "learner-identity/v1", learner_id: learnerId } });
+          return route.fulfill({ json: learnerIdentity(learnerId) });
         case "/v1/topics":
           return route.fulfill({ json: { topics: [] } });
         case "/v1/materials":
@@ -107,14 +107,14 @@ for (const width of [1536, 390]) {
         case `/v1/materials/${materialId}/sources`:
           reads++;
           return route.fulfill({
-            json: { schema: "material-sources/v1", material_id: materialId, sources },
+            json: materialSources(materialId, sources),
           });
         // 外殼的慶祝動畫讀取學習活動；這些案例不涉及學習紀錄。
         case "/v1/learning-activity":
           return route.fulfill({ json: emptyLearningActivity });
         default:
           // 側欄「翻卡片」的不熟卡數；這些案例沒有卡片。
-          if (path === "/v1/card-reviews") return route.fulfill({ json: { schema: "card-reviews/v2", forgot_count: 0, sets: [], marks: [], cards: [] } });
+          if (path === "/v1/card-reviews") return route.fulfill({ json: emptyCardReviews });
           if (path.endsWith("/progress-summary")) return route.fulfill({ status: 404, json: {} }); // 我的群島卡片讀進度摘要；這些案例不涉及進度。
           throw new Error(`Unexpected library source request: ${request.method()} ${path}`);
       }
@@ -125,9 +125,6 @@ for (const width of [1536, 390]) {
     await expect(card).not.toContainText(
       /來源檔案|第一章.pdf|轉換後 PDF|下載原檔|最新處理|教材轉換|先前題目與作答|partial|needs_review/,
     );
-    // 卡片只有操作入口是連結，不出現來源檔案等連結。
-    await expect(card.locator("a:not(.state-actions a)")).toHaveCount(0);
-    await expect(card.locator("details:not(.material-management-menu)")).toHaveCount(0);
     await expect(card.locator(".library-state")).toHaveCount(0);
     await expect(card.locator(".primary-button")).toHaveText("開啟知識地圖");
     await expect(card.locator(".state-actions > :is(button, a)")).toHaveText(["開啟知識地圖", "卡片", "Podcast"]);

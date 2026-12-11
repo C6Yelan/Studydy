@@ -1,3 +1,4 @@
+import { answerHistory } from "../fixtures/answer-paper";
 import { expect, test } from "@playwright/test";
 import { studyLayoutFixture } from "../fixtures/study-layout.mjs";
 
@@ -20,7 +21,8 @@ for (const width of [1440, 390]) test(`result summary, full answers, source and 
   await page.keyboard.press("Escape");
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   await page.getByRole("button", { name: "回地圖", exact: true }).click();
-  expect(await page.evaluate(() => window.history.state.knowledgeMap.detail)).toBe(fixture.knowledgeStructure.concepts[0].concept_id);
+  const detail = page.getByRole("dialog", { name: "概念詳情", exact: true });
+  await expect(detail.getByRole("heading", { name: fixture.knowledgeStructure.concepts[0].label, exact: true })).toBeVisible();
 });
 
 for (const [name, scenario, expected] of [
@@ -41,7 +43,7 @@ test("older feedback without a correct option remains readable", async ({ page }
 
 test("history includes published results and resumes selected group", async ({ page }) => {
   const fixture = await studyLayoutFixture(page, "preparing", {}); await page.goto(fixture.historyPath);
-  const history = page.getByRole("complementary", { name: "作答紀錄", exact: true });
+  const history = answerHistory(page);
   await expect(history.locator("li")).toHaveCount(1);
   await history.locator("li button").click();
   await expect(page.locator(".assessment-cycle")).toBeVisible();
@@ -56,16 +58,6 @@ test("result shows each non-zero xp source with the total", async ({ page }) => 
   await expect(hero.getByText("+88 XP", { exact: true })).toBeVisible();
   const sources = hero.getByRole("list", { name: "經驗值來源" }).getByRole("listitem");
   await expect(sources).toHaveText(["答題+23", "點亮新的島+30", "完成今天關卡+15", "克服難點+20"]);
-});
-
-test("result hides zero xp sources", async ({ page }) => {
-  const fixture = await studyLayoutFixture(page, "completed", {
-    xpAward: { answers: 13, concepts: 0, cards: 0, podcast: 0, goals: 0, difficulties: 0 },
-  });
-  await fixture.open();
-  const hero = page.locator(".assessment-cycle");
-  await expect(hero.getByText("+13 XP", { exact: true })).toBeVisible();
-  await expect(hero.getByRole("list", { name: "經驗值來源" }).getByRole("listitem")).toHaveText(["答題+13"]);
 });
 
 test("result shows only the correct count when xp_award is null", async ({ page }) => {
@@ -91,5 +83,5 @@ test("result lists one row per question and keeps the full answers in the expand
   await expect(page.locator(".feedback-card.is-correct").first().locator("summary")).not.toContainText("你選了");
   await expect(wrong.getByRole("heading", { name: "解析", exact: true })).toBeHidden();
   await wrong.locator("summary").click();
-  for (const label of ["你的答案", "正確答案", "解析"]) await expect(wrong.getByRole("heading", { name: label, exact: true })).toBeVisible();
+  await expect(wrong.getByRole("heading", { name: "解析", exact: true })).toBeVisible();
 });

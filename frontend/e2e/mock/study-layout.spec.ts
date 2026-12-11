@@ -1,17 +1,16 @@
-import { answerPaper } from "../fixtures/answer-paper";
+import { answerHistory, answerPaper } from "../fixtures/answer-paper";
 import { expect, test, type Page } from "@playwright/test";
 import type { AssessmentSetView } from "../../src/api/contracts";
 import { readRoute } from "../../src/app/routes";
 import { studyLayoutFixture } from "../fixtures/study-layout.mjs";
 
-async function preparationLayout(page: Page, width: number) {
+async function preparationLayout(page: Page) {
   await page.locator(".study-material-summary > summary").click();
   await expect(page.locator(".current-concept-card")).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
 }
 
-async function inlinePreparing(page: Page, phase = "preparing") {
-  await expect(page.locator(".study-learning-grid")).toHaveClass(new RegExp(`is-${phase}-mode`));
+async function inlinePreparing(page: Page) {
   await expect(page.locator(".current-concept-card, .study-rail")).toHaveCount(0);
   await expect(page.locator(".study-session-page")).toHaveCount(1);
   await expect(
@@ -39,7 +38,7 @@ for (const viewport of [
     await fixture.open();
     const start = page.getByRole("button", { name: "開始學習", exact: true });
     await expect(start).toBeEnabled();
-    await preparationLayout(page, viewport.width);
+    await preparationLayout(page);
     await start.scrollIntoViewIfNeeded();
     await expect(start).toBeInViewport();
     const sources = page.getByRole("region", { name: "教材來源", exact: true }).getByRole("button");
@@ -53,101 +52,105 @@ for (const viewport of [
     await page.keyboard.press("Escape");
     await expect(sources).toBeFocused();
     await page.locator(".study-material-summary > summary").click();
-    let release!: () => void;
-    const gate = new Promise<void>((resolve) => {
-      release = resolve;
-    });
-    fixture.setPreparedCount(0);
-    await page.route("**/study-start", async (route) => {
-      await gate;
-      await route.fallback();
-    });
-    await start.click();
-    await expect(page.getByRole("button", { name: "開始學習", exact: true })).toBeDisabled();
-    release();
-    await inlinePreparing(page);
     const bar = page.getByRole("progressbar", { name: "準備進度" });
-    await expect(page.getByText("已準備 0 / 6 題", { exact: true })).toBeVisible();
-    await expect(bar).not.toHaveAttribute("aria-valuenow");
-    fixture.setPreparedCount(2);
-    await expect(bar).toHaveAttribute("aria-valuenow", "2");
-    await expect(bar).toHaveAttribute("aria-valuemax", "6");
-    await expect(bar).toHaveAttribute("aria-valuetext", "已準備 2 / 6 題");
-    const card = page.locator(".assessment-set-header.is-preparing");
-    await expect(card.locator(".preparation-note")).toHaveText(
-      "完成後會自動顯示題目；也可以先離開，稍後再回來。",
-    );
-    expect((await card.boundingBox())!.width).toBeCloseTo(
-      (await page.locator(".study-workspace").boundingBox())!.width,
-      0,
-    );
-    await expect(card.getByRole("button", { name: "查看知識地圖", exact: true })).toBeVisible();
+    await test.step("顯示題組準備與已完成進度", async () => {
+      let release!: () => void;
+      const gate = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      fixture.setPreparedCount(0);
+      await page.route("**/study-start", async (route) => {
+        await gate;
+        await route.fallback();
+      });
+      await start.click();
+      await expect(page.getByRole("button", { name: "開始學習", exact: true })).toBeDisabled();
+      release();
+      await inlinePreparing(page);
+      await expect(page.getByText("已準備 0 / 6 題", { exact: true })).toBeVisible();
+      await expect(bar).not.toHaveAttribute("aria-valuenow");
+      fixture.setPreparedCount(2);
+      await expect(bar).toHaveAttribute("aria-valuenow", "2");
+      await expect(bar).toHaveAttribute("aria-valuemax", "6");
+      await expect(bar).toHaveAttribute("aria-valuetext", "已準備 2 / 6 題");
+      const card = page.locator(".assessment-set-header.is-preparing");
+      await expect(card.locator(".preparation-note")).toHaveText(
+        "完成後會自動顯示題目；也可以先離開，稍後再回來。",
+      );
+      expect((await card.boundingBox())!.width).toBeCloseTo(
+        (await page.locator(".study-workspace").boundingBox())!.width,
+        0,
+      );
+      await expect(card.getByRole("button", { name: "查看知識地圖", exact: true })).toBeVisible();
+    });
     const preparingUrl = page.url();
-    // 輪詢延遲時，resume 內的完整題組已可呈現進度，不閃現教材與 rail。
-    let releaseRead!: () => void;
-    const readGate = new Promise<void>((resolve) => {
-      releaseRead = resolve;
+    await test.step("重開時保留準備進度直到題組就緒", async () => {
+      // 輪詢延遲時，resume 內的完整題組已可呈現進度，不閃現教材與 rail。
+      let releaseRead!: () => void;
+      const readGate = new Promise<void>((resolve) => {
+        releaseRead = resolve;
+      });
+      await page.route("**/v1/study-sessions/*/assessment-sets/*", async (route) => {
+        await readGate;
+        await route.fallback();
+      });
+      await page.addInitScript(() => {
+        Object.assign(window, { readingFlash: false });
+        new MutationObserver(() => {
+          if (document.querySelector(".current-concept-card, .study-rail"))
+            Object.assign(window, { readingFlash: true });
+        }).observe(document, { childList: true, subtree: true });
+      });
+      await page.goto("about:blank");
+      await page.goto(preparingUrl);
+      await inlinePreparing(page);
+      expect(
+        await page.evaluate(() => (window as unknown as { readingFlash: boolean }).readingFlash),
+      ).toBe(false);
+      await expect(bar).toHaveAttribute("aria-valuenow", "2");
+      await expect(bar).toHaveAttribute("aria-valuemax", "6");
+      releaseRead();
+      await expect(bar).toHaveAttribute("aria-valuenow", "2");
+      await expect(bar).toHaveAttribute("aria-valuemax", "6");
+      await expect(page).toHaveURL(preparingUrl);
+      fixture.setPreparedCount(6);
+      await expect(bar).toHaveAttribute("aria-valuenow", "6");
+      fixture.setStage("ready");
+      await expect(page.locator(".assessment-set-item")).toHaveCount(1);
+      await expect(page.locator(".current-concept-card")).not.toBeVisible();
     });
-    await page.route("**/v1/study-sessions/*/assessment-sets/*", async (route) => {
-      await readGate;
-      await route.fallback();
+    await test.step("重載後交卷並核對六題答案", async () => {
+      const readyResponse = page.waitForResponse(
+        (response) =>
+          response.url().includes("/workspace?") &&
+          response.request().method() === "GET",
+      );
+      await page.reload();
+      const readySet: AssessmentSetView = (await (await readyResponse).json()).selected_set;
+      await expect(page.locator(".assessment-set-item")).toHaveCount(1);
+      // 最後一題選第四個選項，刻意不同於 fixture 預載結果的第二個選項。
+      const choices = [0, 0, 0, 0, 0, 3];
+      const submission = page.waitForRequest((request) => request.url().endsWith("/submissions"));
+      await answerPaper(page, choices);
+      await page.getByRole("button", { name: "交卷", exact: true }).click();
+      const submitted = await submission;
+      expect(submitted.method()).toBe("POST");
+      expect(submitted.headers()["idempotency-key"]).toMatch(/\S/);
+      expect(submitted.postDataJSON()).toEqual({
+        schema: "assessment-set-submission/v1",
+        expected_set_version: readySet.set_version,
+        answers: readySet.items.map((item, index) => ({
+          assessment_revision: item.assessment!.assessment_revision,
+          question_id: item.assessment!.question_id,
+          selected_option_id: item.assessment!.options[choices[index]].option_id,
+        })),
+      });
+      await expect(page.locator(".current-concept-card")).not.toBeVisible();
+      await expect(page.locator(".feedback-card")).toHaveCount(6);
     });
-    await page.addInitScript(() => {
-      Object.assign(window, { readingFlash: false });
-      new MutationObserver(() => {
-        if (document.querySelector(".current-concept-card, .study-rail"))
-          Object.assign(window, { readingFlash: true });
-      }).observe(document, { childList: true, subtree: true });
-    });
-    await page.goto("about:blank");
-    await page.goto(preparingUrl);
-    await inlinePreparing(page);
-    expect(
-      await page.evaluate(() => (window as unknown as { readingFlash: boolean }).readingFlash),
-    ).toBe(false);
-    await expect(bar).toHaveAttribute("aria-valuenow", "2");
-    await expect(bar).toHaveAttribute("aria-valuemax", "6");
-    releaseRead();
-    await expect(bar).toHaveAttribute("aria-valuenow", "2");
-    await expect(bar).toHaveAttribute("aria-valuemax", "6");
-    await expect(page).toHaveURL(preparingUrl);
-    fixture.setPreparedCount(6);
-    await expect(bar).toHaveAttribute("aria-valuenow", "6");
-    fixture.setStage("ready");
-    await expect(page.locator(".assessment-set-item")).toHaveCount(1);
-    await expect(page.locator(".study-learning-grid")).toHaveClass(/is-question-mode/);
-    await expect(page.locator(".current-concept-card")).not.toBeVisible();
-    const readyResponse = page.waitForResponse(
-      (response) =>
-        response.url().includes("/workspace?") &&
-        response.request().method() === "GET",
-    );
-    await page.reload();
-    const readySet: AssessmentSetView = (await (await readyResponse).json()).selected_set;
-    await expect(page.locator(".assessment-set-item")).toHaveCount(1);
-    // 最後一題選第四個選項，刻意不同於 fixture 預載結果的第二個選項。
-    const choices = [0, 0, 0, 0, 0, 3];
-    const submission = page.waitForRequest((request) => request.url().endsWith("/submissions"));
-    await answerPaper(page, choices);
-    await page.getByRole("button", { name: "交卷", exact: true }).click();
-    const submitted = await submission;
-    expect(submitted.method()).toBe("POST");
-    expect(submitted.headers()["idempotency-key"]).toMatch(/\S/);
-    expect(submitted.postDataJSON()).toEqual({
-      schema: "assessment-set-submission/v1",
-      expected_set_version: readySet.set_version,
-      answers: readySet.items.map((item, index) => ({
-        assessment_revision: item.assessment!.assessment_revision,
-        question_id: item.assessment!.question_id,
-        selected_option_id: item.assessment!.options[choices[index]].option_id,
-      })),
-    });
-    await expect(page.locator(".study-learning-grid")).toHaveClass(/is-result-mode/);
-    await expect(page.locator(".current-concept-card")).not.toBeVisible();
-    await expect(page.locator(".feedback-card")).toHaveCount(6);
-    await page.getByRole("complementary", { name: "作答紀錄" }).locator("li button").last().click();
+    await answerHistory(page).locator("li button").last().click();
     await expect(page).toHaveURL(new RegExp(fixture.historyPath.split("/").at(-1)! + "$"));
-    await expect(page.locator(".study-learning-grid")).toHaveClass(/is-result-mode/);
+    await expect(page.getByRole("region", { name: "作答回顧", exact: true })).toBeVisible();
     expect(
       fixture.requests.filter((request) => request.path.endsWith("/study-start")),
     ).toHaveLength(1);
@@ -167,7 +170,7 @@ for (const viewport of [
     await fixture.open();
     const publish = page.getByRole("button", { name: "先做已準備的 4 題", exact: true });
     await expect(publish).toBeEnabled();
-    await inlinePreparing(page, "intervention");
+    await inlinePreparing(page);
     // partial_ready 在後端算進行中，不能換新題組。
     await expect(page.getByRole("button", { name: "換一組新題目", exact: true })).toHaveCount(0);
     await page.getByRole("button", { name: "再試一次", exact: true }).click();
@@ -176,7 +179,6 @@ for (const viewport of [
     fixture.setStage("partial_ready");
     await expect(publish).toBeVisible();
     await publish.click();
-    await expect(page.locator(".study-learning-grid")).toHaveClass(/is-question-mode/);
     await expect(page.locator(".assessment-set-item")).toHaveCount(1);
     expect(fixture.requests.filter((request) => request.path.endsWith("/retry"))).toHaveLength(1);
     expect(
@@ -206,7 +208,7 @@ test("generation failure and no-safe keep clear states and readable material", a
   const fixture = await studyLayoutFixture(page, "failed");
   await fixture.open();
   await expect(page.getByRole("button", { name: "再試一次", exact: true })).toBeVisible();
-  await inlinePreparing(page, "intervention");
+  await inlinePreparing(page);
   fixture.setStage("no-safe");
   await fixture.open();
   await expect(page.getByRole("heading", { name: "此概念目前無法提供可靠檢測", exact: true })).toBeVisible();

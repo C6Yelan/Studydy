@@ -109,7 +109,7 @@ test("earned daily progress survives when every point later becomes unavailable"
   }] }));
   await page.goto("/");
   const daily = page.getByRole("region", { name: "今天的小事" }).locator(".goal-quest");
-  await expect(daily).toHaveClass(/is-done/);
+  await expect(daily.locator(".quest-icon")).toHaveCSS("color", "rgb(255, 255, 255)");
   await expect(daily).toContainText("4/4");
   await daily.getByRole("button", { name: "查看關卡：資料結構" }).click();
   const panel = page.locator(".review-diagnosis");
@@ -201,7 +201,6 @@ for (const width of [1440, 390]) test(`home shows separate material goals and ta
   await expect(normalFlag).toHaveText("⚑ 80% · 剩 7 天");
   await expect(island.locator(".island-flag-text")).toHaveText("資料結構尚未開始");
   await expect(island.locator(".progress-ring")).toContainText("38%");
-  await expect(normalFlag).toHaveClass("island-goal-flag");
   const dueToday = page.locator(".map-island").filter({ hasText: "作業系統" }).locator(".island-goal-flag");
   await expect(dueToday).toContainText("今天到期");
   await expect(dueToday).toHaveClass(/is-warning/);

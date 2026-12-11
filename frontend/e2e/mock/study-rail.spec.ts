@@ -1,3 +1,4 @@
+import { answerHistory } from "../fixtures/answer-paper";
 import { expect, test } from "@playwright/test";
 import { studyLayoutFixture } from "../fixtures/study-layout.mjs";
 
@@ -5,7 +6,7 @@ for (const width of [1440, 390]) {
   test(`result history navigation at ${width}px`, async ({ page }) => {
     await page.setViewportSize({ width, height: width === 390 ? 844 : 900 });
     const fixture = await studyLayoutFixture(page, "completed", { kind: "remediation", wrong: [], navigation: true }); await fixture.open();
-    const history = page.getByRole("complementary", { name: "作答紀錄", exact: true });
+    const history = answerHistory(page);
     await expect(history).toBeVisible();
     await history.locator("li button").last().click();
     await expect(page.locator(".assessment-cycle")).toBeVisible();

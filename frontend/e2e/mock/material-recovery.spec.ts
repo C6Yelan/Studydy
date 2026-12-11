@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 import type { MaterialLibraryItem, MaterialProcessingRunView } from "../../src/api/contracts";
-import { emptyCelebrationClaim, emptyLearningActivity } from "../fixtures/learning-activity";
+import { emptyCelebrationClaim, emptyLearningActivity, emptyCardReviews } from "../fixtures/learning-activity";
 
 const materialId = "11111111-1111-4111-8111-111111111111";
 const oldId = "22222222-2222-4222-8222-222222222222";
@@ -89,7 +89,7 @@ test.beforeEach(async ({ page }) => {
     // 外殼的慶祝動畫讀取學習活動；這些案例不涉及學習紀錄。
     if (path === "/v1/learning-activity") return route.fulfill({ json: emptyLearningActivity });
     // 側欄「翻卡片」的不熟卡數；這些案例沒有卡片。
-    if (path === "/v1/card-reviews") return route.fulfill({ json: { schema: "card-reviews/v2", forgot_count: 0, sets: [], marks: [], cards: [] } });
+    if (path === "/v1/card-reviews") return route.fulfill({ json: emptyCardReviews });
     // 我的群島卡片讀概念進度摘要；這些案例不涉及進度，回 404 就只少顯示「點亮」進度。
     if (path.endsWith("/progress-summary")) return route.fulfill({ status: 404, json: {} });
     if (!responses[path])

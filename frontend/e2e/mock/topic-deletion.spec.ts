@@ -4,9 +4,9 @@ import {materialId,structureView,mockKnowledgeMapApi,json} from '../fixtures/kno
 const id='77777777-7777-4777-8777-777777777777';
 const proposal={title:'停止與求助',goals:['理解停止條件'],topics:['有限重試與求助']};
 
-async function setup(page:Page,supplement=true,fail=false){
+async function setup(page:Page,fail=false){
  await mockKnowledgeMapApi(page,structureView());
- const scope={topic_id:id,material_id:supplement?materialId:null,request:'尚未搜尋的 Agent 規劃',proposal,version:2,status:'ready',research_id:null,error_code:null};
+ const scope={topic_id:id,material_id:materialId,request:'尚未搜尋的 Agent 規劃',proposal,version:2,status:'ready',research_id:null,error_code:null};
  let actions=0;
  await page.route('**/v1/topics',r=>json(r,{topics:scope.status==='cancelled'?[]:[scope]}));
  await page.route(`**/v1/topics?material_id=${materialId}`,r=>json(r,{topics:scope.status==='cancelled'?[]:[scope]}));
@@ -41,7 +41,7 @@ test('unconfirmed supplement scope can be cancelled from the list after confirma
 });
 
 test('failed scope cancellation keeps the plan visible and permits retry',async({page})=>{
- const state=await setup(page,true,true);
+ const state=await setup(page,true);
  await page.goto(`/materials/${materialId}/research`);
  const card=page.locator('article').filter({hasText:state.scope.request});
  await card.getByRole('button',{name:'取消這個規劃',exact:true}).click();

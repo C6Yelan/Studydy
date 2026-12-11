@@ -1020,6 +1020,18 @@ for (const [width, height, fits] of [[1920, 950, true], [2560, 1300, true], [144
     }
   });
 
+function expectFlagsInMap(
+  flags: { top: number; bottom: number; left: number; right: number }[],
+  map: { x: number; y: number; width: number; height: number },
+) {
+  for (const flag of flags) {
+    expect(flag.top).toBeGreaterThanOrEqual(map.y);
+    expect(flag.bottom).toBeLessThanOrEqual(map.y + map.height);
+    expect(flag.left).toBeGreaterThanOrEqual(map.x);
+    expect(flag.right).toBeLessThanOrEqual(map.x + map.width);
+  }
+}
+
 test("home at 1536×730 opens with every island label inside the map and the quests inside the window", async ({ page }) => {
   await page.setViewportSize({ width: 1536, height: 730 });
   await mockLibrary(page, () => manyMaterials(9));
@@ -1034,12 +1046,7 @@ test("home at 1536×730 opens with every island label inside the map and the que
     return { top, bottom, left, right };
   }));
   expect(flags).toHaveLength(9);
-  for (const flag of flags) {
-    expect(flag.top).toBeGreaterThanOrEqual(map.y);
-    expect(flag.bottom).toBeLessThanOrEqual(map.y + map.height);
-    expect(flag.left).toBeGreaterThanOrEqual(map.x);
-    expect(flag.right).toBeLessThanOrEqual(map.x + map.width);
-  }
+  expectFlagsInMap(flags, map);
   const quests = (await page.getByRole("region", { name: "今天的小事" }).boundingBox())!;
   expect(quests.y + quests.height).toBeLessThanOrEqual(730);
   expect(await page.evaluate(() => document.documentElement.scrollHeight - innerHeight)).toBeLessThanOrEqual(0);
@@ -1146,10 +1153,11 @@ test("24 islands open readable on the most recently studied island and the fit b
   await inside();
   await page.getByRole("button", { name: "回到全覽" }).click();
   await expect.poll(async () => (await mapView(page)).k).toBeLessThan(0.5);
-  for (const flag of await page.locator(".map-island:not(.is-new) .island-flag").evaluateAll((nodes) => nodes.map((node) => node.getBoundingClientRect().toJSON())) as { x: number; y: number; right: number; bottom: number }[]) {
-    expect(flag.x).toBeGreaterThanOrEqual(map.x); expect(flag.y).toBeGreaterThanOrEqual(map.y);
-    expect(flag.right).toBeLessThanOrEqual(map.x + map.width); expect(flag.bottom).toBeLessThanOrEqual(map.y + map.height);
-  }
+  const flags = await page.locator(".map-island:not(.is-new) .island-flag").evaluateAll((nodes) => nodes.map((node) => {
+    const { top, bottom, left, right } = node.getBoundingClientRect();
+    return { top, bottom, left, right };
+  }));
+  expectFlagsInMap(flags, map);
 });
 
 // 常見的 1536×864：接續學習卡、一條 Podcast、三件每日小事與兩個關卡（教材名很長）剛好放進右欄，右欄不必捲動；

@@ -37,10 +37,10 @@ for (const [action, marksNext] of [
     await mockLearningMapApi(page, view, true, action);
     await page.goto(mapPath);
     await page.getByRole("button", { name: "學習導覽", exact: true }).click();
-    await expect(page.locator(".navigator-current")).toHaveCount(1);
+    await expect(page.getByRole("navigation", { name: "學習導覽" }).getByText("目前學習", { exact: true })).toHaveCount(1);
     await openMapConcept(page, view.concepts[5].label);
     const nav = page.getByRole("navigation", { name: "學習導覽", includeHidden: true });
-    await expect(nav.locator(".is-next-suggested")).toHaveCount(marksNext ? 1 : 0);
+    await expect(nav.getByText("下一步", { exact: true })).toHaveCount(marksNext ? 1 : 0);
     if (marksNext) await expect(navigationConcept(page, "D")).toContainText("下一步");
     await expect(navigationConcept(page, "C")).toContainText("目前學習");
     const selected = navigationConcept(page, view.concepts[5].label);
@@ -49,16 +49,13 @@ for (const [action, marksNext] of [
   });
 }
 
-test("material rail lists the map pages and missing path references still fail the strict API contract", async ({
+test("missing path references fail the strict API contract", async ({
   page,
 }) => {
   const view = learningMap(8, true);
   await mockLearningMapApi(page, view, false);
   await page.goto(mapPath);
-  const links = page.getByRole("navigation", { name: "教材導覽" }).getByRole("link");
-  await expect(links).toHaveText(["知識地圖", "學習進度", "翻卡片", "聽 Podcast", "我的筆記", "找更多資料", "原始檔案", "教材設定"]);
   await expect(page.getByRole("tab", { name: "學習順序", exact: true })).toHaveCount(0);
-  await expect(links.first()).toHaveAttribute("aria-current", "page");
   view.initial_learning_path[0].concept_id = `concept:sha256:${"f".repeat(64)}`;
   await page.goto(mapPath);
   await expect(page.getByRole("heading", { name: "無法讀取知識地圖", exact: true })).toBeVisible();

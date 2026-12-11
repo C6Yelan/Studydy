@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import { loginToApi } from "../fixtures/api-login";
 test.skip(process.env.STUDYDY_E2E_NOTES !== "true", "Requires isolated notes API/DB fixture");
 const data = JSON.parse(process.env.STUDYDY_E2E_NOTES_DATA ?? "{}");
 // 看過的筆記種類都保持掛著，只以 hidden 隱藏；操作一律限定在目前顯示的那一種。
@@ -12,24 +13,26 @@ async function selectText(page: Page) {
     element.dispatchEvent(new MouseEvent("mouseup", { bubbles: true }));
   });
 }
-test("real notes save an annotation, reopen its source and generate full notes only on demand", async ({ page }, testInfo) => {
+
+async function saveComment(page: Page, comment: string) {
+  await page.getByRole("button", { name: "寫註記", exact: true }).first().click();
+  await page.getByRole("textbox", { name: "個人註記", exact: true }).fill(comment);
+  await page.getByRole("button", { name: "儲存註記", exact: true }).click();
+  await expect(page.getByRole("dialog")).toBeHidden();
+}
+
+test("real notes save an annotation, reopen its source and generate full notes only on demand", async ({ page }) => {
   const errors: string[] = [];
   page.on("pageerror", e => errors.push(e.message));
   await page.setViewportSize({ width: 1440, height: 900 });
-  await page.goto("/");
-  await page.getByLabel("Email", { exact: true }).fill("learner_test@example.com");
-  await page.getByLabel("密碼", { exact: true }).fill("Synthetic test password 42");
-  await page.getByRole("button", { name: "登入", exact: true }).click();
+  await loginToApi(page);
   await expect(page.locator(".dashboard-content")).toBeVisible();
   await page.goto(`/materials/${data.material}/notes`);
   await expect(page.locator(".note-paragraph")).toHaveCount(3);
   await selectText(page);
   await page.getByRole("button", { name: "標記黃色", exact: true }).click();
   await expect(page.locator(".note-mark-yellow")).toBeVisible();
-  await page.getByRole("button", { name: "寫註記", exact: true }).first().click();
-  await page.getByRole("textbox", { name: "個人註記", exact: true }).fill("真 API 保存我的複習想法");
-  await page.getByRole("button", { name: "儲存註記", exact: true }).click();
-  await expect(page.getByRole("dialog")).toBeHidden();
+  await saveComment(page, "真 API 保存我的複習想法");
   await page.reload();
   const badgeNotice = page.getByRole("status", { name: "獲得新徽章" });
   await expect(badgeNotice).toContainText("寫下心得");
@@ -37,13 +40,6 @@ test("real notes save an annotation, reopen its source and generate full notes o
   await expect(badgeNotice).toBeHidden();
   await expect(page.getByText("真 API 保存我的複習想法", { exact: true })).toBeVisible();
   await expect(page.locator(".note-mark-yellow")).toBeVisible();
-  const widths = await page.locator(".note-markup").evaluate(element => ({
-    column: parseFloat(getComputedStyle(element).gridTemplateColumns),
-    prose: element.querySelector(".note-markup-prose")!.getBoundingClientRect().width,
-  }));
-  expect(widths.prose).toBeCloseTo(widths.column, 1);
-  await testInfo.attach("notes-comments-1440-widths", { body: JSON.stringify(widths), contentType: "application/json" });
-  await page.screenshot({ path: testInfo.outputPath("notes-comments-api-1440.png"), fullPage: true });
   const controls = page.getByRole("menu", { name: "匯出筆記" });
   for (const format of ["md", "pdf", "docx"]) {
     await page.getByRole("button", { name: "匯出筆記", exact: true }).click();
@@ -62,10 +58,7 @@ test("real notes save an annotation, reopen its source and generate full notes o
   await page.getByRole("button", { name: "生成完整筆記", exact: true }).click();
   await expect(shownNotes(page).locator(".note-paragraph")).toHaveCount(3);
   await selectText(page);
-  await page.getByRole("button", { name: "寫註記", exact: true }).first().click();
-  await page.getByRole("textbox", { name: "個人註記", exact: true }).fill("完整筆記的複習想法");
-  await page.getByRole("button", { name: "儲存註記", exact: true }).click();
-  await expect(page.getByRole("dialog")).toBeHidden();
+  await saveComment(page, "完整筆記的複習想法");
   await page.reload();
   await page.getByRole("button", { name: "完整筆記", exact: true }).click();
   await expect(page.getByText("完整筆記的複習想法", { exact: true })).toBeVisible();
