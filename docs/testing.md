@@ -2,31 +2,96 @@
 
 [文件入口](../README.md) · [安裝與啟動](getting-started.md) · [限制](limitations.md)
 
-## 動態語音停頓
+## 環境與執行入口
 
-`backend/tests/runtime/podcast/test_podcast_audio_repair.py` 驗證短回應、長句、問句、換人與換段的優先順序、原文字數門檻，以及保留的片段靜音不被重複加算；也檢查孤立脈衝、子音接母音、短有聲字詞、淡化邊緣時保留內部樣本、複數與字母音節、不依句子身分的調速、整句英文冠詞、中英縮寫、短回覆與變速失敗。`backend/tests/runtime/podcast/test_podcast_spoken_input.py` 核對數字／單位的朗讀展開仍保留原句，以及句尾引號與小數不破壞句界。正式處理使用模型原始片段與講稿／speaker 邊界，再統一正規化音量。合成訊號只驗證保護條件；不同講稿、弱音、換人、英文與單位的效果仍需真人聽評，新生成節目另核對字幕對齊與講稿內容。
+以下命令均從 checkout 根目錄執行。先備妥 `backend/.venv` 與 `frontend/node_modules`；新建的隔離測試環境以 `uv sync --project backend --locked --extra test` 安裝 Python 依賴，不重建其他 checkout 共用的環境。`test` extra 包含 CPU 音訊、字詞切分與影片繪製依賴，不安裝 GPU／模型環境。
 
-`backend/tests/runtime/podcast/test_podcast_align.py` 驗證字幕漏辨句首時，只採用局部音訊重新辨識到的句首時間；未辨識到開頭、時間重疊或無關音訊都不會產生猜測的修正。字幕文字與教學段落時鐘保持不變。
+| 範圍 | 必要環境 |
+| --- | --- |
+| 一般 Python 測試 | lock file 對應的 Python 3.12 與 test extra |
+| `backend/tests/` 中使用資料庫的案例 | Docker 與 PostgreSQL 18.6（與 Compose 相同固定映像）；fixture 新建一次性容器、每案例獨立 DB 與 artifact root |
+| `frontend/e2e/api` | 前端 build、Playwright 瀏覽器、獨立 API／前端 ports，以及 runtime fixture |
+| Office 真轉檔十二項 | **內含 LibreOffice 26.2.5.2 的容器**，以及契約對應的 Python 套件、字型、Bubblewrap、prlimit；環境見[固定版本容器](#office-固定版本容器) |
+| 音訊／影片測試 | test extra 及具執行權限、足夠空間的暫存目錄 |
 
-長音訊的細字幕對齊失敗時，會以含前後文的短音訊視窗重辨識長段 ASR 空缺；詞時間仍來自實際音訊。補入結果須通過完整原稿覆蓋與時間錨點驗證，失敗仍保留已驗證的段落時序。`backend/tests/runtime/podcast/test_podcast_align.py` 驗證重疊視窗不重複收取核心詞時間；實際語音與畫面另行核對，不以合成測試宣稱聽感通過。
+所有 DB 測試禁止使用產品 DB。`STUDYDY_TEST_POSTGRES_DSN` 若有設定，只接受本機、名稱以 `studydy_test` 開頭的專用 control database，並核對 PostgreSQL 18 與 superuser 權限；未設定時 fixture 自建一次性容器。測試入口拒絕 `hostaddr`、未解析的 service、多主機地址及繼承的 PG 連線環境設定。
 
-接點淡化與孤立句首脈衝是不同問題，刪除脈衝時須保護正常子音、短有聲字詞與後續語音。停頓須扣除兩側既有安靜區；語速依實際發音量及足夠長片段估計，短語氣詞與未知英文發音不自動調速。
+## 完整後端套件與瀏覽器
 
-語速估計會受強調與句中停頓影響，數值一致不能代替自然度，短樣本音色偏好也不能當作長對談驗收。接點修正不能代替縮寫與單位發音的獨立核對，仍須以不同講稿、弱音與換人情境作真人聽評。
+先建立獨立前端 build，再執行完整 `backend/tests`：
+
+~~~bash
+export STUDYDY_E2E_FRONTEND_DIST="$PWD/.studydy-runtime/test-frontend"
+npm --prefix frontend run build -- --outDir "$STUDYDY_E2E_FRONTEND_DIST" --emptyOutDir
+
+env -u STUDYDY_TEST_POSTGRES_DSN -u STUDYDY_DATABASE_DSN \
+  -u PGHOST -u PGHOSTADDR -u PGPORT -u PGSERVICE -u PGSERVICEFILE \
+  -u PGSYSCONFDIR -u PGDATABASE -u PGUSER -u PGPASSWORD -u PGPASSFILE \
+  PYTHONPATH=backend/src:local_ai/src \
+  backend/.venv/bin/python -m pytest --rootdir=. --import-mode=importlib -q backend/tests --durations=10
+~~~
+
+跨目錄的測試 helper 使用完整模組名稱（例如 `backend.tests.note_test_support`），避免依賴 pytest 收集順序。
+
+這個命令會收集 Office 案例；主機 LibreOffice 版本不同時，這些案例失敗是預期的環境不符，不能放寬版本檢查或改成 skip。待下節容器入口同步後，可用相符的環境完成 Office 驗證。分別記錄主機與固定版本環境的結果。其他失敗仍須調查。主機命令有失敗時仍回傳非零，不應記成整套通過。
+
+- `frontend/e2e/mock` 攔截 API，驗證公開契約與介面；`frontend/e2e/api` 由 Python fixture 啟動真 API、隔離 DB 與必要 worker，模型回應受控。
+- 兩套 spec 各依 `frontend/src/features/` 的功能名稱分一層。全站導覽與工具的 spec 放在 `app/`，共用測試資料與媒體在 `frontend/e2e/fixtures/`。
+- **前端 UI 改版時，同步更新 `frontend/e2e/api` 對應 spec。** 導覽角色、可存取名稱或流程改變時（全站側欄與教材側欄的項目、手機底部頁籤、答題專注模式的「離開作答」×），定位要跟著現行 UI 調整，原有內容、權限、持久化與呼叫次數斷言仍須保留。
+- 同一 checkout 的 api Playwright 案例串行執行（mock 在單一 runner 內以 4 個 worker 平行）；多個 runner 會共用並清理 `frontend/test-results`，可能造成 trace／network 檔案 `ENOENT`，不同 ports 不會隔離這個目錄。
+- fixture 負責啟用旗標；不要手動設旗標或把 skip 當作通過。
+
+headless 開新分頁若未進入 hidden 狀態，不能當成背景凍結／恢復證據。手機鎖屏與跨瀏覽器的背景恢復仍須實機驗證。
+
+## Office 固定版本容器
+
+Office 腳本仍引用搬移前的測試位置。同步後可從 checkout 根目錄使用安裝 test extra 的 Python 執行。本機須已有內含 LibreOffice 26.2.5.2 的 `studydy-backend-ocr:latest` 與 `postgres:18.4-bookworm`，固定完整身分見 [office_container.py](../ops/tests/office_container.py)。
+先用 `df -h /tmp /mnt/e` 檢查空間，E 槽預期超過 90% 時停止。主機版本不符時待腳本同步後使用容器驗證。
+腳本不 build／pull、不碰產品 DB 或 volume，並在結束時刪除自己建立的容器與暫存依賴。
+
+~~~bash
+backend/.venv/bin/python -B ops/tests/office_container.py
+~~~
+
+後端映像的轉檔套件維持已驗證的舊快照，CA／libxml2／libcurl 則從獨立安全快照安裝明確版本，避免安全更新連帶更換 LibreOffice／Bubblewrap。兩個快照日期與套件版本見 `ops/docker/backend.Dockerfile`；調整後須重新驗證實際版本、轉檔輸出及來源 mapping。
+
+後端使用 CPython 3.12.15。正式 lxml 6.1.3 wheel 仍內含舊 libxml2，映像以 lock 中的 sdist／SHA-256 自行建置，動態連結 Ubuntu 的 `libxml2-16`／`libxslt1.1`（後者也提供 libexslt）。編譯用的 `libxml2-dev`／`libxslt1-dev` 與執行階段套件固定於同一安全快照版本；安全修補由 Ubuntu 套件的 backport 提供，之後更新安全快照與套件定版並重建映像即可套用，不能只用上游版號判斷是否已修補。
+
+生成的 wheel 保留於 `/opt/studydy/lxml`，完整、test 與 app-only 建置都使用同一份。`backend-app.Dockerfile` 必須以包含此 wheel 與對應系統庫的新完整 runtime 為基底。驗證時核對 `lxml.etree.LIBXML_VERSION`、`LIBXSLT_VERSION`、`LIBXML_COMPILED_VERSION` 與 `ldd`，確認 extension 動態連結系統庫。上游正式 wheel 內含 libxml2 ≥2.15.4 時，刪除 `lxml-build` 階段、自建 wheel 複製，以及 dependencies、test、app-only 三處 `--no-install-package lxml`／wheel 安裝，恢復一般 locked sync。
+
+CA 驗收依 [USN-8944-1](https://ubuntu.com/security/notices/USN-8944-1) 與 certifi 公告的官方修補範圍，確認 `emSign ECC Root CA - G3` 已移除；其他 G1／C1／C3 根仍可能保留，不額外變更上游信任政策。OCR 的 certifi 在 Dockerfile 明確固定為 2026.10.19。cloudflared 2026.11.1 以 Go 1.27.4 建置（讀自映像內執行檔的內嵌版本字串），其受損憑證拒絕修補不能用來宣稱其系統信任庫已移除全部 emSign 根。
+
+## 其他測試入口
+
+前端 Node／TypeScript、建置與 OCR adapter／protocol：
+
+~~~bash
+npm --prefix frontend test
+npm --prefix frontend run typecheck
+npm --prefix frontend run build
+PYTHONPATH=local_ai/src backend/.venv/bin/python -m pytest -q local_ai/tests
+~~~
+
+mock browser 沿用前述 build 與 ports。下例執行整套。只跑單檔時，可將 `e2e/mock/` 改為 `e2e/mock/podcasts/podcast-player.spec.ts`，也可用正規表示式選檔。mock e2e 以 4 個 worker 平行執行；api e2e 共用後端與 DB，維持一個 worker。
+
+~~~bash
+backend/.venv/bin/python - <<'PYTEST'
+from backend.tests.browser_e2e_runner import main
+raise SystemExit(main("e2e/mock/", timeout_seconds=1800))
+PYTEST
+~~~
+
+真 API 案例應執行其 backend/tests fixture，例如 `backend/tests/runtime/sources/test_source_revisions_browser.py`；不要直接跳過 fixture 執行 API spec。
 
 ## Podcast 現行驗證範圍
 
-講稿生成、重寫與核對共用純音訊規則：不得引導查看或操作畫面，口頭回顧與介面引導分開判斷。`backend/tests/runtime/podcast/test_podcast_spoken_input.py` 同時涵蓋公式、符號、選擇斜線／分數／單位與原逐字稿保留。講稿（`source-script/v17`）生成後、發布前逐段（beat）對照引用原文核對，沿用筆記逐段核對的請求形式：每段只送本段台詞、引用重點的原文區塊（含原檔、頁碼、區塊順序與位置）及同頁補充區塊（只供讀表頭、欄名與符號定義），核對數值、條件、否定、等號邊界、標籤、方法與結果；重點在最後講解它的正文段落合併前段判斷是否實際講解（只提名稱、只念數字或只在收尾回顧一句帶過都不算；表格只需講支持結論的關鍵數字）；收尾段不判斷涵蓋。整集涵蓋由程式檢查：本集應講、卻沒有任何正文段落引用的重點，分到最後引用同一概念的正文段落（概念都沒講到就分到最後一個正文段落），列為該段缺漏並沿用同一段的重寫與重核；全部有引用時不增加呼叫。沒有引用的開場、串場與收尾只能有打招呼、路線、串場、提問與下集主題名稱，出現教材事實即不符。主持人自稱由程式逐句寬鬆檢查，不另呼叫模型：說話者台詞出現自己的名字就列為該句不符，併入同一段的重寫與重核。只排除自我介紹與節目介紹（「我是／我們是／這裡是／歡迎收聽…」，以及「這是／謝謝收聽」後接「某某和某某的」節目名稱）、叫對方的名字，以及名字只是詞語的一部分：前面緊接非指人的中文字（「大小安排」「最小安全」；「我們、由、讓、請、跟著、陪你的、謝謝收聽」等指人語境仍算），或名字加後一字是原文的詞、名字末字與後一字在原文或講稿別處也當詞出現（原文有「小型語言模型」時的「小語言模型」）。重寫後若只剩自稱、事實與涵蓋都通過，照常發布，工作日誌 `script_review` 只記 `self_naming_after_rewrite` 的台詞位置；事實或涵蓋仍不符則略過該段。不符只重生該段並重核一次，重寫不得刪掉須在本段講解的重點引用，分配來的缺漏重點也必須被引用並講解；仍不符略過該段；不因略過重點比例而拒發其餘已核對部分；只有沒有任何可保留段落才以 `PODCAST_SCRIPT_NEEDS_REVIEW` 失敗。開場與收尾不計入省略重點統計。核對回應缺項或位置不合法時以 `SEMANTIC_GENERATION_FAILED` 失敗，不當成通過。核對提示由 runtime lock 的 `podcast_script_review`（`podcast-script-review/v2`）封存，backend 程式與 lock 不一致時不生成。分鏡仍生成一次，不執行獨立品質評分、風格相似度／輪替／附和檢查或動態字數預算。
+生成及產物契約見 [Podcast 技術說明](podcast.md)。以下用例使用合成素材、隔離資料庫或受控回應。真人聽評、語意與播放品質的限制見[限制](limitations.md#podcast)。
 
-回顧有宣告點數時，程式比對點數與逐輪回顧序號；每個引用來源的回顧項目各占一輪並編號，道別與預告另列。宣告不符、跳號、重複或未編號的來源內容，併入既有逐段重寫；重寫後仍不符只略過該段，其餘已核對段落照常發布。沒有宣告點數的台詞不套用這項計數規則。`backend/tests/runtime/podcast/test_podcast_provider.py` 覆蓋阿拉伯／中文點數、少講一點、未編號的第四點、只改收尾及重寫仍錯略過該收尾。這是明確項目邊界的程式檢查，不宣稱能自行判定同一句包含幾個語意主題。
-
-模型講稿只輸出角色、台詞與來源編號；程式將合法編號連回原 claim 的 Evidence，保存格式沿用 v2。核對結果不寫入講稿（不加 review 欄位），只在 backend 的 `podcast_script_review` 日誌記模型呼叫次數與被退回的台詞位置／來源編號，不記台詞或理由；v12／v13 等舊稿原文與 hash 保留，照常播放。基本格式、來源索引／Evidence 不越界、實際語音容量、媒體完整性與時序身分仍檢查。音量正規化照常執行，量測值僅記錄，不因偏離目標的小幅差異否決整集。
-
-分鏡模型只輸出每頁標題、圖解類型、節點文字與訊息方向，以及每個節點逐字取自講稿的 `anchor` 與 0～2 個逐字取自節點文字的 `key_terms`，仍是一次呼叫。每段講稿可拆成 1～3 頁（全集最多 24 頁），第 2 頁起由逐字頁 anchor 決定換頁，對不到時改用前後換頁點之間居中的實測起點；實測起點不足時多出的頁併入前一頁，不丟內容。exchange 至少兩則訊息。分頁依原稿段落與 ASR cue 歸屬建立；秒數、cue／字幕索引由程式以逐字 anchor 換算成實測起點，對不到就退回頁首或下一個實測起點，不整份失敗；不符的重點詞直接丟掉。concept／flow 以聚焦版面一次只亮正在講的那張卡，comparison 點亮正在講的那欄，exchange 依 anchor 出現訊息；內容停在底部字幕帶之上。沒有依特定教材、標題或句子設例外，也不以截字或補造內容修復結果。
-
-對應測試：`backend/tests/runtime/podcast/test_podcast_provider.py`、`backend/tests/runtime/podcast/test_podcast_beats.py`、`backend/tests/runtime/podcast/test_podcast_episode_plan.py`、`backend/tests/runtime/podcast/test_podcast_audio.py`、`backend/tests/runtime/podcast/test_podcast_video_service.py` 及 runtime 的 Podcast／video 案例。測試以受控模型回應覆蓋核對通過、不符只重生該段、仍不符只略過該段，其餘已核對段落照常發布、無引用段落含事實主張、沒被引用的重點依概念分段與重寫後仍未引用、核對回應不完整及 lock 不一致；這些不代表核對模型的判斷正確，實際品質以真實生成與審稿回報。
-
-Podcast、音訊或影片驗證通過，不會把原教材的 `partial`／`needs_review` 改成已驗收。影片驗證失敗時不得發布成品，也不能因此抹去已保存且可播放的原音訊。
+- `backend/tests/runtime/podcast/test_podcast_episode_plan.py` 驗證分集容納完整重點、引用、順序及估算容量。
+- `backend/tests/runtime/podcast/test_podcast_provider.py` 驗證逐段核對、未被引用的重點分配、局部重生、略過後仍可發布、只有自稱問題時仍可發布，以及核對回應缺項或 lock 不一致時失敗。也涵蓋回顧點數錯誤時只重寫收尾，仍不符只略過該收尾。
+- `backend/tests/runtime/podcast/test_podcast_generation_steps.py` 核對實際領取、等待、發布和略過重點的對外狀態。Podcast／字幕／影片驗證通過時，原教材 `partial` 或 `needs_review` 狀態仍保留。
+- `backend/tests/runtime/podcast/test_podcast_audio_repair.py` 核對停頓分類與實有靜音扣除、孤立脈衝移除、短有聲字詞與子音保留、淡化與語速保護。`backend/tests/runtime/podcast/test_podcast_spoken_input.py` 核對句界、公式、縮寫與數值讀法，原逐字稿保留。
+- `backend/tests/runtime/podcast/test_podcast_align.py` 驗證以實際重辨識補句首、扣除重疊視窗與保留段落時序。未找到可用詞時間時沿用已驗證的段落。
 
 ## Podcast 取消與刪除
 
@@ -34,9 +99,11 @@ Podcast、音訊或影片驗證通過，不會把原教材的 `partial`／`needs
 
 ## Podcast 影片選項、FLAC 與帳號空間
 
-`backend/tests/runtime/podcast/test_podcast_storage.py` 使用合成音訊（含 FFmpeg 形式的 LIST 區塊）。離線編解碼案例驗證 WAV 可無損轉為 FLAC，翻轉位元後的 FLAC 仍可解碼，但輸出與原 WAV 不同。隔離 DB 的串流案例驗證 Range 請求首次回 206，音訊檔改寫後下一次回 404。其餘隔離 DB 案例涵蓋沒勾影片不建立影片工作、播放與 Range 回 `audio/flac`、MP3 匯出與收聽進度；勾選影片時 provider 收到原 WAV、刪除單集影片只移除影片 artifact 與檔案且時間軸、音訊不變、不被接續生成重建；帳號空間計入 artifacts／分析目錄、分段上傳以宣告大小保留（上限比已用多 1000 bytes 時，兩份宣告 800 bytes 的分段上傳只接受一份，後續段不得超過宣告大小）、慢速寫入不持有帳號鎖（另一份教材的上傳不被拖過 5 秒）、帳號鎖被占用時回可重試的 `STORAGE_BUSY`、同 key 同時重送只建立一份來源、保留額度在接受時固定（全站平均變動不重新定價）且在成品寫入的同一交易刪除、冪等重送不因額滿失敗、接續生成失敗或取消的影片前核對額度，上傳、建立 Podcast、生成或重試影片超過上限時回 `STORAGE_QUOTA_EXCEEDED`，閱讀、播放與刪除照常；WAV→FLAC 維護腳本的 dry-run 不改任何資料、正式轉換備份與逐位元核對、損毀檔保留原狀並回報、DB 更新失敗還原 WAV、中斷後下次執行收尾、另一程序持有執行鎖時不動任何暫存、fsync 失敗不留 `.tmp`、峰值空間預檢（同盤合併、分盤各自核對）、每檔落地前依實際 FLAC 大小核對剩餘空間並停在不足的那一檔，且影片、分鏡對齊、時間軸與進度前後相同。`e2e/mock/podcasts/podcasts.spec.ts` 覆蓋建立表單的影片選項，`e2e/mock/podcasts/podcast-player.spec.ts` 驗證純音訊播放，`e2e/mock/podcasts/podcast-production.spec.ts` 驗證刪除單集影片（含其他分集仍在製作時）、只計預期影片的進度分母，以及列表提示可接續生成已取消的影片；`e2e/api/podcasts/podcast-interaction.spec.ts` 由真 API 確認 Chromium 載入 FLAC。
+`backend/tests/runtime/podcast/test_podcasts.py` 驗證多種音訊、影片及分鏡狀態組合的清單摘要與順序。
 
-回歸案例另覆蓋：同 key 跨普通／分段入口與不同大小意圖不能沿用舊保留；同意圖並行重送只有一個寫入者、另一個回可重試的 `STORAGE_BUSY`；上傳、建立 Podcast、prepare 交錯時遵循帳號鎖在前並完成；分段重新宣告超額後舊檔與保留不變；A 建立空 metadata 後在拿鎖前暫停、B 同 key 先接受 800 bytes、A 的 1100-byte 宣告再被拒時，B 的 metadata／檔案／保留仍完整且可續傳；failed／cancelled 節目接續時同時恢復 failed 影片；同來源 cancelled 影片 prepare 不排隊也不占額度；不存在教材的普通／分段上傳回 `RESOURCE_NOT_FOUND`。新增租約接手回歸：A 過期、B 接手後，A 遲到失敗或嘗試發布不刪 B 保留，C 仍因額滿被拒，B 可完成；維護清除後的舊單次請求不能發布、舊分段須重新開始。鎖序案例驗證新順序可完成，不宣稱測試本身重現舊版死鎖。
+- `backend/tests/runtime/podcast/test_podcast_storage.py` 驗證 WAV 無損轉 FLAC、整檔核對失敗後拒絕 Range 讀取、播放與 MP3 匯出，以及影片端收到還原後的原 WAV。維護腳本測試涵蓋唯讀試轉、備份、空間不足、中斷收尾與失敗回滾。轉換後固定分集身分、來源及收聽進度仍可使用。
+- 同檔的隔離 DB 測試覆蓋上傳與生成的空間保留、超額拒絕、並行或重送只建立一筆、過期上傳接手後拒絕晚到寫入，以及完成時改計實際用量。
+- `frontend/e2e/mock/podcasts/podcasts.spec.ts` 驗證建立時的影片選項。`frontend/e2e/mock/podcasts/podcast-production.spec.ts` 核對刪除單集影片後仍保留音訊及其他分集、並可接續尚可重試的影片。`frontend/e2e/api/podcasts/podcast-interaction.spec.ts` 驗證真 API 的 FLAC 播放。
 
 ## 媒體來源
 
@@ -89,97 +156,13 @@ CI 使用 Python 3.12.14、Node 24 與 lock file；uv、npm、Docker build cache
 | full | 對 dev／main 的 pull_request、workflow_dispatch、每日台北時間 02:17（排程由預設分支執行） | 先跑 quick 移出的九項並檢查 JUnit 無 skipped，再跑 runtime 全部及其真 API browser fixtures；另包含四個 runtime Office 案例，主機使用 Ubuntu 26.04 與 Dockerfile 相同 snapshot／固定 LibreOffice 26.2.5.2 |
 | mock-browser | 與 full 相同，needs quick 後與 full 並行 | 獨立 checkout／build／Chromium 執行全部 mock specs；外層整套程序預算 1800 秒、job 上限 40 分鐘，Playwright 每案例 30 秒、expect 10 秒、零 retry 均不變 |
 
-上表是 [CI workflow](../.github/workflows/ci.yml) 設定的分工。測試搬移後，quick 排除清單、full 的測試與匯入路徑、mock 啟動器匯入仍待同步。離線 test 容器預設與 Office 容器腳本也待同步。這些入口目前尚不能作為可重跑的驗收證據。本機請使用下節的現行後端及瀏覽器入口。前端可執行下節的 Node／型別命令及 `npm --prefix frontend run build`。Compose 邊界須以 `STUDYDY_TEST_ENV_FILE` 指定合成設定，Nginx 邊界須提供 `STUDYDY_TEST_FRONTEND_IMAGE`／`STUDYDY_TEST_BACKEND_IMAGE`；不能沿用產品設定。Full 先依下節準備獨立前端 build、安裝 Chromium，再使用 workflow 的 runtime 命令；API specs 必須經 Python fixture 執行。Full 的 Ubuntu 26.04 主機依 workflow 安裝 `20261005T060000Z` snapshot 的 `4:26.2.5.2-0ubuntu0.26.04.1` LibreOffice 套件，不能使用 apt 的預設版本；主機不符時，待 Office 容器入口同步後，再於相符的容器環境驗證。
+上表是 [CI workflow](../.github/workflows/ci.yml) 的分工。測試搬移後，quick 排除清單、full 的測試與匯入路徑、mock 啟動器匯入、離線容器及 Office 腳本仍待同步。本機可使用前面的[執行入口](#環境與執行入口)。Compose 邊界用 `STUDYDY_TEST_ENV_FILE` 指定合成設定，Nginx 邊界用 `STUDYDY_TEST_FRONTEND_IMAGE`／`STUDYDY_TEST_BACKEND_IMAGE` 指定測試映像。Full 的 Office 環境依 workflow 安裝 `20261005T060000Z` snapshot 的 `4:26.2.5.2-0ubuntu0.26.04.1` 版本。
 
 `backend/tests/document_normalization/test_office_external_resources.py` 以隔離 HTTP server 與固定的合成公網 DNS 驗證圖片取得、逐次 redirect／目的 IP 核對、TLS hostname、大小／時間上限及原檔保留，測試不連到真實內部服務。真實 Office 案例另核對內網圖片不送出請求、下載後的圖片仍可離線轉檔，以及只有圖片準備階段能連網。`backend/tests/document_normalization/test_normalization_cancellation.py` 驗證多執行緒取消、啟動失敗與限額；由既有 `prlimit` 在 exec 後設定 AS／FSIZE／NOFILE／NPROC，沒有 Python `preexec_fn`。
 
 ## 模型呼叫診斷
 
-`backend/tests/runtime/infra/test_model_calls.py` 驗證跨步候選、成功／取消清除、提交後終態、0700／0600、30 天清理、教材 archive 交接、metadata 與 context 傳遞。模型回應使用受控輸入，不呼叫真實模型。
-
-依下節環境執行所需檔案即可；這些測試不代表真模型內容品質或正式站部署已驗收。在本 WSL 工作站，worktree 與測試暫存須使用持久的 `/home/jerry/.studydy-worktrees/`；以 `mktemp -d -p /home/jerry/.studydy-worktrees/.tmp` 建立每次執行目錄，供 `TMPDIR`、pytest `--basetemp` 或獨立瀏覽器 profile 使用。不要依賴重開機會清空的 `/tmp` 保存未提交成果；測試完成後只清除自己建立的暫存目錄。
-
-## 環境與執行入口
-
-以下命令均從 checkout 根目錄執行。先備妥 `backend/.venv` 與 `frontend/node_modules`；新建的隔離測試環境以 `uv sync --project backend --locked --extra test` 安裝 Python 依賴，不重建其他 checkout 共用的環境。`test` extra 包含 CPU 音訊、字詞切分與影片繪製依賴，不安裝 GPU／模型環境。
-
-| 範圍 | 必要環境 |
-| --- | --- |
-| 一般 Python 測試 | lock file 對應的 Python 3.12 與 test extra |
-| `backend/tests/` 中使用資料庫的案例 | Docker 與 PostgreSQL 18.6（與 Compose 相同固定映像）；fixture 新建一次性容器、每案例獨立 DB 與 artifact root |
-| `frontend/e2e/api` | 前端 build、Playwright 瀏覽器、獨立 API／前端 ports，以及 runtime fixture |
-| Office 真轉檔十二項 | **內含 LibreOffice 26.2.5.2 的容器**，以及契約對應的 Python 套件、字型、Bubblewrap、prlimit；執行方式見下節 |
-| 音訊／影片測試 | test extra 及具執行權限、足夠空間的暫存目錄 |
-
-所有 DB 測試禁止使用產品 DB。`STUDYDY_TEST_POSTGRES_DSN` 若有設定，只接受本機、名稱以 `studydy_test` 開頭的專用 control database，並核對 PostgreSQL 18 與 superuser 權限；未設定時 fixture 自建一次性容器。測試入口拒絕 `hostaddr`、未解析的 service、多主機地址及繼承的 PG 連線環境設定。
-
-## 完整後端套件與瀏覽器
-
-先建立獨立前端 build，再執行完整 `backend/tests`：
-
-~~~bash
-export STUDYDY_E2E_FRONTEND_DIST="$PWD/.studydy-runtime/test-frontend"
-npm --prefix frontend run build -- --outDir "$STUDYDY_E2E_FRONTEND_DIST" --emptyOutDir
-
-env -u STUDYDY_TEST_POSTGRES_DSN -u STUDYDY_DATABASE_DSN \
-  -u PGHOST -u PGHOSTADDR -u PGPORT -u PGSERVICE -u PGSERVICEFILE \
-  -u PGSYSCONFDIR -u PGDATABASE -u PGUSER -u PGPASSWORD -u PGPASSFILE \
-  PYTHONPATH=backend/src:local_ai/src \
-  backend/.venv/bin/python -m pytest --rootdir=. --import-mode=importlib -q backend/tests --durations=10
-~~~
-
-跨目錄的測試 helper 使用完整模組名稱（例如 `backend.tests.note_test_support`），避免依賴 pytest 收集順序。
-
-這個命令會收集 Office 案例；主機 LibreOffice 版本不同時，這些案例失敗是預期的環境不符，不能放寬版本檢查或改成 skip。待下節容器入口同步後，可用相符的環境完成 Office 驗證。分別記錄主機與固定版本環境的結果。其他失敗仍須調查。主機命令有失敗時仍回傳非零，不應記成整套通過。
-
-- `frontend/e2e/mock` 攔截 API，驗證公開契約與介面；`frontend/e2e/api` 由 Python fixture 啟動真 API、隔離 DB 與必要 worker，模型回應受控。
-- 兩套 spec 各依 `frontend/src/features/` 的功能名稱分一層。全站導覽與工具的 spec 放在 `app/`，共用測試資料與媒體在 `frontend/e2e/fixtures/`。
-- **前端 UI 改版時，同步更新 `frontend/e2e/api` 對應 spec。** 導覽角色、可存取名稱或流程改變時（全站側欄與教材側欄的項目、手機底部頁籤、答題專注模式的「離開作答」×），定位要跟著現行 UI 調整，原有內容、權限、持久化與呼叫次數斷言仍須保留。
-- 同一 checkout 的 api Playwright 案例串行執行（mock 在單一 runner 內以 4 個 worker 平行）；多個 runner 會共用並清理 `frontend/test-results`，可能造成 trace／network 檔案 `ENOENT`，不同 ports 不會隔離這個目錄。
-- fixture 負責啟用旗標；不要手動設旗標或把 skip 當作通過。
-
-headless 開新分頁若未進入 hidden 狀態，不能當成背景凍結／恢復證據。手機鎖屏與跨瀏覽器的背景恢復仍須實機驗證。
-
-`backend/tests/learning_adaptation/test_progress_snapshot.py` 以 1／10／100 題與 1／10／100 個題組驗證讀取查詢數不逐筆成長，並保留來源設定、私有答案、事件順序及一致 snapshot 的檢查。`backend/tests/runtime/podcast/test_podcasts.py` 以涵蓋九種節目／影片／分鏡組合的清單核對摘要、順序與狀態。這些隔離 DB 回歸不代表正式環境延遲或回傳資料量已有上限。
-
-## Office 固定版本容器
-
-Office 腳本仍含搬移前的測試位置，待同步後可從 checkout 根目錄以已安裝 test extra 的 `backend/.venv` 執行。本機須已有內含 LibreOffice 26.2.5.2 的 `studydy-backend-ocr:latest`（已驗證映像 ID `40172a3c484f`）與 `postgres:18.4-bookworm`，固定完整身分見 [office_container.py](../ops/tests/office_container.py)。
-先用 `df -h /tmp /mnt/e` 檢查空間，E 槽預期超過 90% 時停止；主機版本不同造成 Office 失敗是預期的環境不符，應待腳本同步後使用此容器驗證。
-腳本不 build／pull、不碰產品 DB 或 volume，並在結束時刪除自己建立的容器與暫存依賴。
-
-~~~bash
-backend/.venv/bin/python -B ops/tests/office_container.py
-~~~
-
-後端映像的轉檔套件維持已驗證的舊快照，CA／libxml2／libcurl 則從獨立安全快照安裝明確版本，避免安全更新連帶更換 LibreOffice／Bubblewrap。兩個快照日期與套件版本見 `ops/docker/backend.Dockerfile`；調整後須重新驗證實際版本、轉檔輸出及來源 mapping。
-
-後端使用 CPython 3.12.15。正式 lxml 6.1.3 wheel 仍內含舊 libxml2，因此暫時以 lock 中的 sdist／SHA-256 自行建置，動態連結 Ubuntu 的 `libxml2-16`／`libxslt1.1`（後者也提供 libexslt）。編譯用的 `libxml2-dev`／`libxslt1-dev` 與執行階段套件固定於同一安全快照版本；安全修補由 Ubuntu 套件的 backport 提供，之後更新安全快照與套件定版並重建映像即可套用，不能只用上游版號判斷是否已修補。
-
-生成的 wheel 保留於 `/opt/studydy/lxml`，完整、test 與 app-only 建置都使用同一份。`backend-app.Dockerfile` 必須以包含此 wheel 與對應系統庫的新完整 runtime 為基底。驗證時核對 `lxml.etree.LIBXML_VERSION`、`LIBXSLT_VERSION`、`LIBXML_COMPILED_VERSION` 與 `ldd`，確認 extension 動態連結系統庫。上游正式 wheel 內含 libxml2 ≥2.15.4 時，刪除 `lxml-build` 階段、自建 wheel 複製，以及 dependencies、test、app-only 三處 `--no-install-package lxml`／wheel 安裝，恢復一般 locked sync。
-
-CA 驗收依 [USN-8944-1](https://ubuntu.com/security/notices/USN-8944-1) 與 certifi 公告的官方修補範圍，確認 `emSign ECC Root CA - G3` 已移除；其他 G1／C1／C3 根仍可能保留，不額外變更上游信任政策。OCR 的 certifi 在 Dockerfile 明確固定為 2026.10.19。cloudflared 2026.11.1 以 Go 1.27.4 建置（讀自映像內執行檔的內嵌版本字串），其受損憑證拒絕修補不能用來宣稱其系統信任庫已移除全部 emSign 根。
-
-## 其他測試入口
-
-前端 Node／TypeScript 與 OCR adapter／protocol：
-
-~~~bash
-npm --prefix frontend test
-npm --prefix frontend run typecheck
-PYTHONPATH=local_ai/src backend/.venv/bin/python -m pytest -q local_ai/tests
-~~~
-
-mock browser 沿用前述 build 與 ports。下例執行整套。只跑單檔時，可將 `e2e/mock/` 改為 `e2e/mock/podcasts/podcast-player.spec.ts`，也可用正規表示式選檔。mock e2e 以 4 個 worker 平行執行；api e2e 共用後端與 DB，維持一個 worker。
-
-~~~bash
-backend/.venv/bin/python - <<'PYTEST'
-from backend.tests.browser_e2e_runner import main
-raise SystemExit(main("e2e/mock/", timeout_seconds=1800))
-PYTEST
-~~~
-
-真 API 案例應執行其 backend/tests fixture，例如 `backend/tests/runtime/sources/test_source_revisions_browser.py`；不要直接跳過 fixture 執行 API spec。
+以受控模型輸入執行 `backend/tests/runtime/infra/test_model_calls.py`，核對終態保存、到期清理、成功或取消清除，以及教材封存與診斷的關聯。保存政策見[限制](limitations.md#模型與學習品質)。
 
 ## 必須保護的行為
 
@@ -202,7 +185,6 @@ Podcast 的可重跑入口為 `backend/tests/runtime/podcast/test_podcasts.py`�
 語音問答與研究：`backend/tests/runtime/voice/test_voice.py`、`backend/tests/runtime/research/test_research.py` 驗證真 DB、權限、重送、取消晚到結果、來源追加與版本衝突；`backend/tests/runtime/research/test_research_sources.py` 驗證下載目標與授權邊界。`frontend/e2e/mock/material-tools/material-tools.spec.ts` 涵蓋文字問答、回查來源及錄音權限晚到取消，`frontend/e2e/mock/material-tools/research.spec.ts` 涵蓋超過三份來源的選取與不可逆確認。這些合成測試不代表實體麥克風、跨瀏覽器或教材回答品質已驗收。
 
 主題建立：`backend/tests/runtime/research/test_topics.py` 驗證確認前無研究工作、選取前無空教材、批准重送、過期版本、跨帳號、取消晚到及刪除後不復活，並使用隔離 DB 沿原 publisher 建立地圖。`frontend/e2e/mock/topics/topics.spec.ts` 驗證可修改範圍、選取後才建立、重開與零來源處理；這些替身測試與公開站真實模型／來源流程的證據分開記錄。
-
 場景對齊：`backend/tests/runtime/podcast/test_scene_alignment.py` 驗證測得時間點、同音字不改稿、不可杜撰時間及流程條件；`backend/tests/runtime/podcast/test_podcast_scenes.py` 驗證真 DB 的依賴身分、自動排隊、已取消場景遇到修正版音訊時重新對齊、刪除後拒收晚到結果與保留音訊。`frontend/e2e/mock/podcasts/podcast-player.spec.ts` 的同步案例使用測試 WAV 的實際 media clock，檢查暫停、seek、2× 倍速及版面；媒體時鐘與畫格同步量測只驗證播放器呈現，不能代替 ASR 精度、實際對齊或真人聽評。
 
 Podcast 影片另由 `backend/tests/runtime/podcast/test_podcast_video_plan.py`、`backend/tests/runtime/podcast/test_podcast_video_layout.py`（anchor 換算與退回、段內拆頁與退回、頁數上限、重點詞驗證與丟棄、字幕帶上緣）、`backend/tests/runtime/podcast/test_podcast_video_motion.py`（聚焦時間窗、章節列、重點詞像素、往返 seek）、`backend/tests/runtime/podcast/test_podcast_video_render.py`、`backend/tests/runtime/podcast/test_podcast_video_service.py` 及 `backend/tests/runtime/podcast/test_podcast_videos.py`（v4 結果保存與讀取）覆蓋。回歸包含單人與雙人節目的音訊完成自動排隊；長對談逐字還原、角色與 Evidence 關係；短問答合併 cue；來源核對失敗後重做仍須再驗證。`frontend/e2e/mock/podcasts/podcast-player.spec.ts` 另驗證雙人共用 cue 的角色標籤與跳轉。這些合成測試不代表真實音質或分鏡品質。
@@ -217,9 +199,7 @@ Podcast 影片另由 `backend/tests/runtime/podcast/test_podcast_video_plan.py`�
 - `backend/tests/runtime/podcast/test_podcast_interaction_browser.py` 與 `e2e/api/podcasts/podcast-interaction.spec.ts` 使用真 API 與隔離 DB，驗證原始逐字稿、FLAC Range 回應、時間軸來源解析器、VTT 字幕請求，並確認純音訊介面隱藏字幕選項且沒有舊版評量入口。
 - `e2e/mock/podcasts/podcast-player.spec.ts` 覆蓋跳轉播放位置、倍速、純音訊與影片播放、字幕切換、對齊完成後更新逐字稿與匯出、確認舊版提問／查看來源／同步圖卡／評量入口已移除，以及手機版面。
 
-分集須保留 claims 的順序、身分與引用，在容量允許時保持概念完整；planner 與 provider 共用現行容量契約。比較講稿或語音效果應固定來源與 revision，不以篇幅、時長或較少分集代替深入程度與教學成效。
-
-Voice 回答與 Podcast 互斥播放；STT 與虛擬麥克風測試不等於實體麥克風或辨識品質驗收。
+驗證講稿或語音品質時固定來源與 revision。實體麥克風、模型與教學品質的驗證邊界見[限制](limitations.md#podcast)。
 
 ## Podcast 動畫與影片快取
 
@@ -234,6 +214,8 @@ Voice 回答與 Podcast 互斥播放；STT 與虛擬麥克風測試不等於實�
 粗錨點可能同時呈現多項資訊，沒有新語意錨點時不憑空補動畫；crossfade 仍可能有短暫疊影。少量工程與播放抽查不能外推為多教材、長課程、行動裝置或所有瀏覽器均已全面驗收。
 
 ## 學習互動與生成租約
+
+`backend/tests/learning_adaptation/test_progress_snapshot.py` 以 1／10／100 題與 1／10／100 個題組驗證讀取查詢數不逐筆成長，並保留來源設定、私有答案、事件順序及一致 snapshot 的檢查。
 
 隔離 DB 與受控 provider 驗證首答完成、錯後兩道不同題連對、再錯重計、再次練習保留完成、部分／零可檢測，以及未變重點的跨版本承接。前端回歸涵蓋測驗清單與直接接題、固定比例概念卡、Voice Mode 持續聆聽／靜音送出／打斷播放、權限失敗清理、歷史對話與來源編號。模擬音量只驗證互動，不代表真實麥克風或回音環境通過。
 
@@ -325,7 +307,7 @@ Voice 回答與 Podcast 互斥播放；STT 與虛擬麥克風測試不等於實�
 
 以獨立 Compose project 與暫存資料驗證 `STUDYDY_BACKEND_UID=20001`：新 artifact 由後端擁有且維持私有權限，init 不重設既有資料根／PostgreSQL／模型目錄。假模型只授目錄穿越與檔案讀取 ACL，重跑 init 後仍須有效；不讀真模型或真金鑰。bridge 的假金鑰依其保留的1000身分驗證。
 
-jerry 直接存取私有產物應被拒絕，改以 API／服務 UID 的受控命令驗證讀取，不放寬0700／0400斷言。沿用原NPROC1024、容器pids512及所有隔離參數；最小namespace探針不增加UID1000負載，也不調高限制。現有單元與runtime套件仍按原範圍執行。
+以一般開發帳號核對無法直接存取私有產物，再以 API 或服務 UID 核對讀取。驗證沿用 0700／0400、NPROC 1024 與容器 pids 512。
 
 完整重建後端映像後，以 `python3 -B ops/tests/backend_identity.py <映像>` 核對執行 UID 有 passwd 身分、HOME 為 /tmp，且比照 OCR 子程序的清空環境仍可匯入 transformers、torch inductor cache 與 matplotlib 設定落在 /tmp。腳本以唯讀 rootfs、無網路執行，不 build／pull、不掛產品資料、不載入模型；UID 依 `STUDYDY_BACKEND_UID`（預設20001）。
 
@@ -335,11 +317,9 @@ jerry 直接存取私有產物應被拒絕，改以 API／服務 UID 的受控�
 
 `backend/tests/runtime/exports/test_exports.py` 檢查筆記三種格式的表格、公式、來源、註記快照與中文字型粗體、原章節大綱、巢狀條列（Word 的 List Bullet 層級）、相鄰表格不合併、公式（Markdown `$$`、PDF／Word 圖片與 Word 替代文字）及醒目區塊，長複習速覽依內容自然分頁到多頁 A4、不縮字且全部段落保留、標題為中文粗體，摘要／完整筆記的章節標題與正文開頭同頁、長正文跨頁仍逐行完整且不重複，診斷摘要的頁數與省略數量、MP3 實際解碼、逐字稿名字／時間，以及 Anki 資料庫與全部 PNG；也核對影音來源的「段」標示、DOCX 控制字元／作者及空診斷文案。`backend/tests/runtime/api/test_export_routes.py` 在一次性 DB 驗證 owner、固定版本、私人快取、未發布筆記、缺少影片／時間軸與偽造地圖選取。
 
-受影響的 `frontend/e2e/mock/notes/notes.spec.ts`、`frontend/e2e/mock/concept-cards/card-export.spec.ts`、`frontend/e2e/mock/knowledge-map/knowledge-map-viewport.spec.ts`、`frontend/e2e/mock/learning-diagnosis/learning-diagnosis.spec.ts`、`frontend/e2e/mock/podcasts/podcast-player.spec.ts` 驗證下載格式、整組分批、地圖渲染、失敗訊息與原介面；notes 真 API browser 同時驗證筆記三種下載。共用 client 的二進位下載沿用帳號失效／請求取消，因此仍需完整 mock 套件與 global-layout／shell-layout。這些驗證不宣稱重新驗收生成內容；匯出本身不呼叫模型。
+瀏覽器匯出由 `frontend/e2e/mock/notes/notes.spec.ts`、`frontend/e2e/mock/concept-cards/card-export.spec.ts`、`frontend/e2e/mock/knowledge-map/knowledge-map-viewport.spec.ts`、`frontend/e2e/mock/learning-diagnosis/learning-diagnosis.spec.ts` 與 `frontend/e2e/mock/podcasts/podcast-player.spec.ts` 驗證下載格式、整組分批、地圖、失敗提示與頁面行為。真 API 的筆記下載見[文字筆記](#文字筆記)。
 
-`backend/tests/runtime/api/test_export_uploads.py` 以 148 個合成概念、1200×760 PNG 實際分批送 HTTP，累計 payload 超過舊 90 MiB 上限，核對單批大小、整組 ZIP、下載後清理、逾時清理與鎖定中的工作保留。另以 44 個並行檔案回應、僅 4 個工作執行緒驗證非同步排隊不會死鎖，同時最多佔兩個產檔槽位；Anki 測試禁止在工作目錄外建立 SQLite 暫存。`frontend/e2e/mock/concept-cards/card-export.spec.ts` 用實際 Canvas 繪製 148 個概念，核對每批最多兩張與完整下載。
-
-卡組暫存上限測試涵蓋並行建立時每人最多兩份、另一位 owner 不受影響、取消後釋放名額，以及總位元組／每概念頁數超限整批不寫入。真 API 與 client 測試核對三種明確錯誤。慢速卡組下載時，測試確認產檔名額已釋放、其他匯出可完成，並透過重複下載及取消會立即回忙碌來驗證暫存仍受保護；下載結束後暫存會清除。MP4 在兩個產檔名額都被占用時仍可直接下載。
+`backend/tests/runtime/api/test_export_uploads.py` 以分批實際上傳核對完整 ZIP、逾時／取消清理、個別帳號限制、並行下載及工作保護。下載途中仍能產生另一份匯出，已完成 MP4 可直接下載。`frontend/e2e/mock/concept-cards/card-export.spec.ts` 用 Canvas 繪出 148 個概念，核對分批與完整下載。
 
 播放器字幕、逐字稿與匯出入口共用頁面上的時間軸輪詢狀態：`e2e/mock/podcasts/podcast-player.spec.ts` 驗證對齊從 `PODCAST_TIMELINE_NOT_READY` 變為可用後，不重整頁面即可匯出逐字稿 Markdown；字幕首次 409 載入失敗也會重新載入，原播放位置與播放狀態保留。成功、`PODCAST_TIMELINE_UNAVAILABLE` 或來源不一致後停止輪詢。空白頁文案對應雙人對談／單人解說與可選影片。
 
@@ -354,13 +334,13 @@ jerry 直接存取私有產物應被拒絕，改以 API／服務 UID 的受控�
 ## 刪除後的學習統計與慶祝
 
 `backend/tests/runtime/learning/test_learning_retention.py` 以真 DB 驗證教材／卡組／Podcast 刪除前後 XP、等級、作答數、連續日與學習節奏保留，以及跨卡時間間隔、重複刪除、卡片／收聽／關卡每日上限、兩個同帳號請求的原子領取。`backend/tests/runtime/learning/test_learning_rewards.py`、`backend/tests/runtime/learning/test_learning_badges.py` 和 `backend/tests/runtime/materials/test_version_moves.py` 保留既有計分與移版去重回歸，已取得徽章改為永久保存。測試無真實模型與產品資料。
-## 來源、筆記與匯出投影
 
-`backend/tests/runtime/materials/test_overnight_material_projection.py` 驗證固定來源新增數、持久前後計數及從歷史審查封存唯讀投影疑義，結構hash不變。`backend/tests/learning_adaptation/test_overnight_goal_notes.py` 驗證草稿／主題選擇持久化、發布排程、可達建議套用與舊筆記來源，配合 `backend/tests/runtime/sources/test_media_source_flow.py`、`backend/tests/learning_adaptation/test_learning_insights.py`、`backend/tests/runtime/voice/test_material_qa.py`、`backend/tests/runtime/research/test_topics.py` 與 `backend/tests/runtime/notes/test_note_queue.py` 回歸。匯出測試實際產生PDF／DOCX／ZIP，頁尾註腳、公式與完整長文不裁切；Mermaid另在獨立瀏覽器以合成中文／特殊字元樣本渲染，不外送教材。
+## 來源、筆記與版本投影
 
-`backend/tests/runtime/accounts/test_storage_breakdown.py` 使用隔離的 PostgreSQL 與分析目錄，核對五類用量加總等於已用空間，預留量與分類明細一致。分析用量只計入該帳號的檔案，也包含未歸屬教材的檔案。教材排行依含預留量與分析資料的用量排序，核對前五名及各自的用量。相關 Podcast 儲存測試亦涵蓋額度與預留的接受規則。
+- `backend/tests/runtime/materials/test_overnight_material_projection.py` 驗證來源新增數及前後計數在舊結構清理後仍保留，並從已保存的審查資料讀取疑義。
+- `backend/tests/learning_adaptation/test_overnight_goal_notes.py` 驗證草稿／主題的目標保存、發布排程、可達建議與固定版本的筆記來源。
 
-`backend/tests/runtime/podcast/test_podcast_generation_steps.py` 以隔離 DB 驗證步驟與實際領取／發布、分鏡／影片工作一致，並核對略過身分保存。`backend/tests/runtime/podcast/test_podcast_process.py` 以真鎖驗證排隊與執行。provider 受控回應另驗證少量、半數與過半略過仍發布，以及略過重點去重，不呼叫真模型。
+- `backend/tests/runtime/accounts/test_storage_breakdown.py` 核對各帳號五類用量、預留、未歸屬的分析檔與用量最高的五份教材。
 
 `backend/tests/runtime/voice/test_voice_sentences.py` 使用真DB與合成PCM驗證完整核對後切句、句序、第一句先可讀、未完成整份不下載、取消拒絕遲到結果、失敗重試不重做已完成句及最後串接。`backend/tests/runtime/infra/test_voice_audio_timings.py` 使用真HTTP與真provider鎖驗證實測等待／合成header；問答回歸驗證三段階段量測，不呼叫模型。`backend/tests/runtime/voice/test_voice_retry.py` 核對一次驗證重試、每輪原始候選私有保存，以及截斷／provider錯誤／取消不重播。離線量測只證明計時與生命周期，不作真實回答延遲改善宣稱。
 

@@ -1,6 +1,6 @@
 # 公開來源取得比較
 
-`ops/research/` 保留開發比較工具，不是產品取得器。產品沿用 direct HTTP／provider API 與 metadata-only fallback，HTML 正文由 `runtime.research.research_web` 擷取；現行來源範圍見 [教材文件](../../docs/materials.md)。
+`ops/research/` 用於比較公開來源的取得方法。現行產品來源與授權規則見[教材文件](../../docs/materials.md#公開來源搜尋與取得)。
 
 ## 範圍與可重跑入口
 
@@ -41,15 +41,14 @@ Chromium 每個樣本使用新 context，阻擋 service worker、WebSocket、pop
 
 瀏覽器能顯示內容，不代表具有匯入授權；有授權也不能接受身分不符的文件。原始 HTML 已含資料時，渲染結果較完整可能只是 parser／selector 差異，不證明一定需要瀏覽器；未實作 XML parser 也不代表 Chromium 無法下載 XML。
 
-尚未建立「direct 被拒絕、一般瀏覽器卻可合法讀取」的有效對照，不把合成結果或不同網路出口當成此情境的證據。遇到拒絕存取時保留 metadata／link，不破解或繞過限制。
+遇到拒絕存取時保留 metadata 與連結。合成結果與使用不同網路出口的結果不納入 direct／瀏覽器的存取對照。
 
-## 正式路徑與產品決策
+## 接入前提
 
 - JATS adapter 尚未接入產品。接入前須明定表格、公式、圖說、版本與來源定位，再走既有 normalization；不能因固定樣本可解析就直接啟用 ingestion。參考 [Europe PMC REST 文件](https://europepmc.org/RestfulWebService)。
 - PMC 自動取得應走官方指定服務，不把主站瀏覽器當作任意 downloader。參考 [PMC 開發者文件](https://pmc.ncbi.nlm.nih.gov/tools/developers/)。
 - Crossref metadata、license 與全文 links 不會自動授予所連全文的再利用權利。參考 [Crossref REST 文件](https://www.crossref.org/documentation/retrieve-metadata/rest-api/)。
 - 額外 content API 須另行核准資料與費用範圍；下載本身不授予內容權利，不為比較下載大型 dataset。
-- 現有 Unpaywall DOI resolver 維持 email 設定的 opt-in，不新增舊 search endpoint 依賴。
 - Chromium 僅保留為開發比較工具；有具體、獲授權且 direct／API 不足的來源時再評估，不能僅因頁面可渲染就增加產品 runtime。
 - 不使用不透明的模型瀏覽結果取得 canonical 全文；AI 不決定出口或授權。
 

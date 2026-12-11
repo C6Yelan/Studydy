@@ -2,7 +2,7 @@
 
 [文件入口](../README.md) · [測試](testing.md) · [限制](limitations.md)
 
-Docker 映像提供應用、Python、Node、LibreOffice、字型與 Bubblewrap；命令在本 repository 根目錄執行。
+Docker 映像提供應用、Python、Node、LibreOffice、字型與 Bubblewrap；命令在本 repository 根目錄執行。本機依序完成[主機需求](#主機需求)、[設定](#設定)及[建置與服務管理](#建置與服務管理)。
 
 ## 主機需求
 
@@ -137,61 +137,34 @@ Evidence 的無損 JSONB codec 僅在遇到 U+0000 時使用可逆字串編碼�
 docker compose exec backend /app/backend/.venv/bin/python -m runtime.infra.local_runtime verify
 ~~~
 
-啟動失敗先看 backend／init logs、資料權限、資料庫與沙箱；模型操作失敗則核對服務位址、runtime lock 及已啟用的 SSH 設定。不要輸出展開後含秘密的 Compose config，或把健康檢查成功當成模型品質通過。
+啟動失敗先看 backend／init logs、資料權限、資料庫與沙箱。模型操作失敗時核對服務位址、runtime lock 及 SSH 設定，並在 artifact root 下的私人 `failures/` 查找[失敗診斷](limitations.md#模型與學習品質)。展開後的 Compose config 可能含有秘密，請勿輸出。
 
 ## 本機 Podcast provider
 
-模型診斷由 backend 的 `model_calls` 統一管理，依功能、教材、使用者、工作與嘗試歸屬。只有工作最終失敗才將候選與原因寫入 artifact root 的私人 `failures/`，保留 30 天；教材保存既有 archive 參照。成功與取消清除暫存候選，不提供逐次成功呼叫報表。
-
-Podcast 使用獨立 worker，避免語音生成佔用教材分析／題組排程。帳號內保存固定版本的選材、逐字稿與分集音訊；provider 交回的 24 kHz PCM WAV 由 backend 無損壓成 FLAC（WAV 標頭以 `riff` foreign metadata 保存，可逐位元還原）後存入私人 artifact store，分集 `audio.sha256` 仍是該 WAV 的雜湊。建立後自動生成，選擇單人解說或雙人對談，以及是否同時生成影片（預設不勾），分集保留全部所選重點，每集講稿須由正文段落引用並講解該集全部重點（逐段核對判定），內容較多自動拆集。失敗可接續已保存進度；取消會刪除整份 Podcast。分集沿用所選概念順序，按[取材與分集規格](learning.md#podcast-取材與分集)優先保留完整概念及既有 Relation／Evidence 的連續性，再考慮集數和容量平衡。單一重點的必要原文超過容量時會回報錯誤。
-
-講稿、核對與分鏡由 backend 經 `semantic_service` 依 runtime lock 呼叫文字模型：透過 model-bridge 呼叫 lock 的 Gemma（vLLM），與教材分析共用語意入口。新稿為 `podcast-script/v2`：`segments` 是 teaching beats，一個 beat 可整合多個相關 claim，同 claim 也可跨 beat 延續。模型每句只輸出 `speaker`、`text` 與 `source_indices`；程式核對編號範圍，依重點帶入該 claim 全部的 `evidence_ids`，保存的 turn 文字 parts 引用 episode 的 `source_index` 與所屬 `evidence_ids`，朗讀 `text` 由 parts 串接並核對一致；不能以 claim ID 合併不同來源位置。全部來源須由正文段落引用並經逐段核對判定已講解，KS／claims／Evidence 仍是 canonical authority。頁面 context 只補原引用的表格標題或主語，不能加入 claim 外的知識。
-
-新稿依來源內容量使用同一套整集字數與 beat 上限；雙人只增加交接所需的 turn 空間，不額外放大字數。英文依詞而非逐字母估量，同一長段被多個 claim 引用時不重複增加預算；這只影響容量，全部來源仍須由正文段落講解。篇幅容量包含具體推演、例子與自然問答，不再以接近來源摘要的長度壓縮講解。生成提示提供完整教學的參考字數／時長，驗收不以湊滿字數為準，上限也不是最低篇幅。新稿保存前由 backend 再檢查統一預算，已保存的 v2 講稿不重新套用。建立 API 不再接收 `mode`，列表與詳情也不回傳 Quick／Full；DB 的舊欄位只保留歷史資料，新建固定儲存值，不參與生成或審查決策，沒有資料搬移或重製既有產物。
-
-超出容量直接判定講稿無效；短附和、重述、確認問句與輪替不做風格否決。
-
-寫稿與核對只取得已引用的原始區塊、必要符號定義及孤立數值同欄上方的短標題，供欄位消歧義；不能因能讀到同頁其他段落，就擴寫未選的機制。表格標題、合理同義改述與直接整合可以使用；新增技術條件、保證或錯誤數值由逐段核對退回。
-
-講稿生成後由同一個文字模型逐段核對（見[測試](testing.md#podcast-現行驗證範圍)），不做獨立教學品質評分；不符只重生該段並重核一次，仍不符不得發布。文字請求不設固定期限，可由取消中止。真實模型呼叫須有當次素材及費用授權。來源不足、provider／儲存失敗不視為成功。
-
-語音在本機執行 CosyVoice 3（`FunAudioLLM/Fun-CosyVoice3-0.5B-2512`）官方 RL 權重，輸出 24 kHz PCM WAV。Podcast 沿用原 host／guest 參考錄音與固定角色 seed，採用已選定的 V／W `inference_instruct2` 台灣華語指令。`spoken-input/v15` 把同一句的中文、英文與縮寫一起合成，不再因語言切換而改用另一種聲音生成模式；英文冠詞 a 保留，縮寫依通用字母名稱處理，千分位與毫秒先正規化。MB／Mb 仍區分 megabytes／megabits，速率讀 per second。原講稿、來源與引用不改；未知識別符、byte／bit 與其他術語仍須真實聽評。Podcast 與語音問答共用的文字前處理會把可辨識的英文複合詞連字號當作詞間分隔，不再插入 hyphen；代碼、縮寫與數值的符號仍保留。明確公式 `QK^T`、`√d_k` 轉成口語；加號、等號、右箭頭分別讀加、等於、到。數值分數按分母／分子讀，資訊速率仍讀 per second；只有「二選一」明示的斜線選項讀或，其他協定、比值與路徑不猜語意。頓號、分號、冒號與括號轉成逗號停頓；程式碼及路徑保留符號。RAG、DDPM 使用明列的逐字母念法。
-
-新分集同時受來源重點數、原文估算 token 和來源與脈絡合計估算 token 限制，數值見[取材與分集規格](learning.md#podcast-取材與分集)。優先保留完整概念和關係，避免少量短 claim 把節目切碎；這不代表每集固定時長，也不能為了湊長度補造或重複內容。已保存的分集不重新切割。
-
-講稿採節目形式（`source-script/v17`）：開場引子＋本集路線、段落串場，結尾 3～5 點回顧；宣告點數與逐輪編號由程式核對，每個有來源的回顧項目各用一輪，不一致沿用逐段重寫，重寫仍錯只略過該收尾；並依下一集的概念名稱預告；系列最後一集不預告。雙人時 host 帶節奏（開場、串場、生活例子、替聽眾整理、收尾），guest 深入說明，兩人都懂內容，一起為聽眾講解，不是逐點一問一答；單人由一位主持人講完整集，套用相同結構。數字與公式口語只講做什麼、為什麼與結果並保留關鍵數字，需要的解釋直接說清楚，不引導聽眾看畫面或點擊介面；口頭回顧仍可說「本集重點」。prompt 禁止補來源沒有的邊界／等號條件、替未標示的數值加標籤、跨範例混用數值，來源互相矛盾的數字不念。生成後由 backend 以同一文字模型逐段對照引用原文再核對一次（見[測試](testing.md#podcast-現行驗證範圍)）：不符只重生該段並重核，仍不符只略過該段；不因略過重點比例而拒發其餘已核對部分；只有沒有任何可保留段落才以 `PODCAST_SCRIPT_NEEDS_REVIEW` 失敗，開場與收尾不計入門檻，可接續生成重試；每集模型呼叫為 1 次生成＋每段 1 次核對，另加每次重生 2 次。建立 Podcast 時從 `podcasts.HOST_PAIRS` 抽一組主持人名字存入每集 `hosts`（host 對應女聲 host.wav、guest 對應男聲 guest.wav，單人只存 host），同系列各集相同；worker 生成講稿時帶入 `hosts` 與 `series`（集數、總集數、下一集概念名稱）。主持人只在「我是某某」的自我介紹說出自己的名字，其餘自稱用「我」，可以叫對方的名字；以名字自稱的台詞由逐段核對列為不符並重寫該段；重寫後只剩自稱時照常發布，只在工作日誌記位置。整集仍以 9600 字、12 個 beat 為上限，開場與收尾也算在內；模型輸出的每個 beat 至多 12 輪，與語音合成的上限一致。
-
-Podcast 在 `synthesize.py` 接收模型的已知句子邊界，交給 `dialogue_audio_repair.py` 處理。句首孤立非週期脈衝只在符合保護條件時移除，短有聲字詞及緊接母音的子音保留；10／20ms 淡入淡出消除硬接點。語速依中文發音量及 CMU 英文音節與實際音訊估計，小幅拉近偏離本集長句中位數的部分，保留音高；短語氣詞及未知發音不調速。句界停頓採 `dynamic-pauses/v2`（`pause_seconds`，數值見[部署文件](deployment.md#podcast-與-studydy-小幫手的語音流程)），扣除音訊本身的安靜區，不疊加靜音。規則不依賴特定字句、來源 ID 或時間點。
-
-最終 WAV 仍由 `audio_mastering.py` two-pass FFmpeg loudnorm 處理，目標 −19 LUFS／−2 dBTP，成品容許 ±1 LU、true peak ≤ −1.9 dBTP。mastering schema／policy 不變；音訊 provider 身分包含 `rl-reference-vw;spoken-input/v15;dynamic-pauses/v2;podcast-mastering/v1`。失敗不發布部分檔案，所有字幕與畫面對齊仍以最終 WAV 為準。原音訊不批次改寫；需新建 Podcast 才會採用新版。
-
-講稿經逐段原文核對與單段重寫；分鏡仍是一次生成，不另做 AI 審查或自動重寫。現行驗證範圍見 [測試文件](testing.md#podcast-現行驗證範圍)。音量正規化保留，量測偏差不再阻擋成品。
+主機服務的設定與啟動見下方。分集、講稿、配音、時間軸與影片的契約見 [Podcast 技術說明](podcast.md)。
 
 FFmpeg 優先使用本機 executable 或 imageio-ffmpeg，否則由既有 `STUDYDY_VIDEO_PYTHON` 找到 renderer 的 FFmpeg；不需更換 TTS 模型或修改共用 venv。
 
-provider 使用 `data/podcast/runtime/`；語音使用 `data/podcast/cosyvoice-b-runtime/`，其 `.pth` 沿用唯讀的原 `cosyvoice-runtime` 依賴並加入 [requirements.txt](../ops/podcast/requirements.txt) 的 B 正規化套件，不修改兩版共用 `backend/.venv`。每次子程序結束釋放 GPU；Podcast 音訊生成不設固定完成期限，失敗不發布部分音訊。權重、官方 source、B 參考聲線與正規化快取位於 `data/models/podcast/` 的 `cosyvoice3/`、`cosyvoice-source/`、`cosyvoice-b-voices/`、`normalizer/`。模型與 source 來源：[CosyVoice 官方 repository](https://github.com/QwenAudio/CosyVoice)。
+provider 使用 `data/podcast/runtime/`；語音使用 `data/podcast/cosyvoice-b-runtime/`，其 `.pth` 沿用唯讀的原 `cosyvoice-runtime` 依賴並加入 [requirements.txt](../ops/podcast/requirements.txt) 的 B 正規化套件，不修改兩版共用 `backend/.venv`。權重、官方 source、B 參考聲線與正規化快取位於 `data/models/podcast/` 的 `cosyvoice3/`、`cosyvoice-source/`、`cosyvoice-b-voices/`、`normalizer/`。模型與 source 來源：[CosyVoice 官方 repository](https://github.com/QwenAudio/CosyVoice)。
 
-私有 `data/podcast/provider.env` 設定 `STUDYDY_PODCAST_TTS_PYTHON`（保留 venv Python 入口）、`STUDYDY_COSYVOICE_SOURCE_DIR`、`STUDYDY_COSYVOICE_MODEL_DIR`、`STUDYDY_COSYVOICE_VOICES_DIR`、`STUDYDY_COSYVOICE_NORMALIZER_CACHE` 及主機 CUDA 12.8 的 `LD_LIBRARY_PATH`。既有 Podcast 保留原音訊；需新建 Podcast 才能完整使用新講稿與聲線。
+私有 `data/podcast/provider.env` 設定 `STUDYDY_PODCAST_TTS_PYTHON`（保留 venv Python 入口）、`STUDYDY_COSYVOICE_SOURCE_DIR`、`STUDYDY_COSYVOICE_MODEL_DIR`、`STUDYDY_COSYVOICE_VOICES_DIR`、`STUDYDY_COSYVOICE_NORMALIZER_CACHE` 及主機 CUDA 12.8 的 `LD_LIBRARY_PATH`。
 
-主機服務設定見 [studydy-podcast.service](../ops/podcast/studydy-podcast.service)，載入私有 `data/podcast/provider.env`。服務啟動前建立 `data/podcast/tmp/`，以 `TMPDIR` 指向此硬碟目錄；provider 與其子程序的音訊、講稿、STT 及對齊暫存共用此設定，避免 WSL 的 `/tmp` tmpfs 佔用記憶體。正式版 `.env` 的 `STUDYDY_PODCAST_PROVIDER_URL` 指向 `http://host.docker.internal:18010`，`STUDYDY_PODCAST_PROVIDER_TOKEN` 與主機服務的 token 相同；至少 32 字元。provider 只監聽 Docker gateway `172.17.0.1`，不公開 port，也不经过 Cloudflare。不同主機須核對 gateway 與 service 中的絕對路徑。
+主機服務設定見 [studydy-podcast.service](../ops/podcast/studydy-podcast.service)，載入私有 `data/podcast/provider.env`。服務啟動前建立 `data/podcast/tmp/`，以 `TMPDIR` 指向此硬碟目錄；provider 與其子程序的音訊、講稿、STT 及對齊暫存共用此設定，避免 WSL 的 `/tmp` tmpfs 佔用記憶體。正式版 `.env` 的 `STUDYDY_PODCAST_PROVIDER_URL` 指向 `http://host.docker.internal:18010`，`STUDYDY_PODCAST_PROVIDER_TOKEN` 與主機服務的 token 相同；至少 32 字元。provider 只監聽 Docker gateway `172.17.0.1`，不公開 port，也不經過 Cloudflare。不同主機須核對 gateway 與 service 中的絕對路徑。
 
 既有安裝更新此 service 時，將檔案更新至 `~/.config/systemd/user/studydy-podcast.service`，保留現有 drop-in（包含部署 bundle 的 `ExecStart`），執行 `systemctl --user daemon-reload`。取得部署放行並等待進行中的工作清空後，才重啟 provider；僅更新 repo 內檔案不會改變正在執行的服務。
 
-Podcast 的講稿、音訊、字幕與影片工作會將工作 ID／本次 lease 傳給 provider。介面的「取消並刪除」與刪除使用相同流程：停止整份 Podcast，刪除所有分集的講稿、音訊與影片，原教材保留，不留下暫停項目。worker 會通知 `/jobs/cancel`，provider 會中斷等候資源鎖的請求並終止整個子程序群組。清單與播放器另外呈現影片／字幕工作，避免音訊已完成時隱藏尚在生成的工作。失敗重試使用新 lease，舊取消訊號不會停止新工作。Podcast 音訊連線建立後不設固定等待期限，工作租約在 worker 存活時續期；15 分鐘租約只用來回收失聯 worker，不是生成時間上限。講稿、核對與分鏡由 backend 依 runtime lock 呼叫文字模型，影片 `/video` 分 prepare／render 兩段；backend 與 provider 介面須相符，因此兩者須在同一停機時段一起更新；部署前等待進行中的工作清空並確認舊服務沒有殘留程序；不取消使用者工作，等待超過一小時停止並詢問。這不代表遠端模型服務已受理的請求一定能撤銷計費。
-
-Provider 將工作 ID、分集索引、操作、耗時、固定原因碼與例外類型寫入本機 `data/podcast/job-events.jsonl`，每份最多 1 MiB，輪替保留兩份備份。講稿工作的 `script_review`（模型呼叫次數、被退回的台詞位置或來源編號）由 backend 的 `podcast_script_review` 日誌事件記錄。不記錄教材、講稿台詞、核對理由、工作 token、憑證或例外原文。
+渲染環境依賴見 `ops/podcast/video-render-requirements.txt`，字型為 Noto Sans CJK。provider.env 設定 `STUDYDY_VIDEO_PYTHON`（獨立渲染環境）、`STUDYDY_VIDEO_WORK_DIR`（暫存目錄）、`STUDYDY_VIDEO_MIN_FREE_BYTES`（最低可用容量）及可選的 `STUDYDY_VIDEO_HOST_FREE_PATH`（宿主磁碟容量檢查）。`STUDYDY_VIDEO_ENCODER` 選擇 `libx264`（預設）或 `h264_nvenc`；後者需要設定 `STUDYDY_VIDEO_FFMPEG` 指向含 NVENC 的 FFmpeg，以及可用的 NVIDIA 驅動。WSL 主機的 `LD_LIBRARY_PATH` 須包含 `/usr/lib/wsl/lib`。編碼器失敗直接回報，不靜默退回 CPU。
 
 ```bash
 systemctl --user status studydy-podcast.service
 systemctl --user restart studydy-podcast.service
 ```
 
-未設定 provider 或服務不可達時，新生成會如實失敗，既有保存內容仍可讀取。啟動與健康檢查不代表文字或語音品質驗收；來源的 `needs_review` 狀態及缺頁提示仍保留。播放位置與收聽秒數存在伺服器（migration 0010），同帳號可跨裝置接續；瀏覽器舊有位置只在伺服器沒有紀錄時上傳一次。登出／換帳號會停止音訊並移除播放器來源；刪除 Podcast 會刪除其音訊與逐字稿，不刪原教材。刪除教材則同時移除其 Podcast。
+未設定 provider 或服務不可達時，新生成會失敗，既有內容仍可讀取。主機端排查可查看 `data/podcast/job-events.jsonl` 的工作 ID 與錯誤碼。已上線站台的更新須遵守[正式部署配套](deployment.md#前後端provider-與-migration-的配套)。
 
 ## 模型可用性與語音問答
 
 文字生成僅使用 runtime lock 指定的 Gemma；GPU 主機離線時 AI 生成不可用，登入、閱讀已存內容及作答仍可使用。已保存內容的模型身分、來源、快照與 hash 保持不變；舊模型工作不得冒用新模型身分續送。
-
 
 語音問答共用 Podcast 的 CosyVoice TTS；本機 STT 使用 faster-whisper large-v3-turbo（CPU int8）。provider.env 以 `STUDYDY_STT_PYTHON`、`STUDYDY_STT_MODEL_DIR` 指定獨立環境與模型；錄音在 worker 處理後清除；回答音訊保存在資料庫，經需登入的問答音訊端點讀取。問答與研究各有獨立 worker；TTS、STT／對齊依 provider 的鎖排程，取消須傳至在途子程序，失敗如實回報。
 
@@ -200,50 +173,6 @@ systemctl --user restart studydy-podcast.service
 問答分為文字與語音模式。新文字問題在教材回答完成後即可閱讀，不產生 TTS；新錄音辨識完成後自動回答、產生語音，無須再次送出，辨識文字保留在對話中。新回答整份核對完成才切句配音；第一句完成即可播放，完整音訊等全部句子完成後才提供。失敗或取消不跳過句子假裝完成。畫面顯示實際工作階段；只有本次錄音或明確重試的語音回答會嘗試自動播放。瀏覽器阻擋播放時保留完成的文字與音訊，提示「語音回答已完成，點擊播放」。切換模式、路由、帳號或取消會停止播放及清除自動播放意圖；重新載入不自動播放歷史回答。
 
 `0005_cards_and_media.sql` 建立語音對話、問答與 nullable `voice_turns.mode`／`context` 欄位，新問題由文字／錄音入口決定模式。工程測試不代表真實 STT／TTS、麥克風或各裝置播放品質已驗收。
-
-`0004_research.sql` 建立研究與主題草稿／批准資料，確認範圍後才搜尋，來源選定後才建立教材。知識結構清理須保留對話引用，回復程式時須使用相容於現存 schema 的版本；持久資料及模型不納入 Git。
-
-同步場景共用本機 Whisper，對齊原講稿與實際 WAV 的詞時間點；拼音只用於處理 ASR 同音字，不改寫顯示文字或引用。`source-scenes/v2` 用長連續語句確認段落身分，再以同段匹配詞的實測時間建立可回查錨點，不按字數猜測時間；依賴見 `ops/podcast/stt-requirements.txt`。`0005_cards_and_media.sql` 的每集同步資料綁定講稿及音訊 hash，刪除 Podcast 時清除場景，晚到結果不得復活；對齊失敗不改掉已完成的原音訊。
-
-## 純平面影片與講稿時間軸
-
-`GET /v1/podcasts/{id}/episodes/{index}/timeline` 將已完成的語音對齊投影為 `podcast-transcript-timeline/v1`。
-以秒表示段落 `start/end`（起點含、終點不含），保留原文、發言角色、claim／Evidence、來源連結、音訊及講稿 hash。
-`granularity=segment` 表示只核對段落時間，`turns` 內沒有推估的發言或逐字時間。尚未對齊回 409，必須先沿用同步畫面準備流程完成對齊。
-已完成影片的集數優先讀取影片保存的時間軸，API 回傳 `granularity=script_cue`，依講稿的解說單位提供時間。
-每個新片段以 `source_refs` 保留原 beat／發言索引與 Unicode 字元範圍（start 含、end 不含），從文字交集推導 claim／Evidence，不把整個 beat 的來源塞給每個 cue。拼回各發言須逐字等於原稿。短提問與回答可共用一個 cue，但仍分別保存 speaker，不額外推算逐角色切換時間。音訊或講稿 hash 改變、時間不符語音錨點均拒絕讀取，不沿用過期切分。
-同一路徑的 `/subtitles` 提供 WebVTT，兩個端點都沿用原 Podcast 權限與私人快取政策。新對齊另保存 `caption_alignment`：以原 turn、標點和同一次 Whisper 的詞時間產生較短讀句，逐字拼回仍等於原稿；多個片段共用 ASR 時間時合併，不在詞內插值。timeline 的 `segments` 繼續負責來源、seek 和「問這一段」，字幕使用獨立的 `captions`，不切碎 teaching scope。未保存細字幕錨點的舊產物沿用原 VTT，不自動重跑模型或改寫 manifest。時間軸使用已保存的對齊資料，不改寫原講稿；完成影片時優先讀取影片綁定的時間軸。
-
-建立時勾選影片的 Podcast，每集新音訊完成後自動排入影片佇列；沒勾選就只有音訊。現行講稿不論是否勾選影片，都自動排入 beat alignment 工作提供 timeline／字幕，不必等 MP4。影片失敗可重試，處理中可取消並刪除整份 Podcast；影片失敗時仍保留原音訊。每集已完成的影片可單獨刪除（`DELETE /v1/podcasts/{id}/episodes/{i}/video`）：只刪影片 artifact 與檔案，影片列改為 `removed` 並保留 manifest，音訊、時間軸與收聽進度不變，也不會被接續生成重建。provider 的影片與對齊請求仍收到解碼還原的原 WAV。
-正式播放器提供影片／音訊切換、投影片跳轉、同步講稿及 JSON／WebVTT 下載，延續原 Podcast 的帳號權限。
-
-`0005_cards_and_media.sql` 建立影片工作、來源指紋及 artifact 關係。影片只在來源仍一致、版面及來源核對通過且 artifact 寫入成功後標記完成；取消、刪除或過期工作的晚到結果不會發布。
-
-影片分兩段呼叫主機 provider：`/video`（`stage=prepare`）由 `ops/podcast/video_service.py` 以 beat／turn／part 與標點決定 teaching cues，再由本機 Whisper 對齊原 WAV 並依段落切頁，不呼叫文字模型；backend 依 runtime lock 以一次文字模型呼叫描述語意分鏡；再以 `/video`（`stage=render`）帶回分鏡驗證版面並渲染。每段講稿（beat）輸出 1～3 頁，各頁獨立選版型；全集上限 24 頁，每段上限為 min(3, 24 ÷ 段數)，由 schema 保證。講稿的每個主題都要有對應的頁或卡，同一段先後講兩個版型不同的主題時拆頁，不丟主題也不把性質塞成步驟。第 2 頁起以逐字取自本段講稿的頁 `anchor` 決定換頁位置，換成段內實測起點（cue 或字幕開頭），子頁可從某句字幕開始並與前一頁共用該 cue；頁 anchor 對不到、倒退、不在本段或擠掉後頁所需的起點時，改放在前後換頁點之間居中的實測起點；段內實測起點少於頁數時，放不下獨立起點的頁把節點併入前一頁（沿用前一頁標題；同為 concept 或 flow 時保留版型，否則改為 concept 聚焦卡，exchange 訊息寫成「傳送方 → 接收方」），不丟內容；併入後放不下才回報 `VIDEO_LAYOUT_INVALID`。exchange 至少兩則訊息，只有一則或還有條件要說明時改用 concept；同一組各只有一句的短項目合成一張卡。頁碼、章節列表、換頁 crossfade 都依實測頁起訖計算。版型：concept 主重點與支持說明、comparison 比較群組、flow 有來源的相鄰步驟、exchange 兩個參與者間的往返訊息；輸出短文字與節點／關係索引，每個節點（exchange 為每則訊息）另輸出 `anchor`（逐字取自本段講稿、落在該頁範圍內、標示開始講這個節點的片段）與 0～2 個 `key_terms`（逐字取自節點文字的重點詞，優先技術名稱），不輸出 x/y/w/h、秒數或索引。`backend/src/runtime/podcast/podcast_video_layout.py` 只採用逐字出現在本段講稿、且落在該頁範圍內的節點 anchor，換算成頁內實測起點（teaching cue 或其中字幕的開頭），不生成新秒數；對不到時不讓整份失敗：第一張卡固定從頁首開始，其後對不到或倒退的 anchor 改用前一張之後的下一個實測起點，comparison 退回頁首，exchange 與前一則訊息同時出現。頁內實測起點少於節點時（例如字幕只有段落粒度），相鄰節點依序共用一張卡。重點詞必須逐字出現在節點說明（說明裡找不到時才改找標籤的一部分），以中文字寬計不超過 16 字（英數字算半個）、不可等於整段文字，單一字母／符號與單獨數值（例如 `L`、`0.09`）不標，重疊或不符的詞直接丟掉，只標該詞第一次出現的位置；英數開頭或結尾的詞要有詞邊界，前後緊接英數字或 `-_.:/=` 時不算（例如不把 `CDN-Cache-Control` 開頭的 `CDN` 標出），改找下一個合格位置，都沒有就丟掉。中文詞不受此限。新工作以真實字型量測編譯成 `podcast-storyboard/v4`：concept／flow 為聚焦版面（左側章節列列出本頁所有節點並以待講／正在講／已講完三態顯示，flow 以連線表示步驟順序；右側同一區域依講述時間只顯示正在講的那張卡，句子完整保留）；comparison 維持並排，依各欄 anchor 點亮正在講的那欄；exchange 維持參與者與箭頭圖，訊息依 anchor 出現。所有 v4 內容停在 y=850 以上，不蓋到播放器底部字幕；放不下回報 `VIDEO_LAYOUT_INVALID`，不縮到不可讀或截字。拉丁縮寫與單位能放進一行時不在詞內斷行，重複量測使用有界快取。
-
-分鏡只生成一次，不另做 AI 內容審查或自動重寫（見[測試文件](testing.md#podcast-現行驗證範圍)）；版型不當成新的知識依據。沒有模型幾何不代表任何內容皆可容納，過長文字或無效語意索引仍會拒絕。
-
-`backend/src/runtime/podcast/podcast_video_render.py` 沿用有限圖形與 1920×1080／60fps MP4（CPU 繪圖，H.264 可選 CPU／NVENC 編碼），不執行模型程式碼。reveals 由語意目標的 cue 編譯、同 cue 合併，顯示後保留至頁尾；相關節點不晚於連線出現，單位與必要條件仍由內容審查核對。v4 聚焦頁的卡片在下一張開始時短暫交叉淡化，章節列同步改變狀態；重點詞以同字級、同斷行的卡片主色字加淡色底呈現，於所屬卡片被講到時淡入。文字行距為 1.5 倍字級。comparison／exchange 由 `backend/src/runtime/podcast/podcast_video_motion.py` 以 manifest、實測 timeline 與目前媒體秒數直接計算狀態：節點及文字淡入、線條／箭頭 draw-on、焦點明暗與淡底平滑轉移，已出現的次要內容仍保留。exchange 指示沿既有箭頭一次性推進並移交節點焦點；不循環、不表示實際封包速度。同一 anchor 的目標同時聚焦，不編造更細的先後。換頁後使用短 crossfade，舊頁以邊界前的確定畫格計算，底部提示與進度仍取目前時間。固定的視覺時長上限皆受實測窗口限制；seek／倍速沒有前一影格的殘留狀態。重點詞標記不設必填配額。
-
-新影片的渲染結果依 `flat-report/v4` 與 `podcast-storyboard/v4` 驗證後才發布。讀取已完成的 MP4 與已保存的 manifest 時，會沿用既有成品。
-
-新影片底部只放短焦點提示，完整字幕保留 WebVTT，由播放器設定中的字幕按鈕切換。播放器沿用瀏覽器 VTT cue 的實測時序，在可換行的字幕區呈現；字幕底緣依控制列高度與 viewport 調整，避免手機長字幕裁切或被播放控制遮住。既有 MP4 不會自動重製。發布時仍檢查來源、音訊、講稿雜湊、擁有者與工作狀態。
-
-影片對齊不設固定字數門檻。完整匹配沿用整體順序；部分匹配需能區分原稿與辨識中的位置。錨點仍逐字對回原稿，所有起點取自實際 ASR 詞時間，拒絕空白、倒序或越界的時間。共用詞時間的片段可以合併後重新核對，不按字數猜時間。字幕優先切成較短讀句；細字幕無法可靠切分時，沿用已驗證的教學段落時間，以 paragraph-captions/v1 記錄，不讓細字幕失敗阻止整集影片。主段落對齊失敗仍不發布影片，音訊不重製。
-
-渲染環境依賴見 `ops/podcast/video-render-requirements.txt`，字型為 Noto Sans CJK。provider.env 設定 `STUDYDY_VIDEO_PYTHON`（獨立渲染環境）、`STUDYDY_VIDEO_WORK_DIR`（暫存目錄）、`STUDYDY_VIDEO_MIN_FREE_BYTES`（最低可用容量）及可選的 `STUDYDY_VIDEO_HOST_FREE_PATH`（宿主磁碟容量檢查）。`STUDYDY_VIDEO_ENCODER` 選擇 `libx264`（預設）或 `h264_nvenc`；後者需要設定 `STUDYDY_VIDEO_FFMPEG` 指向含 NVENC 的 FFmpeg，以及可用的 NVIDIA 驅動。WSL 主機的 `LD_LIBRARY_PATH` 須包含 `/usr/lib/wsl/lib`。目前正式主機已設定為 `h264_nvenc`。編碼器失敗直接回報，不靜默退回 CPU。相同視覺狀態的頁面使用最多兩頁快取；動畫與進度仍由原媒體時間決定，不降低影格率。Linux 影格 pipe 使用 1 MiB 緩衝以減少傳送切換成本。影片同時渲染的集數由 `STUDYDY_VIDEO_WORKERS`（預設 1）限制，每集暫存檔處理後清除；不用下載影片生成模型。來源不足或驗證失敗會保留失敗狀態，不視為通過。
-
-已認可的原節奏樣片可保留實際來源與時間軸作為既有產物；單一樣片不代表任意教材均已驗收。Gemma 分鏡尚未驗證。
-
-## Podcast 互動與升級邊界
-
-Podcast 播放頁保留逐字稿與字幕，逐字稿依建立時固定的教材版本回查原文。
-
-小幫手 API 仍接受 Podcast 指涉片段。文字問答使用 `context`，錄音使用 `X-Studydy-Podcast-Context`，內容包含 Podcast ID、分集索引、講稿雜湊與文字範圍。後端核對擁有者、固定教材版本及引用位置；指涉片段用來理解問題，回答引用從該版本檢索到的教材原文。資料庫的 `voice_turns.context` 保存定位及來源引用。Podcast 刪除後，後端拒絕用該定位提出新問題，既有回答依小幫手的保存規則保留。
-
-播放、seek、聽完及 Voice 問答皆不產生 mastery 作答事件。教材學習與建議順序見[學習與評量](learning.md#自選概念與建議順序)。
-
-正式 bundle 要求 1080p60。原教材圖片／page-region asset、3D、生成影片與模型 executable code 均不在此版本範圍。
 
 ## 後端專用 UID
 

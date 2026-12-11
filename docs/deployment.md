@@ -87,13 +87,13 @@ ops/deploy --sha "$(git rev-parse HEAD)" --storage-state "$STUDYDY_STORAGE_STATE
 
 已明確接受中斷風險時可加 `--no-queue-wait`，跳過等待及停機後佇列檢查；進行中工作可能失敗，需由使用者重試，不保證租約到期後自動完成。release 的 `queue.preflight` 保存部署前各表工作數及工作表名、id、狀態與 `account`（demo／try／c6yelan，其餘為 null）；帳號對照讀本機私有 `~/.config/studydy-deploy/accounts.json`，紀錄不含 email、密碼或 cookie。既有工作恢復政策不變，備份與部署驗證仍執行。
 
-公開檢查前以 `ip monitor link address route` 等待網路事件連續靜默3秒（總期限30秒），涵蓋Docker建立介面後延遲的IPv6位址發布與本機實測約2秒的Chromium網路通知。等待結果寫入release紀錄；需有主機既有的 `ip` 指令。期限耗盡或監看失敗直接失敗；穩定後仍只執行原本一次完整檢查，不略過公開HTTPS、HTTP200或登入要求，也不重試其他錯誤。回復後檢查沿用同一條件。
+公開檢查前以 `ip monitor link address route` 等待網路事件連續靜默3秒（總期限30秒），涵蓋Docker建立介面後延遲的IPv6位址發布。等待結果寫入release紀錄；需有主機既有的 `ip` 指令。期限耗盡或監看失敗直接失敗；穩定後仍只執行原本一次完整檢查，不略過公開HTTPS、HTTP200或登入要求，也不重試其他錯誤。回復後檢查沿用同一條件。
 
 `--dry-run` 只做前置檢查、讀正式映像、等佇列及建置／映像驗證，不備份、不停止或切換正式容器。正式執行記錄於 `data/deployments/<名稱>-<UTC>/release.json`，包含映像ID、前版映像、migration前後版號、備份位置與檢查結果；同目錄有 `compose.update.yaml`／`compose.rollback.yaml`。`--name` 預設 `app-update`。
 
 失敗立即停止並回報原因。本次沒有套用 migration 時，切換／停寫後的失敗會自動以回復檔啟動前版並重查正式站；本次有套用（包含部分提交）或帳本結果無法確認時，不啟動舊映像、不還原DB，記錄備份位置，交人工前向修復。回復本身失敗也明確回報。`--min-free-gib` 可提高容量門檻以驗證拒絕；`--check-url` 是部署後額外HTTP檢查，可用必定失敗的本機位址驗證回復，不會略過正常網站檢查。
 
-系統套件、Python runtime、local_ai 套件或 OCR 模型／設定改動仍需完整建置，沿用前後章節的人工建置、identity、切換與回復流程；輕量部署不再另寫手動 deploy.sh。SHA授權、版本相容性與變更所需測試仍由部署前審查確認。
+系統套件、Python runtime、local_ai 套件或 OCR 模型／設定改動仍需完整建置，沿用前後章節的人工建置、identity、切換與回復流程。SHA授權、版本相容性與變更所需測試仍由部署前審查確認。
 
 ## 記錄 identity、切換與回復
 
@@ -147,7 +147,7 @@ docker inspect --format '{{.Name}} {{.Image}}' studydy-frontend-1 studydy-backen
 
 - 後端回應的 schema 版本升級時（例如 `learning-activity/v4`＋`xp-rules/v5`＋`badge-rules/v8`、`account-sessions/v2`、`account-storage/v2`、`learning-goal/v2`、`learning-diagnosis/v2`、`material-notes/v3`、`material-answer/v3`、`version-move-preview/v2`），前後端應同批上線，退回時也一起退回。前端會核對各回應的 schema，部分欄位仍依既有相容規則接受缺值。
 - runtime lock 有變更時，先建立同一版本的 provider bundle 並切換 provider，再部署 backend；部署前先清空舊 lock 的教材分析佇列。提示變更即使 schema 版本不變也會改變 lock hash，新 run 不沿用不相容的舊 checkpoint，已封存的 hash 不改寫。
-- Podcast 講稿、核對與分鏡由 backend 呼叫文字模型，影片由 provider 分 prepare／render 兩段；backend 與 provider 介面改變時須在同一停機時段一起更新。重啟 provider 前等正在執行的 Podcast／影片／問答工作完成，不以取消使用者工作當作例行清理。
+- Podcast 講稿、核對與分鏡由 backend 呼叫文字模型，影片由 provider 分 prepare／render 兩段；backend 與 provider 介面改變時須在同一停機時段一起更新。重啟 provider 前等正在執行的 Podcast／影片／問答工作完成，並確認舊 provider 沒有殘留程序。等待超過一小時仍未清空時停止更新，先確認如何處理。
 - 筆記公式匯出需要 `backend/pyproject.toml`／`uv.lock` 鎖定的 `matplotlib` 與映像內的 `fonts-noto-cjk`；首次排版會在 `$HOME/.config/matplotlib`（backend HOME 為 /tmp tmpfs）建立字型快取。部署後核對套件版本，並匯出一份含公式的筆記。學習資料匯出另依賴 `genanki`、`python-docx`、`fonttools` 與 PyAV 的 libmp3lame。
 - 套用新 migration 後，回復用的後端映像必須能識別該 migration；採相容映像或前向修復，不直接啟動舊映像，也不為回退而還原 DB 丟棄新資料。
 - 已有學習內容被刪除後，不可回退到不讀刪除前保留紀錄（`learning_retained_days` 等）的舊後端，否則 XP 會少算；需前向修復或相容映像。
@@ -161,15 +161,9 @@ artifacts 維持0700目錄及0600／0400檔案契約。不得遞迴chown整個da
 
 ## Podcast 與 Studydy 小幫手的語音流程
 
-正式 Podcast 使用原參考聲線、V／W 台灣華語指令、整句中英混讀及通用接點／停頓／語速規則。處理直接作用於模型片段及 speaker 邊界，不使用人工指定秒數或 WAV 句界推測；既有音訊保留。
+Podcast 與小幫手共用部署 bundle 的 [synthesize.py](../ops/podcast/synthesize.py)。更新語音腳本時建立新 bundle，再切換 provider。現行聲線、停頓與講稿核對見 [Podcast 技術說明](podcast.md)。
 
-Studydy 小幫手共用 Podcast 的整句混讀、台灣口音指令、原 host 聲線、停頓修正與音量處理。provider 每次音訊請求啟動同一個已部署 runtime bundle 的 `ops/podcast/synthesize.py`；腳本更新需建立新 bundle 並切換 provider，不能改動正在使用的版本。
-
-新語音使用 `dynamic-pauses/v2`（規則見 `ops/podcast/dialogue_audio_repair.py` 的 `pause_seconds`）：換段 1100ms；同一人以逗號續講 220ms、分號 350ms；換人前的簡短接話 350ms；6 字以內短句續講 250ms；問句與一般換人 650ms；20 字以上長句 850ms，其餘句尾 550ms。字數依原講稿的文字與數字計算，縮寫與數值的朗讀展開不改變分類；符合一個條件就選定停頓，不疊加，現有片段兩端靜音計入目標。既有影音不改時間軸，新建節目以新音訊重新對齊字幕及影片。
-
-講稿逐段核對（`source-script/v17`）的提示存於 runtime lock 的 `podcast_script_review`（`podcast-script-review/v2`）；backend 的 `podcast_script_review` 日誌記實際呼叫次數。程式與 lock 不一致時記 `PODCAST_REVIEW_CONTRACT_INVALID`，節目顯示為 `PODCAST_PROVIDER_FAILED`。
-
-## 媒體來源（圖片、音訊、影片、YouTube）
+## 媒體來源依賴
 
 - 後端 Python 依賴 `av==19.0.1`（PyAV，wheel 內含 FFmpeg，其中包括 GPL 授權的 libx264／libx265 編碼器；本站以網站服務提供，不散布映像或執行檔，轉檔只用解碼與 AAC／Opus 編碼）與 `yt-dlp==2026.10.21`（Unlicense），記在 `backend/pyproject.toml`／`uv.lock`。沒有新系統套件，輕量更新的 `uv sync` 即會安裝，不需完整重建 OCR 映像；部署後在容器內核對 `import av, yt_dlp` 與版本。
 - 主機 provider 提供 `/media-transcribe` 與 `ops/podcast/transcribe_media.py`（顯示卡辨識，沿用 STT 環境與 CUDA `LD_LIBRARY_PATH`）。provider 介面變更時先更新並重啟 provider，再更新 backend。
@@ -180,7 +174,7 @@ Studydy 小幫手共用 Podcast 的整句混讀、台灣口音指令、原 host 
 
 `research-search` 使用鎖定 digest 的 SearXNG 映像與 `ops/search/settings.yml`，不發布主機 port，也不需要付費 API key。初次接入先以原本的 HTTPS Compose 組合執行 `up -d --no-deps --wait research-search`，再更新 backend／frontend。搜尋用的內部簽署密鑰在啟動時產生，不寫入版本庫。
 
-搜尋關鍵詞提示位於主機的 `ops/podcast/provider.py`；更新時要保留已執行中的 Podcast／影片／問答工作，確認工作完成的安全空檔後才重啟 provider 與 backend。不能把取消整份 Podcast 當作部署前的例行清理。搜尋服務失敗會保留其他搜尋結果及部分失敗狀態。
+搜尋關鍵詞提示位於主機的 `ops/podcast/provider.py`。更新時需等工作完成，再重啟 provider 與 backend。來源範圍及部分失敗處理見[教材處理](materials.md#公開來源搜尋與取得)。
 
 ## 維護指令
 
