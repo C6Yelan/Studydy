@@ -1,3 +1,10 @@
+/**
+ * 把知識結構與學習資料整理成前端所需的讀取回應。
+ *
+ * 主要內容：大綱、指定概念及鄰近概念、地圖進度與學習工作區。
+ * 關係：供地圖與作答的 mock 資料組裝，以及前端 API client 的單元測試使用。
+ */
+
 // 同一組合成教材可產生完整 API 與按需 API 的 fixture；不發出額外網路請求。
 export function outlineView(view, materialId, runId) {
   return { schema: 'knowledge-outline/v1', material_id: materialId, run_id: runId,

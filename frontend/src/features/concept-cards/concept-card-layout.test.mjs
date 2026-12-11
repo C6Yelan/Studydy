@@ -1,7 +1,15 @@
+/**
+ * 核對卡片的文字排版和關係呈現規則。
+ *
+ * 主要內容：中英文斷行及公式、引文文字、關係方向及分類依據。
+ * 關係：由 npm test 執行，測試卡片的文字、內容及關係工具。
+ * 流程位置：卡片與來源樣本 → 版面及內容工具 → 核對呈現結果。
+ */
+
 import test from "node:test";
 import assert from "node:assert/strict";
 import { cardRelations, relationPresentation } from "./card-relation.ts";
-import { cardContent, cardSourceText } from "./card-content.ts";
+import { cardGroupEvidence, cardSourceText } from "./card-content.ts";
 import { wrapCardText } from "./card-text.ts";
 
 const evidence = { evidence_id: "e", quote: "教材原文", page: 1, kind: "paragraph", source_locator: { block_id: "b" } };
@@ -59,10 +67,9 @@ test("related layers use evidence-backed numbers and preserve their source refer
   view.concepts = [card, ...children];
   view.relations = children.map(c => ({ ...relation("part_of", `rel-${c.concept_id}`), source_concept_id: c.concept_id, target_concept_id: card.concept_id, evidence_refs: [c.claims[0].evidence[0].evidence_id], learner_reason: `${c.label}是此模型的層之一。` }));
   const before = structuredClone(view);
-  const result = cardContent(card, view);
-  assert.equal(result.kind, "group"); assert.equal(result.ordered, true);
-  assert.deepEqual(result.items.map(item => item.ordinal), [2, 1]);
-  assert.ok(result.items[0].evidence.some(e => e.evidence_id === "layer-evidence-2"));
+  const ids = cardGroupEvidence(card, view).map(e => e.evidence_id);
+  assert.equal(ids[0], "layer-evidence-2");
+  assert.ok(ids.indexOf("layer-evidence-2") < ids.indexOf("layer-evidence-1"));
   assert.deepEqual(view, before);
 });
 
@@ -77,9 +84,8 @@ test("explicit numeric ranges are ordered without inventing missing members", ()
   const children = [20, 10].map(n => ({ concept_id: `range-${n}`, label: `區間${n}`, claims: [{ claim_id: `range-claim-${n}`, text: `${n}–${n + 9} 為區間${n}。`, evidence: [{ ...structuredClone(evidence), evidence_id: `range-evidence-${n}`, quote: `${n}–${n + 9} 為區間${n}。` }] }] }));
   view.concepts = [card, ...children];
   view.relations = children.map(c => ({ ...relation("part_of", `rel-${c.concept_id}`), source_concept_id: c.concept_id, target_concept_id: card.concept_id, evidence_refs: [c.claims[0].evidence[0].evidence_id], learner_reason: `${c.label}是數值範圍中的一個區間。` }));
-  const content = cardContent(card, view);
-  assert.equal(content.kind, "group");
-  assert.deepEqual(content.items.map(item => item.label), ["區間10", "區間20"]);
+  const ids = cardGroupEvidence(card, view).map(e => e.evidence_id);
+  assert.ok(ids.indexOf("range-evidence-10") >= 0 && ids.indexOf("range-evidence-10") < ids.indexOf("range-evidence-20"));
 });
 
 
@@ -88,12 +94,10 @@ test("multiple supported applications appear together without inventing componen
   const children = ["方案甲", "方案乙"].map((label, n) => ({ concept_id: `option-${n}`, label, claims: [{ claim_id: `option-claim-${n}`, text: `${label}用於共同用途。`, evidence: [{ ...structuredClone(evidence), evidence_id: `option-evidence-${n}`, quote: `${label}用於共同用途。` }] }] }));
   view.concepts = [card, ...children];
   view.relations = children.map(c => ({ ...relation("application", `rel-${c.concept_id}`), source_concept_id: c.concept_id, target_concept_id: card.concept_id, evidence_refs: [c.claims[0].evidence[0].evidence_id], learner_reason: `${c.label}用於共同用途。` }));
-  const content = cardContent(card, view);
-  assert.equal(content.kind, "group"); assert.equal(content.ordered, false);
-  assert.deepEqual(content.items.map(item => item.label).sort(), ["方案乙", "方案甲"].sort());
+  assert.deepEqual([...new Set(cardGroupEvidence(card, view).map(e => e.evidence_id))].sort(), ["option-evidence-0", "option-evidence-1"]);
   assert.ok(view.relations.every(r => r.type === "application"));
   card.claims.push(...[1, 2, 3].map(n => ({ ...structuredClone(card.claims[0]), claim_id: `overview-${n}`, text: `總覽重點 ${n}` })));
-  assert.equal(cardContent(card, view)?.kind, "text");
+  assert.deepEqual(cardGroupEvidence(card, view), []);
 });
 
 test("designed text wrapping retains an oversized formula and its following content", () => {

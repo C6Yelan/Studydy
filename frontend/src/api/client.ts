@@ -1,3 +1,11 @@
+/**
+ * 在瀏覽器端集中處理 Studydy API 的請求與錯誤。
+ *
+ * 主要內容：工作階段與請求取消、各學習功能的 API 方法、回應檢查與讀取快取。
+ * 關係：由 App 建立並傳給頁面，透過 response-validation 核對 API 回傳資料。
+ * 流程位置：功能頁操作 → StudydyApiClient → 後端 API → 通過驗證的資料。
+ */
+
 import { browserId } from "./browser-id.ts";
 import * as validate from "./response-validation.ts";
 import type {
@@ -196,6 +204,25 @@ function schemaMismatch(message: string, details: { status?: number } = {}): Api
   });
 }
 
+// 只接受附件形式、帶 UTF-8 檔名且型別在允許清單內的下載回應；回傳解碼後的檔名。
+function attachmentFilename(headers: Headers): string {
+  const disposition = headers.get("Content-Disposition") ?? "";
+  const encoded = /filename\*=UTF-8''([^;]+)/i.exec(disposition)?.[1];
+  const mediaType = (headers.get("Content-Type") ?? "").split(";")[0].trim();
+  if (!/^attachment;/i.test(disposition) || !encoded || ![
+    "application/pdf", "application/zip", "application/octet-stream", "text/markdown",
+    "application/vnd.openxmlformats-officedocument.wordprocessingml.document", "image/png", "audio/mpeg", "video/mp4",
+  ].includes(mediaType)) throw schemaMismatch("下載回應格式無法辨識。");
+  try { return decodeURIComponent(encoded); } catch { throw schemaMismatch("下載檔名無法辨識。"); }
+}
+
+// 快取進行中的請求；超過容量時淘汰最舊的 key，失敗時只移除這一次放入的請求，讓下次可重讀。
+async function cachePromise<T>(cache: Map<string, Promise<T>>, key: string, task: Promise<T>, limit: number): Promise<T> {
+  cache.set(key, task);
+  if (cache.size > limit) cache.delete(cache.keys().next().value!);
+  try { return await task; } catch (error) { if (cache.get(key) === task) cache.delete(key); throw error; }
+}
+
 export class StudydyApiClient {
   private sessionReady: Promise<LearnerIdentity> | null = null;
   private active = true;
@@ -226,6 +253,7 @@ export class StudydyApiClient {
     this.pending.clear();
   }
 
+  // 已失效的用戶端不能再發出後續請求，包含在舊畫面中等待前一步完成的操作。
   private requireActive(): void {
     if (!this.active)
       throw new ApiClientError("api", "工作階段已結束，請重新登入。", {
@@ -233,6 +261,7 @@ export class StudydyApiClient {
       });
   }
 
+  // 同一個用戶端的並行呼叫共用一次更新請求，避免同時更新工作階段。
   async ensureSession(): Promise<LearnerIdentity> {
     this.requireActive();
     if (!this.sessionReady) {
@@ -329,15 +358,7 @@ export class StudydyApiClient {
       }
       checkActive();
       if (download && response.ok && !response.redirected) {
-        const disposition = response.headers.get("Content-Disposition") ?? "";
-        const encoded = /filename\*=UTF-8''([^;]+)/i.exec(disposition)?.[1];
-        const mediaType = (response.headers.get("Content-Type") ?? "").split(";")[0].trim();
-        if (!/^attachment;/i.test(disposition) || !encoded || ![
-          "application/pdf", "application/zip", "application/octet-stream", "text/markdown",
-          "application/vnd.openxmlformats-officedocument.wordprocessingml.document", "image/png", "audio/mpeg", "video/mp4",
-        ].includes(mediaType)) throw schemaMismatch("下載回應格式無法辨識。");
-        let filename: string;
-        try { filename = decodeURIComponent(encoded); } catch { throw schemaMismatch("下載檔名無法辨識。"); }
+        const filename = attachmentFilename(response.headers);
         const blob = await response.blob();
         checkActive();
         return { status: response.status, value: { blob, filename } };
@@ -352,18 +373,19 @@ export class StudydyApiClient {
       }
       checkActive();
       if (response.ok && !response.redirected) return { status: response.status, value };
+      const apiError = validate.apiError(value) ? value : null;
       // Edge 不保證產品 JSON；只顯示固定訊息，不渲染回應內容。
-      if (response.redirected || (!validate.apiError(value) && [401, 403].includes(response.status)))
+      if (response.redirected || (!apiError && [401, 403].includes(response.status)))
         throw new ApiClientError("api", "入口授權已失效或遭拒絕，請重新開啟網站並確認存取權限。", {
           status: response.status, reasonCode: "EDGE_ACCESS_REQUIRED",
         });
-      if ([413, 429].includes(response.status) && !validate.apiError(value))
+      if ([413, 429].includes(response.status) && !apiError)
         throw new ApiClientError("api", response.status === 413 ? apiErrorMessages.MATERIAL_TOO_LARGE : "請求過於頻繁，請稍後再試。", {
           status: response.status,
           reasonCode: response.status === 413 ? "MATERIAL_TOO_LARGE" : "RATE_LIMITED",
           retryable: response.status === 429,
         });
-      if (!validate.apiError(value)) {
+      if (!apiError) {
         if (response.status >= 500)
           throw new ApiClientError("network", "Studydy 服務暫時無法使用，請稍後再試。", {
             status: response.status,
@@ -372,25 +394,26 @@ export class StudydyApiClient {
           });
         throw schemaMismatch("伺服器回應格式無法辨識。", { status: response.status });
       }
-      if (response.status === 401 && value.reason_code === "SESSION_REQUIRED") {
+      if (response.status === 401 && apiError.reason_code === "SESSION_REQUIRED") {
         // 取消其他請求，保留這次回應的正式錯誤資訊。
         this.pending.delete(controller);
         this.invalidate();
         this.onSessionExpired?.();
       }
-      const reason = Object.hasOwn(apiErrorMessages, value.reason_code)
-        ? (value.reason_code as KnownApiReasonCode)
+      const reason = Object.hasOwn(apiErrorMessages, apiError.reason_code)
+        ? (apiError.reason_code as KnownApiReasonCode)
         : "UNKNOWN_API_ERROR";
-      throw new ApiClientError("api", reason === "STORAGE_QUOTA_EXCEEDED" && value.storage
-        ? `帳號空間不足（已用 ${formatBytes(value.storage.used_bytes)}／上限 ${formatBytes(value.storage.limit_bytes)}），這次會新增檔案而超過上限。請先刪除不需要的教材、Podcast 或影片。`
+      throw new ApiClientError("api", reason === "STORAGE_QUOTA_EXCEEDED" && apiError.storage
+        ? `帳號空間不足（已用 ${formatBytes(apiError.storage.used_bytes)}／上限 ${formatBytes(apiError.storage.limit_bytes)}），這次會新增檔案而超過上限。請先刪除不需要的教材、Podcast 或影片。`
         : safeMessage(reason), {
         status: response.status,
         reasonCode: reason,
-        requestId: value.request_id,
-        retryable: value.retryable,
+        requestId: apiError.request_id,
+        retryable: apiError.retryable,
       });
     };
     try {
+      // 取消也必須能結束仍在讀取回應本文的請求，避免登出後才把私人資料交給頁面。
       return await Promise.race([read(), cancelled]);
     } finally {
       clearTimeout(timer);
@@ -864,9 +887,7 @@ export class StudydyApiClient {
     const task = this.json(`/v1/materials/${request.materialId}/knowledge-structures/${encodeURIComponent(request.structureRevision)}/outline`,
       { method: "GET" }, (value): value is KnowledgeOutlineView => validate.knowledgeOutline(value)
         && value.material_id === request.materialId && value.knowledge_structure_revision === request.structureRevision);
-    this.outlines.set(key, task);
-    if (this.outlines.size > 2) this.outlines.delete(this.outlines.keys().next().value!);
-    try { return await task; } catch (error) { if (this.outlines.get(key) === task) this.outlines.delete(key); throw error; }
+    return cachePromise(this.outlines, key, task, 2);
   }
 
   async getConceptContext(request: KnowledgeStructureRequest, ids: string[], neighbors = false): Promise<KnowledgeConceptsView> {
@@ -880,9 +901,7 @@ export class StudydyApiClient {
         && value.material_id === request.materialId && value.knowledge_structure_revision === request.structureRevision
         && value.requested_concept_ids.join(",") === ids.join(",")
         && (neighbors || value.concepts.length === ids.length));
-    this.conceptContexts.set(key, task);
-    if (this.conceptContexts.size > 8) this.conceptContexts.delete(this.conceptContexts.keys().next().value!);
-    try { return await task; } catch (error) { if (this.conceptContexts.get(key) === task) this.conceptContexts.delete(key); throw error; }
+    return cachePromise(this.conceptContexts, key, task, 8);
   }
 
   searchConcepts(request: KnowledgeStructureRequest, text: string): Promise<KnowledgeSearchView> {
@@ -1061,13 +1080,7 @@ export class StudydyApiClient {
         throw schemaMismatch("教材結構版本不一致。");
       return view;
     });
-    this.structures.set(key, value);
-    if (this.structures.size > 2) this.structures.delete(this.structures.keys().next().value!);
-    try { return await value; }
-    catch (error) {
-      if (this.structures.get(key) === value) this.structures.delete(key);
-      throw error;
-    }
+    return cachePromise(this.structures, key, value, 2);
   }
 
   async applyGuidance(id: string, body: GuidanceApply): Promise<LearnerProgressView> {

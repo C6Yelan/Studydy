@@ -1,3 +1,11 @@
+/**
+ * 組裝知識地圖和概念學習測試共用的資料。
+ *
+ * 主要內容：教材結構、證據、學習進度、概念導覽和各讀取端點的回應。
+ * 關係：供地圖、教材及學習功能的 mock 測試使用。
+ */
+
+import { evidenceSource } from "./evidence-source";
 import { emptyCelebrationClaim } from "./learning-activity";
 import { conceptsView, readResponse, workspaceView as studyWorkspaceView } from "./knowledge-read-views.mjs";
 import { diagnosisView, difficultyView } from "./learning-diagnosis";
@@ -235,6 +243,32 @@ async function mockGet(page: Page, path: string, response: (route: Route) => unk
   );
 }
 
+function libraryMaterial(
+  displayName: string,
+  boundRun: typeof run,
+  revision: string,
+  studySessions: (ReturnType<typeof session> & { run_id: string })[],
+) {
+  return {
+    schema: "material-library-item/v1",
+    material_id: materialId,
+    source_artifact_id: artifactId,
+    display_name: displayName,
+    size_bytes: 100,
+    created_at: run.created_at,
+    latest_attempt: boundRun,
+    available_structures: [
+      {
+        run_id: runId,
+        knowledge_structure_revision: revision,
+        created_at: run.created_at,
+        status: "succeeded",
+      },
+    ],
+    study_sessions: studySessions,
+  };
+}
+
 export async function mockKnowledgeMapApi(
   page: Page,
   view = structureView(),
@@ -292,24 +326,7 @@ export async function mockKnowledgeMapApi(
       ? json(route, { schema: "learner-identity/v1", learner_id: sessionId })
       : apiError(route, "METHOD_NOT_ALLOWED", 405),
   );
-  await mockGet(page, `/v1/materials/${materialId}`, () => ({
-    schema: "material-library-item/v1",
-    material_id: materialId,
-    source_artifact_id: artifactId,
-    display_name: "Data structures.pdf",
-    size_bytes: 100,
-    created_at: run.created_at,
-    latest_attempt: boundRun,
-    available_structures: [
-      {
-        run_id: runId,
-        knowledge_structure_revision: revision,
-        created_at: run.created_at,
-        status: "succeeded",
-      },
-    ],
-    study_sessions: [],
-  }));
+  await mockGet(page, `/v1/materials/${materialId}`, () => libraryMaterial("Data structures.pdf", boundRun, revision, []));
   await mockGet(page, `/v1/materials/${materialId}/version-move`, () => emptyVersionMovePreview(materialId, revision));
   await mockGet(page, `/v1/material-processing-runs/${runId}`, () => boundRun);
   await mockGet(page, mapPath, () => view);
@@ -346,17 +363,7 @@ export async function mockKnowledgeMapApi(
         .find((item) => item.evidence_id === identity) as EvidenceView | undefined;
       if (!evidence) return apiError(route, "RESOURCE_NOT_FOUND", 404);
       const pageNumber = evidence.normalized_page ?? evidence.page;
-      return json(route, {
-        schema: "evidence-source/v1",
-        format: "pdf",
-        original_name: evidence.source_name ?? "Synthetic.pdf",
-        original_url: `/v1/artifacts/${artifactId}/download`,
-        preview_url: `/v1/artifacts/${artifactId}#page=${pageNumber}`,
-        normalized_page: pageNumber,
-        accuracy: "exact",
-        origin_locators: [],
-        label: `PDF 第 ${pageNumber} 頁`,
-      });
+      return json(route, evidenceSource("pdf", evidence.source_name ?? "Synthetic.pdf", artifactId, pageNumber));
     },
   );
   await mockGet(page, `/v1/study-sessions/${sessionId}/map-progress`, getProgress);
@@ -533,27 +540,12 @@ export async function mockLearningMapApi(
     },
   };
   await mockKnowledgeMapApi(page, view, () => snapshot);
-  await mockGet(page, `/v1/materials/${materialId}`, () => ({
-    schema: "material-library-item/v1",
-    material_id: materialId,
-    source_artifact_id: artifactId,
-    display_name: "Navigation.pdf",
-    size_bytes: 100,
-    created_at: run.created_at,
-    latest_attempt: {
-      ...run,
-      output_binding: { ...run.output_binding, knowledge_structure_revision: revision },
-    },
-    available_structures: [
-      {
-        run_id: runId,
-        knowledge_structure_revision: revision,
-        status: "succeeded",
-        created_at: run.created_at,
-      },
-    ],
-    study_sessions: hasProgress ? [{ ...saved, run_id: runId }] : [],
-  }));
+  await mockGet(page, `/v1/materials/${materialId}`, () => libraryMaterial(
+    "Navigation.pdf",
+    { ...run, output_binding: { ...run.output_binding, knowledge_structure_revision: revision } },
+    revision,
+    hasProgress ? [{ ...saved, run_id: runId }] : [],
+  ));
   await mockGet(
     page,
     `/v1/materials/${materialId}/knowledge-structures/${revision}/study-sessions/${sessionId}/workspace`,

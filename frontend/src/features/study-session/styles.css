@@ -1,3 +1,10 @@
+/*
+ * 定義學習工作區的各區塊配置。
+ *
+ * 主要內容：目前概念卡、題組與歷史側欄、學習進度與導覽。
+ * 關係：由 StudySessionPage 載入，與 assessment 的題組樣式搭配。
+ * 流程位置：學習工作區元件 → 版面及視覺 → 概念與作答頁。
+ */
 .study-session-page {
   width: 100%;
   margin: 0 auto;
@@ -62,18 +69,12 @@
 
 
 /* 測驗使用寬版主區；教材重點留在可展開的輔助區。 */
-.study-main .study-learning-grid.is-result-mode,
-.study-main .study-learning-grid.is-set-mode.is-question-mode {
+.study-main .study-learning-grid.is-result-mode {
   grid-template-columns: minmax(0, 1fr);
   justify-items: stretch;
 }
-.study-main .study-learning-grid.is-result-mode .study-current-action,
-.study-main .study-learning-grid.is-set-mode.is-question-mode .study-current-action {
+.study-main .study-learning-grid.is-result-mode .study-current-action {
   width: 100%;
-}
-.study-learning-grid.is-preparation-mode .assessment-set-header h2 {
-  font-size: 22px;
-  line-height: 1.45;
 }
 .study-material-summary {
   padding: 1rem 1.25rem;
@@ -90,10 +91,6 @@
 }
 
 
-/* 沒有可回顧的紀錄時，主內容直接使用完整 workspace。 */
-.study-workspace.without-rail {
-  grid-template-columns: minmax(0, 1fr);
-}
 .study-main .study-learning-grid.is-set-mode {
   grid-template-columns: minmax(0, 1fr);
   justify-items: stretch;

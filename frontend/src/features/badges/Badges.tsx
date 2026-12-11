@@ -1,3 +1,11 @@
+/**
+ * 依學習活動呈現可辨識的徽章及進度。
+ *
+ * 主要內容：已知徽章、徽章系列與即將達成、獲得徽章慶祝。
+ * 關係：由 AchievementsPage 展示徽章，LearningProgress 用它顯示獲得通知。
+ * 流程位置：API 徽章與進度 → 徽章資料和外觀 → 成就頁或慶祝。
+ */
+
 import { Progress } from "../../ui/Progress";
 import type { LearningActivityView, LearningBadge, LearningBadgeId } from "../../api/contracts";
 import { useEffect } from "react";
@@ -155,7 +163,7 @@ function RarityTag({ rarity }: { rarity: Rarity }) {
   return <span className={`badge-rarity is-rarity-${rarity}`}>{rarityNames[rarity]}</span>;
 }
 
-export function BadgeMedal({ badge, size = 56 }: { badge: KnownBadge; size?: number }) {
+function BadgeMedal({ badge, size = 56 }: { badge: KnownBadge; size?: number }) {
   const special = isSpecial(badge.badge_id) ? specials[badge.badge_id] : null;
   const text = special ? { tier: 4, icon: special.icon } : { tier: badgeText[badge.badge_id]!.tier, icon: series[badgeText[badge.badge_id]!.series].icon };
   return <span className={`badge-medal ${special ? "is-special" : `is-tier-${text.tier}`}${badge.earned ? " is-earned" : " is-locked"}`} style={{ width: size, height: size }} aria-hidden="true">

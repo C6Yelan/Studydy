@@ -1,3 +1,11 @@
+/**
+ * 驗證登入提示的保存與清除行為。
+ *
+ * 主要內容：公開身分欄位、儲存空間不可用時的行為。
+ * 關係：由 npm test 執行，直接呼叫 session-hint.ts。
+ * 流程位置：替身瀏覽器儲存 → 讀寫提示 → 核對回傳值與儲存內容。
+ */
+
 import assert from "node:assert/strict";
 import test from "node:test";
 import { readSessionHint, saveSessionHint } from "./session-hint.ts";

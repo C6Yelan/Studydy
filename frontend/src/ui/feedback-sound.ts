@@ -1,6 +1,12 @@
 // 關鍵回饋音效「島嶼木琴」：全部用 Web Audio 即時合成，沒有音檔；木琴、水滴、浪聲與鋼鼓。
 // 升級、成就與完成關卡共用「Stu-dy-dy」三音招牌旋律（G5、C6、E6，短短長）。
 // 瀏覽器要求使用者操作後才能發聲，所以第一次點擊或按鍵之前一律靜音。
+/**
+ * 主要內容：音效合成與播放、使用者偏好、點擊音效安裝。
+ * 關係：由 main.tsx 安裝，各學習和慶祝元件呼叫 playCue。
+ * 流程位置：瀏覽器互動與音效事件 → Web Audio 合成 → 播放。
+ */
+
 export type Cue = "click" | "correct" | "incorrect" | "levelUp" | "badge" | "stage" | "cardKnown";
 
 const STORAGE_KEY = "studydy.sound";

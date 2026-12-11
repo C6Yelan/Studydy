@@ -1,3 +1,11 @@
+/**
+ * 從概念跳到同一教材版本的筆記位置。
+ *
+ * 主要內容：查詢概念相對應的筆記位置、帶入導覽狀態、讀出待定位目標。
+ * 關係：由概念畫面產生入口，Notes 在開啟時讀取目標。
+ * 流程位置：概念與教材版本 → 筆記目標 → 對應段落或章節。
+ */
+
 import { useEffect, useRef, useState } from "react";
 import type { StudydyApiClient } from "../../api/client";
 import type { MaterialNotesView, NoteKind } from "../../api/contracts";

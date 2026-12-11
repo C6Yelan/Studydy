@@ -120,7 +120,7 @@ def test_podcast_voice_assessment_browser_uses_original_revision(
     try:
         with local_api(app):
             assert (
-                run_browser("e2e/api/podcast-interaction.spec.ts", timeout_seconds=120)
+                run_browser("e2e/api/podcasts/podcast-interaction.spec.ts", timeout_seconds=120)
                 == 0
             )
     finally:

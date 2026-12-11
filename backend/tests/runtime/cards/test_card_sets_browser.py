@@ -41,7 +41,7 @@ def test_card_sets_browser(closed_loop, monkeypatch):
     worker.start()
     try:
         with local_api(app):
-            assert run_browser("e2e/api/concept-cards.spec.ts") == 0
+            assert run_browser("e2e/api/concept-cards/concept-cards.spec.ts") == 0
     finally:
         stop.set()
         worker.join(timeout=10)

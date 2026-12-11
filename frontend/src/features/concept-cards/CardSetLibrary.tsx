@@ -1,3 +1,11 @@
+/**
+ * 列出全部或指定教材的卡組。
+ *
+ * 主要內容：卡組摘要、製卡進度與空狀態、管理和需加強入口。
+ * 關係：由功能路由及教材內容頁使用，從 API 取得卡組並交給 CardSetManagement。
+ * 流程位置：卡組資料 → 全站或教材清單 → 開啟及管理卡組。
+ */
+
 import { openCardSetUpdate } from "../material-flow/VersionMoveNotice";
 import { useCallback, useEffect, useRef, useState, type CSSProperties } from "react";
 import { InlineConfirm } from "../../ui/InlineConfirm";
@@ -80,6 +88,33 @@ export function CardSetLibrary({ apiClient, material }: { apiClient: StudydyApiC
   const weakTotal = weakCounts.reduce((sum, count) => sum + count, 0);
   // 教材內的需要加強只看這份教材的卡組；全站看所有卡組。
   const reviewRoute: AppRoute = material ? { name: "card-review", materialId: material.material_id } : { name: "card-review" };
+  const renderCardSet = (item: CardSetSummary) => (
+    <article className="surface library-item" key={item.card_set_id} aria-label={item.name}>
+      <CardSetArt item={item} />
+      <CardSetManagement item={item} materialId={item.material_id} fromCollection={!material} apiClient={apiClient} onChanged={() => setReload(n => n + 1)}
+        confirmingDelete={removing?.card_set_id === item.card_set_id}
+        onDelete={element => {
+          if (deleting.current) return;
+          opener.current = element; restoreFocus.current = false;
+          setDeleteError(null); setRemoving(item);
+        }} />
+      {removing?.card_set_id === item.card_set_id && <InlineConfirm message="確定刪除？" label="刪除卡組確認" confirmLabel="刪除"
+        confirmAriaLabel="確認刪除卡組" busyLabel="正在刪除…" busy={busy} error={deleteError} onCancel={closeDelete} onConfirm={() => void remove()} />}
+      <p className="library-metadata">{new Date(item.created_at).toLocaleDateString("zh-TW", { timeZone: "Asia/Taipei" })}{item.generation.status === "ready" && item.card_count !== null && <> · {item.card_count} 張卡片</>}</p>
+      {!material && <p className="cards-library-material" title={item.material_name}>{item.material_name}</p>}
+      {/* 狀態統一成一列小標籤：生成狀態、教材版本、需要加強，依序最多各一個。 */}
+      <div className="card-set-states">
+        {item.generation.status === "failed" && <span className="library-state is-failed">生成暫停</span>}
+        {item.generation.status !== "ready" && item.generation.status !== "failed" && <span className="library-state">生成中 {item.generation.completed} / {item.generation.total}</span>}
+        {!item.is_current_revision && (item.moved_to_card_set_id
+          ? <span className="library-state is-version" title="教材更新後已另建新版卡組，這裡保留更新前的卡面">舊版卡組</span>
+          // 到卡組頁查看更新入口；標籤直接帶過去。
+          : <button type="button" className="library-state is-version" title="更新這個卡組到新版教材" onClick={() => material ? openCardSetUpdate(item.card_set_id) : writeRoute({ name: "card-set", cardSetId: item.card_set_id, materialId: item.material_id }, false, { fromCollection: true })}>舊版內容 · 可更新</button>)}
+        {(weak?.get(item.card_set_id) ?? 0) > 0 && <span className="card-review-due"><Icon name="refresh" size={14} />{material ? "不熟的卡" : "需要加強"} {weak!.get(item.card_set_id)} 張</span>}
+      </div>
+      <div className="state-actions"><button className="primary-button" type="button" onClick={() => writeRoute({ name: "card-set", cardSetId: item.card_set_id, materialId: item.material_id }, false, material ? null : { fromCollection: true })}>開始翻卡</button></div>
+    </article>
+  );
   return (
     <section className="material-library is-collection cards-library" aria-label={material ? "教材概念卡" : "翻卡片"}>
       {material ? <header className="library-header library-header-compact collection-toolbar material-search-row">
@@ -113,33 +148,7 @@ export function CardSetLibrary({ apiClient, material }: { apiClient: StudydyApiC
           </section>
 
           <div className="library-grid">
-            {sets.map((item) => (
-              <article className="surface library-item" key={item.card_set_id} aria-label={item.name}>
-                <CardSetArt item={item} />
-                <CardSetManagement item={item} materialId={item.material_id} fromCollection={!material} apiClient={apiClient} onChanged={() => setReload(n => n + 1)}
-                  confirmingDelete={removing?.card_set_id === item.card_set_id}
-                  onDelete={element => {
-                    if (deleting.current) return;
-                    opener.current = element; restoreFocus.current = false;
-                    setDeleteError(null); setRemoving(item);
-                  }} />
-                {removing?.card_set_id === item.card_set_id && <InlineConfirm message="確定刪除？" label="刪除卡組確認" confirmLabel="刪除"
-                  confirmAriaLabel="確認刪除卡組" busyLabel="正在刪除…" busy={busy} error={deleteError} onCancel={closeDelete} onConfirm={() => void remove()} />}
-                <p className="library-metadata">{new Date(item.created_at).toLocaleDateString("zh-TW", { timeZone: "Asia/Taipei" })}{item.generation.status === "ready" && item.card_count !== null && <> · {item.card_count} 張卡片</>}</p>
-                {!material && <p className="cards-library-material" title={item.material_name}>{item.material_name}</p>}
-                {/* 狀態統一成一列小標籤：生成狀態、教材版本、需要加強，依序最多各一個。 */}
-                <div className="card-set-states">
-                  {item.generation.status === "failed" && <span className="library-state is-failed">生成暫停</span>}
-                  {item.generation.status !== "ready" && item.generation.status !== "failed" && <span className="library-state">生成中 {item.generation.completed} / {item.generation.total}</span>}
-                  {!item.is_current_revision && (item.moved_to_card_set_id
-                    ? <span className="library-state is-version" title="教材更新後已另建新版卡組，這裡保留更新前的卡面">舊版卡組</span>
-                    // 到卡組頁查看更新入口；標籤直接帶過去。
-                    : <button type="button" className="library-state is-version" title="更新這個卡組到新版教材" onClick={() => material ? openCardSetUpdate(item.card_set_id) : writeRoute({ name: "card-set", cardSetId: item.card_set_id, materialId: item.material_id }, false, { fromCollection: true })}>舊版內容 · 可更新</button>)}
-                  {(weak?.get(item.card_set_id) ?? 0) > 0 && <span className="card-review-due"><Icon name="refresh" size={14} />{material ? "不熟的卡" : "需要加強"} {weak!.get(item.card_set_id)} 張</span>}
-                </div>
-                <div className="state-actions"><button className="primary-button" type="button" onClick={() => writeRoute({ name: "card-set", cardSetId: item.card_set_id, materialId: item.material_id }, false, material ? null : { fromCollection: true })}>開始翻卡</button></div>
-              </article>
-            ))}
+            {sets.map(renderCardSet)}
             {material && <button className="library-new" type="button" disabled={!structure} onClick={create}>
               <i aria-hidden="true">＋</i>建立新卡組<span>挑幾個概念做成卡片</span>
             </button>}

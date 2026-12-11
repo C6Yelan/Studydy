@@ -1,4 +1,12 @@
-import { CreationLearningSettings, type CreationSettings } from "../study-session/CreationLearningSettings";
+/**
+ * 引導使用者從學習主題建立教材。
+ *
+ * 主要內容：主題規劃、研究進度及來源選擇、建立教材與進度導覽。
+ * 關係：由 MaterialFlow 及建立內容頁使用，與研究元件共用候選來源呈現。
+ * 流程位置：學習主題 → 規劃與研究 → 選來源建立教材。
+ */
+
+import { CreationLearningSettings, type CreationSettings } from "../learning-goals/CreationLearningSettings";
 import { MaterialNameField } from "../../ui/MaterialNameField";
 import {useEffect,useRef,useState,type ReactNode} from 'react';
 import {BackLink} from '../../ui/BackLink';
@@ -13,9 +21,9 @@ import {FlowFooter,FlowHeader,FlowStage,LearningSteps,topicSteps} from '../mater
 import {automaticPollIntervalMs,materialElapsedLabel,materialProgressStageLabel,materialProgressStages} from '../material-flow/material-flow';
 import {writeRoute} from '../../app/routes';
 import { Icon } from '../../ui/Icon';
-import {ResearchProgress} from '../material-tools/ResearchProgress';
-import {SourceCandidates,sourceReasons} from '../material-tools/SourceCandidates';
-import type {Research} from '../material-tools/research';
+import {ResearchProgress} from '../material-tools/research/ResearchProgress';
+import {SourceCandidates,sourceReasons} from '../material-tools/research/SourceCandidates';
+import type {Research} from '../material-tools/research/research';
 import '../material-tools/styles.css';
 import './styles.css';
 
@@ -147,17 +155,20 @@ export function TopicPage({api,topicId,embedded=false}:{api:StudydyApiClient;top
  if(notFound)return <NotFoundView title="找不到這個學習主題" description="這個主題可能已被刪除，或不屬於目前登入的帳號。" back={{label:'從主題建立教材',route:{name:'topics'}}}/>;
  const scopeReady=!!draft&&!!draft.title.trim()&&draft.topics.some(x=>x.trim())&&draft.goals.some(x=>x.trim())&&[...draft.topics,...draft.goals].every(item=>item.length<=500)&&[...draft.topics,...draft.goals].reduce((sum,item)=>sum+item.length,0)<=12000;
  const approve=()=>{if(!draft||!view)return;const clean={...draft,goals:draft.goals.filter(x=>x.trim()),topics:draft.topics.filter(x=>x.trim())};setDraft(clean);void perform(async()=>{const payload={expected_version:view.version,proposal:clean,...(!view.material_id?{learning_goal:learningSettings.goal?{target_date:learningSettings.goal.date,target_percent:learningSettings.goal.percent}:null}:{})};const body=JSON.stringify(payload);if(approveIntent.current?.body!==body)approveIntent.current={body,key:crypto.randomUUID()};const approved=await api.studyTools<Topic>(`/v1/topics/${view.topic_id}/approve`,payload,approveIntent.current.key);approveIntent.current=null;if(alive.current){if(view.material_id&&approved.research_id)writeRoute({name:'research',materialId:view.material_id,researchId:approved.research_id});else setView(approved);}});};
- const buildTitle=work?.run_id?(removing?'正在刪除教材…':completed?(view?.proposal?.title??'新島嶼誕生'):cancelled?'已取消教材處理':failed?'教材處理失敗':cancelling?'正在取消教材處理':materialRun?.status==='pending'?'等待開始處理':materialRun?'正在分析教材':'正在讀取處理狀態'):work?.deleted?'查詢已刪除':'正在建立教材';
+ const buildTitle=()=>{
+  if(!work?.run_id)return work?.deleted?'查詢已刪除':'正在建立教材';
+  if(removing)return '正在刪除教材…';
+  if(completed)return view?.proposal?.title??'新島嶼誕生';
+  if(cancelled)return '已取消教材處理';
+  if(failed)return '教材處理失敗';
+  if(cancelling)return '正在取消教材處理';
+  if(materialRun?.status==='pending')return '等待開始處理';
+  return materialRun?'正在分析教材':'正在讀取處理狀態';
+ };
  const buildDescription=completed?`使用你選擇的 ${work?.selection.length??0} 份來源，已完成這份教材。`:removing?'分析已停止，正在刪除 PDF 與處理紀錄。':cancelling?'已收到取消要求，會在目前進行中的步驟完成後安全停止。':cancelled?'這次分析已停止。若不再需要這份教材，可以刪除 PDF 與處理紀錄。':'取得的來源會保留，可離開頁面，稍後回來查看進度。';
- if(work?.run_id) return <section className={`flow-page processing-page task-page${analyzing?' is-processing':''}`}>
-  {completed
-   // 完成時島名是主角，寫在下方的完成卡裡，頁首只留返回列。
-   ?<div className="run-material-return"><BackLink label="回到我的群島" onClick={back}/><span>{view?.proposal?.title}</span></div>
-   :<FlowHeader back={<div className="run-material-return"><BackLink label="回到我的群島" onClick={back}/><span>{view?.proposal?.title}</span></div>}
-    title={buildTitle} description={failed?undefined:buildDescription}/>}
-  <LearningSteps labels={topicSteps} current={completed?topicSteps.length:3}/>
-  {errorNotice}
-  <section aria-label="教材分析子流程">
+ if(work?.run_id){
+  // 教材分析子流程：進度、失敗、取消與完成都在同一張卡。
+  const analysis=<section aria-label="教材分析子流程">
    {runError&&<p className="form-error" role="alert">無法讀取處理狀態：{runError}<button className="text-button" onClick={()=>setRunReload(v=>v+1)}>重新讀取進度</button></p>}
    {!materialRun&&!runError&&<p role="status">正在讀取教材分析進度…</p>}
    {materialRun&&(removing?<section className="surface processing-card"><p role="status">正在停止處理並刪除這份教材，完成後會返回我的群島。</p></section>:<div className={`processing-grid${completed?' is-done':''}`}>
@@ -182,8 +193,18 @@ export function TopicPage({api,topicId,embedded=false}:{api:StudydyApiClient;top
     </section>}
     <ProcessingTimeline title="建島過程" stages={timelineStages} currentIndex={materialProgressStages.indexOf(materialRun.progress_stage)} activity={failed?'失敗':cancelled?'已停止':cancelling?'取消中':'進行中'}/>
    </div>)}
-  </section>
- </section>;
+  </section>;
+  return <section className={`flow-page processing-page task-page${analyzing?' is-processing':''}`}>
+  {completed
+   // 完成時島名是主角，寫在下方的完成卡裡，頁首只留返回列。
+   ?<div className="run-material-return"><BackLink label="回到我的群島" onClick={back}/><span>{view?.proposal?.title}</span></div>
+   :<FlowHeader back={<div className="run-material-return"><BackLink label="回到我的群島" onClick={back}/><span>{view?.proposal?.title}</span></div>}
+    title={buildTitle()} description={failed?undefined:buildDescription}/>}
+  <LearningSteps labels={topicSteps} current={completed?topicSteps.length:3}/>
+  {errorNotice}
+  {analysis}
+  </section>;
+ }
  return <section className={`flow-page topic-page${confirmingScope?" topic-scope-confirmation":searchingSources?" topic-search-page":""}`}>
  <FlowHeader className={confirmingScope?'topic-scope-page-header':searchingSources?'topic-search-page-header':undefined} back={embedded?undefined:<BackLink label={view?.material_id?'返回找更多資料':'回到我的群島'} onClick={back}/>} title={view?.status==='approved'?(view.proposal?.title??'搜尋教材來源'):view?.material_id?'確認找資料的範圍':'從主題建立教材'} description={view?.status==='approved'?'依已確認的學習範圍查看來源與處理進度。':'告訴我想學什麼，我會先列出觀念和細節讓你確認，再找論文和 Wikipedia。'}/>
  <LearningSteps labels={view?.material_id?[...topicSteps.slice(0,-1),'補充教材']:topicSteps} current={step}/>
@@ -214,7 +235,7 @@ export function TopicPage({api,topicId,embedded=false}:{api:StudydyApiClient;top
  </FlowStage>}
  {!inputStage&&view?.status==='approved'&&work&&<FlowStage className={`topic-sources${!hasMaterial?' is-selecting':''}`} icon={hasMaterial?(completed?'check':failed?'warning':'map'):'search'}
   tone={completed?'success':failed?'failure':cancelled?'attention':undefined}
-  title={hasMaterial?buildTitle:'選擇教材來源'}
+  title={hasMaterial?buildTitle():'選擇教材來源'}
   description={hasMaterial?buildDescription:'勾選適合的論文、教學或網頁來源，再建立知識地圖。'}
   aside={!hasMaterial&&<span className="flow-chip">{stages[work.status]}</span>}
   footer={<FlowFooter

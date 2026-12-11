@@ -80,7 +80,7 @@ def test_whole_set_browser_submits_once_and_restores_all_answers(
         ),
         local_api(app),
     ):
-        assert run_browser("e2e/api/assessment-sets.spec.ts") == 0
+        assert run_browser("e2e/api/assessment/assessment-sets.spec.ts") == 0
 
     with database_session(fixture["dsn"]) as session:
         groups = list(

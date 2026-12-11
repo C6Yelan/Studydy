@@ -39,7 +39,7 @@ def test_notes_browser_persists_annotations_and_generates_full_notes(
         "STUDYDY_E2E_NOTES_DATA", json.dumps({"material": str(f["source"].material_id)})
     )
     with browser_worker(step, stop), local_api(app):
-        assert run_browser("e2e/api/notes.spec.ts") == 0
+        assert run_browser("e2e/api/notes/notes.spec.ts") == 0
     with database_session(f["dsn"]) as db:
         values = db.scalars(
             select(NoteAnnotation).where(

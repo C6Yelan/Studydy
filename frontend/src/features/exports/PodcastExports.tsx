@@ -1,3 +1,11 @@
+/**
+ * 依分集可用內容提供 Podcast 匯出項目。
+ *
+ * 主要內容：音訊與影片下載、逐字稿 Markdown、可用狀態。
+ * 關係：由 Podcast 播放畫面提供分集，使用 ExportControls 執行下載。
+ * 流程位置：節目分集與完成狀態 → 格式選單 → 下載。
+ */
+
 import type { StudydyApiClient } from "../../api/client";
 import type { PodcastView } from "../../api/contracts";
 import { ExportControls } from "./ExportControls";

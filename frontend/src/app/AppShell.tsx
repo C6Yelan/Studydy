@@ -1,3 +1,12 @@
+/**
+ * 組合全站導覽與各功能頁共用的外框。
+ *
+ * 主要內容：側欄與底部頁籤、作答專注模式、教材更新提示與全站彈窗。
+ * 關係：由 App 掛載，組合教材側欄、搜尋、來源面板和成就通知。
+ * 流程位置：目前路由與登入身分 → AppShell → 導覽和頁面內容。
+ * 修改時要注意：移動樣式載入時保留匯入順序，這會影響同權重規則的覆寫。
+ */
+
 import { createContext, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { StudydyApiClient } from "../api/client";
 import { type AppRoute } from "./routes";
@@ -7,7 +16,11 @@ import { RouteLink } from "../ui/RouteLink";
 import { Icon, type IconName } from "../ui/Icon";
 import { SourcePanelHost } from "../ui/SourcePanel";
 import "./shell.css";
-import "./chrome.css";
+// 依原本在 shell.css 內的順序載入，保留對話框與帳號設定的覆寫順序。
+import "../ui/modal.css";
+import "./site-search-base.css";
+import "../features/profile/account-settings.css";
+import "./learning-celebration.css";
 // 教材側欄的樣式疊在全站側欄上，要在外框樣式之後載入。
 import { MaterialRail } from "../features/material-flow/MaterialRail";
 import { VersionMoveNotice } from "../features/material-flow/VersionMoveNotice";
@@ -165,7 +178,7 @@ export function AppShell({
   const toggle = <button className="rail-toggle" type="button" aria-expanded={!collapsed} onClick={toggleRail}>
     <Icon name={collapsed ? "chevron-right" : "chevron-left"} size={20} /><span className="rail-label">{collapsed ? "展開側欄" : "收合側欄"}</span>
   </button>;
-  const classes = ["app-shell", isLearningWorkspace ? "is-workspace" : "is-standard", materialId && "is-material", wideRoutes.includes(route.name) && "is-wide",
+  const classes = ["app-shell", isLearningWorkspace && "is-workspace", materialId && "is-material", wideRoutes.includes(route.name) && "is-wide",
     route.name === "home" && "is-home", collapsed && "is-rail-collapsed", focusMode && "is-focus"];
   return (
     <MaterialRunWorkspaceContext.Provider value={setMaterialRunId}>

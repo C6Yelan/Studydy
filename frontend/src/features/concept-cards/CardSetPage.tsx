@@ -1,10 +1,18 @@
+/**
+ * 瀏覽指定卡組的卡面及學習標記。
+ *
+ * 主要內容：卡組和分批卡片讀取、翻卡與洗牌、詳情及匯出。
+ * 關係：由卡組路由載入，組合 CardNavFrame、VisualConceptCard 等元件。
+ * 流程位置：卡組 ID → 卡片及版本資料 → 翻閱、標記或匯出。
+ */
+
 import { openCardSetUpdate } from "../material-flow/VersionMoveNotice";
 import { cardPngName } from "./card-png-name";
 import { ListBreadcrumb } from "../../ui/Breadcrumb";
 import { Progress } from "../../ui/Progress";
 import { CardExports } from "../exports/CardExports";
 import { useConceptDifficulty } from "../learning-diagnosis/LearningDiagnosis";
-import { useCallback, useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState, type KeyboardEvent, type ReactNode, type RefObject } from "react";
 import { errorMessage, isNotFound, type StudydyApiClient } from "../../api/client";
 import { NotFoundView } from "../../ui/NotFoundView";
 import type { CardStudyView, CardBatch, CardReviewRating, CardReviewsView } from "../../api/contracts";
@@ -111,6 +119,44 @@ function CardGenerationProgress({ view, onRetry }: { view: CardStudyView; onRetr
   </section>;
 }
 
+// 依目前位置讀取該批卡片（每批 8 張）並預取下一批。
+function useCardBatches(apiClient: StudydyApiClient, view: CardStudyView, offset: number, active: RefObject<boolean>) {
+  const [error, setError] = useState<string | null>(null);
+  const [batches, setBatches] = useState(() => new Map([[0, view.batch!]]));
+  const batchCache = useRef(batches);
+  const pending = useRef(new Map<number, Promise<CardBatch>>());
+  const activeOffset = useRef(offset); activeOffset.current = offset;
+  const ensure = useCallback((start: number): Promise<CardBatch> => {
+    const cached = batchCache.current.get(start);
+    if (cached) return Promise.resolve(cached);
+    const running = pending.current.get(start);
+    if (running) return running;
+    const request = apiClient.getCardBatch(view.card_set_id, view.version, start).then(result => {
+      if (result.context.source_resolver !== view.source_resolver || result.total !== view.navigation.length
+        || result.cards.some((c, i) => c.concept_id !== view.navigation[start + i]?.concept_id)) throw new Error("卡片與教材版本不一致，請重新讀取卡組。");
+      if (active.current) {
+        const next = new Map(batchCache.current);
+        next.set(start, result);
+        // 只留目前與鄰近使用的三批文字；圖片另受帳號工作階段的 8 張上限保護。
+        while (next.size > 3) next.delete([...next.keys()].find(key => key !== activeOffset.current)!);
+        batchCache.current = next; setBatches(next);
+      }
+      return result;
+    }).finally(() => pending.current.delete(start));
+    pending.current.set(start, request);
+    return request;
+  }, [apiClient, view]);
+
+  useEffect(() => {
+    let cancelled = false; setError(null);
+    void ensure(offset).catch(failure => { if (!cancelled) setError(errorMessage(failure)); });
+    // 只預取下一批；跳選概念直接讀該批，不下載之前的卡片。
+    if (offset + 8 < view.navigation.length) void ensure(offset + 8).catch(() => {});
+    return () => { cancelled = true; };
+  }, [offset, ensure, view.navigation.length]);
+  return { batches, error };
+}
+
 function CardStudy({ view, apiClient, materialId, onReload, marks, onMarked, weak, exports }: {
   /** 下載整組卡片的入口，與標題同列。 */
   exports: ReactNode;
@@ -127,15 +173,11 @@ function CardStudy({ view, apiClient, materialId, onReload, marks, onMarked, wea
   const [back, setBack] = useState(false);
   const [finished, setFinished] = useState(false);
   const [notice, setNotice] = useState("");
-  const [error, setError] = useState<string | null>(null);
-  const [batches, setBatches] = useState(() => new Map([[0, view.batch!]]));
-  const batchCache = useRef(batches);
-  const pending = useRef(new Map<number, Promise<CardBatch>>());
   const active = useRef(true);
   useEffect(() => { active.current = true; return () => { active.current = false; }; }, []);
   const index = order[position];
   const offset = Math.floor(index / 8) * 8;
-  const activeOffset = useRef(offset); activeOffset.current = offset;
+  const { batches, error } = useCardBatches(apiClient, view, offset, active);
   const batch = batches.get(offset);
   const card = batch?.cards[index - offset];
   const localCount = card?.design.pages.length ?? view.navigation[index].page_count ?? 1;
@@ -170,35 +212,6 @@ function CardStudy({ view, apiClient, materialId, onReload, marks, onMarked, wea
       onMarked();
     } finally { if (active.current) setMarking(false); }
   };
-
-  const ensure = useCallback((start: number): Promise<CardBatch> => {
-    const cached = batchCache.current.get(start);
-    if (cached) return Promise.resolve(cached);
-    const running = pending.current.get(start);
-    if (running) return running;
-    const request = apiClient.getCardBatch(view.card_set_id, view.version, start).then(result => {
-      if (result.context.source_resolver !== view.source_resolver || result.total !== view.navigation.length
-        || result.cards.some((c, i) => c.concept_id !== view.navigation[start + i]?.concept_id)) throw new Error("卡片與教材版本不一致，請重新讀取卡組。");
-      if (active.current) {
-        const next = new Map(batchCache.current);
-        next.set(start, result);
-        // 只留目前與鄰近使用的三批文字；圖片另受帳號工作階段的 8 張上限保護。
-        while (next.size > 3) next.delete([...next.keys()].find(key => key !== activeOffset.current)!);
-        batchCache.current = next; setBatches(next);
-      }
-      return result;
-    }).finally(() => pending.current.delete(start));
-    pending.current.set(start, request);
-    return request;
-  }, [apiClient, view]);
-
-  useEffect(() => {
-    let cancelled = false; setError(null);
-    void ensure(offset).catch(failure => { if (!cancelled) setError(errorMessage(failure)); });
-    // 只預取下一批；跳選概念直接讀該批，不下載之前的卡片。
-    if (offset + 8 < view.navigation.length) void ensure(offset + 8).catch(() => {});
-    return () => { cancelled = true; };
-  }, [offset, ensure, view.navigation.length]);
 
   useEffect(() => { setBack(false); setMarkError(null); }, [position, localPage]);
 
@@ -276,7 +289,7 @@ function CardStudy({ view, apiClient, materialId, onReload, marks, onMarked, wea
             <span className="card-dock-count" aria-live="polite">{dockCount}</span>
             {markError && <p className="form-error" role="alert">標記尚未保存。{markError}</p>}
           </>}>
-          {card && batch ? <Flashcard downloadName={() => cardPngName(view, card.concept_id, localPage, localCount)} back={back} onFlip={() => setBack(value => !value)} key={`${card.concept_id}:${localPage}`} card={card} difficulty={difficulty.data?.concepts.find(item => item.concept_id === card.concept_id)} pageIndex={localPage} structure={batch.context} materialName={view.material_name} apiClient={apiClient} sourceResolver={view.source_resolver} />
+          {card && batch ? <Flashcard downloadName={() => cardPngName(view, card.concept_id, localPage, localCount)} back={back} onFlip={() => setBack(value => !value)} key={`${card.concept_id}:${localPage}`} card={card} difficulty={difficulty.data?.concepts.find(item => item.concept_id === card.concept_id)} pageIndex={localPage} structure={batch.context} apiClient={apiClient} sourceResolver={view.source_resolver} />
             : <StateView title={error ? "無法讀取這批卡片" : "正在讀取卡片"} description={error ?? "正在取得這個觀念及來源。"} tone={error ? "failure" : "loading"} action={error ? <button className="primary-button" onClick={onReload}>重新讀取卡組</button> : undefined} />}
         </CardNavFrame>}
     </div>

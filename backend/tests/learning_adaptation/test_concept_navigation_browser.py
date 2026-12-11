@@ -81,7 +81,7 @@ def test_navigation_keeps_unfinished_concepts_and_resumes_duplicate_intent(
         ),
         local_api(app),
     ):
-        assert run_browser("e2e/api/concept-navigation.spec.ts") == 0
+        assert run_browser("e2e/api/knowledge-map/concept-navigation.spec.ts") == 0
 
     with database_session(fixture["dsn"]) as session:
         groups = list(

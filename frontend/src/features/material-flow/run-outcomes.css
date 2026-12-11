@@ -1,3 +1,10 @@
+/*
+ * 安排教材工作完成或失敗時的操作與訊息。
+ *
+ * 主要內容：返回入口、失敗文字與時間、工作按鈕列。
+ * 關係：由 MaterialRunFailure 載入，與 RunView 的結果版面搭配。
+ * 流程位置：工作結果 → 訊息與操作配置 → 重試或返回。
+ */
 .run-material-return { display:flex; align-items:center; flex-wrap:wrap; gap:var(--space-3); margin-bottom:var(--space-3); }
 .run-material-return > span { font-weight:800; overflow-wrap:anywhere; }
 .run-failure-content { text-align:center; }

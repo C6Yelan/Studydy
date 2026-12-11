@@ -1,4 +1,9 @@
 /* 關鍵回饋動畫：都在 600ms 內，答錯只做淡入，不閃爍、不晃動。 */
+/*
+ * 主要內容：答題與卡片回饋、升級和關卡動效。
+ * 關係：由 main.tsx 載入，供答題、卡片和成就元件共用。
+ * 流程位置：學習事件 → 畫面狀態類別 → 回饋動效。
+ */
 .feedback-card.feedback-enter { animation: feedback-settle 0.4s ease-out both; }
 .feedback-card.feedback-enter.is-correct .feedback-icon { animation: feedback-pop 0.5s 0.05s cubic-bezier(0.2, 1.4, 0.4, 1) both; }
 .review-grades button.mark-pop { animation: feedback-pop 0.35s cubic-bezier(0.2, 1.4, 0.4, 1) both; }

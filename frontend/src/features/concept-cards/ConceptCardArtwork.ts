@@ -1,3 +1,11 @@
+/**
+ * 把保存的卡面設計繪成可顯示及匯出的圖像。
+ *
+ * 主要內容：幾何及文字配置、離線圖示及公式、來源編號與畫布產出。
+ * 關係：由 VisualConceptCard 與卡面匯出使用，讀取卡面設計與綁定的概念資料。
+ * 流程位置：卡面設計與概念 → 圖像組版 → Canvas。
+ */
+
 import { mathParts } from "../../ui/math-text";
 import { formulaElement, formulaCanvas } from "./card-math";
 import type { DesignedConceptCard, ConceptCardContext, CardDesignPage } from "../../api/contracts";
@@ -84,6 +92,7 @@ class CardCanvas {
 }
 
 // 先量測實際換行，再讓區塊與卡面增高；內容完整保留，不以估算字寬退件。
+// 先以卡面指定字級量測，再逐步縮到允許的下限，讓文字盡量完整留在同一版面。
 function designTextLayout(text: string, width: number, preferredHeight: number, size: number, minSize: number, bold = false) {
   for (let fontSize = size; fontSize >= minSize; fontSize -= 2) {
     const metrics = fontMetrics(fontSize, bold ? 600 : 400);
@@ -142,6 +151,7 @@ function designed(draw: CardCanvas, page: CardDesignPage) {
   } else {
     const height = Math.max(...boxes.map(box => box.height)); boxes.forEach(box => { box.height = height; });
   }
+  // 用量測後最下方的區塊決定畫布高度，避免長內容被裁切。
   const canvasHeight = Math.ceil(Math.max(760, ...boxes.map(box => box.y + box.height + 60)));
   draw.context.canvas.height = canvasHeight;
   draw.box(0, 0, 1200, canvasHeight, 28, "#f6f9ff");

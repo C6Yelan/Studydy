@@ -1,3 +1,11 @@
+/**
+ * 把卡面中的明確公式轉成能畫入 Canvas 的圖像。
+ *
+ * 主要內容：KaTeX 公式元素、元素轉圖與尺寸。
+ * 關係：由 ConceptCardArtwork 的卡面繪圖使用，轉圖交給 html-to-image。
+ * 流程位置：公式與字型設定 → HTML 公式 → 卡面圖像。
+ */
+
 import { getFontEmbedCSS, toCanvas } from "html-to-image";
 import { mathParts } from "../../ui/math-text";
 import { mathHtml } from "../../ui/MathText";
@@ -11,7 +19,7 @@ export function formulaElement(text: string, size: number, bold: boolean, color:
   for (const part of parts) {
     const html = part.kind === "math" ? mathHtml(part.latex!, part.display) : null;
     if (html === null) element.append(document.createTextNode(part.text));
-    else { const span = document.createElement("span"); span.className = part.display ? "math-text math-text-display" : "math-text"; span.innerHTML = html; element.append(span); }
+    else { const span = document.createElement("span"); span.className = part.kind === "math" && part.display ? "math-text math-text-display" : "math-text"; span.innerHTML = html; element.append(span); }
   }
   document.body.append(element);
   return element;

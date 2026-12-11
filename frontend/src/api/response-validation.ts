@@ -1,3 +1,11 @@
+/**
+ * 驗證 Studydy API 的回應在瀏覽器可安全使用。
+ *
+ * 主要內容：資料結構與版本檢查、教材和來源身分核對、狀態與計數檢查。
+ * 關係：由 StudydyApiClient 呼叫，回應通過驗證後才依 contracts.ts 的型別提供給頁面。
+ * 流程位置：後端 JSON → 回應驗證 → 前端資料。
+ */
+
 import type {
   MaterialNotesView, NoteHighlight, AssessmentPresence, CelebrationClaim,
   LearningGoalView, LearningGoalsView,
@@ -135,6 +143,7 @@ function strings(value: unknown): value is string[] {
   return Array.isArray(value) && value.every((item) => typeof item === "string" && item.length > 0);
 }
 
+// 回應中的時間除了須符合格式，也要有有效的日曆日期，避免 JavaScript 自動把越界日期挪到下個月。
 function timestamp(value: unknown): value is string {
   if (
     typeof value !== "string" ||
@@ -243,12 +252,12 @@ export function materialRun(value: unknown): value is MaterialProcessingRunView 
   if (!timestamp(item.updated_at) || !(item.completed_at === null || timestamp(item.completed_at)))
     return false;
   if (item.status === "succeeded" || item.status === "partial") {
+    // 能開啟地圖的工作必須帶有發布版本，且該版本綁定的頁數須對得上本次處理。
     const binding = object(item.output_binding);
     return (
       !!binding &&
       binding.schema === "material-run-output-binding/v1" &&
       revision(binding.knowledge_structure_revision, "knowledge-structure") &&
-      Number.isInteger(binding.page_count) &&
       binding.page_count === item.total_pages &&
       item.completed_at !== null
     );
@@ -584,7 +593,6 @@ const ratings = ["forgot", "remembered"];
 
 export function cardReviews(value: unknown): value is CardReviewsView {
   const item = object(value);
-  const count = (n: unknown) => Number.isInteger(n) && (n as number) >= 0;
   if (!item || item.schema !== "card-reviews/v2" || !count(item.forgot_count)
     || !Array.isArray(item.sets) || !Array.isArray(item.marks) || !Array.isArray(item.cards)) return false;
   const sets = item.sets.map(object);
@@ -1019,7 +1027,6 @@ export function podcastProgress(value: unknown): value is PodcastProgressView {
 
 export function progressSummary(value: unknown): value is ProgressSummaryView {
   const item = object(value);
-  const count = (value: unknown) => Number.isInteger(value) && (value as number) >= 0;
   return !!item && item.schema === "progress-summary/v1" && isUuid(item.material_id)
     && revision(item.knowledge_structure_revision, "knowledge-structure")
     && (item.study_session_id === null || isUuid(item.study_session_id))
@@ -1298,36 +1305,8 @@ function assessmentSetSummary(value: unknown): value is AssessmentSetSummary & J
   );
 }
 
-export function assessmentSet(value: unknown): value is AssessmentSetView {
-  if (!assessmentSetSummary(value)) return false;
-  const item = value;
-  const award = object(item.xp_award);
-  if (!(item.xp_award === null || (!!award && ["answers", "concepts", "cards", "podcast", "goals", "difficulties"]
-    .every(key => Number.isSafeInteger(award[key]) && Number(award[key]) >= 0)))) return false;
-  if (
-    item.schema !== "assessment-set/v2" ||
-    !isUuid(item.study_session_id) ||
-    !isUuid(item.material_id) ||
-    !revision(item.knowledge_structure_revision, "knowledge-structure") ||
-    item.selection_policy !==
-      (item.kind === "diagnostic"
-        ? "single-concept-grounded-points/v1"
-        : "needs-review-points/v1") ||
-    !["point_count", "excluded_count", "verified_count"].every(
-      (key) => Number.isSafeInteger(item[key]) && Number(item[key]) >= 0,
-    ) ||
-    !["can_retry", "can_publish_partial", "can_complete"].every(
-      (key) => typeof item[key] === "boolean",
-    ) ||
-    !Array.isArray(item.items) ||
-    item.items.length !== item.requested_count ||
-    Number(item.verified_count) > item.requested_count ||
-    Number(item.point_count) < item.requested_count + Number(item.excluded_count) ||
-    ["runtime_lock_document", "target_plan", "action_receipts"].some((key) =>
-      Object.hasOwn(item, key),
-    )
-  )
-    return false;
+// 題組所屬的重點循環須對應題組。unavailable_count 只檢查下限，允許摘要多於列出的未檢測重點。
+function assessmentCycle(item: AssessmentSetSummary & Json): boolean {
   const cycle = item.cycle;
   if (
     !cycleSummary(cycle) ||
@@ -1370,6 +1349,40 @@ export function assessmentSet(value: unknown): value is AssessmentSetView {
     cycle.unavailable_count < count("unavailable")
   )
     return false;
+  return true;
+}
+
+export function assessmentSet(value: unknown): value is AssessmentSetView {
+  if (!assessmentSetSummary(value)) return false;
+  const item = value;
+  const award = object(item.xp_award);
+  if (!(item.xp_award === null || (!!award && ["answers", "concepts", "cards", "podcast", "goals", "difficulties"]
+    .every(key => Number.isSafeInteger(award[key]) && Number(award[key]) >= 0)))) return false;
+  if (
+    item.schema !== "assessment-set/v2" ||
+    !isUuid(item.study_session_id) ||
+    !isUuid(item.material_id) ||
+    !revision(item.knowledge_structure_revision, "knowledge-structure") ||
+    item.selection_policy !==
+      (item.kind === "diagnostic"
+        ? "single-concept-grounded-points/v1"
+        : "needs-review-points/v1") ||
+    !["point_count", "excluded_count", "verified_count"].every(
+      (key) => Number.isSafeInteger(item[key]) && Number(item[key]) >= 0,
+    ) ||
+    !["can_retry", "can_publish_partial", "can_complete"].every(
+      (key) => typeof item[key] === "boolean",
+    ) ||
+    !Array.isArray(item.items) ||
+    item.items.length !== item.requested_count ||
+    Number(item.verified_count) > item.requested_count ||
+    Number(item.point_count) < item.requested_count + Number(item.excluded_count) ||
+    ["runtime_lock_document", "target_plan", "action_receipts"].some((key) =>
+      Object.hasOwn(item, key),
+    )
+  )
+    return false;
+  if (!assessmentCycle(item)) return false;
   let published = 0,
     answered = 0,
     passed = 0,

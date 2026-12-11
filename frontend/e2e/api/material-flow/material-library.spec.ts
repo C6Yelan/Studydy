@@ -1,0 +1,105 @@
+/**
+ * 驗證教材書架的目前版本與歷史版本。
+ *
+ * 涵蓋情境：從新的瀏覽器環境開啟最新版，並按保存的版本讀取歷史內容。
+ * 測試環境：使用隔離的真 API 和測試資料。
+ */
+
+import { expect, test, type Page } from "@playwright/test";
+import { expectOnlyUiHints, loginToApi } from "../../fixtures/api-login";
+import type { MaterialLibraryView } from "../../../src/api/contracts";
+
+const browserOrigin = process.env.STUDYDY_E2E_BASE_URL ?? "http://127.0.0.1:4390";
+
+test.skip(process.env.STUDYDY_E2E_LIBRARY !== "true", "Requires the local library API/DB fixture");
+
+async function openLibrary(page: Page, email?: string) {
+  await loginToApi(page, "/", email);
+  await page.getByRole("navigation", { name: "主要導覽" }).getByRole("link", { name: "我的群島", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "我的群島", exact: true })).toBeVisible();
+}
+
+test("fresh profiles reopen the current head and read exact historical versions", async ({
+  browser,
+}) => {
+  const original = await browser.newContext();
+  const page = await original.newPage();
+  await openLibrary(page);
+  const first = page.getByRole("article", { name: "堆疊講義.pdf", exact: true });
+  await expect(first).toContainText("知識地圖建立失敗");
+  await expect(page.getByText("B 的私人教材.pdf", { exact: true })).toHaveCount(0);
+  await first.getByRole("link", { name: "開啟知識地圖", exact: true }).click();
+  await expect(page.getByRole("button", { name: "教材概念：Stack", exact: true })).toBeVisible();
+  const newerPath = new URL(page.url()).pathname;
+  await page.reload();
+  await expect(page.getByRole("button", { name: "教材概念：Stack", exact: true })).toBeVisible();
+  await page.goto("/profile");
+  await page.getByRole("button", { name: "登出", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "登入你的帳戶" })).toBeVisible();
+  await original.close();
+
+  // 使用獨立瀏覽器，僅憑登入與教材名稱找回資料。
+  const fresh = await browser.newContext();
+  const freshPage = await fresh.newPage();
+  await openLibrary(freshPage);
+  // 教材定位、內容與憑證不得存入 localStorage，只保留公開登入身分提示。
+  const hint = await freshPage.evaluate(() => JSON.parse(localStorage.getItem("studydy.session-hint")!));
+  expect(hint).toEqual({ schema: "learner-identity/v1", learner_id: expect.any(String) });
+  await expectOnlyUiHints(freshPage);
+  await freshPage.getByRole("link", { name: "開啟知識地圖", exact: true }).click();
+  await expect(freshPage).toHaveURL(`${browserOrigin}${newerPath}`);
+  await expect(
+    freshPage.getByRole("button", { name: "教材概念：Stack", exact: true }),
+  ).toBeVisible();
+  // 工作區顯示目前 head；歷史版本仍須能由 API 精確讀取，不能以相同概念名稱冒充版本驗證。
+  const library: MaterialLibraryView = await (
+    await fresh.request.get(`${browserOrigin}/v1/materials`)
+  ).json();
+  const material = library.materials.find((item) => item.display_name === "堆疊講義.pdf")!;
+  expect(material.available_structures).toHaveLength(2);
+  const head = material.available_structures.find(
+    (structure) => structure.knowledge_structure_revision === material.head_revision,
+  )!;
+  expect(head).toBeDefined();
+  const headPath = `/materials/${material.material_id}/runs/${head.run_id}/knowledge-structures/${encodeURIComponent(head.knowledge_structure_revision)}`;
+  expect(newerPath).toBe(headPath);
+  for (const structure of material.available_structures) {
+    const revision = structure.knowledge_structure_revision;
+    const response = await fresh.request.get(
+      `${browserOrigin}/v1/materials/${material.material_id}/knowledge-structures/${encodeURIComponent(revision)}`,
+    );
+    expect(response.status()).toBe(200);
+    expect((await response.json()).knowledge_structure_revision).toBe(revision);
+    const run = await fresh.request.get(
+      `${browserOrigin}/v1/material-processing-runs/${structure.run_id}`,
+    );
+    expect(run.status()).toBe(200);
+    expect((await run.json()).output_binding.knowledge_structure_revision).toBe(revision);
+    await freshPage.goto(
+      `/materials/${material.material_id}/runs/${structure.run_id}/knowledge-structures/${encodeURIComponent(revision)}`,
+    );
+    await expect(
+      freshPage.getByRole("button", { name: "教材概念：Stack", exact: true }),
+    ).toBeVisible();
+    await expect(freshPage).toHaveURL(`${browserOrigin}${headPath}`);
+  }
+  const pdfUrl = `/v1/artifacts/${material.source_artifact_id}`;
+  const pdf = await fresh.request.get(`${browserOrigin}${pdfUrl}`);
+  expect(pdf.status()).toBe(200);
+  expect(pdf.headers()["cache-control"]).toBe("private, no-store");
+  expect((await pdf.body()).subarray(0, 4).toString()).toBe("%PDF");
+  await freshPage.goto("/profile");
+  await freshPage.getByRole("button", { name: "登出", exact: true }).click();
+  await expect(freshPage.getByRole("heading", { name: "登入你的帳戶" })).toBeVisible();
+  await openLibrary(freshPage, "library_b@example.com");
+  await expect(
+    freshPage.getByRole("article", { name: "B 的私人教材.pdf", exact: true }),
+  ).toBeVisible();
+  await expect(freshPage.getByText("堆疊講義.pdf", { exact: true })).toHaveCount(0);
+  expect((await fresh.request.get(`${browserOrigin}${pdfUrl}`)).status()).toBe(404);
+  await freshPage.goBack();
+  await expect(freshPage.getByRole("button", { name: "教材概念：Stack", exact: true })).toHaveCount(
+    0,
+  );
+  await fresh.close();
+});

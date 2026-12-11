@@ -96,7 +96,7 @@ def local_api(app):
 
 
 def main(
-    spec: str = "e2e/mock/knowledge-map-details.spec.ts", *, timeout_seconds: int = 120
+    spec: str = "e2e/mock/knowledge-map/knowledge-map-details.spec.ts", *, timeout_seconds: int = 120
 ) -> int:
     if not _port_is_free():
         print("BROWSER_E2E_PORT_OCCUPIED")

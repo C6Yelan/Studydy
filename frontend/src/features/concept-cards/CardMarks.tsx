@@ -1,3 +1,11 @@
+/**
+ * 提供卡片熟悉程度的共用標記。
+ *
+ * 主要內容：標記文字、提交標記、目前標記按鈕。
+ * 關係：由 CardSetPage 和 CardReviewPage 使用，透過 API 保存標記。
+ * 流程位置：卡片與目前標記 → 使用者選擇 → 紀錄及畫面回饋。
+ */
+
 import { useRef, useState } from "react";
 import type { StudydyApiClient } from "../../api/client";
 import type { CardReviewRating, CardReviewView } from "../../api/contracts";
@@ -6,7 +14,7 @@ import "./card-review.css";
 
 // 學習標記：學生自己判斷熟不熟，不排程；標成不熟的卡會列入「需要加強」。
 // label 是狀態名稱（提示、清單標記、通知用）；action 是按鈕上的說法。
-export const cardMarks: { rating: CardReviewRating; label: string; action: string }[] = [
+const cardMarks: { rating: CardReviewRating; label: string; action: string }[] = [
   { rating: "forgot", label: "不熟", action: "還不熟" },
   { rating: "remembered", label: "熟悉", action: "熟悉了" },
 ];

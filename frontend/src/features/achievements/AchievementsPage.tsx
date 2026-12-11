@@ -1,3 +1,11 @@
+/**
+ * 整理目前等級、經驗值與徽章進度。
+ *
+ * 主要內容：等級概覽、即將取得的徽章、徽章系列及規則。
+ * 關係：由登入後的頁面路由選用，透過 useLearningActivity 及 Badges 元件顯示。
+ * 流程位置：學習活動 → 成就概覽 → 等級與徽章。
+ */
+
 import { useEffect, useId, useState } from "react";
 import { Progress } from "../../ui/Progress";
 import type { StudydyApiClient } from "../../api/client";

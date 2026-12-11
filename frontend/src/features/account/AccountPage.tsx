@@ -1,3 +1,11 @@
+/**
+ * 提供登入與註冊介面。
+ *
+ * 主要內容：帳號表單、欄位提示、提交失敗與登出重試提示。
+ * 關係：由 App 傳入帳號操作與目前模式，搭配首頁的島嶼插畫。
+ * 流程位置：帳號輸入 → AccountPage → App 驗證並導覽。
+ */
+
 import { useRef, useState } from "react";
 import { ApiClientError, errorMessage } from "../../api/client";
 import { Icon } from "../../ui/Icon";
@@ -140,22 +148,15 @@ function PasswordField({
   );
 }
 
-export function AccountPage({
-  mode,
-  authenticate,
-  sessionNotice,
-}: {
-  sessionNotice?: React.ReactNode;
-  mode: Mode;
-  authenticate: (mode: Mode, email: string, password: string) => Promise<void>;
-}) {
+/** 登入／註冊表單的驗證、送出與錯誤狀態；重複送出由 submitting 擋下。 */
+function useAccountForm(mode: Mode, authenticate: (mode: Mode, email: string, password: string) => Promise<void>) {
+  const isRegister = mode === "register";
   const [busy, setBusy] = useState(false);
   const submitting = useRef(false);
   const rejectedEmail = useRef<string | null>(null);
   const [submitError, setSubmitError] = useState("");
   const [attempted, setAttempted] = useState(false);
   const [errors, setErrors] = useState<FieldErrors>({});
-  const isRegister = mode === "register";
 
   async function handleSubmit(event: React.SubmitEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -188,6 +189,25 @@ export function AccountPage({
     }
   }
 
+  const handleInput = (event: React.FormEvent<HTMLFormElement>) => {
+    if (attempted)
+      setErrors(validateFields(event.currentTarget, isRegister, rejectedEmail.current));
+    setSubmitError("");
+  };
+  return { busy, submitError, errors, handleSubmit, handleInput };
+}
+
+export function AccountPage({
+  mode,
+  authenticate,
+  sessionNotice,
+}: {
+  sessionNotice?: React.ReactNode;
+  mode: Mode;
+  authenticate: (mode: Mode, email: string, password: string) => Promise<void>;
+}) {
+  const { busy, submitError, errors, handleSubmit, handleInput } = useAccountForm(mode, authenticate);
+  const isRegister = mode === "register";
   return (
     <AccountFrame mode={mode}>
       <nav className="auth-tabs" aria-label="登入或註冊">
@@ -200,11 +220,7 @@ export function AccountPage({
       <form
         className="auth-form"
         noValidate
-        onInput={(event) => {
-          if (attempted)
-            setErrors(validateFields(event.currentTarget, isRegister, rejectedEmail.current));
-          setSubmitError("");
-        }}
+        onInput={handleInput}
         onSubmit={handleSubmit}
       >
         <div className="auth-field">

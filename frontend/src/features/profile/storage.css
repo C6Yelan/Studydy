@@ -1,4 +1,9 @@
 /* 個人檔案的儲存空間卡與展開的用量明細。 */
+/*
+ * 主要內容：已用空間進度、分類與用量明細。
+ * 關係：由 ProfileStorage 載入，配置在 ProfilePage 的空間區。
+ * 流程位置：使用量與明細 → 空間卡樣式 → 個人檔案頁。
+ */
 .profile-storage { grid-area: storage; display: grid; gap: 10px; min-width: 0; }
 .profile-storage > header { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .profile-storage > header .text-button { min-height: 44px; }

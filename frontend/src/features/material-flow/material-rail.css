@@ -1,4 +1,9 @@
 /* 教材側欄：沿用全站側欄的外框與項目樣式（app/shell.css），多了「目前教材」與兩個次要項目。 */
+/*
+ * 主要內容：側欄教材名稱及功能入口、收合模式與窄螢幕樣式。
+ * 關係：由 MaterialRail 載入，疊加在 AppShell 的 shell.css 之後。
+ * 流程位置：教材側欄結構 → 教材特有樣式 → 導覽。
+ */
 .material-rail-islands {
   color: var(--text-muted);
   font-size: 14px;

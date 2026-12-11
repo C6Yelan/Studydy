@@ -1,3 +1,11 @@
+/**
+ * 引導使用者從教材中的概念建立 Podcast。
+ *
+ * 主要內容：選教材與概念、講解及媒體設定、提交生成。
+ * 關係：由 Podcast 建立路由掛載，使用 ConceptPick 與 Podcast API。
+ * 流程位置：教材及概念 → 選擇講法與媒體 → Podcast 生成。
+ */
+
 import { useEffect, useRef, useState } from "react";
 import { errorMessage, type StudydyApiClient } from "../../api/client";
 import type { KnowledgeOutlineView, KnowledgeRegionsView } from "../../api/contracts";
@@ -6,6 +14,7 @@ import { StateView } from "../../ui/StateView";
 import { useConceptContext } from "../material-flow/useConceptContext";
 import { claimText } from "../../ui/claim-text";
 import { FlowFooter } from "../material-flow/Flow";
+import { validName } from "../material-flow/InlineNameEditor";
 import { ChapterGroups, ConceptPickTools, PreviewSheet, chapterGroups, usePhoneLayout, type SelectionFilter } from "../material-flow/ConceptPick";
 import "../material-flow/creation.css";
 
@@ -53,9 +62,8 @@ export function CreatePodcast({ apiClient, route }: {
     return () => { cancelled = true; };
   }, [apiClient, route.materialId, route.runId, route.structureRevision, reload]);
   const previewRead = useConceptContext(apiClient, route.materialId, route.structureRevision, previewId ? [previewId] : []);
-  const validName = name.trim().length > 0 && Array.from(name.trim()).length <= 40 && !/[\p{Cc}\p{Cs}]/u.test(name);
   const save = async () => {
-    if (!view || !selected.size || !validName || saving.current) return;
+    if (!view || !selected.size || !validName(name) || saving.current) return;
     saving.current = true; setBusy(true); setSaveError(null);
     const body = { schema: "podcast-create/v1" as const, name: name.trim(), delivery, video,
       knowledge_structure_revision: view.knowledge_structure_revision, concept_ids: [...selected] };
@@ -88,6 +96,15 @@ export function CreatePodcast({ apiClient, route }: {
   </div>;
   const previewState = previewRead.error ? <p role="alert">{previewRead.error}<button type="button" onClick={previewRead.retry}>重新讀取預覽</button></p> : previewId && !preview ? <p className="cards-preview-status" role="status">正在讀取概念重點…</p> : null;
   const previewClaims = preview && <div>{preview.claims.map(claim => <p className="podcast-claim-text" key={claim.claim_id}>{claimText(claim)}</p>)}</div>;
+  const settingsPanel = <section id="podcast-config-settings" className={`podcast-config-section podcast-settings${activePanel === "settings" ? " is-active" : ""}`} aria-label="講解方式">
+    <h3>講解方式</h3>
+    <fieldset className="podcast-delivery"><legend>講解形式</legend>
+      <label className={delivery === "dialogue" ? "is-selected" : undefined}><input type="radio" name="delivery" checked={delivery === "dialogue"} disabled={busy} onChange={() => setDelivery("dialogue")} /><span><strong>雙人對談</strong><small>兩位主持人用節目形式帶你走過重點。</small></span></label>
+      <label className={delivery === "solo" ? "is-selected" : undefined}><input type="radio" name="delivery" checked={delivery === "solo"} disabled={busy} onChange={() => setDelivery("solo")} /><span><strong>單人解說</strong><small>一個人用口語說明重點。</small></span></label>
+    </fieldset>
+    <label className={`podcast-video-option${video ? " is-selected" : ""}`}><input type="checkbox" checked={video} disabled={busy} onChange={e => setVideo(e.target.checked)} />
+      <span><strong>同時做教學影片</strong><small>比較佔儲存空間；不勾就只有聲音，逐字稿照常有。</small></span></label>
+  </section>;
   return <div className="pick-stage podcast-create">
     {saveError && <p className="form-error" role="alert">{saveError}</p>}
     <nav className="podcast-config-nav" aria-label="Podcast 設定區域">{([
@@ -109,20 +126,12 @@ export function CreatePodcast({ apiClient, route }: {
       </section>
       <div className="pick-panel podcast-side">
         <label className="creation-name">Podcast 名稱<input value={name} maxLength={40} disabled={busy} onChange={e => setName(e.target.value)} /></label>
-        <section id="podcast-config-settings" className={`podcast-config-section podcast-settings${activePanel === "settings" ? " is-active" : ""}`} aria-label="講解方式">
-          <h3>講解方式</h3>
-          <fieldset className="podcast-delivery"><legend>講解形式</legend>
-            <label className={delivery === "dialogue" ? "is-selected" : undefined}><input type="radio" name="delivery" checked={delivery === "dialogue"} disabled={busy} onChange={() => setDelivery("dialogue")} /><span><strong>雙人對談</strong><small>兩位主持人用節目形式帶你走過重點。</small></span></label>
-            <label className={delivery === "solo" ? "is-selected" : undefined}><input type="radio" name="delivery" checked={delivery === "solo"} disabled={busy} onChange={() => setDelivery("solo")} /><span><strong>單人解說</strong><small>一個人用口語說明重點。</small></span></label>
-          </fieldset>
-          <label className={`podcast-video-option${video ? " is-selected" : ""}`}><input type="checkbox" checked={video} disabled={busy} onChange={e => setVideo(e.target.checked)} />
-            <span><strong>同時做教學影片</strong><small>比較佔儲存空間；不勾就只有聲音，逐字稿照常有。</small></span></label>
-        </section>
+        {settingsPanel}
       </div>
     </div>
     <FlowFooter
       secondary={<div className="cards-create-summary"><strong>已選 {selected.size} 個概念<span className="pick-claim-total"> · {claimCount} 個重點</span></strong><span>{delivery === "dialogue" ? "雙人對談" : "單人解說"} · {video ? "聲音＋影片" : "只有聲音"} · 製作要幾分鐘，可以先離開這頁。</span></div>}
-      primary={<button type="button" className="primary-button" disabled={busy || !selected.size || !validName} onClick={() => void save()}>{busy ? "正在建立…" : "開始製作 Podcast"}</button>} />
+      primary={<button type="button" className="primary-button" disabled={busy || !selected.size || !validName(name)} onClick={() => void save()}>{busy ? "正在建立…" : "開始製作 Podcast"}</button>} />
     {phone && <PreviewSheet title={preview?.label ?? "概念重點預覽"} open={previewId !== null} onClose={() => setPreviewId(null)}>
       {previewState}
       {preview && <section className="podcast-concept-preview" aria-label={`${preview.label}重點預覽`}>{previewClaims}</section>}

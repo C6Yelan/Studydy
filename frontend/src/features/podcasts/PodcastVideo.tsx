@@ -1,4 +1,12 @@
-import { useEffect, useRef, useState } from 'react';
+/**
+ * 管理 Podcast 分集影片的狀態及移除操作。
+ *
+ * 主要內容：影片資料讀取、就緒或處理狀態、刪除影片確認。
+ * 關係：由 PodcastPage 使用，查詢及刪除交給 Podcast API。
+ * 流程位置：節目與分集 → 影片狀態 → 播放或移除影片。
+ */
+
+import { useEffect, useState } from 'react';
 import { errorMessage, type StudydyApiClient } from '../../api/client';
 import { InlineConfirm } from '../../ui/InlineConfirm';
 import { Icon } from '../../ui/Icon';
@@ -14,8 +22,6 @@ export type VideoView = {
 
 export function usePodcastVideo(api: StudydyApiClient, podcastId: string, index: number, audioSha?: string, scriptSha?: string) {
   const [state,setState]=useState<VideoView|null>(null),[error,setError]=useState(''),[reload,setReload]=useState(0);
-  const [busy,setBusy]=useState(false),alive=useRef(false);
-  useEffect(()=>{alive.current=true;return()=>{alive.current=false}},[]);
   const path=`/v1/podcasts/${podcastId}/episodes/${index}/video`;
   useEffect(()=>{
     let cancelled=false,timer:ReturnType<typeof setTimeout>|undefined;
@@ -23,6 +29,7 @@ export function usePodcastVideo(api: StudydyApiClient, podcastId: string, index:
     if(!audioSha)return;
     const read=async()=>{
       try {
+        // 同一集的音訊或講稿可能換版。影片就緒時核對音訊雜湊，有提供 scriptSha 才核對講稿雜湊。
         const value=await api.studyTools<VideoView>(path);
         if(value.schema!=='podcast-video/v1'||value.podcast_id!==podcastId||value.episode_index!==index
           ||(value.status==='ready'&&(!value.video||value.video.audio_sha256!==audioSha||(scriptSha&&value.video.script_sha256!==scriptSha))))throw Error('影片與本集來源不一致。');
@@ -34,15 +41,7 @@ export function usePodcastVideo(api: StudydyApiClient, podcastId: string, index:
     void read();return()=>{cancelled=true;clearTimeout(timer)};
   },[api,path,podcastId,index,audioSha,scriptSha,reload]);
   const current=state?.podcast_id===podcastId&&state.episode_index===index?state:null;
-  const act=async(action:'prepare'|'retry')=>{
-    if(busy)return;setBusy(true);setError('');
-    try{
-      await api.studyTools(action==='prepare'?path:path+'/actions',action==='prepare'?{}:{action,expected_version:current?.version});
-      if(alive.current)setReload(n=>n+1);
-    }catch(e){if(alive.current)setError(errorMessage(e));}
-    finally{if(alive.current)setBusy(false);}
-  };
-  return {state:current,error,busy,act,reload:()=>setReload(n=>n+1)};
+  return {state:current,error,reload:()=>setReload(n=>n+1)};
 }
 
 // 每集的「刪除影片」：只刪影片檔，音訊、逐字稿、時間軸與收聽進度保留，之後本集改播音訊。

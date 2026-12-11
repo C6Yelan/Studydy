@@ -83,7 +83,7 @@ def test_failed_initial_source_can_be_replaced_in_browser(
 
     monkeypatch.setattr(httpx.HTTPTransport, "handle_request", reject)
     with source_browser_api(settings, dsn):
-        assert run_browser("e2e/api/failed-source-removal.spec.ts") == 0
+        assert run_browser("e2e/api/material-flow/failed-source-removal.spec.ts") == 0
 
 
 def test_real_initial_multiple_sources_browser(revisions, monkeypatch, tmp_path):
@@ -108,7 +108,7 @@ def test_real_initial_multiple_sources_browser(revisions, monkeypatch, tmp_path)
     monkeypatch.setenv("STUDYDY_E2E_INITIAL_PDF", str(source))
     before = len(requests)
     with source_browser_api(settings, dsn):
-        assert run_browser("e2e/api/initial-sources.spec.ts") == 0
+        assert run_browser("e2e/api/material-flow/initial-sources.spec.ts") == 0
     assert attempts == []
     evidence_pages = {
         row[1]

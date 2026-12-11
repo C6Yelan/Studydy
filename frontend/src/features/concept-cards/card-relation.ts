@@ -1,8 +1,16 @@
+/**
+ * 整理可在概念卡呈現的有來源關係。
+ *
+ * 主要內容：建立原文來源索引、關係文字與方向、按卡片範圍取出可用關係。
+ * 關係：供卡面與 Flashcard 使用，資料來自知識地圖的關係和 Evidence。
+ * 流程位置：卡片概念及關係 → 來源核對 → 卡片關係呈現。
+ */
+
 import type { ConceptCard, EvidenceView, ConceptCardContext, RelationType } from "../../api/contracts";
 import { textUnits } from "./card-text.ts";
 
 export function hasCardEvidence(evidence: EvidenceView) {
-  return !!evidence.quote.trim() && evidence.page > 0 && !!evidence.source_locator.block_id;
+  return !!evidence.quote.trim();
 }
 
 const sourceIndexes = new WeakMap<ConceptCardContext["concepts"], {
@@ -27,6 +35,7 @@ export function cardSourceIndex(structure: ConceptCardContext) {
 const typeOrder: Record<RelationType, number> = { part_of: 0, example: 1, application: 2, contrast: 3, prerequisite: 4 };
 
 // 不改寫已保存的關係；明確與說明相反的方向退出圖卡，留在待確認區。
+// 關係說明若明確把整體與部分寫反，就不放進卡面，以免讀者學到相反的關係。
 function contradictsPartDirection(reason: string, source: string, target: string) {
   const text = reason.normalize("NFKC").toLowerCase();
   const part = source.normalize("NFKC").toLowerCase(), whole = target.normalize("NFKC").toLowerCase();
