@@ -1,3 +1,10 @@
+/**
+ * 驗證初次與追加來源的確認流程。
+ *
+ * 涵蓋情境：檔案選取排序、預覽與移除、失敗轉換或空逐字稿的恢復、保留來源名稱。
+ * 測試環境：以 mock API 回應驅動前端。
+ */
+
 import { materialSources } from "../../fixtures/material-sources";
 import { emptyVersionMovePreview } from "../../fixtures/knowledge-map";
 import { mockCreationSettings } from "../../fixtures/creation-settings";

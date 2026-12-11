@@ -1,3 +1,10 @@
+/**
+ * 提供題組作答及歷史紀錄的共用瀏覽器操作。
+ *
+ * 主要內容：依順序選答案、確認可交卷、定位作答紀錄側欄。
+ * 關係：供 mock 與真 API 測試操作同一套介面，由呼叫端決定 API 模式。
+ */
+
 import { expect, type Page } from "@playwright/test";
 
 export async function answerPaper(page: Page, choices: readonly (number | string | RegExp)[]) {

@@ -1,3 +1,10 @@
+/**
+ * 驗證教材工作區的學習小幫手擺放。
+ *
+ * 涵蓋情境：已發布與未發布教材的可用性、窄視窗抽屜與寬螢幕並排。
+ * 測試環境：以 mock API 回應驅動前端。
+ */
+
 import {expect,test,type Page} from '@playwright/test';
 import {artifactId,materialId,runId,sessionId,structureRevision,structureView,mockKnowledgeMapApi,json,run} from '../../fixtures/knowledge-map';
 const mapPath=`/materials/${materialId}/runs/${runId}/knowledge-structures/${encodeURIComponent(structureRevision)}`;

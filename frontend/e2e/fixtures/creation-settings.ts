@@ -1,3 +1,10 @@
+/**
+ * 模擬建立教材時使用的學習目標設定。
+ *
+ * 主要內容：保存或刪除待發布目標、記錄寫入、模擬寫入失敗與發布後衝突。
+ * 關係：供 mock 測試攔截教材目標 API。
+ */
+
 import { expect, type Page } from "@playwright/test";
 
 export async function mockCreationSettings(page: Page) {

@@ -1,3 +1,10 @@
+/**
+ * 驗證作答介面的題目與選項版面。
+ *
+ * 涵蓋情境：鍵盤作答、保留選擇、長題目和來源換行、準備與作答後的診斷顯示。
+ * 測試環境：以 mock API 回應驅動前端。
+ */
+
 import { expect, test } from "@playwright/test";
 import { studyLayoutFixture } from "../../fixtures/study-layout.mjs";
 

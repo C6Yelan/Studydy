@@ -1,3 +1,10 @@
+/**
+ * 驗證不同來源一起建立一份教材。
+ *
+ * 涵蓋情境：混合來源匯入、共同建立知識地圖、逐一回查證據的原始來源。
+ * 測試環境：使用隔離的真 API 和測試資料。
+ */
+
 import { expect, test } from "@playwright/test";
 import { loginToApi } from "../../fixtures/api-login";
 import { readFileSync } from "node:fs";

@@ -1,3 +1,10 @@
+/**
+ * 驗證知識地圖的概念導覽與搜尋。
+ *
+ * 涵蓋情境：接續動作、缺少路徑或區域資料、章節與來源分組、手機導覽及重整後的顯示狀態。
+ * 測試環境：以 mock API 回應驅動前端。
+ */
+
 import { expect, test } from "@playwright/test";
 import {
   browserOrigin,

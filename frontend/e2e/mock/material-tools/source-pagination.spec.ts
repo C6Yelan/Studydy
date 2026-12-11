@@ -1,3 +1,10 @@
+/**
+ * 驗證來源清單的分頁與捲動。
+ *
+ * 涵蓋情境：換頁時保留選取、手機研究詳情可完整捲動，以及不同版面的來源清單。
+ * 測試環境：以 mock API 回應驅動前端。
+ */
+
 import { expect, test } from '@playwright/test';
 import { materialId, structureView, mockKnowledgeMapApi, json } from '../../fixtures/knowledge-map';
 

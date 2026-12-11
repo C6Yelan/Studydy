@@ -1,3 +1,10 @@
+/**
+ * 驗證從教材書架管理多個來源。
+ *
+ * 涵蓋情境：開啟來源管理、檢視各檔案，並在轉換期間更新狀態。
+ * 測試環境：以 mock API 回應驅動前端。
+ */
+
 import { materialSources, sourceFixtureId as uuid } from "../../fixtures/material-sources";
 import { expect, test } from "@playwright/test";
 import type { MaterialLibraryItem, SourceView } from "../../../src/api/contracts";

@@ -1,3 +1,10 @@
+/**
+ * 組裝知識地圖和概念學習測試共用的資料。
+ *
+ * 主要內容：教材結構、證據、學習進度、概念導覽和各讀取端點的回應。
+ * 關係：供地圖、教材及學習功能的 mock 測試使用。
+ */
+
 import { evidenceSource } from "./evidence-source";
 import { emptyCelebrationClaim } from "./learning-activity";
 import { conceptsView, readResponse, workspaceView as studyWorkspaceView } from "./knowledge-read-views.mjs";

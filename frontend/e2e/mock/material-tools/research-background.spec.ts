@@ -1,3 +1,10 @@
+/**
+ * 驗證來源研究任務的背景執行和結果。
+ *
+ * 涵蓋情境：進度與取消、無結果、部分發布與重試、歷史任務與目前任務的顯示。
+ * 測試環境：以 mock API 回應驅動前端。
+ */
+
 import { expect, test } from '@playwright/test';
 import { materialId, runId, structureRevision, structureView, mockKnowledgeMapApi, json } from '../../fixtures/knowledge-map';
 

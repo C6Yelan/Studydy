@@ -1,3 +1,10 @@
+/**
+ * 產生可指定長度的靜音 WAV 音檔。
+ *
+ * 主要內容：提供穩定的媒體長度，用於驗證播放、播放互斥與串流音訊分段。
+ * 關係：供語音對話、教材工具與 Podcast 的 mock 音訊回應使用。
+ */
+
 export function silentWav(seconds: number): Buffer {
   const sampleRate = 24_000;
   const bytesPerSample = 2;

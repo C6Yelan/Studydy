@@ -1,3 +1,10 @@
+/**
+ * 驗證初次匯入時移除失敗來源的流程。
+ *
+ * 涵蓋情境：移除失敗檔案、重整後上傳替換檔、確認來源並發布教材。
+ * 測試環境：使用隔離的真 API 和測試資料。
+ */
+
 import { expect, test } from '@playwright/test';
 import { loginToApi } from "../../fixtures/api-login";
 import { readFileSync } from 'node:fs';

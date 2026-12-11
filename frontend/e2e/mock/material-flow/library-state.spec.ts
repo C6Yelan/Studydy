@@ -1,3 +1,10 @@
+/**
+ * 驗證教材書架的讀取狀態。
+ *
+ * 涵蓋情境：載入、失敗與空清單、拒絕接續不同結構版本，以及取消主題失敗。
+ * 測試環境：以 mock API 回應驅動前端。
+ */
+
 import { expect, test } from "@playwright/test";
 import {
   materialId,

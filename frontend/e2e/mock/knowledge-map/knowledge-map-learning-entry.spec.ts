@@ -1,3 +1,10 @@
+/**
+ * 驗證從知識地圖進入學習或作答紀錄。
+ *
+ * 涵蓋情境：接續已存進度、讀取既有結果、首次開題，以及切換目的地時忽略晚到回應。
+ * 測試環境：以 mock API 回應驅動前端。
+ */
+
 import { answerPaper } from "../../fixtures/answer-paper";
 import { outlineView } from "../../fixtures/knowledge-read-views.mjs";
 import { expect, test, type Page } from "@playwright/test";

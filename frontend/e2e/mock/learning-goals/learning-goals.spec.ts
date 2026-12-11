@@ -1,3 +1,10 @@
+/**
+ * 驗證教材學習目標與今日任務。
+ *
+ * 涵蓋情境：建立及調整期限或比例、進度保留與證據缺口、目標建議與重試、首頁進度顯示。
+ * 測試環境：以 mock API 回應驅動前端。
+ */
+
 import { expect, test } from "@playwright/test";
 import { emptyGoal, goalSummary, goalToday, goalView } from "../../fixtures/learning-goals";
 import { materialId, runId, artifactId, structureRevision, firstConcept, secondConcept, mockKnowledgeMapApi, json, run } from "../../fixtures/knowledge-map";

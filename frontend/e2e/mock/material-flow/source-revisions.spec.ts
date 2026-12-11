@@ -1,3 +1,10 @@
+/**
+ * 驗證追加來源時的教材更新。
+ *
+ * 涵蓋情境：取消新增分析仍可使用現有地圖和學習紀錄，處理部分更新並提供目前版本入口。
+ * 測試環境：以 mock API 回應驅動前端。
+ */
+
 import { workspaceView } from "../../fixtures/knowledge-read-views.mjs";
 import { expect, test, type Page } from "@playwright/test";
 import type {

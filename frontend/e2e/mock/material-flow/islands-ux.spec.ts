@@ -1,3 +1,10 @@
+/**
+ * 驗證未知網址與無法讀取教材的頁面。
+ *
+ * 涵蓋情境：不同尺寸的找不到頁面，以及不存在或屬於其他帳號的教材。
+ * 測試環境：以 mock API 回應驅動前端。
+ */
+
 import { expect, test } from "@playwright/test";
 import { json, mockKnowledgeMapApi, sessionId, structureView } from "../../fixtures/knowledge-map";
 

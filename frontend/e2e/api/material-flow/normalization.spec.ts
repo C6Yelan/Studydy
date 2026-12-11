@@ -1,3 +1,10 @@
+/**
+ * 驗證來源檔案轉換與啟動分析的界線。
+ *
+ * 涵蓋情境：轉換後保留原檔與預覽，使用者確認後才建立分析工作。
+ * 測試環境：使用隔離的真 API 和測試資料。
+ */
+
 import { expect, test } from "@playwright/test";
 import { loginToApi } from "../../fixtures/api-login";
 

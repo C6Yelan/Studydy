@@ -1,3 +1,10 @@
+/**
+ * 驗證地圖的概念與關係詳情。
+ *
+ * 涵蓋情境：桌面詳情卡與手機抽屜、平行關係、來源分組與預覽、逐字稿不確定提示。
+ * 測試環境：以 mock API 回應驅動前端。
+ */
+
 import { expect, test, type Page } from "@playwright/test";
 import {
   browserOrigin,

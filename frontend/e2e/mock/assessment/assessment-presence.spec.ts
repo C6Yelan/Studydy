@@ -1,3 +1,10 @@
+/**
+ * 驗證評量作答時的在線狀態。
+ *
+ * 涵蓋情境：定期回報作答狀態、交卷後解除鎖定、離開頁面後停止回報並保留另一分頁的狀態。
+ * 測試環境：以 mock API 回應驅動前端。
+ */
+
 import { answerPaper } from "../../fixtures/answer-paper";
 import {expect,test} from "@playwright/test";
 import {studyLayoutFixture} from "../../fixtures/study-layout.mjs";

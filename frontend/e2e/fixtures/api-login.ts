@@ -1,3 +1,10 @@
+/**
+ * 提供真 API 瀏覽器測試共用的登入與儲存檢查。
+ *
+ * 主要內容：經登入表單取得工作階段、檢查瀏覽器儲存區只留下介面提示資料。
+ * 關係：供真 API 規格使用。
+ */
+
 import { expect, type Page } from "@playwright/test";
 
 export async function loginToApi(page: Page, path = "/", email = "learner_test@example.com") {

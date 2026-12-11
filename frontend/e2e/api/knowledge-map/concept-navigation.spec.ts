@@ -1,3 +1,10 @@
+/**
+ * 驗證知識地圖中切換概念時的學習進度。
+ *
+ * 涵蓋情境：第一個概念尚未完成仍可開始第二個，切回時可接續原有作答。
+ * 測試環境：使用隔離的真 API 和測試資料。
+ */
+
 import { expect, test, type Page } from "@playwright/test";
 import { loginToApi } from "../../fixtures/api-login";
 

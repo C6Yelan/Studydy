@@ -1,3 +1,10 @@
+/**
+ * 驗證學習工作區的作答紀錄側欄。
+ *
+ * 涵蓋情境：已有結果時切換紀錄，空紀錄時讓內容使用完整寬度。
+ * 測試環境：以 mock API 回應驅動前端。
+ */
+
 import { answerHistory } from "../../fixtures/answer-paper";
 import { expect, test } from "@playwright/test";
 import { studyLayoutFixture } from "../../fixtures/study-layout.mjs";

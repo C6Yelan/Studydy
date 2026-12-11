@@ -1,3 +1,10 @@
+/**
+ * 提供教材側欄學習小幫手入口的共用檢查。
+ *
+ * 主要內容：確認不同視窗尺寸下，入口留在教材工作區側欄。
+ * 關係：供概念卡和 Podcast 的 mock 測試檢查瀏覽器版面。
+ */
+
 import { expect, type Page } from "@playwright/test";
 
 export async function expectChatInMaterialRail(page: Page, width: number) {

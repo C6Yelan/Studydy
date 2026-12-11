@@ -1,3 +1,10 @@
+/**
+ * 驗證知識地圖的下一步與作答紀錄。
+ *
+ * 涵蓋情境：已交卷與未完成紀錄、載入與空狀態、切換教材或帳號時隔離進度。
+ * 測試環境：以 mock API 回應驅動前端。
+ */
+
 import {expect,test,type Page} from '@playwright/test';
 import { diagnosisView, difficultyView } from "../../fixtures/learning-diagnosis";
 import { outlineView } from '../../fixtures/knowledge-read-views.mjs';

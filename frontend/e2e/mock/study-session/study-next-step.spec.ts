@@ -1,3 +1,10 @@
+/**
+ * 驗證作答結果提供的下一步。
+ *
+ * 涵蓋情境：依後端指引前進、完成或補強，套用失敗後重試並在指引過期時重新取得選項。
+ * 測試環境：以 mock API 回應驅動前端。
+ */
+
 import { expect, test, type Page } from "@playwright/test";
 import { studyLayoutFixture } from "../../fixtures/study-layout.mjs";
 

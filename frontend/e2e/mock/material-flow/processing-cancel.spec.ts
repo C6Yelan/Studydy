@@ -1,3 +1,10 @@
+/**
+ * 驗證教材處理期間的取消與移除。
+ *
+ * 涵蓋情境：取消確認、重整後持續等待移除、發布中的刪除、失敗重試，以及區分一般找不到和已移除。
+ * 測試環境：以 mock API 回應驅動前端。
+ */
+
 import { expect, test, type Page, type Route } from "@playwright/test";
 import type {
   MaterialDiscardView,

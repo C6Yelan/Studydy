@@ -1,3 +1,10 @@
+/**
+ * 驗證教材設定頁的管理操作。
+ *
+ * 涵蓋情境：同步改名、確認或取消刪除、回到更新前內容，以及未發布教材的來源入口。
+ * 測試環境：以 mock API 回應驅動前端。
+ */
+
 import { expect, test, type Page } from "@playwright/test";
 import type { MaterialLibraryItem, VersionMovePreview } from "../../../src/api/contracts";
 import { artifactId, materialId, run, runId, structureRevision, mockKnowledgeMapApi, json, emptyVersionMovePreview } from "../../fixtures/knowledge-map";

@@ -1,3 +1,10 @@
+/**
+ * 驗證教材管理選單的改名與移除。
+ *
+ * 涵蓋情境：鍵盤及觸控操作、失敗重試、移除期間的操作限制和晚到資料。
+ * 測試環境：以 mock API 回應驅動前端。
+ */
+
 import { expect, test, type Page } from "@playwright/test";
 import type { MaterialLibraryItem } from "../../../src/api/contracts";
 import { emptyCelebrationClaim, emptyLearningActivity, emptyCardReviews, learnerIdentity } from "../../fixtures/learning-activity";

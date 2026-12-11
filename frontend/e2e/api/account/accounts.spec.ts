@@ -1,3 +1,10 @@
+/**
+ * 驗證帳號驗證與跨分頁的登入狀態。
+ *
+ * 涵蓋情境：登入表單與已登入轉址、記住登入、登出及帳號間教材隔離。
+ * 測試環境：使用隔離的真 API 與測試資料庫；僅模擬一次登出請求的失敗。
+ */
+
 import { expect, test, type Page } from "@playwright/test";
 
 const origin = process.env.STUDYDY_E2E_BASE_URL ?? "http://127.0.0.1:4390";

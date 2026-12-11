@@ -1,3 +1,10 @@
+/**
+ * 驗證教材的學習診斷與概念難度。
+ *
+ * 涵蓋情境：結構與個人難度、推薦複習入口、掌握狀態、依目前教材版本匯出 PDF。
+ * 測試環境：以 mock API 回應驅動前端。
+ */
+
 import { expect, test } from "@playwright/test";
 import { diagnosisView, difficultyView } from "../../fixtures/learning-diagnosis";
 import { materialId, runId, sessionId, structureRevision, firstConcept, firstClaim, structureView, workspaceView, mockKnowledgeMapApi, json, openMapConcept } from "../../fixtures/knowledge-map";

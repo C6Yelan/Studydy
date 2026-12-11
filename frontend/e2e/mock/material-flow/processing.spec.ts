@@ -1,3 +1,10 @@
+/**
+ * 驗證教材處理頁的狀態、輪詢與進度。
+ *
+ * 涵蓋情境：教材來源對應的步驟、發布或失敗、重整恢復、略過過期回應以及響應式版面。
+ * 測試環境：以 mock API 回應驅動前端。
+ */
+
 import { expect, test, type Page, type Route } from "@playwright/test";
 import type { MaterialProcessingRunView } from "../../../src/api/contracts";
 

@@ -1,3 +1,10 @@
+/**
+ * 驗證概念卡的建立、管理、閱讀與複習。
+ *
+ * 涵蓋情境：概念選取與卡組保存、版本及帳號隔離、Canvas 繪製和 PNG 匯出、卡片分批讀取與補強。
+ * 測試環境：攔截 API 回應；繪圖與 PNG 匯出仍由瀏覽器執行。
+ */
+
 import { expectChatInMaterialRail } from "../../fixtures/material-rail";
 import { createHash } from "node:crypto";
 import { recordCardDrawing, cardDrawing, drawnText, expectCardTextFits } from "../../fixtures/canvas-cards";

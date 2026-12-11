@@ -1,3 +1,10 @@
+/**
+ * 驗證教材筆記的內容、閱讀與註解。
+ *
+ * 涵蓋情境：章節與來源、生成和更新失敗的恢復、閱讀位置與版本綁定、標記和留言、匯出及響應式版面。
+ * 測試環境：以 mock API 回應驅動前端。
+ */
+
 import { expect, test } from "@playwright/test";
 import { json, mockKnowledgeMapApi, openMapConcept, artifactId, materialId, runId, structureRevision, structureView } from "../../fixtures/knowledge-map";
 import { outlineView } from "../../fixtures/knowledge-read-views.mjs";

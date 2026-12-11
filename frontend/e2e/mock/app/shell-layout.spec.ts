@@ -1,3 +1,10 @@
+/**
+ * 驗證全站與教材工作區的共用導覽。
+ *
+ * 涵蓋情境：桌面側欄、手機底部導覽與更多選單、目前頁面標記、縮合偏好與通知位置。
+ * 測試環境：以 mock API 回應驅動前端。
+ */
+
 import { expect, test } from "@playwright/test";
 import {
   browserOrigin,

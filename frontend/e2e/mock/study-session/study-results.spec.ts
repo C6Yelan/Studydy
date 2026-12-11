@@ -1,3 +1,10 @@
+/**
+ * 驗證作答結果與歷史紀錄的顯示。
+ *
+ * 涵蓋情境：分數、完整答案、來源、舊版回饋、接續歷史題組與經驗值。
+ * 測試環境：以 mock API 回應驅動前端。
+ */
+
 import { answerHistory } from "../../fixtures/answer-paper";
 import { expect, test } from "@playwright/test";
 import { studyLayoutFixture } from "../../fixtures/study-layout.mjs";

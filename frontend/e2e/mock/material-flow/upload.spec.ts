@@ -1,3 +1,10 @@
+/**
+ * 驗證教材上傳和啟動分析前的準備。
+ *
+ * 涵蓋情境：選檔與拖放驗證、上傳能力查詢、混合格式、草稿回應遺失、來源確認與分析重試。
+ * 測試環境：以 mock API 回應驅動前端。
+ */
+
 import { mockCreationSettings } from "../../fixtures/creation-settings";
 import { expect, test, type Page } from "@playwright/test";
 import type { MaterialProcessingRunView, SourceView } from "../../../src/api/contracts";

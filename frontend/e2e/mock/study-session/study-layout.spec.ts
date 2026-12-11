@@ -1,3 +1,10 @@
+/**
+ * 驗證學習工作區從準備、作答到結果的版面與行為。
+ *
+ * 涵蓋情境：響應式題組與紀錄、出題失敗重試、部分發布、建立失敗時沿用原請求識別碼及作答專注模式。
+ * 測試環境：以 mock API 回應驅動前端。
+ */
+
 import { answerHistory, answerPaper } from "../../fixtures/answer-paper";
 import { expect, test, type Page } from "@playwright/test";
 import type { AssessmentSetView } from "../../../src/api/contracts";

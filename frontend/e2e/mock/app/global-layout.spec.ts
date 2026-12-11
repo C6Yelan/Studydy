@@ -1,3 +1,10 @@
+/**
+ * 驗證全站頁面的閱讀版面。
+ *
+ * 涵蓋情境：不同寬度下的置中與裁切、整頁讀取失敗以及鍵盤重試。
+ * 測試環境：以 mock API 回應驅動前端。
+ */
+
 import { expect, test } from "@playwright/test";
 import { emptyCelebrationClaim, learningActivity, learningRhythm } from "../../fixtures/learning-activity";
 

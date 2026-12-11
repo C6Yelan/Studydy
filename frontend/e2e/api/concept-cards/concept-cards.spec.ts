@@ -1,3 +1,10 @@
+/**
+ * 驗證概念卡卡組的保存與來源回查。
+ *
+ * 涵蓋情境：選取概念建立卡組、重新登入後開啟卡組、從卡片回查原始教材。
+ * 測試環境：使用隔離的真 API 和測試資料。
+ */
+
 import { expect, test } from "@playwright/test";
 import { expectOnlyUiHints, loginToApi } from "../../fixtures/api-login";
 

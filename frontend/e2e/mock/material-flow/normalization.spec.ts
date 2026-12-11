@@ -1,3 +1,10 @@
+/**
+ * 驗證非 PDF 來源轉換的前端流程。
+ *
+ * 涵蓋情境：重整後接續轉換、失敗後重試、轉換中移除，以及來源管理與版面。
+ * 測試環境：以 mock API 回應驅動前端。
+ */
+
 import { materialSources, sourceFixtureId as uuid } from "../../fixtures/material-sources";
 import { mockCreationSettings } from "../../fixtures/creation-settings";
 import { expect, test, type Page } from "@playwright/test";

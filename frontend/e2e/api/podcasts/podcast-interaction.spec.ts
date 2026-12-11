@@ -1,3 +1,10 @@
+/**
+ * 驗證已儲存 Podcast 的播放介面與逐字內容。
+ *
+ * 涵蓋情境：保留原始逐字稿與內部字幕，檢查音訊分段讀取，並確認介面已移除舊測驗和字幕入口。
+ * 測試環境：使用隔離的真 API 和測試資料。
+ */
+
 import {expect,test} from '@playwright/test';
 import { loginToApi } from "../../fixtures/api-login";
 test.skip(process.env.STUDYDY_E2E_PODCAST_INTERACTION!=='true','Requires isolated Podcast API/DB fixture');

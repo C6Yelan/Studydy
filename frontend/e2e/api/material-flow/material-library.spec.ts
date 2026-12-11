@@ -1,3 +1,10 @@
+/**
+ * 驗證教材書架的目前版本與歷史版本。
+ *
+ * 涵蓋情境：從新的瀏覽器環境開啟最新版，並按保存的版本讀取歷史內容。
+ * 測試環境：使用隔離的真 API 和測試資料。
+ */
+
 import { expect, test, type Page } from "@playwright/test";
 import { expectOnlyUiHints, loginToApi } from "../../fixtures/api-login";
 import type { MaterialLibraryView } from "../../../src/api/contracts";

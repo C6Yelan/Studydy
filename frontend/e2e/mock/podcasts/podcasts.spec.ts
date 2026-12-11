@@ -1,3 +1,10 @@
+/**
+ * 驗證 Podcast 的建立、管理與播放。
+ *
+ * 涵蓋情境：教材和概念選取、製作進度及恢復、播放和逐字稿、改名刪除及續播。
+ * 測試環境：以 mock API 回應驅動前端。
+ */
+
 import { expectChatInMaterialRail } from "../../fixtures/material-rail";
 import { expect, test, type Page } from "@playwright/test";
 import { readFileSync } from 'node:fs';

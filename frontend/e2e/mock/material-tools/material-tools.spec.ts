@@ -1,3 +1,10 @@
+/**
+ * 驗證教材工作區的學習小幫手與來源工具。
+ *
+ * 涵蓋情境：文字和語音對話、麥克風權限及音訊釋放、補充來源搜尋與發布、教材工具導覽。
+ * 測試環境：以 mock API 回應驅動前端。
+ */
+
 import { expect,test,type Page } from '@playwright/test';
 import {artifactId,materialId,runId,structureRevision,structureView,mockKnowledgeMapApi,json} from '../../fixtures/knowledge-map';
 import type { VoiceTurn } from '../../../src/features/material-tools/voice/types';

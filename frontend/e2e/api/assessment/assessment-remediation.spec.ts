@@ -1,3 +1,10 @@
+/**
+ * 驗證交卷後從答錯的重點建立補強題組。
+ *
+ * 涵蓋情境：錯題與來源提示、重整後保留補強入口、回應遺失後接續已建立的題組。
+ * 測試環境：使用隔離的真 API；建立請求送達後模擬瀏覽器收不到回應。
+ */
+
 import { expect, test, type Page } from "@playwright/test";
 import { answerPaper } from "../../fixtures/answer-paper";
 import { loginToApi } from "../../fixtures/api-login";

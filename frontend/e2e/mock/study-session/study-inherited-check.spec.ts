@@ -1,3 +1,10 @@
+/**
+ * 驗證沿用先前學習成果的概念通過紀錄。
+ *
+ * 涵蓋情境：重整後仍可使用既有結果直接接續，以及長文字的下一步按鈕。
+ * 測試環境：以 mock API 回應驅動前端。
+ */
+
 import { expect, test } from "@playwright/test";
 import { studyLayoutFixture } from "../../fixtures/study-layout.mjs";
 

@@ -1,3 +1,10 @@
+/**
+ * 驗證教材分析失敗後的恢復入口。
+ *
+ * 涵蓋情境：保存失敗狀態、延續或重試分析、讀取失敗重試，以及優先接續已保存的學習。
+ * 測試環境：以 mock API 回應驅動前端。
+ */
+
 import { expect, test } from "@playwright/test";
 import type { MaterialLibraryItem, MaterialProcessingRunView } from "../../../src/api/contracts";
 import { emptyCelebrationClaim, emptyLearningActivity, emptyCardReviews } from "../../fixtures/learning-activity";

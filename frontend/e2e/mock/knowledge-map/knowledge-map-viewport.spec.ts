@@ -1,3 +1,10 @@
+/**
+ * 驗證知識地圖的可視範圍與畫布操作。
+ *
+ * 涵蓋情境：縮放拖曳、兩層鄰近概念、大圖與高密度關係、切換版本時清除舊視角。
+ * 測試環境：以 mock API 回應驅動前端。
+ */
+
 import { expect, test, type Page } from "@playwright/test";
 import {
   materialId,

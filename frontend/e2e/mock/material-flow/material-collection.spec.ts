@@ -1,3 +1,10 @@
+/**
+ * 驗證教材集合與教材卡片操作。
+ *
+ * 涵蓋情境：各處理狀態的入口、接續目前版本、輪詢到地圖可用、來源數量及媒體長度。
+ * 測試環境：以 mock API 回應驅動前端。
+ */
+
 import { expect, test, type Page } from "@playwright/test";
 import { mockKnowledgeMapApi } from "../../fixtures/knowledge-map";
 import type {

@@ -1,3 +1,10 @@
+/**
+ * 提供檢查概念卡 Canvas 繪製結果的瀏覽器工具。
+ *
+ * 主要內容：記錄繪圖文字和位置，檢查文字是否落在卡片範圍內。
+ * 關係：供概念卡 mock 測試使用，觀察瀏覽器實際繪圖。
+ */
+
 import { expect, type Page } from "@playwright/test";
 
 type DrawnText = { text: string; x: number; y: number; font: string; left: number; top: number; right: number; bottom: number };

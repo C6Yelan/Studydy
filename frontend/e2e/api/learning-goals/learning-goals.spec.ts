@@ -1,3 +1,10 @@
+/**
+ * 驗證從教材學習目標進入每日練習。
+ *
+ * 涵蓋情境：建立目標、閱讀來源、交卷並更新目標進度，教材仍有尚未完成的內容。
+ * 測試環境：使用隔離的真 API 和測試資料。
+ */
+
 import { expect, test } from "@playwright/test";
 import { answerPaper } from "../../fixtures/answer-paper";
 import { loginToApi } from "../../fixtures/api-login";

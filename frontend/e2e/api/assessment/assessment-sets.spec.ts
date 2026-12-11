@@ -1,3 +1,10 @@
+/**
+ * 驗證整份題組的交卷與結果恢復。
+ *
+ * 涵蓋情境：提交中的操作限制、題組版本衝突時保留答案、交卷回應遺失後讀回結果。
+ * 測試環境：使用隔離的真 API；以測試端點製造版本衝突，並攔截已成功的交卷回應。
+ */
+
 import { expect, test, type Page } from "@playwright/test";
 import { answerPaper } from "../../fixtures/answer-paper";
 import { loginToApi } from "../../fixtures/api-login";
@@ -88,6 +95,7 @@ test("whole paper submits once and restores persisted results after response los
       await route.continue();
       return;
     }
+    // 先讓後端完成交卷，再讓瀏覽器收不到回應，以驗證重新讀取能找回已保存的結果。
     const response = await route.fetch();
     expect(response.status()).toBe(200);
     await route.abort("failed");

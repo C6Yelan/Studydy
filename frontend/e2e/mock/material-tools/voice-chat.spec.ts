@@ -1,3 +1,10 @@
+/**
+ * 驗證學習小幫手的文字及語音對話。
+ *
+ * 涵蓋情境：辨識與回答、串流播放及重試、媒體互斥、對話切換與瀏覽器端人聲偵測。
+ * 測試環境：攔截後端 API；人聲偵測案例用合成音訊執行實際的瀏覽器模型。
+ */
+
 import { readFileSync } from 'node:fs';
 import { expect, test, type Page } from '@playwright/test';
 import type { VoiceTurn, VoiceView } from '../../../src/features/material-tools/voice/types';
@@ -461,6 +468,7 @@ test('real local VAD rejects non-speech and preserves quiet speech with a senten
    w.playSample=async(kind:string)=>{
     const decoded=await context.decodeAudioData(Uint8Array.from(atob(speech),c=>c.charCodeAt(0)).buffer);
     const original=decoded.getChannelData(0),rate=context.sampleRate;
+    // 在兩段人聲間留出停頓，確認瀏覽器的人聲偵測會保留同一句話的後半段。
     const duration=kind==='noise'?4:original.length/rate*2+0.8;
     const buffer=context.createBuffer(1,Math.ceil((duration+2)*rate),rate),samples=buffer.getChannelData(0);
     const rms=Math.sqrt(original.reduce((sum,x)=>sum+x*x,0)/original.length),scale=0.008/rms;

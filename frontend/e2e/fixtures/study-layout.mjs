@@ -1,3 +1,10 @@
+/**
+ * 模擬學習工作區從準備到作答結果的狀態。
+ *
+ * 主要內容：出題進度與失敗、題組作答、舊結果、補強與下一步。
+ * 關係：供學習工作區的 mock 測試攔截 API。
+ */
+
 import { learnerIdentity } from "./learning-activity";
 import { evidenceSource } from "./evidence-source";
 import { outlineView, conceptsView, readResponse, workspaceView } from "./knowledge-read-views.mjs";

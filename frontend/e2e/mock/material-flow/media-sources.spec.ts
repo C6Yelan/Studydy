@@ -1,3 +1,10 @@
+/**
+ * 驗證教材匯入及檢視圖片和影音來源。
+ *
+ * 涵蓋情境：依序合併圖片、分別上傳音訊與 YouTube、依引用時間播放來源片段。
+ * 測試環境：以 mock API 回應驅動前端。
+ */
+
 import { mockCreationSettings } from "../../fixtures/creation-settings";
 import { expect, test, type Page, type Request } from "@playwright/test";
 import type { SourceView } from "../../../src/api/contracts";

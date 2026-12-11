@@ -1,3 +1,10 @@
+/**
+ * 驗證大綱匯出的錯誤恢復。
+ *
+ * 涵蓋情境：下載失敗時保留錯誤提示，並可從匯出按鈕重試。
+ * 測試環境：以 mock API 回應驅動前端。
+ */
+
 import { test, expect } from "@playwright/test";
 import { mockKnowledgeMapApi, materialId, structureRevision, runId, json } from "../../fixtures/knowledge-map";
 

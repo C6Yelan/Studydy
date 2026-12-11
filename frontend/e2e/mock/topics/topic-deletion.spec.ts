@@ -1,3 +1,10 @@
+/**
+ * 驗證從主題列表取消未確認的補充範圍。
+ *
+ * 涵蓋情境：取消確認成功後移除項目，失敗時保留該規劃並提供重試。
+ * 測試環境：以 mock API 回應驅動前端。
+ */
+
 import {expect,test,type Page} from '@playwright/test';
 import {materialId,structureView,mockKnowledgeMapApi,json} from '../../fixtures/knowledge-map';
 

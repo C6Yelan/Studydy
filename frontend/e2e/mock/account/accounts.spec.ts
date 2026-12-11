@@ -1,3 +1,10 @@
+/**
+ * 驗證登入及註冊介面與工作階段恢復。
+ *
+ * 涵蓋情境：欄位驗證與響應式版面、重複提交防護、服務失敗後重試、登入後返回私有頁。
+ * 測試環境：以 mock API 回應驅動前端。
+ */
+
 import { emptyCelebrationClaim, emptyLearningActivity, emptyCardReviews, learnerIdentity } from "../../fixtures/learning-activity";
 import { expect, test, type Page, type Route } from "@playwright/test";
 

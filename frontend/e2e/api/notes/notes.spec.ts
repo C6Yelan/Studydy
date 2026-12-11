@@ -1,3 +1,10 @@
+/**
+ * 驗證教材筆記的讀取、註解與完整筆記生成。
+ *
+ * 涵蓋情境：保存選取文字的註解、重新開啟來源、按需生成完整筆記。
+ * 測試環境：使用隔離的真 API 和測試資料。
+ */
+
 import { expect, test, type Page } from "@playwright/test";
 import { loginToApi } from "../../fixtures/api-login";
 test.skip(process.env.STUDYDY_E2E_NOTES !== "true", "Requires isolated notes API/DB fixture");

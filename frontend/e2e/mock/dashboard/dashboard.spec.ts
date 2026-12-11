@@ -1,3 +1,10 @@
+/**
+ * 驗證首頁教材島嶼、學習活動與成就。
+ *
+ * 涵蓋情境：教材狀態與接續入口、島嶼地圖操作、每日任務與目標、學習節奏、等級及徽章通知。
+ * 測試環境：以 mock API 回應驅動前端。
+ */
+
 import { expect, test, type Page } from "@playwright/test";
 import type { MaterialLibraryItem, StudySessionLink } from "../../../src/api/contracts";
 import { goalSummary, goalView } from "../../fixtures/learning-goals";

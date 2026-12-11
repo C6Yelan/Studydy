@@ -1,3 +1,10 @@
+/**
+ * 驗證全站搜尋與個人帳號工具。
+ *
+ * 涵蓋情境：搜尋教材、概念、卡組與 Podcast，以及更新名稱、密碼與管理登入裝置。
+ * 測試環境：以 mock API 回應驅動前端。
+ */
+
 import { expect, test, type Page } from "@playwright/test";
 import {
   materialId,

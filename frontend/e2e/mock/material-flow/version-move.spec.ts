@@ -1,3 +1,10 @@
+/**
+ * 驗證教材更新後的卡片與學習進度移轉。
+ *
+ * 涵蓋情境：移轉預覽、自動結果輪詢、回到舊版、關閉通知與顯示仍留在舊版的項目。
+ * 測試環境：以 mock API 回應驅動前端。
+ */
+
 import { expect, test, type Page } from "@playwright/test";
 import type { MaterialLibraryItem, VersionMovePreview, CardSetSummary } from "../../../src/api/contracts";
 import { artifactId, materialId, run, runId, sessionId, structureRevision, structureView, mockKnowledgeMapApi, json, emptyVersionMovePreview } from "../../fixtures/knowledge-map";

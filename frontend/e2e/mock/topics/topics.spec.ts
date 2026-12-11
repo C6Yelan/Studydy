@@ -1,3 +1,10 @@
+/**
+ * 驗證主題探索從規劃範圍到建立教材的流程。
+ *
+ * 涵蓋情境：編輯和重試規劃、選取來源、處理狀態與取消、重開已存進度及套用目標。
+ * 測試環境：以 mock API 回應驅動前端。
+ */
+
 import {expect,test,type Page} from '@playwright/test';
 import {materialId,runId,structureRevision,structureView,mockKnowledgeMapApi,json,run as runFixture} from '../../fixtures/knowledge-map';
 const id='77777777-7777-4777-8777-777777777777';
