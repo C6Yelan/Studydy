@@ -77,16 +77,6 @@ class MixedInputTests(unittest.TestCase):
         self.assertIn('T C P', plan[0]['text'])
         self.assertIn('U D P 和 H T T P', plan[1]['text'])
 
-    def test_values_units_and_decimal_sentence_boundary(self):
-        text = '大小是1,500 bytes，等待250ms。速率是8 MB/s 與8 Mb/s，延遲1.2毫秒。'
-        plan = self.plan(text)
-        self.assertEqual(len(plan), 2)
-        self.assertIn('1500', plan[0]['text'])
-        self.assertIn('250 毫秒', plan[0]['text'])
-        self.assertIn('8 megabytes per second', plan[1]['text'])
-        self.assertIn('8 megabits per second', plan[1]['text'])
-        self.assertIn('1.2', plan[1]['text'])
-
     def test_short_replies_are_not_dropped(self):
         self.assertEqual([x['text'] for x in self.plan('懂了。那 UDP 呢？')], ['懂了。', '那 U D P 呢？'])
 
@@ -131,6 +121,8 @@ def test_dynamic_pause_priority_and_source_text_length():
     assert pause_seconds(item('8 MB/s。'),continuation)==.25
     assert pause_seconds(item('字'*19),continuation)==.55
     assert pause_seconds(item('字'*20),continuation)==.85
+    for ending, next_beat, expected in [('、', 0, .22), ('；', 0, .35), ('；', 1, 1.1)]:
+        assert pause_seconds(item('第一項、', ending=ending), item('第二項。', beat=next_beat)) == expected
 
 
 def test_assembly_counts_retained_edge_silence_without_cutting_audio():
@@ -141,13 +133,3 @@ def test_assembly_counts_retained_edge_silence_without_cutting_audio():
     result=assemble(items,RATE)
     assert abs(len(result)-(2*len(audio)+round((.25-.16)*RATE)))<=2
     np.testing.assert_array_equal(result[1920:1920+len(tone(.4))],tone(.4))
-
-
-def test_clause_pause_is_shorter_than_sentence_but_paragraph_takes_priority():
-    current = {'source_text': '第一項、', 'speaker': 'host', 'beat': 0, 'ending': '、'}
-    following = {'source_text': '第二項。', 'speaker': 'host', 'beat': 0, 'ending': '。'}
-    assert pause_seconds(current, following) == .22
-    current['ending'] = '；'
-    assert pause_seconds(current, following) == .35
-    following['beat'] = 1
-    assert pause_seconds(current, following) == 1.10

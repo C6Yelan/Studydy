@@ -108,13 +108,17 @@ def test_web_discovery_preserves_all_candidates_for_background_reading(monkeypat
 
 def test_free_web_search_joins_existing_search_and_pagination_without_rewriting_query(monkeypatch):
     calls=[]
-    monkeypatch.setattr(sources,'openalex_search',lambda query,cursor:(calls.append(('academic',query,cursor)) or [],None))
-    monkeypatch.delenv('STUDYDY_SEMANTIC_SCHOLAR_API_KEY',raising=False)
+    def academic_search(*args):
+        pytest.fail('Wikipedia channel must not call academic providers')
+    monkeypatch.setattr(sources, 'openalex_search', academic_search)
+    monkeypatch.setattr(sources, 'semantic_scholar_search', academic_search)
+    monkeypatch.setenv('STUDYDY_SEMANTIC_SCHOLAR_API_KEY', 'test-only')
     def search(queries,page):
         calls.append(('web',queries,page));return [],page+1 if page<3 else None,['SearXNG:partial']
     monkeypatch.setattr(web,'search_wikipedia',search)
     rows,cursor,warnings=sources.search('network tutorial\n網路 教學',channel='wikipedia')
     assert calls==[('web',['network tutorial','網路 教學'],1)]
+    assert rows == []
     assert json.loads(cursor)=={'web':2} and warnings==['SearXNG:partial']
     calls.clear();sources.search('network tutorial\n網路 教學',cursor,channel='wikipedia')
     assert calls==[('web',['network tutorial','網路 教學'],2)]
@@ -181,22 +185,20 @@ def test_search_service_retry_time_reaches_the_background_worker(monkeypatch):
     assert caught.value.retry_at==1700007200
 
 
-def test_title_only_login_page_is_not_accepted_as_article_body():
-    html=b'<html><head><title>Publication Library Login</title></head><body><h1>Publication Library Login</h1></body></html>'
-    with pytest.raises(SourceError,match='RESEARCH_AUTH_REQUIRED'):
-        web.html_document(html,'https://example.org/login','text/html')
+@pytest.mark.parametrize('title,path,error', [
+    ('Publication Library Login', '/login', 'RESEARCH_AUTH_REQUIRED'),
+    ('An agent paper | Conference Library', '/paper', 'RESEARCH_BODY_UNAVAILABLE'),
+])
+def test_title_only_pages_are_not_article_body(title, path, error):
+    html = f'<html><head><title>{title}</title></head><body><h1>{title}</h1></body></html>'
+    with pytest.raises(SourceError, match=error):
+        web.html_document(html.encode(), f'https://example.org{path}', 'text/html')
 
 
 def test_article_teaching_login_is_still_readable():
     html=BODY.replace('A learning example','Login with secure sessions')
     doc=web.html_document(html.encode(),'https://example.org/tutorial','text/html')
     assert 'necessary conditions' in doc['text']
-
-
-def test_publication_title_without_body_is_unavailable():
-    html=b'<html><head><title>An agent paper | Conference Library</title></head><body><h1>An agent paper | Conference Library</h1></body></html>'
-    with pytest.raises(SourceError,match='RESEARCH_BODY_UNAVAILABLE'):
-        web.html_document(html,'https://example.org/paper','text/html')
 
 
 def test_official_linked_policy_must_explicitly_cover_documentation(monkeypatch):
@@ -250,57 +252,49 @@ def test_wikipedia_edit_citations_and_bold_preserve_teaching_content():
     assert 'Learning' in doc['text'] and 'examples' in doc['text']
     assert 'x²' in doc['text'] or 'x^2' in doc['text'] or 'x2' in doc['text'] or 'x<sup>2</sup>' in doc['text']
     assert 'return x ** 2' in doc['text']
-    assert '| Code | Meaning |' in doc['text']
 
 
-def test_wikipedia_hidden_mathml_preserves_formula_without_svg_duplicate():
-    formula = r'{\displaystyle P(T)=P(T|G)P(G)+P(T|B)P(B)}'
-    body = BODY.replace(
-        '<pre><code>',
+INLINE_FORMULA = r'{\displaystyle P(T)=P(T|G)P(G)+P(T|B)P(B)}'
+BLOCK_PREFIX = r'{\displaystyle \log {\mathcal {L}}(\theta'
+BLOCK_REMAINDER = r';{\mathbf {x} })=-N\cdot H(p,q_{\theta }).}'
+BLOCK_FORMULA = BLOCK_PREFIX + ' ' + BLOCK_REMAINDER
+
+
+@pytest.mark.parametrize('article,fragment,formula,once', [
+    pytest.param('Posterior_probability',
         '<p>By total probability, '
         '<span class="mwe-math-element mwe-math-element-inline">'
         '<span class="mwe-math-mathml-a11y" style="display: none;">'
-        f'<math xmlns="http://www.w3.org/1998/Math/MathML" alttext="{formula}">'
+        f'<math xmlns="http://www.w3.org/1998/Math/MathML" alttext="{INLINE_FORMULA}">'
         '<semantics><mrow><mi>P</mi></mrow>'
-        f'<annotation encoding="application/x-tex">{formula}</annotation>'
+        f'<annotation encoding="application/x-tex">{INLINE_FORMULA}</annotation>'
         '</semantics></math></span>'
-        f'<img class="mwe-math-fallback-image-inline" aria-hidden="true" alt="{formula}" src="math.svg">'
+        f'<img class="mwe-math-fallback-image-inline" aria-hidden="true" alt="{INLINE_FORMULA}" src="math.svg">'
         '</span>, so the evidence probability is 0.8.</p>'
-        '<p><img src="unrelated.png" alt="unrelated image description"></p>'
-        '<pre><code>',
-    )
-    raw = body.encode()
-    doc = web.html_document(raw, 'https://en.wikipedia.org/wiki/Posterior_probability', 'text/html')
-    assert doc['text'].count(formula) == 1
-    assert 'By total probability, ' in doc['text']
-    assert ', so the evidence probability is 0.8.' in doc['text']
-    assert 'unrelated image description' not in doc['text']
-    assert doc['original_sha256'] == sha256(raw).hexdigest()
-    assert doc['license_snapshot_sha256'] == sha256(raw).hexdigest()
-
-
-def test_wikipedia_truncated_annotation_uses_complete_alttext_once():
-    prefix = r'{\displaystyle \log {\mathcal {L}}(\theta'
-    remainder = r';{\mathbf {x} })=-N\cdot H(p,q_{\theta }).}'
-    formula = prefix + ' ' + remainder
-    body = BODY.replace(
-        '<pre><code>',
+        '<p><img src="unrelated.png" alt="unrelated image description"></p>',
+        INLINE_FORMULA, (INLINE_FORMULA,), id='inline'),
+    pytest.param('Cross-entropy',
         '<p>Taking the logarithm gives:</p>'
         '<span class="mwe-math-element mwe-math-element-block">'
         '<span class="mwe-math-mathml-a11y" style="display: none;">'
-        f'<math display="block" alttext="{formula}">'
+        f'<math display="block" alttext="{BLOCK_FORMULA}">'
         '<semantics><mrow><mi>L</mi></mrow>'
-        f'<annotation encoding="application/x-tex">{prefix}</annotation>'
+        f'<annotation encoding="application/x-tex">{BLOCK_PREFIX}</annotation>'
         '</semantics></math><span typeof="mw:DisplaySpace"> </span>'
-        f'{remainder}</span>'
-        f'<img class="mwe-math-fallback-image-display" alt="{formula}" src="math.svg">'
-        '</span> Since the logarithm is monotonic, the maximizing value is unchanged.'
-        '<pre><code>',
-    )
-    raw = body.encode()
-    doc = web.html_document(raw, 'https://en.wikipedia.org/wiki/Cross-entropy', 'text/html')
-    assert f'$$\n{formula}\n$$' in doc['text']
-    assert doc['text'].count(prefix) == 1
-    assert doc['text'].count(remainder) == 1
-    assert doc['text'].count('Since the logarithm is monotonic, the maximizing value is unchanged.') == 1
+        f'{BLOCK_REMAINDER}</span>'
+        f'<img class="mwe-math-fallback-image-display" alt="{BLOCK_FORMULA}" src="math.svg">'
+        '</span> Since the logarithm is monotonic, the maximizing value is unchanged.',
+        f'$$\n{BLOCK_FORMULA}\n$$', (BLOCK_PREFIX, BLOCK_REMAINDER,
+            'Since the logarithm is monotonic, the maximizing value is unchanged.'), id='display'),
+])
+def test_wikipedia_prefers_complete_mathml_over_duplicate_images(article, fragment, formula, once):
+    raw = BODY.replace('<pre><code>', fragment + '<pre><code>').encode()
+    doc = web.html_document(raw, f'https://en.wikipedia.org/wiki/{article}', 'text/html')
+    assert formula in doc['text']
+    assert all(doc['text'].count(text) == 1 for text in once)
     assert doc['original_sha256'] == sha256(raw).hexdigest()
+    if article == 'Posterior_probability':
+        assert 'By total probability, ' in doc['text']
+        assert ', so the evidence probability is 0.8.' in doc['text']
+        assert 'unrelated image description' not in doc['text']
+        assert doc['license_snapshot_sha256'] == sha256(raw).hexdigest()

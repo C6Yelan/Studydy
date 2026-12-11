@@ -17,7 +17,7 @@ def test_missing_summary_keeps_failure_and_does_not_invent_exclusion(monkeypatch
     assert result['preview']['attempts'][0]['error_code']=='RESEARCH_SOURCE_BLOCKED'
 
 
-def test_preview_records_excerpt_and_original_source(monkeypatch):
+def test_preview_records_excerpt_and_original_source():
     result=preview.prepare_preview({'kind':'web','url':'https://example.org/post','description':'a'*(preview.PREVIEW_CHARS+1)})
     assert result['preview']['excerpt'] and result['preview']['url']=='https://example.org/post'
     assert len(result['_preview_text'])==preview.PREVIEW_CHARS

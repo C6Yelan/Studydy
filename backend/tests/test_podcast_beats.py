@@ -4,7 +4,7 @@ import pytest
 from runtime.podcast.podcast_script import SCHEMA, digest, validate, references, sources
 from runtime.podcast.podcast_video_plan import timeline_for_video, validate_plan
 from runtime.podcast.podcast_timeline import webvtt
-from runtime.podcast.scene_alignment import normalized
+from backend.tests.podcast_test_support import multi_source_sample
 
 
 def test_script_identity_keeps_its_existing_json_contract():
@@ -17,24 +17,8 @@ def test_script_identity_keeps_its_existing_json_contract():
         digest({'provider': '\ud800'})
 
 
-def sample():
-    texts=['第一個來源要求保留必要條件。','第二個來源提供不同的比較條件。']
-    claims=[{'concept_id':f'concept-{i}','claim_id':'same-id','label':f'來源{i}','text':t,
-             'evidence':[{'evidence_id':f'e{i}','page_ref':f'p{i}','page':i+1,'quote':t}]} for i,t in enumerate(texts)]
-    parts=[{'text':t,'source_refs':[{'source_index':i,'evidence_ids':[f'e{i}']}]} for i,t in enumerate(texts)]
-    script={'schema':SCHEMA,'provider':'synthetic','segments':[{'beat_id':'beat-0','title':'比較兩個必要條件',
-        'turns':[{'speaker':'host','text':''.join(texts),'parts':parts}]}],
-        'review':{k:{'passed':True,'reason':'fixture'} for k in ('correctness','teaching_quality')}}
-    episode={'delivery':'solo','claims':claims,'script':script,'audio':{'sha256':'a'*64,'duration_seconds':4}}
-    cues=[{'title':f'条件{i}','parts':[{'turn_index':0,'text':t}]} for i,t in enumerate(texts)]
-    anchors=[{'script_offset':0,'text':normalized(t)[:10],'audio_start':i*2,
-        'boundary_script_offset':0,'boundary_text':normalized(t)[:10],'boundary_audio_start':i*2} for i,t in enumerate(texts)]
-    alignment={'starts':[0,2],'anchors':anchors,'duration':4,'method':'synthetic','producer':'fixture'}
-    return episode,cues,alignment
-
-
 def test_multiple_sources_one_beat_and_precise_cue_evidence():
-    episode,cues,alignment=sample();before=digest(episode['script'])
+    episode,cues,alignment=multi_source_sample();before=digest(episode['script'])
     assert validate(episode['script'],episode)==episode['script']
     timeline=timeline_for_video('p',0,episode,cues,alignment,'/exact/revision/evidence')
     assert [[e['evidence_id'] for e in cue['evidence']] for cue in timeline['segments']]==[['e0'],['e1']]
@@ -47,7 +31,7 @@ def test_multiple_sources_one_beat_and_precise_cue_evidence():
 
 @pytest.mark.parametrize('change',['foreign','text','duplicate','boolean_index'])
 def test_rejects_invalid_source_contract(change):
-    episode,_,_=sample();script=episode['script'];ref=script['segments'][0]['turns'][0]['parts'][0]['source_refs'][0]
+    episode,_,_=multi_source_sample();script=episode['script'];ref=script['segments'][0]['turns'][0]['parts'][0]['source_refs'][0]
     if change=='foreign':ref['evidence_ids']=['e1']
     elif change=='text':script['segments'][0]['turns'][0]['text']+='新增文字'
     elif change=='duplicate':script['segments'][0]['turns'][0]['parts'][0]['source_refs'].append(deepcopy(ref))
@@ -56,7 +40,7 @@ def test_rejects_invalid_source_contract(change):
 
 
 def test_claim_can_span_beats_and_narrative_has_no_fabricated_evidence():
-    episode,_,_=sample();script=episode['script'];second=deepcopy(script['segments'][0]);second['beat_id']='beat-1'
+    episode,_,_=multi_source_sample();script=episode['script'];second=deepcopy(script['segments'][0]);second['beat_id']='beat-1'
     script['segments'].append(second)
     narrative={'text':'接著想想看。','source_refs':[]}
     second['turns']=[{'speaker':'host','text':narrative['text'],'parts':[narrative]}]
@@ -65,13 +49,13 @@ def test_claim_can_span_beats_and_narrative_has_no_fabricated_evidence():
 
 
 def test_partial_part_and_cross_part_range():
-    episode,_,_=sample();split=len(episode['script']['segments'][0]['turns'][0]['parts'][0]['text'])
+    episode,_,_=multi_source_sample();split=len(episode['script']['segments'][0]['turns'][0]['parts'][0]['text'])
     assert [r['source_index'] for r in references(episode,0,0,split,split+1)]==[1]
     assert [r['source_index'] for r in references(episode,0,0,split-1,split+1)]==[0,1]
 
 
 def test_free_beats_keep_the_existing_episode_text_budget():
-    episode,_,_=sample();base=episode['script']['segments'][0]
+    episode,_,_=multi_source_sample();base=episode['script']['segments'][0]
     for part in base['turns'][0]['parts']:part['text']='字'*800
     base['turns'][0]['text']='字'*1600
     episode['script']['segments']=[{**deepcopy(base),'beat_id':f'beat-{i}'} for i in range(6)]
@@ -81,7 +65,7 @@ def test_free_beats_keep_the_existing_episode_text_budget():
 
 
 def test_script_does_not_require_review_or_exhaustive_coverage():
-    episode,_,_=sample();script=episode['script']
+    episode,_,_=multi_source_sample();script=episode['script']
     script.pop('review')
     script['segments'][0]['turns'][0]['parts'][1]['source_refs']=[]
     from runtime.podcast.podcast_script import validate_script
@@ -94,7 +78,7 @@ def test_script_does_not_require_review_or_exhaustive_coverage():
 def test_scripts_saved_before_segment_review_still_load_unchanged(version):
     # 逐段核對只套用在新生成的 v14；已保存的舊稿原文與 hash 不變，照常供音訊與播放使用。
     from runtime.podcast.podcast_script import validate_script
-    episode,_,_=sample();script=episode['script']
+    episode,_,_=multi_source_sample();script=episode['script']
     script.pop('review');script['provider']=f'codex-cli/gpt-5.6-luna;{version}'
     before=digest(script)
     assert validate_script(script,episode)==script and digest(script)==before

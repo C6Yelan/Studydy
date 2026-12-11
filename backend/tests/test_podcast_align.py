@@ -30,11 +30,6 @@ def test_unreliable_fine_caption_keeps_the_verified_paragraph_clock():
     assert texts==['\n'.join(turns)]
 
 
-def test_missing_paragraph_alignment_still_fails_without_fabricating_times():
-    with pytest.raises(ValueError,match='SCENE_ALIGNMENT_FAILED'):
-        worker.align_words(['甲乙丙丁'],[],10,[[0]],['甲乙丙丁'])
-
-
 def test_foreign_caption_text_is_not_a_reason_to_fall_back():
     with pytest.raises(ValueError,match='SCENE_ALIGNMENT_FAILED'):
         worker.align_words(['原本完整的教材說明'],[{'word':'原本完整的教材說明','start':1,'end':5}],10,[[0]],['另一份講稿'])

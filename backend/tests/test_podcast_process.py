@@ -1,4 +1,5 @@
 """使用真 HTTP 與可終止的合成子程序，不呼叫模型或使用產品資料。"""
+import base64
 from concurrent.futures import ThreadPoolExecutor
 from http.server import ThreadingHTTPServer
 import json
@@ -116,15 +117,14 @@ def test_real_provider_entry_points_pass_cancellation_to_child(stage, monkeypatc
     for name in ('STUDYDY_CODEX_BIN', 'STUDYDY_PODCAST_TTS_PYTHON', 'STUDYDY_STT_PYTHON'):
         monkeypatch.setenv(name, str(executable))
     cancelled = Event()
+    audio = base64.b64encode(b'synthetic').decode()
+    entry, request = {
+        'audio': (provider.audio, {'script': {}, 'purpose': 'podcast'}),
+        'transcribe': (provider.transcribe, {'audio': audio}),
+        'align': (provider.align_audio, {'audio': audio, 'texts': ['synthetic']}),
+    }[stage]
     with ThreadPoolExecutor() as pool:
-        if stage == 'audio':
-            future = pool.submit(provider.audio, {'script': {}, 'purpose':'podcast'}, cancelled=cancelled)
-        elif stage == 'transcribe':
-            import base64
-            future = pool.submit(provider.transcribe, {'audio':base64.b64encode(b'synthetic').decode()}, cancelled=cancelled)
-        else:
-            import base64
-            future = pool.submit(provider.align_audio, {'audio': base64.b64encode(b'synthetic').decode(), 'texts': ['synthetic']}, cancelled=cancelled)
+        future = pool.submit(entry, request, cancelled=cancelled)
         try:
             wait_until(marker.exists)
             pid = int(marker.read_text())

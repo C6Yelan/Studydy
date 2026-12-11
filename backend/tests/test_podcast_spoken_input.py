@@ -60,6 +60,15 @@ def test_original_sentence_length_is_preserved_before_spoken_expansion():
     assert '250 毫秒' in result[0]['text']
 
 
+def test_thousands_and_decimal_values_preserve_sentence_boundaries():
+    first = '大小是1,500 bytes，等待250ms。'
+    second = '速率是8 MB/s 與8 Mb/s，延遲1.2毫秒。'
+    size, rate = sentences(first + second)
+    assert [size['source_text'], rate['source_text']] == [first, second]
+    assert '1500' in size['text']
+    assert '1.2' in rate['text']
+
+
 def test_closing_quotes_stay_with_sentence_and_question_boundary():
     result=sentences('他問：「可以嗎？」接著確認條件。')
     assert [x['source_text'] for x in result]==['他問：「可以嗎？」','接著確認條件。']

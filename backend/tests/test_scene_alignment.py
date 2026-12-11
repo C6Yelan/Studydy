@@ -81,26 +81,20 @@ def test_grouping_still_refuses_unreliable_speech_and_oversized_captions(failure
     with pytest.raises(ValueError,match='SCENE_ALIGNMENT_FAILED'):align_cue_groups(texts,words,9,ids)
 
 
-def test_fully_matched_fragmented_turn_uses_actual_matches_without_a_length_gate():
+@pytest.mark.parametrize('texts,word_times,duration,second_start,anchors', [
+    pytest.param(['甲乙丙丁戊己庚辛壬癸子。', '這是可核對的完整來源語句。'],
+        [('甲乙丙丁戊', .2, 1), ('額外', 1.1, 1.3), ('己庚辛壬癸子', 1.4, 3), ('這是可核對的完整來源語句。', 5, 9)],
+        10, 5, [('甲乙丙丁戊', .2), ('這是可核對的完整來源語句', 5)], id='chinese'),
+    pytest.param(['abcdefghijk', 'lmnopqrstuv'],
+        [(part, i, i + .8) for i, part in enumerate(['abcde', 'zz', 'fghijk', 'zz', 'lmnop', 'zz', 'qrstuv'])],
+        8, 4, [('abcde', 0), ('lmnop', 4)], id='english'),
+])
+def test_fragmented_turns_use_measured_short_anchors(texts, word_times, duration, second_start, anchors):
     from runtime.podcast.scene_alignment import align_cue_groups
-    texts=['甲乙丙丁戊己庚辛壬癸子。','這是可核對的完整來源語句。']
-    words=[{'word':'甲乙丙丁戊','start':.2,'end':1},
-           {'word':'額外','start':1.1,'end':1.3},
-           {'word':'己庚辛壬癸子','start':1.4,'end':3},
-           {'word':texts[1],'start':5,'end':9}]
-    result=align_cue_groups(texts,words,10,[[0],[1]])
-    assert result['groups']==[[0],[1]] and result['starts']==[0,5]
-    assert result['anchors'][0]['text']=='甲乙丙丁戊'
-    assert result['anchors'][0]['audio_start']==.2
-
-
-def test_complete_fragmented_groups_do_not_need_an_eight_character_run():
-    from runtime.podcast.scene_alignment import align_cue_groups
-    texts=['abcdefghijk','lmnopqrstuv']
-    words=[{'word':part,'start':i,'end':i+.8} for i,part in enumerate(['abcde','zz','fghijk','zz','lmnop','zz','qrstuv'])]
-    result=align_cue_groups(texts,words,8,[[0],[1]])
-    assert result['starts']==[0,4] and result['groups']==[[0],[1]]
-    assert [a['text'] for a in result['anchors']]==['abcde','lmnop']
+    words = [{'word': part, 'start': start, 'end': end} for part, start, end in word_times]
+    result = align_cue_groups(texts, words, duration, [[0], [1]])
+    assert result['groups'] == [[0], [1]] and result['starts'] == [0, second_start]
+    assert [(a['text'], a['audio_start']) for a in result['anchors']] == anchors
 
 
 @pytest.mark.parametrize('texts',[['確認。','開始傳送資料。'],['80','443']])

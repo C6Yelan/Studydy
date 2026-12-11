@@ -17,19 +17,11 @@ def test_reports_all_overflowing_text_boxes_in_one_pass(monkeypatch):
     assert 'page=0,element=1' in message and 'height>=266' in message
 
 
-def test_latin_protocol_and_unit_tokens_move_to_the_next_line_intact():
-    pytest.importorskip('PIL')
-    width = render.font(28).getlength('條件 TCP')
-    values = render.lines('條件較長 TCP MB/s', 28, width)
-    assert ''.join(values) == '條件較長 TCP MB/s'
-    assert any('TCP' in line for line in values) and any('MB/s' in line for line in values)
-
-
 def test_progressive_reveal_and_reverse_seek_are_deterministic():
     pytest.importorskip('PIL')
     from runtime.podcast.podcast_video_render import layouts, draw_frame
     from runtime.podcast.podcast_video_plan import validate_plan, timeline_for_video
-    from test_podcast_video_plan import sample,plan
+    from backend.tests.podcast_test_support import video_sample as sample, video_plan as plan
     episode,cues,alignment=sample();value=plan()
     page=value['pages'][0];page['emphasis']=[];page['reveal']=[{'start_cue':1,'elements':[1]}]
     page['elements'][1]['cue_index']=1
@@ -47,7 +39,7 @@ def test_progressive_reveal_and_reverse_seek_are_deterministic():
 def test_page_entry_and_unordered_reveal_groups_render_like_implicit_visibility(starts):
     pytest.importorskip('PIL')
     from copy import deepcopy
-    from test_podcast_video_plan import plan, sample
+    from backend.tests.podcast_test_support import video_plan as plan, video_sample as sample
     from runtime.podcast.podcast_video_plan import validate_plan, timeline_for_video
     episode,cues,alignment=sample();value=plan();page=value['pages'][0]
     page['emphasis']=[]
@@ -61,25 +53,26 @@ def test_page_entry_and_unordered_reveal_groups_render_like_implicit_visibility(
         assert render.draw_frame(t,timeline,value,layout).tobytes()==render.draw_frame(t,timeline,implicit,layout).tobytes()
 
 
-@pytest.mark.parametrize('text', ['說明文字。下一句，仍保留！', '文字「完整說明」結束。', '資料（含表頭）繼續。', 'TCP/IP，MB/s。'])
-def test_wrapping_keeps_punctuation_with_its_text_without_changing_content(text):
+@pytest.mark.parametrize('text,width_sample,intact,final_row', [
+    pytest.param('條件較長 TCP MB/s', '條件 TCP', ('TCP', 'MB/s'), None, id='protocol-and-unit'),
+    pytest.param('說明文字。下一句，仍保留！', '說明文字', (), None, id='sentence'),
+    pytest.param('文字「完整說明」結束。', '說明文字', (), None, id='quotes'),
+    pytest.param('資料（含表頭）繼續。', '說明文字', (), None, id='parentheses'),
+    pytest.param('TCP/IP，MB/s。', '說明文字', (), None, id='latin-punctuation'),
+    pytest.param('Content-Transfer-Encoding。\n第二段。', '第二段。', (), '第二段。', id='explicit-paragraph'),
+])
+def test_wrapping_preserves_text_and_line_boundaries(text, width_sample, intact, final_row):
     pytest.importorskip('PIL')
-    width = render.font(28).getlength('說明文字')
+    font = render.font(28)
+    width = font.getlength(width_sample)
     rows = render.lines(text, 28, width)
-    assert ''.join(rows) == text
-    assert all(render.font(28).getlength(row) <= width for row in rows)
+    assert ''.join(rows) == text.replace('\n', '')
+    assert all(font.getlength(row) <= width for row in rows)
     assert all(not row.startswith(tuple('，。！？；：、）」』】')) for row in rows[1:])
     assert all(not row.endswith(tuple('（「『【')) for row in rows[:-1])
-
-
-def test_wrapping_preserves_explicit_paragraphs_and_splits_long_identifiers():
-    pytest.importorskip('PIL')
-    text = 'Content-Transfer-Encoding。\n第二段。'
-    width = render.font(28).getlength('第二段。')
-    rows = render.lines(text,28,width)
-    assert ''.join(rows) == text.replace('\n','')
-    assert rows[-1] == '第二段。'
-    assert all(render.font(28).getlength(row) <= width for row in rows)
+    assert all(any(token in row for row in rows) for token in intact)
+    if final_row is not None:
+        assert rows[-1] == final_row
 
 
 def test_failed_renderer_keeps_private_reproduction_inputs(tmp_path):

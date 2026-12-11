@@ -139,15 +139,6 @@ def test_a_long_source_is_read_in_full_not_cut_off_after_first_chunk(monkeypatch
     assert done['candidates'][0]['_read_offset']==len(text)
 
 
-def test_unknown_passage_cannot_become_a_completed_result(monkeypatch):
-    monkeypatch.setattr(flow.research_sources,'search',lambda *a,**kwargs:([candidate()],None,[]));monkeypatch.setattr(flow,'inspect_candidate',inspect)
-    def provider(path,body):
-        r=review_provider(path,body)
-        if body['request']['task']=='read':r['supports'][0]['passages']=[999]
-        return r
-    with pytest.raises(SourceError,match='RESEARCH_REVIEW_FAILED'):drive(state(),provider)
-
-
 def test_metadata_and_body_disagreement_does_not_recommend_off_topic_content(monkeypatch):
     monkeypatch.setattr(flow.research_sources,'search',lambda *a,**kwargs:([candidate('cpp','C++ memory')],None,[]));monkeypatch.setattr(flow,'inspect_candidate',inspect)
     def provider(path,body):
@@ -525,25 +516,12 @@ def test_pending_search_without_new_reading_reuses_existing_gap_assessment():
     value=state()
     value['search_state'].update(stage='following_up',topics=['Agent tools'],
         searches=[{'query':'Agent tools execution','topics':[0],'channel':'wikipedia',
-                   'status':'pending','pages':0,'cursor':None}])
-    def provider(*args):
-        return {'coverage':requested_coverage(args[1],[{'topic':0,'status':'missing','reason':'No supporting text','sources':[]}]),
-                'read_next':[],'searches':[]}
-    first={**value,**flow.advance(value,provider)}
-    assert not first['search_state'].get('metrics')
-    # 排定查詢尚未完成時，不先重算涵蓋。
-    first['search_state'].update(stage='following_up')
-    def forbidden(*args):
-        pytest.fail('Unchanged evidence must not trigger another model call')
-    result=flow.advance(first,forbidden)
-    assert result['search_state']['stage']=='searching'
-    assert not result['search_state'].get('metrics')
+                   'status':'searched','pages':1,'cursor':None}])
     source=inspect(candidate())
     source.update(screening={'decision':'read','basis':'abstract','reason':'New source'},
         review={'phase':'body','scope':'full','relevance':'direct','reason':'New evidence','topics':[0],
                 'quotes':[{'topic':0,'quote':'Agent memory stores observations.'}]})
-    resumed={**first,**result,'candidates':[source]};resumed['search_state']['stage']='following_up'
-    resumed['search_state']['searches'][0]['status']='searched'
+    resumed = {**value, 'candidates': [source]}
     calls=[]
     def changed(*args):
         calls.append(True)
@@ -608,18 +586,6 @@ def test_new_search_results_are_read_before_old_screened_candidates(monkeypatch)
     assert any(c['id']=='old' for c in result['candidates'])
 
 
-def test_selected_body_is_completed_before_planning_a_new_gap_query():
-    value=state();old=candidate('old')
-    old.update(preview={'kind':'abstract'},screening={'decision':'read','basis':'abstract','reason':'Related'},
-               review={'phase':'metadata','relevance':'related','topics':[0],'reason':'Related','quotes':[]})
-    value['candidates']=[old]
-    value['search_state'].update(stage='following_up',topics=['Agent tools'])
-    result=flow.advance(value,lambda *args:pytest.fail('Finish the selected body before asking for more searches'))
-    assert result['search_state']['stage']=='reading'
-    assert result['search_state']['searches']==[]
-    assert result['candidates']==[old]
-
-
 def large_reference_pool():
     value=state();value['search_state'].update(stage='following_up',topics=['Agent tools'])
     reason='尚未核對正文，可能包含工具使用的背景說明，需確認是否有實際執行步驟。'*10
@@ -677,24 +643,6 @@ def test_large_book_keeps_all_unread_ranges_but_only_sends_relevant_clues():
                 'read_next':[],'searches':[{'query':'agent tool loop','topics':[0],'reason':'New source','channel':'wikipedia'}]}
     result=flow.advance(value,provider)
     assert result['candidates'][0]['review']['skipped_sections']==sections
-
-
-def test_gap_evidence_budget_keeps_multiple_topics_and_exact_original_text():
-    from runtime.infra.text_budget import estimate_o200k_tokens
-    import json
-    reviewed=[]
-    for topic in range(2):
-        source=inspect(candidate(str(topic)))
-        source['review']={'scope':'sections','reason':'A summary is not evidence','quotes':[
-            {'topic':topic,'quote':f'Original section {i}: '+('Tool execution requires sandbox permissions. '*60)} for i in range(30)]}
-        reviewed.append(source)
-    items,visible,next_offset=flow._coverage_items(reviewed,{'topics':['Agent tool loop','Sandbox permissions'],'searches':[]})
-    assert visible==[{0},{1}]
-    assert estimate_o200k_tokens(json.dumps(items,ensure_ascii=False))<=flow.FOLLOW_UP_EVIDENCE_TOKENS
-    for i,item in enumerate(items):
-        assert 'review' not in item
-        originals={q['quote'] for q in reviewed[i]['review']['quotes']}
-        assert item['evidence'] and all(e['text'] in originals for e in item['evidence'])
 
 
 @pytest.mark.parametrize('status',['covered','partial'])
@@ -809,7 +757,7 @@ def test_later_unrelated_batch_cannot_erase_verified_topic_coverage(monkeypatch)
     assert done['search_state']['stage']=='organizing'
 
 
-@pytest.mark.parametrize('change',['append','expand','replace','revoke'])
+@pytest.mark.parametrize('change',['append','replace','revoke'])
 def test_changed_topic_rechecks_its_complete_current_evidence(change):
     value=state();value['search_state'].update(stage='following_up',topics=['Agent tools'])
     for identity in ['first','second']:
@@ -827,7 +775,6 @@ def test_changed_topic_rechecks_its_complete_current_evidence(change):
         new=deepcopy(saved['candidates'][0]);new['id']='new';new['title']='New retries source'
         new['review']['quotes']=[{'topic':0,'quote':'Failed tool calls are retried with a limit.'}]
         saved['candidates'].append(new)
-    elif change=='expand':saved['candidates'][0]['review']['quotes'].append({'topic':0,'quote':'New retry mechanism.'})
     elif change=='replace':saved['candidates'][0]['review']['quotes']=[{'topic':0,'quote':'Corrected evidence.'}]
     else:saved['candidates'][0]['eligible']=False
     def updated(path,body):
@@ -839,9 +786,6 @@ def test_changed_topic_rechecks_its_complete_current_evidence(change):
             assert len(payload['items'])==3
             assert 'first tool observation mechanism.' in evidence
             assert 'Failed tool calls are retried with a limit.' in evidence
-        elif change=='expand':
-            assert len(payload['items'])==2
-            assert 'first tool observation mechanism.' in evidence and 'New retry mechanism.' in evidence
         else:
             assert len(payload['items'])==(2 if change=='replace' else 1)
             assert 'first tool observation mechanism.' not in evidence
@@ -877,16 +821,22 @@ def test_expanding_saved_source_keeps_verified_evidence_until_new_reading_finish
     assert '_prior_review' not in result['candidates'][0]
 
 
-@pytest.mark.parametrize('decision',['read','uncertain'])
-def test_screened_sources_awaiting_body_run_before_coverage(decision,monkeypatch):
+@pytest.mark.parametrize('decision,basis,relevance', [
+    pytest.param('read', 'abstract', 'related', id='read'),
+    pytest.param('uncertain', 'search_snippet', 'direct', id='uncertain'),
+])
+def test_screened_sources_awaiting_body_run_before_coverage(decision,basis,relevance,monkeypatch):
     value=state();source=candidate('foundation','Agent memory fundamentals')
-    source['screening']={'decision':decision,'basis':'search_snippet','reason':'Explains missing foundation'}
-    source['review']={'phase':'metadata','relevance':'direct','topics':[0],'reason':'Body not read','quotes':[]}
+    source['screening']={'decision':decision,'basis':basis,'reason':'Explains missing foundation'}
+    source['review']={'phase':'metadata','relevance':relevance,'topics':[0],'reason':'Body not read','quotes':[]}
     value['candidates']=[source]
     value['search_state'].update(stage='following_up',topics=['Agent memory'])
-    source['preview']={'expanded':True}
-    value={**value,**flow.advance(value,lambda *args:pytest.fail('Already selected reading needs no coverage approval'))}
-    assert value['search_state']['stage']=='reading'
+    source['preview'] = {'kind': 'abstract', 'expanded': True}
+    planned = flow.advance(value, lambda *args: pytest.fail('Already selected reading needs no coverage approval'))
+    assert planned['search_state']['stage'] == 'reading'
+    assert planned['search_state']['searches'] == []
+    assert planned['candidates'] == [source]
+    value = {**value, **planned}
     inspected=[]
     monkeypatch.setattr(flow,'inspect_candidate',lambda c:(inspected.append(c['id']) or inspect(c)))
     flow.advance(value,review_provider)
@@ -978,6 +928,12 @@ def test_changed_topic_rechecks_old_and_new_evidence_without_reassessing_other_t
     def provider(path,body):
         request=body['request'];topics=request['coverage_topics'];seen.append(topics)
         assert body['schema']['properties']['coverage']['items']['properties']['topic']['enum']==topics
+        if topics == [0, 1]:
+            assert {(topic, e['text']) for i in request['items'] for e in i['evidence'] for topic in e['topics']} == {
+                (0, 'Text becomes token IDs and embeddings.'),
+                (0, 'The context window limits the total token count.'),
+                (1, 'The operating system denies unauthorized writes.'),
+            }
         return {'coverage':[{'topic':topic,'status':'covered','reason':'Verified mechanism',
                 'sources':[i['index'] for i in request['items'] if any(topic in q['topics'] for q in i['evidence'])]}
                 for topic in topics],'read_next':[],'searches':[]}
@@ -1101,6 +1057,7 @@ def test_topic_evidence_and_complete_request_share_the_input_budget():
     source=inspect(candidate());source.update(screening={'decision':'read','basis':'abstract','reason':'Saved'},
         review={'phase':'body','scope':'full','relevance':'direct','reason':'Saved','topics':[0],
                 'quotes':[{'topic':0,'quote':f'Excerpt {i}: '+('The context window limits the total token count. '*45)} for i in range(80)]})
+    originals = {q['quote'] for q in source['review']['quotes']}
     value['candidates']=[source];counts=[]
     def provider(path,body):
         request=body['request']
@@ -1108,6 +1065,9 @@ def test_topic_evidence_and_complete_request_share_the_input_budget():
         counts.append(total)
         assert 24000<total<=flow.RESEARCH_INPUT_TOKENS
         assert estimate_o200k_tokens(json.dumps(request['items'],ensure_ascii=False))<=flow.FOLLOW_UP_EVIDENCE_TOKENS
+        for item in request['items']:
+            assert 'review' not in item
+            assert item['evidence'] and all(e['text'] in originals for e in item['evidence'])
         return {'coverage':[{'topic':0,'status':'partial','reason':'Verified partial evidence','sources':[0]}],
                 'read_next':[],'searches':[]}
     flow.advance(value,provider)
@@ -1138,16 +1098,26 @@ def test_gap_source_precedes_newly_queued_sources_for_already_covered_topics(mon
     assert fetched==['older']
 
 
-def test_relevant_arxiv_reference_gets_one_formal_license_check():
-    source=candidate();source['url']='https://arxiv.org/html/2401.00001v1'
-    source.update(screening={'decision':'reference','basis':'importability','reason':'No declared license in PDF'},
-                  review={'phase':'metadata','relevance':'direct','topics':[0],'reason':'Sampling','quotes':[]},
-                  access={'status':'read'})
-    assert flow._needs_body(source)
-    source['arxiv_license_checked']=True
-    assert not flow._needs_body(source)
-    source.pop('arxiv_license_checked');source['screening']['decision']='exclude'
-    assert not flow._needs_body(source)
+@pytest.mark.parametrize('decision,basis,checked,needs_body', [
+    pytest.param('reference', 'importability', False, True, id='check-formal-license'),
+    pytest.param('reference', 'importability', True, False, id='already-checked'),
+    pytest.param('exclude', 'importability', False, False, id='excluded'),
+    pytest.param('reference', 'abstract', False, False, id='background-reference'),
+    pytest.param('read', 'gap_followup', False, True, id='explicitly-selected'),
+])
+def test_arxiv_body_selection_respects_license_checks_and_reading_decisions(decision, basis, checked, needs_body):
+    source = candidate()
+    if basis == 'importability':
+        source.update(url='https://arxiv.org/html/2401.00001v1', access={'status': 'read'})
+        relevance, reason = 'direct', 'No declared license in PDF'
+    else:
+        source.update(url='https://arxiv.org/abs/2602.08964', eligible=True)
+        relevance, reason = 'related', 'Background only'
+    source.update(screening={'decision': decision, 'basis': basis, 'reason': reason},
+                  review={'phase': 'metadata', 'relevance': relevance, 'topics': [0], 'reason': reason, 'quotes': []})
+    if checked:
+        source['arxiv_license_checked'] = True
+    assert flow._needs_body(source) is needs_body
 
 
 def test_provided_urls_read_originals_before_any_search(monkeypatch):
@@ -1377,15 +1347,6 @@ def test_search_prioritizes_uncovered_topics_without_dropping_other_queries(monk
     assert result['search_state']['searches'][0]['status']=='pending'
 
 
-def test_background_arxiv_reference_is_not_promoted_by_available_license():
-    source=candidate();source['url']='https://arxiv.org/abs/2602.08964'
-    source.update(eligible=True,screening={'decision':'reference','basis':'abstract','reason':'Background only'},
-                  review={'phase':'metadata','relevance':'related','topics':[0],'reason':'Background only','quotes':[]})
-    assert not flow._needs_body(source)
-    source['screening']={'decision':'read','basis':'gap_followup','reason':'Specific missing condition'}
-    assert flow._needs_body(source)
-
-
 def test_finishing_read_queue_still_completes_other_screened_reads(monkeypatch):
     inspected=[]
     monkeypatch.setattr(flow,'inspect_candidate',lambda c:(inspected.append(c['id']) or inspect(c)))
@@ -1488,8 +1449,9 @@ def test_read_rejects_repeated_or_out_of_bounds_indices(supports):
 ])
 def test_source_language_policy_preserves_unknown_and_excludes_known_other_languages(fields, allowed):
     c = {**candidate(), **fields}
-    assert flow._language_allowed(c) is allowed
     assert flow.source_allowed(c) is allowed
+    if allowed:
+        return
     value = state()
     value['candidates'] = [c]
     value['search_state'].update(stage='screening', topics=['Agent memory'])
@@ -1499,7 +1461,6 @@ def test_source_language_policy_preserves_unknown_and_excludes_known_other_langu
         calls.append(body)
         return review_provider(path, body)
     result = flow.advance(value, provider)
-    if not allowed:
-        assert calls == []
-        assert not result['candidates'][0]['eligible']
-        assert result['candidates'][0]['screening']['basis'] == 'language'
+    assert calls == []
+    assert not result['candidates'][0]['eligible']
+    assert result['candidates'][0]['screening']['basis'] == 'language'

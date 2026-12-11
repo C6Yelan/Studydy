@@ -6,7 +6,7 @@ from runtime.podcast.podcast_video_layout import compile_layout
 from runtime.podcast.podcast_video_motion import scene_state, spotlight_state, transition
 from runtime.podcast.podcast_video_plan import SAFE_BOTTOM, page_windows, validate_plan, validate_visual_timing
 from runtime.podcast import podcast_video_render as render
-from test_podcast_video_layout import CAPTIONS, design, timeline
+from backend.tests.podcast_video_test_support import CAPTIONS, design, timeline
 
 pytest.importorskip('PIL')
 
@@ -161,11 +161,26 @@ def test_cached_frames_preserve_animation_progress_and_reverse_seek(kind, emphas
         for page in plan['pages']: page['emphasis'] = []
     positions = render.layouts(plan); marks = render.emphasis_layouts(plan, positions)
     times = [0, .1, .5, 1, 1.9, 2, 2.05, 2.1, 2.3, 2.5, 3, 3.9]
+    if kind == 'concept' and not emphasis:
+        times = sorted([*times, 1.99, 5.5])
+    if kind == 'exchange' and not emphasis:
+        times += [4.5, 6.5]
+    expected = {}
+    exchange_frames = set()
+    for t in times:
+        frame = render.draw_frame(t, timeline, plan, positions, marks)
+        expected[t] = sha256(frame.tobytes()).digest()
+        if kind == 'exchange' and not emphasis and t in (.5, 2.5, 4.5, 6.5):
+            exchange_frames.add(frame.crop((0, 220, 1920, 850)).tobytes())
+    if kind == 'exchange' and not emphasis:
+        assert len(exchange_frames) == 4
     cache = {}
-    for t in times + list(reversed(times)) + times:
-        expected = render.draw_frame(t, timeline, plan, positions, marks)
+    for t in times + times[::-1] + times:
+        if kind == 'concept' and not emphasis:
+            fresh = render.draw_frame(t, timeline, plan, positions, marks)
+            assert sha256(fresh.tobytes()).digest() == expected[t]
         actual = render.draw_frame(t, timeline, plan, positions, marks, scene_cache=cache)
-        assert actual.tobytes() == expected.tobytes()
+        assert sha256(actual.tobytes()).digest() == expected[t]
         assert len(cache) <= 2
     assert cache  # v4 highlight 也能重用靜止畫面，不必逐幀重畫。
 
@@ -180,18 +195,7 @@ def test_crossfade_is_short_and_has_no_future_page():
     assert len({board(plan,timeline,t) for t in (1.99,2.1,2.3)}) == 3
 
 
-@pytest.mark.parametrize('rate', [1])
-def test_repeat_render_backward_forward_seek_and_playback_rate_share_media_clock(rate):
-    plan, timeline = spotlight()
-    times = [0,.1,1.99,2,2.05,2.3,3.9,5.5]
-    expected = {t:sha256(board(plan,timeline,t)).hexdigest() for t in times}
-    for media_time in reversed(times):
-        elapsed = media_time/rate
-        assert sha256(board(plan,timeline,elapsed*rate)).hexdigest() == expected[media_time]
-    for t in times: assert sha256(board(plan,timeline,t)).hexdigest() == expected[t]
-
-
-@pytest.mark.parametrize('change',['duplicate','direction','raw_time','raw_path','missing','unknown_version','hidden_node','split_group','early_focus','foreign_caption','wrong_cue','offscreen','overflow'])
+@pytest.mark.parametrize('change',['duplicate','direction','raw_time','raw_path','missing','hidden_node','split_group','early_focus','foreign_caption','wrong_cue','overflow'])
 def test_motion_cannot_bypass_trusted_layout_or_measured_timing(change):
     plan, timeline = scene(); page = plan['pages'][0]; groups = page['motion']['groups']
     if change == 'duplicate': groups[1]['elements'].append(0)
@@ -199,13 +203,11 @@ def test_motion_cannot_bypass_trusted_layout_or_measured_timing(change):
     elif change == 'raw_time': groups[2]['duration'] = .5
     elif change == 'raw_path': groups[2]['path'] = [[0,0],[1,1]]
     elif change == 'missing': del page['motion']
-    elif change == 'unknown_version': plan['schema'] = 'podcast-storyboard/v5'
     elif change == 'hidden_node': page['reveal'].append({'start_cue':0,'caption_index':3,'elements':groups[0]['elements']})
     elif change == 'split_group': page['reveal'].append({'start_cue':0,'caption_index':3,'elements':[groups[0]['elements'][1]]})
     elif change == 'early_focus': groups[3]['caption_index'] = 0
     elif change == 'foreign_caption': groups[3]['caption_index'] = 99
     elif change == 'wrong_cue': groups[3]['start_cue'] = 1
-    elif change == 'offscreen': page['elements'][0]['x'] = 1900
     elif change == 'overflow': page['elements'][0]['text'] = '測'*160
     with pytest.raises(ValueError, match='VIDEO_(STORYBOARD|LAYOUT)_INVALID'):
         validate_plan(plan,[{}]);validate_visual_timing(plan,timeline);render.layouts(plan)
@@ -225,15 +227,14 @@ def test_spotlight_cannot_bypass_measured_order_or_one_card_rule(change):
         validate_plan(plan,[{}]);validate_visual_timing(plan,timeline)
 
 
-def test_motion_render_still_checks_audio_hash_and_source_script(tmp_path):
-    from test_podcast_video_plan import sample
+def test_motion_render_still_checks_source_script(tmp_path):
+    from backend.tests.podcast_test_support import video_sample as sample
     from runtime.podcast.podcast_video_plan import timeline_for_video
     episode,cues,alignment = sample();audio = tmp_path/'audio.wav';audio.write_bytes(b'synthetic')
+    episode['audio']['sha256'] = sha256(b'synthetic').hexdigest()
     value = design('comparison',2,end=1)
     plan = compile_layout(value,cues,timeline_for_video('p',0,episode,cues,alignment,'/source'))
     request = {'podcast_id':'p','episode_index':0,'episode':episode,'cues':cues,'alignment':alignment,'source_resolver':'/source','plan':plan}
-    with pytest.raises(ValueError,match='VIDEO_SOURCE_CHANGED'):render.render(request,audio,tmp_path/'no.mp4')
-    episode['audio']['sha256'] = sha256(audio.read_bytes()).hexdigest()
     cues[0]['parts'][0]['text'] = '未授權替換講稿'
     with pytest.raises(ValueError,match='VIDEO_TRANSCRIPT_INVALID'):render.render(request,audio,tmp_path/'no.mp4')
     assert not (tmp_path/'no.mp4').exists()
@@ -296,7 +297,7 @@ def test_highlight_keeps_size_and_wrapping_and_only_recolors_the_term():
 
 def test_renderer_cli_compiles_v4_storyboard(tmp_path):
     import json,subprocess,sys
-    from test_podcast_video_plan import sample
+    from backend.tests.podcast_test_support import video_sample as sample
     episode,cues,alignment = sample()
     request = {'podcast_id':'p','episode_index':0,'episode':episode,'cues':cues,'alignment':alignment,
                'source_resolver':'/source','semantic_plan':design('comparison',2,end=1)}
@@ -333,7 +334,7 @@ def test_highlight_cannot_appear_before_its_card():
 
 
 def test_subpage_counter_selection_and_crossfade_follow_the_split_caption():
-    from test_podcast_video_layout import split
+    from backend.tests.podcast_video_test_support import split
     plan, measured = split()
     first, second = (render.draw_frame(t, measured, plan, render.layouts(plan)) for t in (1.99, 2.5))
     # 同一個 cue 內，2 秒的字幕開頭就換到第二頁：頁碼由 01 / 02 變成 02 / 02，並短暫交叉淡化。

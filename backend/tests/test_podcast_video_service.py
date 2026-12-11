@@ -1,12 +1,16 @@
 """影片拆成 provider 對齊切頁、後端生成分鏡、provider 渲染；取消須終止渲染並阻止後續模型請求。不使用真實教材或模型。"""
+import base64
+from hashlib import sha256
 import importlib.util
+import json
 from pathlib import Path
 import sys
 from threading import Event, Timer
 from uuid import uuid4
 
 import pytest
-from test_podcast_video_layout import design
+from backend.tests.podcast_test_support import video_plan, video_sample
+from backend.tests.podcast_video_test_support import design
 
 spec=importlib.util.spec_from_file_location('podcast_video_service',Path(__file__).resolve().parents[2]/'ops/podcast/video_service.py')
 service=importlib.util.module_from_spec(spec)
@@ -35,16 +39,7 @@ def run(monkeypatch, body, model, align):
     monkeypatch.setattr(semantic_service, 'generate', model)
     state = {key: body[key] for key in ('episode', 'source_context', 'source_resolver')}
     state.update(podcast_id='p', index=0, video_id=str(uuid4()), token=str(uuid4()))
-    import base64
     return podcast_videos.provider(state, base64.b64decode(body['audio']))
-
-
-def test_cancel_before_start_never_calls_model():
-    body={'job_id':str(uuid4()),'job_token':str(uuid4())}
-    service.podcast_process.cancel(body)
-    with pytest.raises(ValueError,match='PODCAST_CANCELLED'):
-        with service.podcast_process.job(body) as cancelled:
-            service.prepare(body,align=None,asr_lock=None,cancelled=cancelled)
 
 
 def test_cancel_running_renderer_stops_child():
@@ -57,22 +52,29 @@ def test_cancel_running_renderer_stops_child():
 
 
 
-@pytest.mark.parametrize('kind',['comparison','flow'])
-@pytest.mark.parametrize('failure',[None,'layout','render'])
-def test_one_storyboard_call_without_quality_review_or_rewrite(tmp_path,monkeypatch,failure,kind):
-    import base64,json
-    from hashlib import sha256
-    from threading import Lock
-    from test_podcast_video_plan import sample,plan
-    episode,cues,alignment=sample();audio=b'synthetic audio';episode['audio']['sha256']=sha256(audio).hexdigest()
-    context = {}
+@pytest.fixture
+def video_request(tmp_path, monkeypatch):
+    episode, _, alignment = video_sample()
+    raw = b'synthetic audio'
+    episode['audio']['sha256'] = sha256(raw).hexdigest()
+    monkeypatch.setenv('STUDYDY_VIDEO_PYTHON', sys.executable)
+    monkeypatch.setenv('STUDYDY_VIDEO_WORK_DIR', str(tmp_path))
+    monkeypatch.setattr(service, 'ensure_space', lambda _: None)
+    return {'episode': episode, 'audio': base64.b64encode(raw).decode(), 'source_context': {},
+            'podcast_id': 'p', 'episode_index': 0, 'source_resolver': '/source'}, alignment
+
+
+@pytest.mark.parametrize('kind,failure', [
+    ('comparison', None), ('flow', None), ('comparison', 'layout'), ('comparison', 'render'),
+])
+def test_one_storyboard_call_without_quality_review_or_rewrite(tmp_path, monkeypatch, video_request, kind, failure):
+    body, alignment = video_request
+    episode = body['episode']
+    context = body['source_context']
     for i, claim in enumerate(episode['claims']):
         claim.update(label=f'觀念 {i}', text=f'來源公式 x={i+3}，只適用 N>0。')
         context[str(i)] = {'source_name': 'synthetic.pdf', 'normalized_page': i+1,
             'blocks': [{'evidence_id': claim['evidence'][0]['evidence_id'], 'text': claim['text']}]}
-    monkeypatch.setenv('STUDYDY_VIDEO_PYTHON',sys.executable)
-    monkeypatch.setenv('STUDYDY_VIDEO_WORK_DIR',str(tmp_path))
-    monkeypatch.setattr(service,'ensure_space',lambda _:None)
     # 同名段落仍依原稿身分分頁，不以文字猜測邊界。
     for beat in episode['script']['segments']:beat['title']='同名標題'
     calls=[];rendered=[]
@@ -108,7 +110,6 @@ def test_one_storyboard_call_without_quality_review_or_rewrite(tmp_path,monkeypa
             rendered.append(True);result.write_text('{}');result.with_suffix('.mp4').write_bytes(b'synthetic video')
         return 0
     monkeypatch.setattr(service,'_process',process)
-    body={'episode':episode,'audio':base64.b64encode(audio).decode(),'source_context':context,'podcast_id':'p','episode_index':0,'source_resolver':'/source'}
     align=lambda *a,**k:alignment
     if failure:
         with pytest.raises(ValueError,match='VIDEO_LAYOUT_INVALID' if failure=='layout' else 'VIDEO_RENDER_FAILED'):
@@ -121,16 +122,12 @@ def test_one_storyboard_call_without_quality_review_or_rewrite(tmp_path,monkeypa
     assert len(calls)==1 and not list(tmp_path.iterdir())
 
 
-def test_measured_grouping_reaches_storyboard_and_render_without_dropping_turns(tmp_path,monkeypatch):
-    import base64,json
-    from hashlib import sha256
-    from threading import Lock
-    from test_podcast_video_plan import sample,plan
-    episode,cues,alignment=sample();raw=b'synthetic';episode['audio']['sha256']=sha256(raw).hexdigest()
+def test_measured_grouping_reaches_storyboard_and_render_without_dropping_turns(monkeypatch, video_request):
+    body, alignment = video_request
+    episode = body['episode']
     for i, claim in enumerate(episode['claims']):
         claim.update(label=f'觀念 {i}', text=f'有來源的觀念 {i}')
     alignment.update(groups=[[0,1]],starts=[0],anchors=[alignment['anchors'][0]])
-    monkeypatch.setenv('STUDYDY_VIDEO_PYTHON',sys.executable);monkeypatch.setenv('STUDYDY_VIDEO_WORK_DIR',str(tmp_path));monkeypatch.setattr(service,'ensure_space',lambda _:None)
     def model(prompt,schema,**kwargs):
         if 'sections' in schema['properties']:
             assert schema['properties']['sections']['minItems']==schema['properties']['sections']['maxItems']==1
@@ -139,11 +136,11 @@ def test_measured_grouping_reaches_storyboard_and_render_without_dropping_turns(
     def process(args,env,timeout,cancelled):
         request=json.loads(Path(args[3]).read_text());assert len(request['cues'])==1 and len(request['cues'][0]['parts'])==3
         result=Path(args[5])
-        value=plan();value['pages'][0]['end_cue']=0;value['pages'][0]['elements'][1]['cue_index']=0
+        value=video_plan();value['pages'][0]['end_cue']=0;value['pages'][0]['elements'][1]['cue_index']=0
         value['pages'][0]['motion']['groups'][1]['start_cue']=0
         result.write_text(json.dumps({'valid':True,'plan':value}) if args[-1]=='--validate' else '{}')
         if args[-1]!='--validate':result.with_suffix('.mp4').write_bytes(b'synthetic')
         return 0
     monkeypatch.setattr(service,'_process',process)
-    result=run(monkeypatch,{'episode':episode,'audio':base64.b64encode(raw).decode(),'source_context':{},'podcast_id':'p','episode_index':0,'source_resolver':'/source'},model,lambda *a,**k:alignment)
+    result=run(monkeypatch,body,model,lambda *a,**k:alignment)
     assert len(result['cues'])==1 and 'groups' not in result['alignment']

@@ -3,33 +3,10 @@ from copy import deepcopy
 import json
 import pytest
 from runtime.podcast.podcast_video_layout import compile_layout, semantic_schema
-from runtime.podcast.podcast_video_render import layouts, emphasis_layouts, draw_frame
+from runtime.podcast.podcast_video_render import layouts, emphasis_layouts
 from runtime.podcast.podcast_video_plan import SAFE_BOTTOM, KEY_TERM_LIMIT
 
-CAPTIONS = ['第一句先建立連線。', '第二句確認對方收到。', '第三句開始傳送資料。',
-            '第四句結束並關閉。', '第五句保留紀錄。', '第六句完成檢查。']
-
-
-def timeline(cues=1, captions=4):
-    """每句字幕 2 秒，平均分給 teaching cue；cue 文字即其字幕逐字相接。"""
-    per = captions // cues
-    return {'duration': 2 * captions,
-            'segments': [{'start': 2 * per * c, 'end': 2 * per * (c + 1), 'title': f'第{c+1}段',
-                          'text': ''.join(CAPTIONS[c * per:(c + 1) * per])} for c in range(cues)],
-            'captions': [{'start': 2 * i, 'end': 2 * i + 2, 'text': CAPTIONS[i]} for i in range(captions)]}
-
-
-def design(kind='exchange', count=2, end=0):
-    if kind == 'exchange':
-        nodes = [{'label': f'參與者{i+1}', 'text': ''} for i in range(2)]
-        relations = [{'source': i % 2, 'target': 1 - i % 2, 'label': label, 'anchor': CAPTIONS[i][:5], 'key_terms': []}
-                     for i, label in enumerate(('FIN', 'ACK', 'FIN', 'ACK'))]
-    else:
-        nodes = [{'label': f'節點{i+1}', 'text': '來源支持的必要條件與說明。', 'anchor': CAPTIONS[i][:5], 'key_terms': []}
-                 for i in range(count)]
-        relations = []
-    return {'sections': [{'start_cue': 0, 'end_cue': end, 'pages': [
-        {'layout': kind, 'title': '雙方獨立完成傳送', 'anchor': '', 'nodes': nodes, 'relations': relations}]}]}
+from backend.tests.podcast_video_test_support import CAPTIONS, design, split, timeline
 
 
 def steps(plan, page=0):
@@ -182,7 +159,7 @@ def test_comparison_columns_stay_visible_and_focus_on_their_measured_anchor():
     assert [g.get('caption_index') for g in page['motion']['groups']] == [None, None]
 
 
-def test_exchange_preserves_packet_direction_and_deterministic_reveal_on_reverse_seek():
+def test_exchange_preserves_packet_direction_and_caption_positions():
     pytest.importorskip('PIL')
     measured = timeline(1, 4)
     result = compile_layout(design(), [{}], measured)
@@ -190,10 +167,6 @@ def test_exchange_preserves_packet_direction_and_deterministic_reveal_on_reverse
     arrows = [e for e in page['elements'] if e['kind'] == 'arrow']
     assert [e['w'] > 0 for e in arrows] == [True, False, True, False]
     assert [g.get('caption_index') for g in page['reveal']] == [1, 2, 3]
-    text = layouts(result)
-    def board(t): return draw_frame(t, measured, result, text).crop((0, 220, 1920, 850)).tobytes()
-    frames = [board(t) for t in (.5, 2.5, 4.5, 6.5)]
-    assert len(set(frames)) == 4 and board(.5) == frames[0]
 
 
 def test_exchange_messages_keep_spoken_order_when_an_anchor_is_unusable():
@@ -272,17 +245,6 @@ def test_latin_key_terms_need_word_boundaries_and_do_not_split_technical_names()
     assert sum(len(rows[r][2]) for r in range(row)) + a == first['text'].rindex('CDN')
 
 
-def split(kinds=('flow', 'concept'), anchors=('', CAPTIONS[1][:5]), cues=2, captions=4):
-    """同一段講稿拆成多頁；第 2 頁起以逐字 anchor 決定換頁位置。"""
-    pages = []
-    for kind, anchor in zip(kinds, anchors):
-        page = design(kind, 2)['sections'][0]['pages'][0]
-        page['anchor'] = anchor
-        pages.append(page)
-    value = {'sections': [{'start_cue': 0, 'end_cue': cues - 1, 'pages': pages}]}
-    return compile_layout(value, [{}] * cues, timeline(cues, captions)), timeline(cues, captions)
-
-
 def windows(plan):
     return [(p['start_cue'], p.get('caption_index'), p['end_cue']) for p in plan['pages']]
 
@@ -319,11 +281,12 @@ def test_pages_without_their_own_measured_start_merge_into_the_previous_page():
     value = {'sections': [{'start_cue': 0, 'end_cue': 0, 'pages': [
         dict(design('flow', 2)['sections'][0]['pages'][0], title='步驟'),
         dict(design('concept', 2)['sections'][0]['pages'][0], title='組成', anchor=CAPTIONS[0][:4])]}]}
-    for page in (plan, compile_layout(value, [{}], measured)):
+    without_captions = compile_layout(value, [{}], measured)
+    for page in (plan, without_captions):
         assert len(page['pages']) == 1
         rails = page['pages'][0]['spotlight']['steps'][0]['rails']
         assert len(rails) == 4
-    merged = compile_layout(value, [{}], measured)['pages'][0]
+    merged = without_captions['pages'][0]
     assert merged['title'] == '步驟' and merged['spotlight']['layout'] == 'concept'
     # exchange 併入時保留訊息方向；併入後放不下才照規則回報版面錯誤。
     value['sections'][0]['pages'][1] = design()['sections'][0]['pages'][0]

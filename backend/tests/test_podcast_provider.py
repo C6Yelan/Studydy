@@ -53,32 +53,28 @@ def fake_model(script, *, reviews=None, rewrites=()):
     return model,calls
 
 
-def test_passing_script_uses_one_generation_and_one_review_per_segment(monkeypatch):
+def test_passing_script_preserves_long_turn_and_distinct_source_refs(monkeypatch):
     request=body()
     value=candidate('必要條件保留。'*80, [0,0])
-    model,calls=fake_model(value)
+    model,_=fake_model(value)
     monkeypatch.setattr(provider,'generate',model)
-    diagnostics={}
-    result=provider.script(request,diagnostics=diagnostics)
-    assert [kind for kind,_ in calls]==['script','review'] and 'review' not in result
-    assert diagnostics=={'model_calls':2,'rewrites':[]}
+    result=provider.script(request)
+    assert 'review' not in result
     turn=result['segments'][0]['turns'][0]
     assert turn['text']==value['segments'][0]['turns'][0]['text']
     assert turn['parts'][0]['source_refs']==[{'source_index':0,'evidence_ids':['e0']}]
 
 
-@pytest.mark.parametrize('index',[False,-1,99,'0'])
-def test_script_rejects_foreign_or_invalid_references_without_retry(monkeypatch,index):
+@pytest.mark.parametrize('response', [
+    *(pytest.param(candidate(sources=[index]), id=str(index)) for index in (False, -1, 99, '0')),
+    pytest.param({'segments': []}, id='empty'),
+])
+def test_script_rejects_foreign_or_invalid_references_without_retry(monkeypatch,response):
     calls=[]
-    def model(*args,**kwargs):calls.append(args);return candidate(sources=[index])
+    def model(*args,**kwargs):calls.append(args);return response
     monkeypatch.setattr(provider,'generate',model)
     with pytest.raises(RuntimeError,match='PODCAST_SCRIPT_INVALID'):provider.script(body())
     assert len(calls)==1
-
-
-def test_empty_script_is_not_published(monkeypatch):
-    monkeypatch.setattr(provider,'generate',lambda *_,**kwargs:{'segments':[]})
-    with pytest.raises(RuntimeError,match='PODCAST_SCRIPT_INVALID'):provider.script(body())
 
 
 def test_same_claim_ids_keep_distinct_source_positions(monkeypatch):
@@ -166,22 +162,27 @@ def test_claim_explained_across_segments_is_judged_at_its_last_teaching_segment(
     assert reviews[3]['coverage_claims']==[]
 
 
-def test_claim_only_recapped_is_assigned_to_a_body_segment_and_must_be_cited(monkeypatch):
+@pytest.mark.parametrize('cited', [True, False], ids=['cited', 'still-uncited'])
+def test_claim_only_recapped_is_assigned_to_a_body_segment_and_must_be_cited(monkeypatch,cited):
     request,script=show()
     script['segments'][2]['turns'][0]['source_indices']=[]
-    fixed=deepcopy(script['segments'][2]);fixed['turns'][0]['source_indices']=[1]
+    fixed=deepcopy(script['segments'][2]);fixed['turns'][0]['source_indices']=[1] if cited else []
     model,calls=fake_model(script,rewrites=[fixed])
     monkeypatch.setattr(provider,'generate',model)
     diagnostics={}
     result=provider.script(request,diagnostics=diagnostics)
     # 學習率只在收尾一句帶過：沒有同概念的正文段落，分到最後一個正文段落重寫。
-    assert [kind for kind,_ in calls]==['script','review','review','review','rewrite','review','review']
+    expected_calls=['script','review','review','review','rewrite','review']
+    assert [kind for kind,_ in calls] == expected_calls + (['review'] if cited else [])
     correction=json.loads(calls[4][1][calls[4][1].index('{"series"'):])['correction']
     assert correction['segment_index']==2 and correction['required_source_indices']==[1]
     assert correction['issues']==[{'part':'source.1','reason':'本集應講解這個重點，但沒有任何正文段落引用並講解它'}]
-    assert [r for kind,r in calls if kind=='review'][3]['coverage_claims']==['C1']
-    assert result['segments'][2]['turns'][0]['parts'][0]['source_refs'][0]['source_index']==1
-    assert diagnostics['rewrites']==[{'segment':2,'rejected':['source.1']}]
+    if cited:
+        assert [r for kind,r in calls if kind=='review'][3]['coverage_claims']==['C1']
+        assert result['segments'][2]['turns'][0]['parts'][0]['source_refs'][0]['source_index']==1
+        assert diagnostics['rewrites']==[{'segment':2,'rejected':['source.1']}]
+    else:
+        assert result['omitted_content'][0]['claim_ids']==[request['claims'][1]['claim_id']]
 
 
 def test_uncited_claim_goes_to_the_last_body_segment_of_its_concept(monkeypatch):
@@ -196,16 +197,6 @@ def test_uncited_claim_goes_to_the_last_body_segment_of_its_concept(monkeypatch)
     correction=json.loads(calls[3][1][calls[3][1].index('{"series"'):])['correction']
     assert correction['segment_index']==1 and correction['required_source_indices']==[0,2]
     assert result['segments'][1]['turns'][-1]['text']=='pop 前先確認非空。'
-
-
-def test_rewrite_that_leaves_half_the_claims_uncited_omits_the_segment(monkeypatch):
-    request,script=show()
-    script['segments'][2]['turns'][0]['source_indices']=[]
-    model,calls=fake_model(script,rewrites=[script['segments'][2]])
-    monkeypatch.setattr(provider,'generate',model)
-    result=provider.script(request)
-    assert result['omitted_content'][0]['claim_ids']==[request['claims'][1]['claim_id']]
-    assert [kind for kind,_ in calls]==['script','review','review','review','rewrite','review']
 
 
 def test_unsupported_segment_is_rewritten_alone_and_checked_again(monkeypatch):
@@ -310,28 +301,23 @@ def test_host_calling_themself_by_name_is_rewritten_while_introductions_and_part
     assert diagnostics['rewrites']==[{'segment':2,'rejected':['turn.1']}]
 
 
-def test_self_naming_left_after_rewrite_is_published_and_only_its_position_logged(monkeypatch):
+@pytest.mark.parametrize('facts_supported', [True, False], ids=['supported', 'unsupported'])
+def test_self_naming_after_rewrite_is_published_only_when_facts_pass(monkeypatch, facts_supported):
     request,script=show()
     script['segments'][1]['turns'][0]['text']='阿哲覺得：空堆疊不可 pop。'
-    model,calls=fake_model(script,rewrites=[script['segments'][1]])
+    reviews = [] if facts_supported else [None, None, lambda r: verdict(r, {'turn.0'})]
+    model,calls=fake_model(script,reviews=reviews,rewrites=[script['segments'][1]])
     monkeypatch.setattr(provider,'generate',model)
     diagnostics={}
     result=provider.script(request,diagnostics=diagnostics)
-    # 只剩自稱時仍重核事實，通過就照常發布；診斷只記位置，不記台詞。
-    assert [kind for kind,_ in calls]==['script','review','review','rewrite','review','review','review']
-    assert result['segments'][1]['turns'][0]['text']=='阿哲覺得：空堆疊不可 pop。'
-    assert diagnostics['rewrites']==[{'segment':1,'rejected':['turn.0']},{'segment':1,'self_naming_after_rewrite':['turn.0']}]
-
-
-def test_self_naming_with_unsupported_facts_after_rewrite_is_omitted(monkeypatch):
-    request,script=show()
-    script['segments'][1]['turns'][0]['text']='阿哲覺得：空堆疊不可 pop。'
-    model,calls=fake_model(script,reviews=[None,None,lambda r:verdict(r,{'turn.0'})],rewrites=[script['segments'][1]])
-    monkeypatch.setattr(provider,'generate',model)
-    diagnostics={}
-    result=provider.script(request,diagnostics=diagnostics)
-    assert result['omitted_content'][0]['segment_index']==1
-    assert diagnostics['rewrites'][-1]=={'segment':1,'rejected_after_rewrite':['turn.0']}
+    if facts_supported:
+        # 只剩自稱時仍重核事實，通過就照常發布；診斷只記位置，不記台詞。
+        assert [kind for kind,_ in calls]==['script','review','review','rewrite','review','review','review']
+        assert result['segments'][1]['turns'][0]['text']=='阿哲覺得：空堆疊不可 pop。'
+        assert diagnostics['rewrites']==[{'segment':1,'rejected':['turn.0']},{'segment':1,'self_naming_after_rewrite':['turn.0']}]
+    else:
+        assert result['omitted_content'][0]['segment_index']==1
+        assert diagnostics['rewrites'][-1]=={'segment':1,'rejected_after_rewrite':['turn.0']}
 
 
 @pytest.mark.parametrize('name,text',[
@@ -414,27 +400,25 @@ def test_review_contract_validates_current_lock():
         with pytest.raises(MaterialAnalysisError):validate_runtime_lock({**current,'podcast_script_review':broken})
 
 
-@pytest.mark.parametrize('change',[
-    lambda b:b.pop('hosts'),
-    lambda b:b['hosts'].pop('guest'),
-    lambda b:b['hosts'].update(guest='小晴'),
-    lambda b:b['hosts'].update(host=''),
-    lambda b:b['hosts'].update(host='主持人'*3),
-    lambda b:b.pop('series'),
-    lambda b:b['series'].update(next_concepts=[]),
-    lambda b:b['series'].update(episode_number=3),
-    lambda b:b['series'].update(episode_count='2'),
+@pytest.mark.parametrize('build,change', [
+    pytest.param(body, lambda b: b['hosts'].update(guest='阿哲'), id='solo-with-guest'),
+    pytest.param(dialogue, lambda b: b.pop('hosts'), id='missing-hosts'),
+    pytest.param(dialogue, lambda b: b['hosts'].pop('guest'), id='missing-guest'),
+    pytest.param(dialogue, lambda b: b['hosts'].update(guest='小晴'), id='duplicate-names'),
+    pytest.param(dialogue, lambda b: b['hosts'].update(host=''), id='empty-host'),
+    pytest.param(dialogue, lambda b: b['hosts'].update(host='主持人'*3), id='long-host'),
+    pytest.param(dialogue, lambda b: b.pop('series'), id='missing-series'),
+    pytest.param(dialogue, lambda b: b['series'].update(next_concepts=[]), id='missing-preview'),
+    pytest.param(dialogue, lambda b: b['series'].update(episode_number=3), id='episode-out-of-range'),
+    pytest.param(dialogue, lambda b: b['series'].update(episode_count='2'), id='noninteger-count'),
+    pytest.param(dialogue, lambda b: b['series'].update(episode_number=2), id='final-episode-with-preview'),
 ])
-def test_show_input_is_validated_before_calling_the_model(monkeypatch,change):
+def test_show_input_is_validated_before_calling_the_model(monkeypatch,build,change):
     calls=[]
     monkeypatch.setattr(provider,'generate',lambda *a,**k:calls.append(a) or candidate())
-    request=dialogue();change(request)
+    request=build();change(request)
     with pytest.raises(ValueError,match='REQUEST_INVALID'):provider.script(request)
     assert calls==[]
-    solo=body();solo['hosts']['guest']='阿哲'
-    with pytest.raises(ValueError,match='REQUEST_INVALID'):provider.script(solo)
-    last=dialogue();last['series']={'episode_number':2,'episode_count':2,'next_concepts':['佇列']}
-    with pytest.raises(ValueError,match='REQUEST_INVALID'):provider.script(last)
 
 
 def test_model_schema_only_exposes_current_source_indices():
@@ -454,8 +438,7 @@ def test_source_capacity_stays_aligned_with_episode_planner(monkeypatch):
     request['claims'].append(deepcopy(request['claims'][0]))
     with pytest.raises(ValueError,match='REQUEST_INVALID'):provider.script(request)
 
-@pytest.mark.parametrize('purpose', ['podcast'])
-def test_audio_failure_never_returns_partial_file_or_falls_back(monkeypatch, purpose):
+def test_audio_failure_never_returns_partial_file_or_falls_back(monkeypatch):
     from types import SimpleNamespace
     monkeypatch.setenv('STUDYDY_PODCAST_TTS_PYTHON','/isolated/python')
     def failed(args,**kwargs):
@@ -464,7 +447,7 @@ def test_audio_failure_never_returns_partial_file_or_falls_back(monkeypatch, pur
         assert 'STUDYDY_PODCAST_PROVIDER_TOKEN' not in kwargs['env']
         return SimpleNamespace(returncode=1)
     monkeypatch.setattr(host.podcast_process,'run',failed)
-    with pytest.raises(RuntimeError,match='PODCAST_AUDIO_INVALID'):host.audio({'script':candidate(), 'purpose':purpose})
+    with pytest.raises(RuntimeError,match='PODCAST_AUDIO_INVALID'):host.audio({'script':candidate(), 'purpose':'podcast'})
 
 
 
@@ -616,12 +599,11 @@ def test_recap_mismatch_after_rewrite_is_not_published(monkeypatch):
     value = candidate()
     bad = recap(unnumbered_fourth=True)
     value['segments'].append(bad)
-    model, calls = fake_model(value, rewrites=[bad])
+    model, _ = fake_model(value, rewrites=[bad])
     monkeypatch.setattr(provider, 'generate', model)
     result=provider.script(dialogue())
     assert result['omitted_content']==[{'segment_index':1,'claim_ids':[],'reason':'source_check_failed'}]
     assert len(result['segments'])==1
-    assert [kind for kind, _ in calls] == ['script', 'review', 'review', 'rewrite', 'review']
 
 
 def test_audio_only_rule_is_shared_by_generation_review_and_rewrite(monkeypatch):

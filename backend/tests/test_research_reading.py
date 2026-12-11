@@ -1,3 +1,5 @@
+import pytest
+
 from runtime.research import research_reading as reading, research_sources as sources
 from runtime.errors import SourceError
 from backend.tests.research_fixtures import BODY
@@ -32,7 +34,6 @@ def test_rss_without_matching_article_is_not_a_success(monkeypatch):
         if url==URL:raise sources.SourceAccessError('RESEARCH_SOURCE_BLOCKED',url=url,status=403)
         return RSS.replace(URL.encode(),b'https://medium.com/@teacher/another-333333333333'),url,'text/xml'
     monkeypatch.setattr(sources,'public_page',fetch)
-    import pytest
     with pytest.raises(SourceError,match='RESEARCH_FEED_ARTICLE_MISSING'):reading.read_public_document(URL,entries=[{'url':FEED,'kind':'rss'}])
 
 
@@ -48,21 +49,44 @@ def test_reading_without_explicit_reuse_terms_still_returns_content_but_not_impo
 
 def test_parser_does_not_expand_feed_external_entities():
     malicious=b'<!DOCTYPE rss [<!ENTITY xxe SYSTEM "file:///etc/passwd">]><rss><channel><item><title>&xxe;</title><link>https://medium.com/@teacher/an-agent-123456789abc</link></item></channel></rss>'
-    import pytest
     with pytest.raises(SourceError,match='RESEARCH_FEED_ARTICLE_MISSING'):reading._feed_article(malicious,FEED,URL)
 
 
-def test_declared_pdf_link_is_used_when_html_has_no_body(monkeypatch):
-    calls=[]
-    def fetch(url,**kwargs):
+@pytest.mark.parametrize('entry,pdf_url,html,title,pdf_text', [
+    pytest.param('https://example.org/article', 'https://example.org/paper.pdf',
+        '<html><title>Actual paper</title><a href="/paper.pdf">PDF</a></html>',
+        'Actual paper', 'Actual paper body', id='pdf-link'),
+    pytest.param('https://example.org/article', 'https://example.org/full.pdf',
+        BODY.replace('</head>','<meta name="citation_title" content="A learning example"><meta name="citation_pdf_url" content="https://example.org/full.pdf"></head>')
+            .replace('</article>','<h2>Discussion</h2><p>The simulation explains the conditions of the observed memory effect.</p></article>'),
+        'A learning example', 'Full paper including the methods and limitations.', id='readable-landing-page'),
+    pytest.param('https://example.org/viewer', 'https://example.org/files/full.pdf?download=1',
+        BODY.replace('</body>','<iframe src="/files/full.pdf?download=1"></iframe></body>'),
+        'A learning example', 'The actual full paper.', id='embedded-viewer'),
+    pytest.param('https://example.org/article/view/45/24', 'https://example.org/article/download/45/24/142',
+        '<html><head><title>View of a research paper</title></head><body><a href="/article/download/45/24/142">Download <span>Download PDF</span></a><iframe src="" title="Article PDF"></iframe></body></html>',
+        'a research paper', 'Actual complete paper.', id='extensionless-download'),
+    pytest.param('https://example.org/article', 'https://example.org/full.pdf',
+        BODY.replace('</head>','<meta name="citation_pdf_url" content="http://example.org/full.pdf"></head>'),
+        'A learning example', 'Actual full paper.', id='upgrade-http'),
+])
+def test_pdf_links_reach_the_full_document(monkeypatch, entry, pdf_url, html, title, pdf_text):
+    calls = []
+
+    def fetch(url, **kwargs):
         calls.append(url)
-        if url.endswith('/article'):return b'<html><title>Actual paper</title><a href="/paper.pdf">PDF</a></html>',url,'text/html'
-        return b'%PDF-fixture',url,'application/pdf'
-    monkeypatch.setattr(sources,'public_page',fetch)
-    monkeypatch.setattr(reading,'_pdf_document',lambda data,url:{'text':'Actual paper body','title_page_text':'Actual paper body','access_method':'pdf','url':url})
-    result=reading.read_public_document('https://example.org/article')
-    assert calls==['https://example.org/article','https://example.org/paper.pdf']
-    assert result['text']=='Actual paper body'
+        if url == entry:
+            return html.encode(), url, 'text/html'
+        assert url == pdf_url
+        return b'%PDF-fixture', url, 'application/pdf'
+
+    monkeypatch.setattr(sources, 'public_page', fetch)
+    monkeypatch.setattr(reading, '_pdf_document', lambda data, url: {
+        'text': pdf_text, 'title_page_text': title, 'access_method': 'pdf', 'url': url,
+    })
+    doc = reading.read_public_document(entry)
+    assert calls == [entry, pdf_url]
+    assert doc['access_method'] == 'pdf' and doc['text'] == pdf_text
 
 
 def test_rechecking_a_paper_html_version_keeps_the_body_hash_consistent(monkeypatch):
@@ -91,21 +115,7 @@ def test_atom_xhtml_content_uses_the_same_article_identity_check():
     assert doc['url']==url and 'result = tool(arguments)' in doc['text']
 
 
-def test_declared_fulltext_is_read_instead_of_stopping_at_a_readable_landing_page(monkeypatch):
-    html=BODY.replace('</head>','<meta name="citation_title" content="A learning example"><meta name="citation_pdf_url" content="https://example.org/full.pdf"></head>')
-    html=html.replace('</article>','<h2>Discussion</h2><p>The simulation explains the conditions of the observed memory effect.</p></article>')
-    calls=[]
-    def fetch(url,**kwargs):
-        calls.append(url)
-        return (b'%PDF-fixture' if url.endswith('.pdf') else html.encode()),url,'application/pdf' if url.endswith('.pdf') else 'text/html'
-    monkeypatch.setattr(sources,'public_page',fetch)
-    monkeypatch.setattr(reading,'_pdf_document',lambda data,url:{'text':'Full paper including the methods and limitations.','title_page_text':'A learning example','access_method':'pdf','url':url})
-    doc=reading.read_public_document('https://example.org/article')
-    assert calls==['https://example.org/article','https://example.org/full.pdf']
-    assert doc['access_method']=='pdf' and 'methods and limitations' in doc['text']
-
-
-def test_unavailable_declared_fulltext_is_distinguished_from_readable_page(monkeypatch):
+def test_blocked_fulltext_keeps_licensed_landing_page_unavailable(monkeypatch):
     html=BODY.replace('</head>','<meta name="citation_pdf_url" content="https://example.org/full.pdf"></head>')
     def fetch(url,**kwargs):
         if url.endswith('.pdf'):raise sources.SourceAccessError('RESEARCH_SOURCE_BLOCKED',url=url,status=403)
@@ -114,6 +124,11 @@ def test_unavailable_declared_fulltext_is_distinguished_from_readable_page(monke
     attempts=[];doc=reading.read_public_document('https://example.org/article',attempts=attempts)
     assert doc['access_method']=='landing_page' and doc['fulltext_unavailable']
     assert attempts[-1]['http_status']==403
+
+    checked=reading.inspect_candidate({'id':'paper','kind':'paper','url':'https://example.org/article','title':'A learning example','eligible':False,'license':'unknown'})
+    assert checked['access']['fulltext_unavailable'] and checked['access']['status']=='unavailable'
+    assert not checked['eligible'] and not checked['_reading_text']
+    assert checked['access']['attempts'][-1]['http_status']==403
 
 
 def test_complete_paper_html_is_read_even_when_its_pdf_is_blocked(monkeypatch):
@@ -166,25 +181,19 @@ def test_pdf_acquisition_format_failure_does_not_hide_a_valid_licensed_html_arti
     assert 'if x < 10:' in checked['_reading_text']
 
 
-def test_structured_abstract_does_not_become_full_body_when_pdf_is_unavailable(monkeypatch):
+@pytest.mark.parametrize('abstract', [
+    pytest.param('<section id="abstract"><h2>Methods</h2><p>This abstract reports a simulation of memory with a learning rule.</p><h2>Results</h2><p>The abstract reports a positive result.</p></section>', id='section'),
+    pytest.param('<h2>Abstract</h2><h3>Methods</h3><p>This abstract reports a simulation of memory.</p><h3>Results</h3><p>The abstract reports a positive result.</p>', id='flat-headings'),
+])
+def test_structured_abstract_does_not_become_full_body_when_pdf_is_unavailable(monkeypatch, abstract):
     html=BODY.replace('</head>','<meta name="citation_title" content="A learning example"><meta name="citation_pdf_url" content="https://example.org/full.pdf"></head>')
-    html=html.replace('</article>','<section id="abstract"><h2>Methods</h2><p>This abstract reports a simulation of memory with a learning rule.</p><h2>Results</h2><p>The abstract reports a positive result.</p></section></article>')
+    html = html.replace('</article>', abstract + '</article>')
     def fetch(url,**kwargs):
         if url.endswith('.pdf'):raise sources.SourceAccessError('RESEARCH_SOURCE_BLOCKED',url=url,status=403)
         return html.encode(),url,'text/html'
     monkeypatch.setattr(sources,'public_page',fetch)
     doc=reading.read_public_document('https://example.org/article')
     assert doc['fulltext_unavailable'] and doc['access_method']=='landing_page'
-
-
-def test_flat_structured_abstract_is_not_mistaken_for_body_sections(monkeypatch):
-    html=BODY.replace('</head>','<meta name="citation_title" content="A learning example"><meta name="citation_pdf_url" content="https://example.org/full.pdf"></head>')
-    html=html.replace('</article>','<h2>Abstract</h2><h3>Methods</h3><p>This abstract reports a simulation of memory.</p><h3>Results</h3><p>The abstract reports a positive result.</p></article>')
-    def fetch(url,**kwargs):
-        if url.endswith('.pdf'):raise sources.SourceAccessError('RESEARCH_SOURCE_BLOCKED',url=url,status=403)
-        return html.encode(),url,'text/html'
-    monkeypatch.setattr(sources,'public_page',fetch)
-    assert reading.read_public_document('https://example.org/article')['fulltext_unavailable']
 
 
 def test_limited_fulltext_stays_pending_instead_of_accepting_the_landing_page(monkeypatch):
@@ -197,32 +206,6 @@ def test_limited_fulltext_stays_pending_instead_of_accepting_the_landing_page(mo
     checked=reading.inspect_candidate({'id':'paper','kind':'paper','url':'https://example.org/article','title':'A learning example','eligible':False,'license':'unknown'})
     assert checked['access']['retry_at']==retry_at and checked['access']['status']=='unavailable'
     assert not checked['eligible'] and not checked['_reading_text']
-
-
-def test_pdf_viewer_follows_embedded_document_instead_of_reviewing_its_toolbar(monkeypatch):
-    html=BODY.replace('</body>','<iframe src="/files/full.pdf?download=1"></iframe></body>')
-    calls=[]
-    def fetch(url,**kwargs):
-        calls.append(url)
-        return (b'%PDF-fixture' if '/files/' in url else html.encode()),url,'application/pdf' if '/files/' in url else 'text/html'
-    monkeypatch.setattr(sources,'public_page',fetch)
-    monkeypatch.setattr(reading,'_pdf_document',lambda data,url:{'text':'The actual full paper.','title_page_text':'A learning example','access_method':'pdf','url':url})
-    doc=reading.read_public_document('https://example.org/viewer')
-    assert calls==['https://example.org/viewer','https://example.org/files/full.pdf?download=1']
-    assert doc['text']=='The actual full paper.'
-
-
-def test_download_pdf_label_follows_extensionless_viewer_document(monkeypatch):
-    html=b'<html><head><title>View of a research paper</title></head><body><a href="/article/download/45/24/142">Download <span>Download PDF</span></a><iframe src="" title="Article PDF"></iframe></body></html>'
-    calls=[]
-    def fetch(url,**kwargs):
-        calls.append(url)
-        return (b'%PDF-fixture' if '/download/' in url else html),url,'application/pdf' if '/download/' in url else 'text/html'
-    monkeypatch.setattr(sources,'public_page',fetch)
-    monkeypatch.setattr(reading,'_pdf_document',lambda data,url:{'text':'Actual complete paper.','title_page_text':'a research paper','access_method':'pdf','url':url})
-    doc=reading.read_public_document('https://example.org/article/view/45/24')
-    assert calls==['https://example.org/article/view/45/24','https://example.org/article/download/45/24/142']
-    assert doc['access_method']=='pdf' and doc['text']=='Actual complete paper.'
 
 
 def test_pdf_paper_identity_checks_the_title_page_beyond_the_journal_header(monkeypatch):
@@ -273,7 +256,6 @@ def test_arxiv_declared_license_binds_the_same_versioned_pdf_and_is_rechecked(mo
 
 
 def test_arxiv_license_does_not_apply_to_another_paper_or_incidental_cc_link(monkeypatch):
-    import pytest
     abstract='https://arxiv.org/abs/2401.00001v1'
     template='''<html><head><meta name="citation_title" content="Fixture">
     <meta name="citation_pdf_url" content="PDF"></head><body>LICENSE</body></html>'''
@@ -285,32 +267,6 @@ def test_arxiv_license_does_not_apply_to_another_paper_or_incidental_cc_link(mon
         with pytest.raises(SourceError,match=error):sources.arxiv_metadata(abstract)
     assert sources.arxiv_abstract_url('https://arxiv.org.attacker.example/pdf/2401.00001') is None
     assert sources.arxiv_abstract_url('https://example.org/pdf/2401.00001') is None
-
-
-def test_declared_http_fulltext_is_upgraded_before_downloading(monkeypatch):
-    html=BODY.replace('</head>','<meta name="citation_pdf_url" content="http://example.org/full.pdf"></head>')
-    calls=[]
-    def fetch(url,**kwargs):
-        calls.append(url)
-        assert url.startswith('https://')
-        return (b'%PDF-fixture' if url.endswith('.pdf') else html.encode()),url,'application/pdf' if url.endswith('.pdf') else 'text/html'
-    monkeypatch.setattr(sources,'public_page',fetch)
-    monkeypatch.setattr(reading,'_pdf_document',lambda data,url:{'text':'Actual full paper.','title_page_text':'A learning example','access_method':'pdf','url':url})
-    doc=reading.read_public_document('https://example.org/article')
-    assert calls==['https://example.org/article','https://example.org/full.pdf']
-    assert doc['access_method']=='pdf'
-
-
-def test_licensed_landing_page_never_becomes_body_when_fulltext_is_blocked(monkeypatch):
-    html=BODY.replace('</head>','<meta name="citation_pdf_url" content="https://example.org/full.pdf"></head>')
-    def fetch(url,**kwargs):
-        if url.endswith('.pdf'):raise sources.SourceAccessError('RESEARCH_SOURCE_BLOCKED',url=url,status=403)
-        return html.encode(),url,'text/html'
-    monkeypatch.setattr(sources,'public_page',fetch)
-    checked=reading.inspect_candidate({'id':'paper','kind':'paper','url':'https://example.org/article','title':'A learning example','eligible':False,'license':'unknown'})
-    assert checked['access']['fulltext_unavailable'] and checked['access']['status']=='unavailable'
-    assert not checked['eligible'] and not checked['_reading_text']
-    assert checked['access']['attempts'][-1]['http_status']==403
 
 
 def test_paper_metadata_license_survives_a_landing_page_without_pdf_url(monkeypatch):
@@ -341,7 +297,6 @@ def test_declared_download_cannot_substitute_another_article(monkeypatch):
     monkeypatch.setattr(sources, 'public_page', fetch)
     monkeypatch.setattr(reading, '_pdf_document', lambda data,url: {
         'text':'Different article body', 'title_page_text':'Unrelated article', 'url':url, 'access_method':'pdf'})
-    import pytest
     attempts=[]
     doc=reading.read_public_document('https://example.org/article',attempts=attempts)
     assert doc.get('fulltext_unavailable') and doc['access_method']=='landing_page'

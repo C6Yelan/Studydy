@@ -58,16 +58,6 @@ def test_pagination_continues_each_provider_and_failure_keeps_other_results(monk
     assert calls==[]
 
 
-@pytest.mark.parametrize('query',['Python generators','JavaScript DOM events','LLM tokenization'])
-def test_wikipedia_channel_only_uses_wikipedia_search(monkeypatch,query):
-    from runtime.research import research_web
-    called=[]
-    monkeypatch.setenv('STUDYDY_SEARXNG_URL','http://search.test')
-    monkeypatch.setattr(research_web,'search_wikipedia',lambda queries,page:(called.append((queries,page)) or [],None,[]))
-    assert sources.search(query,channel='wikipedia')==([],None,[])
-    assert called==[([query],1)]
-
-
 def test_all_search_services_failing_is_not_an_empty_success(monkeypatch):
     def fail(*args):raise SourceError('RESEARCH_SEARCH_FAILED')
     for name in ['openalex_search']:monkeypatch.setattr(sources,name,fail)
@@ -190,33 +180,33 @@ def test_pdf_identity_uses_actual_title_not_english_word_count_or_percentage(mon
     with pytest.raises(SourceError,match='RESEARCH_IDENTITY_UNCONFIRMED'):sources.acquire(item)
 
 
-def test_pdf_identity_accepts_a_complete_title_split_across_adjacent_blocks(monkeypatch):
+@pytest.mark.parametrize('blocks,title,wrong_title,doi', [
+    pytest.param(
+        [((50, 50), 'Journal of Synthetic Examples'), ((50, 110), 'A complete research title'),
+         ((50, 145), 'continued across PDF blocks'), ((50, 190), 'A Fictional Author')],
+        'A complete research title continued across PDF blocks',
+        'A complete research title with a different conclusion', '10.1234/example', id='adjacent-blocks',
+    ),
+    pytest.param(
+        [((50, 50), 'Example Research Series\nAgent Interoperability and\nConsequential Handoffs')],
+        'Agent Interoperability and Consequential Handoffs', 'Interoperability and Consequential',
+        None, id='series-heading',
+    ),
+])
+def test_pdf_identity_accepts_a_complete_title_across_lines(monkeypatch, blocks, title, wrong_title, doi):
     import fitz
     with fitz.open() as pdf:
-        page=pdf.new_page()
-        page.insert_text((50,50),'Journal of Synthetic Examples')
-        page.insert_text((50,110),'A complete research title')
-        page.insert_text((50,145),'continued across PDF blocks')
-        page.insert_text((50,190),'A Fictional Author')
-        data=pdf.tobytes()
-    monkeypatch.setattr(sources,'public_page',lambda url,**kw:(data,url,'application/pdf'))
-    item=paper(locations=[location()]);item.update(title='A complete research title continued across PDF blocks')
-    assert sources.acquire(item)[0]==data
-    item['title']='A complete research title with a different conclusion'
-    with pytest.raises(SourceError,match='RESEARCH_IDENTITY_UNCONFIRMED'):sources.acquire(item)
-
-
-def test_pdf_identity_accepts_title_lines_in_a_block_with_a_series_heading(monkeypatch):
-    import fitz
-    with fitz.open() as pdf:
-        page=pdf.new_page()
-        page.insert_text((50,50),'Example Research Series\nAgent Interoperability and\nConsequential Handoffs')
-        data=pdf.tobytes()
-    monkeypatch.setattr(sources,'public_page',lambda url,**kw:(data,url,'application/pdf'))
-    item=paper(locations=[location()]);item.update(title='Agent Interoperability and Consequential Handoffs',doi=None)
-    assert sources.acquire(item)[0]==data
-    item['title']='Interoperability and Consequential'
-    with pytest.raises(SourceError,match='RESEARCH_IDENTITY_UNCONFIRMED'):sources.acquire(item)
+        page = pdf.new_page()
+        for point, text in blocks:
+            page.insert_text(point, text)
+        data = pdf.tobytes()
+    monkeypatch.setattr(sources, 'public_page', lambda url, **kw: (data, url, 'application/pdf'))
+    item = paper(locations=[location()])
+    item.update(title=title, doi=doi)
+    assert sources.acquire(item)[0] == data
+    item['title'] = wrong_title
+    with pytest.raises(SourceError, match='RESEARCH_IDENTITY_UNCONFIRMED'):
+        sources.acquire(item)
 
 
 def test_openalex_semantic_search_preserves_meaning_rank_and_same_version_locations(monkeypatch):

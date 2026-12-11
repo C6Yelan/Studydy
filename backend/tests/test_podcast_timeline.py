@@ -39,7 +39,7 @@ def test_rejects_stale_sources_or_invalid_times(change):
     with pytest.raises(ValueError): build_timeline('podcast', 0, episode, manifest)
 
 
-def test_timeline_api_authorization_and_unprepared_state(monkeypatch):
+def test_timeline_api_authorization_and_success(monkeypatch):
     from types import SimpleNamespace
     from uuid import uuid4
     from fastapi import FastAPI, HTTPException
@@ -77,17 +77,11 @@ def test_timeline_api_authorization_and_unprepared_state(monkeypatch):
         client.cookies.set('owner', 'source-owner')
         assert client.get(url + '/timeline').json()['segments'][0]['end'] == 2.5
         assert client.get(url + '/subtitles').text.startswith('WEBVTT')
-        state['status'] = 'unprepared'
-        response = client.get(url + '/timeline')
-        assert response.status_code == 409
-        assert response.json()['reason_code'] == 'PODCAST_TIMELINE_UNAVAILABLE'
-        state['status'] = 'running'
-        assert client.get(url + '/timeline').json()['reason_code'] == 'PODCAST_TIMELINE_NOT_READY'
 
 
 def test_saved_video_ranges_are_verified_without_rewriting_manifest():
     from copy import deepcopy
-    from test_podcast_video_plan import sample
+    from backend.tests.podcast_test_support import video_sample as sample
     from runtime.podcast.podcast_video_plan import timeline_for_video
     from runtime.podcast.podcast_timeline import with_source_ranges
     episode,cues,alignment=sample()

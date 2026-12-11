@@ -41,11 +41,10 @@ def test_related_concepts_stay_together_when_capacity_allows():
 
 def test_large_concept_remains_complete_and_caps_are_hard():
     view = {'concepts': [concept('a', 65)]}
+    view['concepts'][0]['claims'][0]['text'] = '字' * 2401
     result = plan_episodes(view, ['a'], pages(view))
     assert all(len(e['claims']) <= 32 for e in result)
     assert [c['claim_id'] for e in result for c in e['claims']] == [c['claim_id'] for c in view['concepts'][0]['claims']]
-    view['concepts'][0]['claims'][0]['text'] = '字' * 2401
-    result = plan_episodes(view, ['a'], pages(view))
     assert result[0]['claims'][0]['text'] == '字' * 2401
     view['concepts'][0]['claims'][0]['text'] = '字' * 40000
     with pytest.raises(PodcastError, match='PODCAST_SOURCE_TOO_LARGE'):
@@ -61,6 +60,10 @@ def test_longer_episode_keeps_many_short_claims_in_one_concept():
 
 
 def test_full_original_blocks_control_capacity_even_when_claim_quotes_are_short():
+    import json
+    from runtime.infra.text_budget import estimate_o200k_tokens
+    from runtime.podcast.podcast_script import script_input
+
     view={'concepts':[concept('a',12)]};source=pages(view)
     for block in source['p1']['blocks']:block['text']='必須保留原始條件與例外。'*200
     result=plan_episodes(view,['a'],source)
@@ -68,10 +71,8 @@ def test_full_original_blocks_control_capacity_even_when_claim_quotes_are_short(
     assert [c['claim_id'] for e in result for c in e['claims']]==[c['claim_id'] for c in view['concepts'][0]['claims']]
     for episode in result:
         ids={e['evidence_id'] for c in episode['claims'] for e in c['evidence']}
-        kept={key:{**page,'blocks':[b for b in page['blocks'] if b['evidence_id'] in ids]} for key,page in source.items()}
-        from runtime.infra.text_budget import estimate_o200k_tokens
-        import json
-        from runtime.podcast.podcast_script import script_input
+        page = source['p1']
+        kept = {'p1': {**page, 'blocks': [b for b in page['blocks'] if b['evidence_id'] in ids]}}
         projected = script_input(episode['claims'], kept)
         assert estimate_o200k_tokens(json.dumps(projected['page_context'],ensure_ascii=False))<=8000
         assert estimate_o200k_tokens(json.dumps(projected,ensure_ascii=False))<=10000

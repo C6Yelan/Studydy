@@ -6,7 +6,7 @@ import wave
 from runtime.materials.material_processing import claim_next_material_processing_run, _record_progress
 from runtime.podcast import podcasts
 from runtime.podcast.podcast_script import SCHEMA
-from runtime.podcast.podcast_video_plan import POLICY
+from runtime.podcast.podcast_video_plan import POLICY, validate_cues
 from runtime.podcast.scene_alignment import normalized
 
 
@@ -113,3 +113,47 @@ def new_head(f):
     document=_structure(str(run.run_id),source.sha256,settings['runtime_lock'],partial=True)
     publish_fixture_structure(owner.learner_id,source.material_id,run.run_id,document,dsn=dsn)
     return document
+
+
+def multi_source_sample():
+    texts=['第一個來源要求保留必要條件。','第二個來源提供不同的比較條件。']
+    claims=[{'concept_id':f'concept-{i}','claim_id':'same-id','label':f'來源{i}','text':t,
+             'evidence':[{'evidence_id':f'e{i}','page_ref':f'p{i}','page':i+1,'quote':t}]} for i,t in enumerate(texts)]
+    parts=[{'text':t,'source_refs':[{'source_index':i,'evidence_ids':[f'e{i}']}]} for i,t in enumerate(texts)]
+    script={'schema':SCHEMA,'provider':'synthetic','segments':[{'beat_id':'beat-0','title':'比較兩個必要條件',
+        'turns':[{'speaker':'host','text':''.join(texts),'parts':parts}]}],
+        'review':{k:{'passed':True,'reason':'fixture'} for k in ('correctness','teaching_quality')}}
+    episode={'delivery':'solo','claims':claims,'script':script,'audio':{'sha256':'a'*64,'duration_seconds':4}}
+    cues=[{'title':f'条件{i}','parts':[{'turn_index':0,'text':t}]} for i,t in enumerate(texts)]
+    anchors=[{'script_offset':0,'text':normalized(t)[:10],'audio_start':i*2,
+        'boundary_script_offset':0,'boundary_text':normalized(t)[:10],'boundary_audio_start':i*2} for i,t in enumerate(texts)]
+    alignment={'starts':[0,2],'anchors':anchors,'duration':4,'method':'synthetic','producer':'fixture'}
+    return episode,cues,alignment
+
+
+def video_sample():
+    episode={'delivery':'dialogue','audio':{'sha256':'audio','duration_seconds':4},'claims':[
+        {'claim_id':'a','evidence':[{'evidence_id':'ea','page_ref':1}]},
+        {'claim_id':'b','evidence':[{'evidence_id':'eb','page_ref':2}]}],
+    }
+    episode['script']={'schema':'podcast-script/v2','provider':'synthetic','segments':[
+        beat(0, episode['claims'][0], [{'speaker':'host','text':'這是第一個有來源的觀念。'},{'speaker':'guest','text':'對。'}]),
+        beat(1, episode['claims'][1], [{'speaker':'guest','text':'第二個觀念需要明確來源。'}]),
+    ]}
+    cues=[{'title':'第一點','parts':[{'turn_index':0,'text':'這是第一個有來源的觀念。'}]},
+          {'title':'第二點','parts':[{'turn_index':1,'text':'對。'},{'turn_index':2,'text':'第二個觀念需要明確來源。'}]}]
+    texts=validate_cues(episode,cues)
+    anchors=[]
+    for i,text in enumerate(texts):
+        quote=''.join(c for c in text if c.isalnum())
+        anchors.append({'script_offset':0,'text':quote,'audio_start':i*2,
+                        'boundary_script_offset':0,'boundary_text':quote,'boundary_audio_start':i*2})
+    alignment={'starts':[0,2],'anchors':anchors,'duration':4,'method':'synthetic','producer':'synthetic'}
+    return episode,cues,alignment
+
+
+def video_plan():
+    return {'schema':'podcast-storyboard/v4','pages':[{'title':'兩個觀念','start_cue':0,'end_cue':1,
+        'motion':{'layout':'comparison','groups':[{'elements':[0],'start_cue':0},{'elements':[1],'start_cue':1}]}, 'elements':[
+        {'kind':'box','cue_index':0,'text':'第一點','x':100,'y':250,'w':600,'h':200,'size':42,'color':'teal','filled':False},
+        {'kind':'box','cue_index':1,'text':'第二點','x':1000,'y':250,'w':600,'h':200,'size':42,'color':'blue','filled':False}]}]}

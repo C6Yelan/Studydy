@@ -62,7 +62,7 @@ def test_shared_word_timestamp_merges_captions_without_inventing_internal_times(
 
 
 def test_teaching_units_preserve_dialogue_parts_and_do_not_cross_beat_boundaries():
-    from test_podcast_beats import sample as beat_sample
+    from backend.tests.podcast_test_support import multi_source_sample as beat_sample
     episode, _, _ = beat_sample(); original = deepcopy(episode)
     cues = teaching_cues(episode)
     assert len(cues) == 1 and cues[0]['parts'][0]['text'] == episode['script']['segments'][0]['turns'][0]['text']

@@ -61,8 +61,8 @@ def test_mastered_video_encodes_and_measures_final_audio(tmp_path):
     from runtime.podcast.podcast_video_render import render
     from runtime.podcast.podcast_video_plan import POLICY
     from runtime.podcast.podcast_videos import validate_bundle
-    from test_podcast_beats import sample
-    from test_podcast_video_plan import plan
+    from backend.tests.podcast_test_support import multi_source_sample as sample
+    from backend.tests.podcast_test_support import video_plan as plan
     raw=tmp_path/'source.wav';mastered=tmp_path/'audio.wav'
     with wave.open(str(raw),'wb') as w:
         w.setparams((1,2,24000,0,'NONE','not compressed'));w.writeframes(array('h',(round(x*32767) for x in signal(4))).tobytes())
