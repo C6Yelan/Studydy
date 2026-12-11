@@ -34,7 +34,7 @@ Podcast、音訊或影片驗證通過，不會把原教材的 `partial`／`needs
 
 ## Podcast 影片選項、FLAC 與帳號空間
 
-`backend/tests/runtime/podcast/test_podcast_storage.py` 使用隔離 DB 與合成音訊（含 FFmpeg 形式的 LIST 區塊），不呼叫模型：FLAC 解碼還原原 WAV、損毀拒絕；沒勾影片不建立影片工作、播放與 Range 回 `audio/flac`、MP3 匯出與收聽進度；勾選影片時 provider 收到原 WAV、刪除單集影片只移除影片 artifact 與檔案且時間軸、音訊不變、不被接續生成重建；串流 Range 讀過一次後檔案遭改寫，下一次請求即拒絕；帳號空間計入 artifacts／分析目錄、分段上傳以宣告大小保留（上限比已用多 1000 bytes 時，兩份宣告 800 bytes 的分段上傳只接受一份，後續段不得超過宣告大小）、慢速寫入不持有帳號鎖（另一份教材的上傳不被拖過 5 秒）、帳號鎖被占用時回可重試的 `STORAGE_BUSY`、同 key 同時重送只建立一份來源、保留額度在接受時固定（全站平均變動不重新定價）且在成品寫入的同一交易刪除、冪等重送不因額滿失敗、接續生成失敗或取消的影片前核對額度，上傳、建立 Podcast、生成或重試影片超過上限時回 `STORAGE_QUOTA_EXCEEDED`，閱讀、播放與刪除照常；WAV→FLAC 維護腳本的 dry-run 不改任何資料、正式轉換備份與逐位元核對、損毀檔保留原狀並回報、DB 更新失敗還原 WAV、中斷後下次執行收尾、另一程序持有執行鎖時不動任何暫存、fsync 失敗不留 `.tmp`、峰值空間預檢（同盤合併、分盤各自核對）、每檔落地前依實際 FLAC 大小核對剩餘空間並停在不足的那一檔，且影片、分鏡對齊、時間軸與進度前後相同。`e2e/mock/podcasts.spec.ts` 覆蓋建立表單的影片選項、純音訊播放、刪除單集影片（含其他分集仍在製作時）、只計預期影片的進度分母，以及列表提示可接續生成已取消的影片；`e2e/api/podcast-interaction.spec.ts` 由真 API 確認 Chromium 載入 FLAC。
+`backend/tests/runtime/podcast/test_podcast_storage.py` 使用合成音訊（含 FFmpeg 形式的 LIST 區塊）。離線編解碼案例驗證 WAV 可無損轉為 FLAC，翻轉位元後的 FLAC 仍可解碼，但輸出與原 WAV 不同。隔離 DB 的串流案例驗證 Range 請求首次回 206，音訊檔改寫後下一次回 404。其餘隔離 DB 案例涵蓋沒勾影片不建立影片工作、播放與 Range 回 `audio/flac`、MP3 匯出與收聽進度；勾選影片時 provider 收到原 WAV、刪除單集影片只移除影片 artifact 與檔案且時間軸、音訊不變、不被接續生成重建；帳號空間計入 artifacts／分析目錄、分段上傳以宣告大小保留（上限比已用多 1000 bytes 時，兩份宣告 800 bytes 的分段上傳只接受一份，後續段不得超過宣告大小）、慢速寫入不持有帳號鎖（另一份教材的上傳不被拖過 5 秒）、帳號鎖被占用時回可重試的 `STORAGE_BUSY`、同 key 同時重送只建立一份來源、保留額度在接受時固定（全站平均變動不重新定價）且在成品寫入的同一交易刪除、冪等重送不因額滿失敗、接續生成失敗或取消的影片前核對額度，上傳、建立 Podcast、生成或重試影片超過上限時回 `STORAGE_QUOTA_EXCEEDED`，閱讀、播放與刪除照常；WAV→FLAC 維護腳本的 dry-run 不改任何資料、正式轉換備份與逐位元核對、損毀檔保留原狀並回報、DB 更新失敗還原 WAV、中斷後下次執行收尾、另一程序持有執行鎖時不動任何暫存、fsync 失敗不留 `.tmp`、峰值空間預檢（同盤合併、分盤各自核對）、每檔落地前依實際 FLAC 大小核對剩餘空間並停在不足的那一檔，且影片、分鏡對齊、時間軸與進度前後相同。`e2e/mock/podcasts.spec.ts` 覆蓋建立表單的影片選項、純音訊播放、刪除單集影片（含其他分集仍在製作時）、只計預期影片的進度分母，以及列表提示可接續生成已取消的影片；`e2e/api/podcast-interaction.spec.ts` 由真 API 確認 Chromium 載入 FLAC。
 
 回歸案例另覆蓋：同 key 跨普通／分段入口與不同大小意圖不能沿用舊保留；同意圖並行重送只有一個寫入者、另一個回可重試的 `STORAGE_BUSY`；上傳、建立 Podcast、prepare 交錯時遵循帳號鎖在前並完成；分段重新宣告超額後舊檔與保留不變；A 建立空 metadata 後在拿鎖前暫停、B 同 key 先接受 800 bytes、A 的 1100-byte 宣告再被拒時，B 的 metadata／檔案／保留仍完整且可續傳；failed／cancelled 節目接續時同時恢復 failed 影片；同來源 cancelled 影片 prepare 不排隊也不占額度；不存在教材的普通／分段上傳回 `RESOURCE_NOT_FOUND`。新增租約接手回歸：A 過期、B 接手後，A 遲到失敗或嘗試發布不刪 B 保留，C 仍因額滿被拒，B 可完成；維護清除後的舊單次請求不能發布、舊分段須重新開始。鎖序案例驗證新順序可完成，不宣稱測試本身重現舊版死鎖。
 
@@ -357,7 +357,7 @@ jerry 直接存取私有產物應被拒絕，改以 API／服務 UID 的受控�
 
 `backend/tests/runtime/materials/test_overnight_material_projection.py` 驗證固定來源新增數、持久前後計數及從歷史審查封存唯讀投影疑義，結構hash不變。`backend/tests/learning_adaptation/test_overnight_goal_notes.py` 驗證草稿／主題選擇持久化、發布排程、可達建議套用與舊筆記來源，配合 media_source_flow、learning_insights、material_qa、topics、note_queue 回歸。匯出測試實際產生PDF／DOCX／ZIP，頁尾註腳、公式與完整長文不裁切；Mermaid另在獨立瀏覽器以合成中文／特殊字元樣本渲染，不外送教材。
 
-`backend/tests/runtime/accounts/test_storage_breakdown.py` 使用真DB與隔離分析目錄，核對單一SQL、每個目錄只掃一次、五類加總、包含預留與分析資料的前五教材、未知歸屬檔案仍計總量。相關podcast_storage容量／保留案例保護原接受規則。
+`backend/tests/runtime/accounts/test_storage_breakdown.py` 使用隔離的 PostgreSQL 與分析目錄，核對五類用量加總等於已用空間，預留量與分類明細一致。分析用量只計入該帳號的檔案，也包含未歸屬教材的檔案。教材排行依含預留量與分析資料的用量排序，核對前五名及各自的用量。相關 Podcast 儲存測試亦涵蓋額度與預留的接受規則。
 
 `backend/tests/runtime/podcast/test_podcast_generation_steps.py` 以隔離 DB 驗證步驟與實際領取／發布、分鏡／影片工作一致，並核對略過身分保存。`backend/tests/runtime/podcast/test_podcast_process.py` 以真鎖驗證排隊與執行。provider 受控回應另驗證少量、半數與過半略過仍發布，以及略過重點去重，不呼叫真模型。
 

@@ -1,6 +1,9 @@
-"""真 API／隔離 DB：移除互動入口後仍保留原 revision 與內部字幕。
+"""以瀏覽器驗證 Podcast 移除互動入口後，播放功能仍可用。
 
-對象：Podcast 介面透過 runtime.podcast 和 runtime.voice 的 API 使用互動入口。
+- 確認播放頁沒有針對目前段落提問或進入既有測驗的按鈕。
+- 確認播放器可載入 FLAC，並可讀取原教材版本的逐字稿及播放用的內部字幕。
+- 確認沒有 provider 請求，也沒有新增語音對話、題組會話或作答事件。
+環境與流程：瀏覽器 → 真實 Podcast API → 隔離的 PostgreSQL 與合成音訊。
 """
 
 import json

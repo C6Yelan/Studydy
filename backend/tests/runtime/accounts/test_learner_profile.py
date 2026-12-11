@@ -1,6 +1,8 @@
-"""個人顯示名稱：真 API／DB 的正規化、驗證 與帳號隔離。
+"""透過真實 API 驗證個人顯示名稱的讀寫與帳號隔離。
 
-對象：個人資料 API 與 runtime.accounts.learner_session 的顯示名稱讀寫。
+- 核對名稱正規化、清除與無效輸入的回應。
+- 確認各帳號只能讀寫自己的名稱，未登入時會被拒絕。
+流程：GET／POST /v1/profile → runtime.accounts.learner_profile → 隔離的 PostgreSQL。
 """
 
 from uuid import uuid4

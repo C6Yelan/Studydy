@@ -1,6 +1,10 @@
-"""Podcast 影片選項、刪除影片、FLAC 保存與 WAV 轉檔、帳號空間上限；隔離 DB 與合成音訊，不呼叫模型。
+"""驗證 Podcast 音訊與影片的保存、轉檔及帳號空間上限。
 
-對象：runtime.podcast 的分集音訊與影片保存，以及 runtime.storage 的儲存計量。
+- 合成 WAV 與 FLAC 的編解碼案例可獨立離線執行。
+- 分集播放、選擇是否生成影片、刪除影片與既有 WAV 轉檔使用隔離的 PostgreSQL。
+- 帳號用量、上傳預留與超額拒絕也使用隔離的 PostgreSQL。
+流程：API 或轉檔工具 → runtime.podcast 的媒體處理與 runtime.accounts.storage_usage 的用量管理 → 資料庫及暫存檔案。
+測試使用合成音訊，無須呼叫真實模型。
 """
 
 import base64
