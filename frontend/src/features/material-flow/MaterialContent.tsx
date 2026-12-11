@@ -9,9 +9,9 @@ import { StateView } from "../../ui/StateView";
 import { CardSetLibrary } from "../concept-cards/CardSetLibrary";
 import { Breadcrumb } from "../../ui/Breadcrumb";
 import { PodcastLibrary } from "../podcasts/PodcastLibrary";
-import { ResearchPanel } from "../material-tools/ResearchPanel";
-import { ResearchDetail } from "../material-tools/ResearchDetail";
-import type { ResearchDraft } from "../material-tools/research";
+import { ResearchPanel } from "../material-tools/research/ResearchPanel";
+import { ResearchDetail } from "../material-tools/research/ResearchDetail";
+import type { ResearchDraft } from "../material-tools/research/research";
 
 export function MaterialContent({ apiClient, learnerId, materialId, kind, children, researchId, researchDraft, onResearchDraftChange }: {
   apiClient: StudydyApiClient; learnerId: string; materialId: string; kind: "concept-cards" | "podcasts" | "research" | "notes";

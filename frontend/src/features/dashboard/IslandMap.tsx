@@ -3,7 +3,7 @@ import type { MaterialLibraryItem } from "../../api/contracts";
 import { writeRoute } from "../../app/routes";
 import { IslandArt, islandColors, islandPalette } from "../../ui/art/Island";
 import { islandShape } from "../../ui/art/island-shape";
-import { ProgressRing } from "../../ui/art/ProgressRing";
+import { ProgressRing } from "../../ui/ProgressRing";
 import { Icon } from "../../ui/Icon";
 import { Bone } from "../../ui/Skeleton";
 import { cellX, cellY, layoutIslands } from "./island-layout";

@@ -4,7 +4,7 @@ import type { MaterialLibraryItem } from "../../api/contracts";
 import { writeRoute, type AppRoute } from "../../app/routes";
 import { RouteLink } from "../../ui/RouteLink";
 import { Icon, type IconName } from "../../ui/Icon";
-import { MaterialTools } from "../material-tools/MaterialTools";
+import { MaterialTools } from "../material-tools/voice/MaterialTools";
 import { headStructure, rememberMaterial, useRememberedMaterial } from "./material-memory";
 import "./material-rail.css";
 

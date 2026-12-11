@@ -1,11 +1,11 @@
-import { LearningSteps, topicSteps } from '../material-flow/Flow';
+import { LearningSteps, topicSteps } from '../../material-flow/Flow';
 import './research.css';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { errorMessage, isNotFound, type StudydyApiClient } from '../../api/client';
-import { NotFoundView } from '../../ui/NotFoundView';
-import { writeRoute } from '../../app/routes';
-import { Icon } from '../../ui/Icon';
-import { StateView } from '../../ui/StateView';
+import { errorMessage, isNotFound, type StudydyApiClient } from '../../../api/client';
+import { NotFoundView } from '../../../ui/NotFoundView';
+import { writeRoute } from '../../../app/routes';
+import { Icon } from '../../../ui/Icon';
+import { StateView } from '../../../ui/StateView';
 import { ResearchProgress } from './ResearchProgress';
 import { SourceCandidates, sourceReasons as reasons } from './SourceCandidates';
 import { researchActive, type Research, type ResearchDraft } from './research';

@@ -1,9 +1,9 @@
 import { useEffect, useRef, useState, type RefObject } from 'react';
 import { createPortal } from 'react-dom';
-import type { StudydyApiClient } from '../../api/client';
-import { Icon } from '../../ui/Icon';
+import type { StudydyApiClient } from '../../../api/client';
+import { Icon } from '../../../ui/Icon';
 import { VoicePanel } from './VoicePanel';
-import './styles.css';
+import '../styles.css';
 
 export function MaterialTools({ api, materialId, revision, fallbackFocus }: { api: StudydyApiClient; materialId: string; revision?: string; /** 入口被收起（手機的「更多」面板選了就收）時，關閉後焦點改回這裡。 */ fallbackFocus?: RefObject<HTMLElement | null> }) {
  const [open, setOpen] = useState(false);

@@ -1,5 +1,5 @@
 import { lazy, Suspense, useEffect, useRef } from "react";
-import type { ResearchDraft } from "../material-tools/research";
+import type { ResearchDraft } from "../material-tools/research/research";
 import type { StudydyApiClient } from "../../api/client";
 import type { AppRoute } from "../../app/routes";
 import { PageSkeleton, type SkeletonVariant } from "../../ui/Skeleton";
@@ -24,7 +24,7 @@ import "./styles.css";
 // 首頁、教材庫、教材分頁與上傳／轉換／分析進度頁直接載入（輪詢中的頁面不經 Suspense 切換）；
 // 其餘頁面與知識地圖拆成獨立 chunk，首次開啟較輕，畫面空閒後再預先載入，之後切換頁面不必等下載。
 const routeModules = {
-  knowledgeMap: () => import("../knowledge-map/App"),
+  knowledgeMap: () => import("../knowledge-map/KnowledgeMapPage"),
   studySession: () => import("../study-session/StudySessionPage"),
   topic: () => import("../topics/TopicPage"),
   cardSet: () => import("../concept-cards/CardSetPage"),

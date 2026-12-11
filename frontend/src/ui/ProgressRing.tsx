@@ -1,4 +1,4 @@
-import "../progress.css";
+import "./progress.css";
 /** 圓形進度；ratio 為 0–1，children 顯示在圓心。 */
 export function ProgressRing({ ratio, tone = "default", size = 38, children }: {
   ratio: number; tone?: "default" | "warning" | "complete"; size?: number; children?: React.ReactNode;

@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
-import { InlineConfirm } from '../../ui/InlineConfirm';
-import { errorMessage, type StudydyApiClient } from '../../api/client';
-import { useDismissibleMenu } from '../material-flow/useDismissibleMenu';
+import { InlineConfirm } from '../../../ui/InlineConfirm';
+import { errorMessage, type StudydyApiClient } from '../../../api/client';
+import { useDismissibleMenu } from '../../material-flow/useDismissibleMenu';
 import type { ResearchSummary } from './research';
 
 export function ResearchManagement({ api, item, onDeleted }: { api: StudydyApiClient; item: ResearchSummary; onDeleted: () => void }) {

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { GoalFields, type GoalFormValues } from "../learning-goals/GoalEditor";
+import { GoalFields, type GoalFormValues } from "./GoalEditor";
 import "./creation-learning-settings.css";
 
 export type CreationSettings = { goal: GoalFormValues | null };

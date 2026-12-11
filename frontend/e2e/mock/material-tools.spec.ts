@@ -1,6 +1,6 @@
 import { expect,test,type Page } from '@playwright/test';
 import {artifactId,materialId,runId,structureRevision,structureView,mockKnowledgeMapApi,json} from '../fixtures/knowledge-map';
-import type { VoiceTurn } from '../../src/features/material-tools/types';
+import type { VoiceTurn } from '../../src/features/material-tools/voice/types';
 const mapPath=`/materials/${materialId}/runs/${runId}/knowledge-structures/${encodeURIComponent(structureRevision)}`;
 const cid='55555555-5555-4555-8555-555555555555';
 const tid='66666666-6666-4666-8666-666666666666';

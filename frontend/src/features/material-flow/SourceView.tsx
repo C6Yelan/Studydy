@@ -1,4 +1,4 @@
-import { CreationLearningSettings, type CreationSettings } from "../study-session/CreationLearningSettings";
+import { CreationLearningSettings, type CreationSettings } from "../learning-goals/CreationLearningSettings";
 import { sourceMetadata, sourceTotals, sourceTotalsLabel } from "./source-summary";
 import "./source-transcript.css";
 import { MaterialNameField } from "../../ui/MaterialNameField";

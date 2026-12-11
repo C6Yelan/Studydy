@@ -1,0 +1,40 @@
+@media (max-width: 720px) {
+  /* 觸控目標至少 44px（搜尋、更新預覽、概念預覽等對話框的關閉鈕）。 */
+  .header-dialog .header-dialog-close { width: 44px; height: 44px; }
+}
+
+/* 全站搜尋與共用對話框（Modal） */
+.header-dialog {
+  width: min(560px, calc(100vw - 32px));
+  max-height: min(640px, 85dvh);
+  padding: 0;
+  overflow: hidden;
+  border: 0;
+  border-radius: var(--radius-card);
+  background: var(--surface);
+  box-shadow: 0 24px 60px -20px rgba(29, 52, 110, 0.45);
+  color: var(--text-primary);
+}
+.header-dialog[open] {
+  display: flex;
+  flex-direction: column;
+}
+.header-dialog::backdrop {
+  background: rgba(29, 39, 66, 0.35);
+}
+.search-dialog {
+  margin-top: max(48px, 10dvh);
+}
+.header-dialog-close {
+  flex: none;
+  width: 36px;
+  height: 36px;
+  border: 0;
+  border-radius: var(--radius-input);
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 24px;
+}
+.header-dialog-close:hover {
+  background: var(--page-cool);
+}

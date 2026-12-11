@@ -1,4 +1,4 @@
-import type { EvidenceView } from '../../api/contracts';
+import type { EvidenceView } from '../../../api/contracts';
 import type { VoiceTurn } from './types';
 
 export function answerSources(answer: VoiceTurn['answer']) {

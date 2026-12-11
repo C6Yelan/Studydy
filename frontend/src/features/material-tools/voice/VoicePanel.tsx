@@ -1,11 +1,11 @@
-import { MathText } from "../../ui/MathText";
+import { MathText } from "../../../ui/MathText";
 import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from 'react';
-import { InlineConfirm } from '../../ui/InlineConfirm';
-import { ApiClientError, errorMessage, safeMessage, type StudydyApiClient } from '../../api/client';
-import { AnswerSourceList, SourceButton } from '../../ui/SourceButton';
+import { InlineConfirm } from '../../../ui/InlineConfirm';
+import { ApiClientError, errorMessage, safeMessage, type StudydyApiClient } from '../../../api/client';
+import { AnswerSourceList, SourceButton } from '../../../ui/SourceButton';
 import type { Conversation, VoiceTurn, VoiceView } from './types';
-import { Icon } from '../../ui/Icon';
-import type { KnowledgeOutlineView, PodcastContext } from '../../api/contracts';
+import { Icon } from '../../../ui/Icon';
+import type { KnowledgeOutlineView, PodcastContext } from '../../../api/contracts';
 import { answerSources } from './answerSources';
 import { VoiceAnswerAudio } from './VoiceAnswerAudio';
 import { prefetchVoiceAssets, useContinuousVoice } from './useContinuousVoice';

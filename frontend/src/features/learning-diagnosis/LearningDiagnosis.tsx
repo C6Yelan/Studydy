@@ -1,6 +1,6 @@
 import { MathText } from "../../ui/MathText";
 import { ExportControls } from "../exports/ExportControls";
-import { ProgressRing } from "../../ui/art/ProgressRing";
+import { ProgressRing } from "../../ui/ProgressRing";
 import { useCallback, useEffect, useState } from "react";
 import { errorMessage, type StudydyApiClient } from "../../api/client";
 import type { ConceptDifficulty, MapProgressView, KnowledgeOutlineView } from "../../api/contracts";

@@ -7,7 +7,11 @@ import { RouteLink } from "../ui/RouteLink";
 import { Icon, type IconName } from "../ui/Icon";
 import { SourcePanelHost } from "../ui/SourcePanel";
 import "./shell.css";
-import "./chrome.css";
+// 依原本在 shell.css 內的順序載入，保留對話框與帳號設定的覆寫順序。
+import "../ui/modal.css";
+import "./site-search-base.css";
+import "../features/profile/account-settings.css";
+import "./learning-celebration.css";
 // 教材側欄的樣式疊在全站側欄上，要在外框樣式之後載入。
 import { MaterialRail } from "../features/material-flow/MaterialRail";
 import { VersionMoveNotice } from "../features/material-flow/VersionMoveNotice";

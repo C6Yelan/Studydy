@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "re
 import type { KnowledgeRegionsView } from "../../api/contracts";
 import { mapRegions } from "../knowledge-map/knowledge-map";
 import { LearningSteps } from "./Flow";
-import { Modal } from "../../app/Modal";
+import { Modal } from "../../ui/Modal";
 import "./concept-pick.css";
 
 /** 建立卡組、調整卡組、建立 Podcast 共用的「挑概念」頁：頁頂（麵包屑、標題、步驟、說明）、左右兩個面板、底部固定列。 */

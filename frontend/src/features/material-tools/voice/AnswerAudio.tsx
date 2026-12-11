@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { formatTime } from '../podcasts/PodcastPlayer';
+import { formatTime } from '../../podcasts/PodcastPlayer';
 
 export function AnswerAudio({ src, register, onPlay, autoPlay = false, onAutoPlayAttempt }: {
   src: string; register: (element: HTMLAudioElement) => void; onPlay: (element: HTMLAudioElement) => void;

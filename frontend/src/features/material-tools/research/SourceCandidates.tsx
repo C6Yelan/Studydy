@@ -1,7 +1,7 @@
-import { SelectionToggle } from "../../ui/SelectionToggle";
+import { SelectionToggle } from "../../../ui/SelectionToggle";
 import './research.css';
 import { useEffect, useRef, useState } from 'react';
-import { Icon } from '../../ui/Icon';
+import { Icon } from '../../../ui/Icon';
 
 // 後端只送可選或已選的來源與學習者需要的欄位；搜尋管道、初篩與存取紀錄不送到前端。
 export type Candidate = {

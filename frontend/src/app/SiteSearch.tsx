@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { errorMessage, type StudydyApiClient } from "../api/client";
 import type { LibrarySearchView, LibrarySearchCategory } from "../api/contracts";
 import { Icon } from "../ui/Icon";
-import { Modal } from "./Modal";
+import { Modal } from "../ui/Modal";
 import { registerGlobalSearch } from "./globalSearch";
 import { writeRoute } from "./routes";
 import "./site-search.css";

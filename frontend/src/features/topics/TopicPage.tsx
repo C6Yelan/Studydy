@@ -1,4 +1,4 @@
-import { CreationLearningSettings, type CreationSettings } from "../study-session/CreationLearningSettings";
+import { CreationLearningSettings, type CreationSettings } from "../learning-goals/CreationLearningSettings";
 import { MaterialNameField } from "../../ui/MaterialNameField";
 import {useEffect,useRef,useState,type ReactNode} from 'react';
 import {BackLink} from '../../ui/BackLink';
@@ -13,9 +13,9 @@ import {FlowFooter,FlowHeader,FlowStage,LearningSteps,topicSteps} from '../mater
 import {automaticPollIntervalMs,materialElapsedLabel,materialProgressStageLabel,materialProgressStages} from '../material-flow/material-flow';
 import {writeRoute} from '../../app/routes';
 import { Icon } from '../../ui/Icon';
-import {ResearchProgress} from '../material-tools/ResearchProgress';
-import {SourceCandidates,sourceReasons} from '../material-tools/SourceCandidates';
-import type {Research} from '../material-tools/research';
+import {ResearchProgress} from '../material-tools/research/ResearchProgress';
+import {SourceCandidates,sourceReasons} from '../material-tools/research/SourceCandidates';
+import type {Research} from '../material-tools/research/research';
 import '../material-tools/styles.css';
 import './styles.css';
 

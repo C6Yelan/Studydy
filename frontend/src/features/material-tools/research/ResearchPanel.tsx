@@ -1,11 +1,11 @@
 import './research.css';
-import { InlineConfirm } from '../../ui/InlineConfirm';
+import { InlineConfirm } from '../../../ui/InlineConfirm';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { errorMessage, type StudydyApiClient } from '../../api/client';
-import { routePath, writeRoute } from '../../app/routes';
-import { Icon } from '../../ui/Icon';
-import { EmptyState } from '../../ui/EmptyState';
-import type { Topic } from '../topics/TopicPage';
+import { errorMessage, type StudydyApiClient } from '../../../api/client';
+import { routePath, writeRoute } from '../../../app/routes';
+import { Icon } from '../../../ui/Icon';
+import { EmptyState } from '../../../ui/EmptyState';
+import type { Topic } from '../../topics/TopicPage';
 import { ResearchManagement } from './ResearchManagement';
 import { researchActive, researchTaskInfo, type ResearchSummary, type ResearchDraft } from './research';
 

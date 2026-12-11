@@ -1,8 +1,8 @@
 import './research.css';
 import { useEffect, useState } from 'react';
-import { materialElapsedLabel } from '../material-flow/material-flow';
+import { materialElapsedLabel } from '../../material-flow/material-flow';
 import { SourceCandidates, type Candidate } from './SourceCandidates';
-import { Progress } from '../../ui/Progress';
+import { Progress } from '../../../ui/Progress';
 import type { ResearchProgress as ResearchProgressView } from './research';
 
 // 進行中只說明目前在做什麼；內部階段、計數與除錯資訊留在後端紀錄。
