@@ -1,3 +1,11 @@
+"""驗證 pdf_evidence.material_pipeline 將頁面證據送入語意分析。
+
+測試情境：
+- 涵蓋原生文字、局部 OCR、批次請求與跨程序 OCR 鎖。
+- 在取消、失敗或中斷後保留可重用檢查點，避免後續請求。
+環境：不需資料庫，使用合成 PDF 和受控模型。
+"""
+
 import json
 from functools import partial
 from pathlib import Path
@@ -398,6 +406,7 @@ def test_multiple_sources_resume_from_disk_without_repeating_saved_pages(tmp_pat
     monkeypatch.setattr(pipeline,'start_ocr_process',lambda *args:pytest.fail('native-only fixture must not call OCR'))
     def interrupted(stage, completed, total):
         assert total == 7
+        # 在快取已跨過第一份來源後中斷，重跑時可區分逐頁接續和從頭擷取。
         if completed == 3:
             raise RuntimeError('synthetic restart')
 

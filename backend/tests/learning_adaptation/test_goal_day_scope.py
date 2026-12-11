@@ -1,4 +1,8 @@
-"""當日可測範圍由真寫入前凍結，NO_SAFE／重試不重寫已看見的今日量。"""
+"""當日可測範圍由真寫入前凍結，NO_SAFE／重試不重寫已看見的今日量。
+
+對象：learning_adaptation.learning_goals 的當日分母及 assessment_sets 的凍結時點。
+環境：需隔離 PostgreSQL。
+"""
 from datetime import UTC, datetime, timedelta
 
 from sqlalchemy import select

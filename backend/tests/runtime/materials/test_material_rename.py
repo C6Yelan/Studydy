@@ -1,3 +1,11 @@
+"""驗證 runtime.storage.materials 的教材改名。
+
+測試情境：
+- 擁有者可設定 Unicode 名稱，教材身分保持原值。
+- 無效名稱先拒絕，並驗證與刪除競爭時共用同一份教材的鎖。
+環境：改名和併發案例需隔離 PostgreSQL；部分輸入驗證不需。
+"""
+
 from uuid import uuid4
 
 import psycopg

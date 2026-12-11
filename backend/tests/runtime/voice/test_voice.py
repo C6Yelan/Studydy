@@ -1,3 +1,11 @@
+"""驗證 runtime.voice 的教材語音對話 API 與背景工作。
+
+測試情境：
+- 文字、逐字稿與音訊接續，依教材版本保存引用和對話記憶。
+- 取消、重播、有效期及擁有權限制晚到結果與其他帳號的讀取。
+環境：持久流程需隔離 PostgreSQL，使用合成音訊與模型回應。
+"""
+
 from uuid import uuid4
 from copy import deepcopy
 import pytest

@@ -1,4 +1,8 @@
-"""以受控模型驗證 worker 檢核、發布、重試及版本保留。"""
+"""以受控模型驗證 worker 檢核、發布、重試及版本保留。
+
+對象：runtime.review 的審查協調及 runtime.materials 的教材發布流程。
+環境：需隔離 PostgreSQL。
+"""
 
 from copy import deepcopy
 import json

@@ -1,4 +1,7 @@
-"""API 啟停失敗仍清理已啟動的背景工作；不連線 DB 或模型。"""
+"""API 啟停失敗仍清理已啟動的背景工作；不連線 DB 或模型。
+
+對象：runtime.api.app 的生命週期與 runtime.workers 的清理責任。
+"""
 
 from contextlib import nullcontext
 

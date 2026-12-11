@@ -1,4 +1,7 @@
-"""以隔離 PostgreSQL 驗證初始化標記、非空資料庫保護與中斷續跑。"""
+"""以隔離 PostgreSQL 驗證初始化標記、非空資料庫保護與中斷續跑。
+
+對象：runtime.storage.migrations 的基準版本採用及失敗接續。
+"""
 
 import psycopg
 import pytest

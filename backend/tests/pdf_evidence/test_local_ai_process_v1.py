@@ -1,3 +1,11 @@
+"""驗證 pdf_evidence.local_ai_process 與本機辨識子程序的通訊及清理。
+
+測試情境：
+- 限制逐行 JSON 通訊大小並注入指定的模型快取路徑。
+- 子程序不得繼承憑證，關閉失敗仍要回收程序。
+環境：不需資料庫；使用合成子程序。
+"""
+
 import sys
 
 import pytest

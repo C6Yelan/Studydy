@@ -1,3 +1,11 @@
+"""驗證 runtime.materials 的版本入口與承接通知。
+
+測試情境：
+- 安全承接會自動移動入口，不安全更新須由學生確認。
+- 回到舊版時保留新事件，通知、清理和重做依各帳號的快照判斷。
+環境：需隔離 PostgreSQL。
+"""
+
 from copy import deepcopy
 from uuid import UUID, uuid4
 

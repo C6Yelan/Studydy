@@ -1,4 +1,8 @@
-"""A 出題中仍能進入 B；每個觀念的原題組與作答獨立保存。"""
+"""A 出題中仍能進入 B；每個觀念的原題組與作答獨立保存。
+
+對象：題組頁切換概念時，API 與 learning_adaptation.assessment_sets 的背景生成及狀態讀回。
+環境：需隔離 PostgreSQL 與瀏覽器，出題回應受控。
+"""
 
 import json
 from threading import Event
@@ -29,6 +33,7 @@ def test_navigation_keeps_unfinished_concepts_and_resumes_duplicate_intent(close
     base_model = model_for(fixture)
 
     def model(client, **kwargs):
+        # 先保持 A 的出題未完成，讓瀏覽器實際切換到 B 後再放行。
         while not release.wait(0.05):
             if stop.is_set():
                 raise RuntimeError("Fixture stopped")

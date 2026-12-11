@@ -1,4 +1,8 @@
-"""開始學習遵守學生指定概念、地圖順序與冪等意圖。"""
+"""開始學習遵守學生指定概念、地圖順序與冪等意圖。
+
+對象：learning_adaptation.study_sessions 的建立、來源範圍及焦點選擇。
+環境：需隔離 PostgreSQL。
+"""
 
 from uuid import UUID, uuid4
 

@@ -1,5 +1,9 @@
 
-"""教材處理取消必須具有刪除教材或取消更新的權限。"""
+"""教材處理取消必須具有刪除教材或取消更新的權限。
+
+對象：runtime.materials.material_processing 隨教材刪除或版本取消終止的工作。
+環境：需隔離 PostgreSQL。
+"""
 
 from uuid import UUID, uuid4
 

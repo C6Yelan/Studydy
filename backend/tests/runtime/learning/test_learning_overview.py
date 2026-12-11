@@ -1,4 +1,7 @@
-"""學習統計與地圖區域：實際 DB 的彙總、台灣日期邊界與帳號隔離。"""
+"""學習統計與地圖區域：實際 DB 的彙總、台灣日期邊界與帳號隔離。
+
+對象：runtime.learning.learning_activity 的統計與學習區域讀取 API。
+"""
 from datetime import datetime, timezone
 from uuid import uuid4
 

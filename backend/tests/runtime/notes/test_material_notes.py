@@ -1,4 +1,8 @@
-"""來源核對、完整筆記有限補寫、章級速覽與續接的回歸。"""
+"""來源核對、完整筆記有限補寫、章級速覽與續接的回歸。
+
+對象：runtime.notes.material_notes 的提示、來源檢查、章節生成與補寫。
+環境：不需資料庫，模型回應使用測試資料。
+"""
 from copy import deepcopy
 import pytest
 from runtime.notes import note_content as nc, material_notes as mn
@@ -1332,11 +1336,13 @@ def test_parallel_failure_stops_other_chapters_keeps_finished_parts_and_resumes_
             index = writer_part(request)
             writers.append(index)
             if index == 3:
+                # 另一章確實保存一批後才使本章失敗，續跑才有可重用的已完成結果。
                 assert first_saved.wait(5)
                 failed.set()
                 raise RuntimeError("provider down")
             if index == 1:
                 assert failed.wait(5)
+                # 延後回傳正在進行的批次，使它在另一章失敗之後才抵達。
                 time.sleep(0.2)
         return response(request)
     with pytest.raises(RuntimeError, match="provider down"):

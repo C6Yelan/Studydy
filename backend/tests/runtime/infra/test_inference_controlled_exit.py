@@ -1,4 +1,8 @@
-"""只使用本機 HTTP stub／小型 child，驗證推論等待可取消且不設總時限。"""
+"""只使用本機 HTTP stub／小型 child，驗證推論等待可取消且不設總時限。
+
+對象：runtime.infra.semantic_service 與 pdf_evidence.local_ai_process 的等待和子程序清理。
+環境：不需資料庫。
+"""
 
 import json
 from pathlib import Path

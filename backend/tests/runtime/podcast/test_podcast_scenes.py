@@ -1,3 +1,11 @@
+"""驗證 runtime.podcast 分鏡工作的保存、讀回與重排。
+
+測試情境：
+- 重開分集可讀已發布分鏡且保留音訊。
+- 過期、刪除、音訊異動和不合格時間點的分鏡不可發布。
+環境：需隔離 PostgreSQL，對齊回應由測試提供。
+"""
+
 from runtime.errors import PodcastError
 from copy import deepcopy
 from uuid import uuid4

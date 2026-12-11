@@ -1,3 +1,11 @@
+"""驗證 pdf_evidence.analysis_scope 從教材選擇分析範圍。
+
+測試情境：
+- 保留被選段落的完整原文與跨頁圖表，維持原頁座標。
+- 拒絕不匹配的引文、空範圍及來源已變更的重用。
+環境：不需資料庫。
+"""
+
 from hashlib import sha256
 
 import pymupdf

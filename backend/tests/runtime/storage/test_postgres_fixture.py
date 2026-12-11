@@ -1,3 +1,11 @@
+"""驗證 database_test_support 如何限制測試資料庫連線。
+
+測試情境：
+- 遮蔽 DSN 並拒絕錯誤目的地與 libpq 環境設定接管連線。
+- 啟動預檢在缺少所需權限時拒絕執行。
+環境：不需資料庫，預檢連線使用測試替身。
+"""
+
 from __future__ import annotations
 
 from psycopg.conninfo import conninfo_to_dict

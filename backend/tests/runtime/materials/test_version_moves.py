@@ -1,4 +1,7 @@
-"""教材新版承接的真 DB／API：預覽、確認、冪等重送、無法對應、舊版保留、帳號隔離與 XP 不重算。"""
+"""教材新版承接的真 DB／API：預覽、確認、冪等重送、無法對應、舊版保留、帳號隔離與 XP 不重算。
+
+對象：runtime.materials.version_moves 與學習狀態跨版讀取。
+"""
 from uuid import uuid4
 
 import psycopg

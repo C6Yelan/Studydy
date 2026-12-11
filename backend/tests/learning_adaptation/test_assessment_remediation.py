@@ -1,4 +1,7 @@
-"""錯題 → 直接補強 → 由作答投影本輪結果；只用受控回應與隔離 DB。"""
+"""錯題 → 直接補強 → 由作答投影本輪結果；只用受控回應與隔離 DB。
+
+對象：learning_adaptation.assessment_sets 的補強輪次與 learner_progress 的重點狀態。
+"""
 
 from copy import deepcopy
 

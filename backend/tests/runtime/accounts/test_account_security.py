@@ -1,4 +1,7 @@
-"""帳號自助：修改密碼、登入裝置清單與登出其他裝置（真 API／隔離 DB）。"""
+"""帳號自助：修改密碼、登入裝置清單與登出其他裝置（真 API／隔離 DB）。
+
+對象：runtime.accounts.learner_session 與帳號裝置 API。
+"""
 from __future__ import annotations
 
 import base64

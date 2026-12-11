@@ -1,4 +1,7 @@
-"""真 HTTP provider 與 DB worker 的驗證重試；模型回應受控，不呼叫真模型。"""
+"""真 HTTP provider 與 DB worker 的驗證重試；模型回應受控，不呼叫真模型。
+
+對象：runtime.voice 的語音工作、失敗重試及句子驗證。
+"""
 from copy import deepcopy
 import json
 import stat

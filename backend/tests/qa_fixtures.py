@@ -1,4 +1,8 @@
-"""檢索式問答的受控回應；驗證流程，不代表真實模型品質。"""
+"""檢索式問答的受控回應；驗證流程，不代表真實模型品質。
+
+由教材問答及 Voice 測試使用。用 runtime.materials.retrieval 的實際結果提供引用，並回傳受控模型回答。
+環境：讀取已保存證據需隔離 PostgreSQL；qa_model 本身不需資料庫。
+"""
 from runtime.materials import retrieval
 from runtime.storage.database import database_session
 

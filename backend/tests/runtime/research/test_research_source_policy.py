@@ -1,4 +1,8 @@
-"""來源類型與網址邊界；受控模型只驗證流程，不代表真實分類品質。"""
+"""來源類型與網址邊界；受控模型只驗證流程，不代表真實分類品質。
+
+對象：runtime.research 的來源政策判定及公開網址確認。
+環境：不需資料庫。
+"""
 from copy import deepcopy
 from hashlib import sha256
 import pytest

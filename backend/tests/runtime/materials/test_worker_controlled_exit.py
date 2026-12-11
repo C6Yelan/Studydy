@@ -1,4 +1,8 @@
-"""單 worker 在真實 run/lease 下退出 blocking fake，且維持發布隔離。"""
+"""單 worker 在真實 run/lease 下退出 blocking fake，且維持發布隔離。
+
+對象：runtime.workers 與 runtime.materials.material_processing 的協作式停止。
+環境：需隔離 PostgreSQL 與本機 HTTP 替身。
+"""
 
 from threading import Event
 import sys
@@ -64,6 +68,7 @@ def test_material_worker_exits_blocking_inference_and_fences_publication(revisio
         worker = workers.RuntimeWorkers(dsn, settings)
         worker.start()
         try:
+            # 等 OCR 子程序或 HTTP 請求確實卡住才發出停止訊號，避免測到尚未開始的取消。
             assert (entered if inference == 'ocr' else server.entered).wait(5)
             if intent == 'shutdown':
                 worker.stop()
@@ -72,6 +77,7 @@ def test_material_worker_exits_blocking_inference_and_fences_publication(revisio
                                                                     update_only=True, dsn=dsn)
             else:
                 with database_session(dsn) as session:
+                    # 換掉工作者身分以模擬租約易手，此時舊工作仍在等待推論。
                     session.get(MaterialProcessingRun, run.run_id).worker_token = uuid4()
             assert completed.wait(3)
             assert results[0].status == ('cancelled' if intent == 'cancel' else 'running')

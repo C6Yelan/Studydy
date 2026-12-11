@@ -1,3 +1,11 @@
+"""為 runtime.notes.material_notes 的排隊與生成測試建立教材入口。
+
+主要內容：
+- 共享可引用的題組教材與筆記 API client。
+- 提供帶原文證據的受控回答，讓工作佇列可在測試中執行。
+環境：需隔離 PostgreSQL。
+"""
+
 from fastapi.testclient import TestClient
 
 from backend.tests.assessment_fixtures import concept_fixture

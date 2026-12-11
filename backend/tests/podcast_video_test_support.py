@@ -1,3 +1,11 @@
+"""為 runtime.podcast 影片規劃與版面測試建置時間軸和畫面。
+
+主要內容：
+- 組合字幕、教學錨點及常用版面。
+- 用正式版面編譯器產生可供渲染測試使用的配置。
+環境：不需資料庫。
+"""
+
 from runtime.podcast.podcast_video_layout import compile_layout
 
 CAPTIONS = ['第一句先建立連線。', '第二句確認對方收到。', '第三句開始傳送資料。',

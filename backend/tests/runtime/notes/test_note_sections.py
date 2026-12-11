@@ -1,4 +1,8 @@
-"""原教材章節順序、來源歸屬與發布大綱的純函式回歸。"""
+"""原教材章節順序、來源歸屬與發布大綱的純函式回歸。
+
+對象：runtime.notes 的筆記章節範圍和來源核對。
+環境：不需資料庫。
+"""
 from copy import deepcopy
 
 from runtime.notes import note_sections

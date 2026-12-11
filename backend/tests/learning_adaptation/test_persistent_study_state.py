@@ -1,3 +1,11 @@
+"""驗證 learning_adaptation.study_sessions 的持久學習頁狀態。
+
+測試情境：
+- 同時開啟同一份教材時共用初始狀態，完成後仍可切換焦點。
+- 教材各版狀態獨立，續學時讀回現行題組。
+環境：需隔離 PostgreSQL。
+"""
+
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime
 from threading import Barrier

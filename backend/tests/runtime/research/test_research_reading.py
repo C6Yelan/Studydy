@@ -1,3 +1,11 @@
+"""驗證 runtime.research 讀取論文與網頁全文的規則。
+
+測試情境：
+- 核對 PDF、HTML、RSS 和 Atom 的文章身分及完整性。
+- 遇到封鎖時嘗試可核對的來源，授權僅依可證實的重用條件。
+環境：不需資料庫，HTTP 回應由測試提供。
+"""
+
 import pytest
 
 from runtime.research import research_reading as reading, research_sources as sources

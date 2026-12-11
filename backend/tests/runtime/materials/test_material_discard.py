@@ -1,4 +1,8 @@
-"""教材刪除的生命週期、儲存恢復、API 與併發回歸。"""
+"""教材刪除的生命週期、儲存恢復、API 與併發回歸。
+
+對象：runtime.materials.material_discard 與對應 API。
+環境：需隔離 PostgreSQL 及暫存產物目錄，供交易和檔案回復測試。
+"""
 
 from contextlib import contextmanager
 from pathlib import Path
@@ -171,6 +175,7 @@ def test_real_worker_finishes_discard_without_model_calls(unused, monkeypatch, r
     def analyze(_sources, _binding, _settings, *, progress_callback, **kwargs):
         assert not restart
         progress_callback('evidence', 0, 1)
+        # 在兩次證據進度之間停住，讓刪除要求由真正的下一次進度檢查接手。
         entered.set(); assert release.wait(10)
         progress_callback('evidence', 1, 1)
         pytest.fail('accepted discard must unwind at checkpoint')

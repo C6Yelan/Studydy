@@ -1,4 +1,7 @@
-"""章節分區佇列與地圖 API：實際 DB、受控模型回應；不呼叫真實模型。"""
+"""章節分區佇列與地圖 API：實際 DB、受控模型回應；不呼叫真實模型。
+
+對象：runtime.materials 的章節分區工作、儲存及知識地圖讀取。
+"""
 from datetime import UTC, datetime, timedelta
 from threading import Event
 from uuid import uuid4
@@ -175,6 +178,7 @@ def test_backfill_queues_published_materials_once(closed_loop):
     fixture = concept_fixture(closed_loop, 3)
     dsn = fixture["dsn"]
     with database_session(dsn) as db:
+        # 移除發布時自動排入的章節工作，模擬回填命令遇到已發布的舊教材。
         db.execute(text("DELETE FROM knowledge_chapters"))
     material = fixture["source"].material_id
     assert kc.queue_existing(dsn=dsn, material_ids=[material]) == [(material, "queued")]
@@ -212,6 +216,7 @@ def test_migration_enforces_status_and_cascades_with_the_structure(closed_loop):
                     " 'knowledge-chapters/v1', %s, now(), now())",
                     (owner, material, "knowledge-structure:sha256:" + "0" * 64, kc.PROMPT_SHA256),
                 )
+        # 先移除指向結構的其他引用，再直接刪結構，才能單獨驗證資料庫的連帶刪除規則。
         connection.execute("UPDATE materials SET head_revision = NULL WHERE material_id = %s", (material,))
         for table in ("study_sessions", "card_source_indexes", "knowledge_read_indexes",
                       "material_retrieval_indexes"):

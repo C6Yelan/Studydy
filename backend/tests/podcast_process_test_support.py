@@ -1,3 +1,11 @@
+"""為 Podcast、語音與取消測試啟動受控的本機 provider。
+
+主要內容：
+- 用實際 HTTP 和小型子程序模擬佇列、合成與阻塞。
+- 提供等待狀態及查詢子程序是否仍存活的工具。
+環境：不需資料庫；需本機 TCP。
+"""
+
 from http.server import ThreadingHTTPServer
 import importlib.util
 from pathlib import Path

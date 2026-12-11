@@ -1,4 +1,7 @@
-"""單一觀念題組的真 API／DB browser：受控模型，沒有外部模型請求。"""
+"""單一觀念題組的真 API／DB browser：受控模型，沒有外部模型請求。
+
+對象：題組頁透過 API 走 learning_adaptation.assessment_sets 的出題、作答與交卷。
+"""
 
 import json
 from threading import Event

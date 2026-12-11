@@ -1,3 +1,11 @@
+"""驗證教材整併如何在 knowledge_map 與 runtime.review 合併重複重點。
+
+測試情境：
+- 維持原文、字面數值、來源和教材版本，保留不同定義。
+- 重新連接關係時避免循環，模型拒絕時保留可檢查的原項目。
+環境：不需資料庫，使用合成資料和記憶體結果。
+"""
+
 from copy import deepcopy
 
 import pytest

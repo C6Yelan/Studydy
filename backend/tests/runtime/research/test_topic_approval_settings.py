@@ -1,3 +1,11 @@
+"""驗證 runtime.research.topics 確認研究時保存的教材設定。
+
+測試情境：
+- 合法設定須與確認一併保存，重送保留原結果。
+- 無效設定不可留下部分寫入或改動原搜尋。
+環境：需隔離 PostgreSQL。
+"""
+
 from datetime import date, timedelta
 from uuid import UUID
 

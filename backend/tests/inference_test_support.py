@@ -1,3 +1,11 @@
+"""為推論取消測試提供可以暫停回應的本機 HTTP 伺服器。
+
+主要內容：
+- 等待請求確實進入伺服器，再由案例觸發取消或放行。
+- 離開時釋放等待中的處理器並關閉伺服器。
+環境：不需資料庫；需本機 TCP。
+"""
+
 from contextlib import contextmanager
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
@@ -22,6 +30,7 @@ def blocked_http(monkeypatch, *, path='/v1/chat/completions', body=False):
             payload = json.dumps({'count': 50, 'max_model_len': json.loads((Path(__file__).parents[2] / 'local_ai/runtime-lock.json').read_text())['semantic_service']['max_model_len']} if self.path == '/tokenize'
                                  else {'choices': [{'finish_reason': 'stop', 'message': {'content': '{"ok":true}'}}]}).encode()
             blocking = self.path == path
+            # 同一個替身可卡在回應標頭之前或內文途中，分別測試兩個讀取階段的取消。
             if blocking and not body:
                 state.entered.set()
                 state.release.wait()

@@ -1,5 +1,8 @@
 
-"""使用隔離 DB、合成來源與受控模型。"""
+"""使用隔離 DB、合成來源與受控模型。
+
+對象：runtime.sources.source_normalization。涵蓋草稿新增、上傳與重播、格式轉換、失敗重試和原始來源回查。持久案例需隔離 PostgreSQL，兩項轉檔沙箱檢查獨立執行。
+"""
 
 from copy import deepcopy
 import io

@@ -1,4 +1,8 @@
-"""整卡設計的持久進度、來源、快取與失敗重試；模型回應均為合成測試資料。"""
+"""整卡設計的持久進度、來源、快取與失敗重試；模型回應均為合成測試資料。
+
+對象：runtime.cards 的卡組工作佇列、來源約束及生成結果發布。
+環境：持久生成案例需隔離 PostgreSQL，純邏輯案例可離線執行。
+"""
 from copy import deepcopy
 from datetime import UTC, datetime, timedelta
 

@@ -1,4 +1,8 @@
-"""教學歸組只留下 advisory，不得替換 canonical concept lineage。"""
+"""教學歸組只留下 advisory，不得替換 canonical concept lineage。
+
+對象：knowledge_map.material_review 與 runtime.review.material_review 的審查結果套用。
+環境：不需資料庫。
+"""
 from copy import deepcopy
 
 import pytest

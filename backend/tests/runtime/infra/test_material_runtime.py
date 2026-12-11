@@ -1,5 +1,9 @@
 
-"""單一教材執行流程：出題設定可獨立更新，原 run／checkpoint 身分不改寫。"""
+"""單一教材執行流程：出題設定可獨立更新，原 run／checkpoint 身分不改寫。
+
+對象：runtime.infra.material_runtime 與 runtime.materials.material_processing。
+環境：工作版本與進度保存需隔離 PostgreSQL，設定契約案例可獨立執行。
+"""
 
 from copy import deepcopy
 import json

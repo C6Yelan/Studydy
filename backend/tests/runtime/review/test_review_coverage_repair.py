@@ -1,4 +1,8 @@
-"""使用合成提案驗證有界補正；不呼叫模型、不改變來源驗證規則。"""
+"""使用合成提案驗證有界補正；不呼叫模型、不改變來源驗證規則。
+
+對象：knowledge_map.material_review 與 runtime.review.material_review 的缺漏檢查及有限補正。
+環境：不需資料庫，使用記憶體 archive。
+"""
 
 from copy import deepcopy
 

@@ -1,4 +1,8 @@
-"""正式協調者的有界並行、分段與取消；不呼叫真實模型。"""
+"""正式協調者的有界並行、分段與取消；不呼叫真實模型。
+
+對象：runtime.review.material_review 的工作並行、來源分段與取消。
+環境：不需資料庫。
+"""
 from threading import Barrier, Event, Lock
 from copy import deepcopy
 import pytest
@@ -35,6 +39,7 @@ def test_real_coordinator_parallelism_is_opt_in(tmp_path, monkeypatch, configure
             active += 1
             peak = max(peak, active)
         try:
+            # 先讓各工作都進入模型呼叫，才能用同時進場的數量觀察實際並行。
             gate.wait(5)
             return wire_proposal(response(kwargs['request']))
         finally:

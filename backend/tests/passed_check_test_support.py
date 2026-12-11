@@ -1,3 +1,11 @@
+"""為跨版檢測承接測試準備已作答的 learning_adaptation 題組。
+
+主要內容：
+- 建立新來源版本並選擇是否開啟新版學習。
+- 支援初次檢測和補強完成的合成作答，供案例比對兩版結果。
+環境：需隔離 PostgreSQL。
+"""
+
 from copy import deepcopy
 from uuid import uuid4
 

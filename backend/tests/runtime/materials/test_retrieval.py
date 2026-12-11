@@ -1,3 +1,11 @@
+"""驗證 runtime.materials.retrieval 查詢已發布教材的索引和證據。
+
+測試情境：
+- 搜尋限於擁有者與指定來源版本，輸入文字不當成資料庫查詢語法。
+- 結果可補入同來源的表頭和定義，重複命中仍保留不同主題。
+環境：需隔離 PostgreSQL。
+"""
+
 from uuid import uuid4
 from copy import deepcopy
 

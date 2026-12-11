@@ -1,3 +1,11 @@
+"""驗證 learning_adaptation.assessments 與 answer_events 的題目檢查及作答契約。
+
+測試情境：
+- 正解、選項和技術字面須有來源依據，獨立解題須能排除歧義。
+- 品質比較只在安全候選中進行，並涵蓋重複題與作答紀錄邊界。
+環境：不需資料庫。
+"""
+
 import json
 from datetime import UTC, datetime
 from pathlib import Path

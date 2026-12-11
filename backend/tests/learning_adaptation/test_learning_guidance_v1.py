@@ -1,3 +1,11 @@
+"""驗證 learning_adaptation.learner_progress 的下一步建議。
+
+測試情境：
+- 依完成、暫不可測和練習狀態判斷續學或結束。
+- 前置觀念建議保留目前目標，範圍依地圖關係決定。
+環境：不需資料庫。
+"""
+
 from datetime import UTC, datetime
 from uuid import uuid4
 

@@ -1,4 +1,8 @@
-"""口語節錄的引用邊界與下游保留；合成案例不代表真實辨識品質。"""
+"""口語節錄的引用邊界與下游保留；合成案例不代表真實辨識品質。
+
+對象：語音來源經 runtime.sources 的逐字稿整理，進入 knowledge_map 的語意投影、翻譯與審查。
+環境：不需資料庫。
+"""
 
 from copy import deepcopy
 from contextlib import contextmanager

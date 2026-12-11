@@ -1,3 +1,11 @@
+"""驗證 knowledge_map.material_review 與 runtime.review 的教材審查。
+
+測試情境：
+- 歸組、修正、翻譯和移除雜訊須保留正確的重點及來源。
+- 拒絕超出範圍或不安全的提案，保留原文與權威重點身分。
+環境：不需資料庫，審查提案由測試提供。
+"""
+
 from copy import deepcopy
 
 import pytest

@@ -1,4 +1,8 @@
-"""超額 OCR 區塊可局部接續，但不能改寫已使用來源或無限重辨識。"""
+"""超額 OCR 區塊可局部接續，但不能改寫已使用來源或無限重辨識。
+
+對象：pdf_evidence 的 OCR 復原及檢查點續接。
+環境：不需資料庫，使用記憶體 archive。
+"""
 from copy import deepcopy
 
 import pytest

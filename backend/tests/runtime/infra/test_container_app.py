@@ -1,3 +1,11 @@
+"""驗證 runtime.infra.container_app 的容器啟動準備。
+
+測試情境：
+- 重跑初始化保留資料，拒絕符號連結和不合法端點。
+- 驗證資料庫連線字串的引號及啟動錯誤的階段訊息。
+環境：不需資料庫，啟動檢查以替身接管。
+"""
+
 import pytest
 from psycopg.conninfo import conninfo_to_dict
 

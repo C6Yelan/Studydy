@@ -1,4 +1,7 @@
-"""學習活動 v3 的真 DB：XP 來源、概念首次完成、卡片標記與收聽、連續天數及今日任務。"""
+"""學習活動 v3 的真 DB：XP 來源、概念首次完成、卡片標記與收聽、連續天數及今日任務。
+
+對象：runtime.learning.learning_activity 對已保存答題、卡組及 Podcast 事件的積分投影。
+"""
 from copy import deepcopy
 from datetime import UTC, datetime, timedelta
 
@@ -125,6 +128,7 @@ def test_streak_counts_any_activity_and_listening_needs_a_minute(closed_loop):
     assert (view["streak_days"], view["active_today"]) == (1, False)
     assert view["xp"]["sources"]["podcast"] == 0 and view["xp"]["today"] == 0
     with database_session(dsn) as db:
+        # 只跨過一分鐘門檻，保留同一天的其他事件，以核對當天是否開始被計入。
         db.execute(text("UPDATE podcast_listening_days SET listened_seconds = 60"))
     view = activity(fixture, now=now)
     assert view["streak_days"] == 2

@@ -1,4 +1,7 @@
-"""隔離 DB 與真 API，模型使用受控替身，不動產品資料。"""
+"""隔離 DB 與真 API，模型使用受控替身，不動產品資料。
+
+對象：runtime.notes.material_notes 的速覽及完整筆記佇列。涵蓋按需生成、來源及註記回讀、模型失敗後續跑與租約接續。
+"""
 from copy import deepcopy
 import json
 from datetime import UTC, datetime, timedelta
@@ -210,6 +213,7 @@ def test_full_sections_report_progress_and_resume_saved_parts(closed_loop, tmp_p
             return answer(request)
         calls.append(request)
         if len(calls)==2:
+            # 第二章開始時第一章應已保存進度，但整份筆記還不能讀到內容。
             view=client.get(path+'/full').json()
             assert view['progress']['completed_sections']==1 and view['progress']['total_sections']==2
             assert view['progress']['completed_parts']==1

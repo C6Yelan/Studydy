@@ -1,4 +1,8 @@
-"""S2／S3／E1c／R1 的來源與唯讀投影，僅合成資料。"""
+"""S2／S3／E1c／R1 的來源與唯讀投影，僅合成資料。
+
+對象：runtime.sources.source_display、runtime.materials.material_processing 與 runtime.storage.knowledge_reads。涵蓋圖片顯示名稱、舊結構清理後的發布計數、已保存口語審查的讀取。
+環境：發布與投影案例需隔離 PostgreSQL。
+"""
 from copy import deepcopy
 import json
 from uuid import UUID

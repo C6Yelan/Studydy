@@ -1,3 +1,11 @@
+"""驗證 learning_adaptation.learning_goals 刪除尚未發布教材的待生效目標。
+
+測試情境：
+- 只允許擁有者移除待處理目標，重送可安全完成。
+- 教材已有發布版本時拒絕這條刪除路徑。
+環境：需隔離 PostgreSQL。
+"""
+
 from datetime import date, timedelta
 from uuid import uuid4
 

@@ -1,4 +1,8 @@
-"""動態狀態與真實像素回歸；合成內容不作為教學品質驗收。"""
+"""動態狀態與真實像素回歸；合成內容不作為教學品質驗收。
+
+對象：runtime.podcast.podcast_video_motion 的動畫狀態、標記與畫面變化。
+環境：不需資料庫，使用合成分鏡。
+"""
 from copy import deepcopy
 from hashlib import sha256
 import pytest

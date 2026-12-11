@@ -1,4 +1,8 @@
-"""多來源 beat、逐字 cue 與來源位置保持一致。"""
+"""多來源 beat、逐字 cue 與來源位置保持一致。
+
+對象：runtime.podcast 的講稿段落、影片 cue 編排與時間軸。
+環境：不需資料庫。
+"""
 from copy import deepcopy
 import pytest
 from runtime.podcast.podcast_script import SCHEMA, digest, validate, references, sources

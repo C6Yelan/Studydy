@@ -1,4 +1,7 @@
-"""來源版本、失敗接續、品質提示與併發的真 DB 回歸。"""
+"""來源版本、失敗接續、品質提示與併發的真 DB 回歸。
+
+對象：runtime.sources.source_revisions 的新版來源集合與教材處理／發布工作。
+"""
 
 from copy import deepcopy
 from uuid import uuid4
@@ -506,6 +509,7 @@ def test_failed_initial_source_can_be_removed_and_reuploaded_without_rewriting_h
         assert session.get(MaterialSource, source).removed_at is not None
         assert session.get(MaterialSourceSet, run.input_source_set_id).manifest == snapshot
     with connect_database(dsn) as connection:
+        # 繞過來源 API 直接寫入，驗證資料庫仍能阻擋修改已綁定的來源。
         with pytest.raises(psycopg.errors.RaiseException, match='IMMUTABLE_SOURCE_BINDING'):
             with connection.transaction():
                 connection.execute('UPDATE material_sources SET original_name=%s WHERE source_id=%s',

@@ -1,3 +1,11 @@
+"""驗證 runtime.review.material_review 接受的翻譯提示。
+
+測試情境：
+- 要求保留原文的技術字面。
+- 允許在翻譯不妥時保留原文。
+環境：不需資料庫。
+"""
+
 from copy import deepcopy
 
 import pytest

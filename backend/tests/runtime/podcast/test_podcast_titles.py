@@ -1,4 +1,8 @@
-"""Podcast 短集名：受控模型回應；不呼叫真實模型。"""
+"""Podcast 短集名：受控模型回應；不呼叫真實模型。
+
+對象：runtime.podcast 的短集名生成、公開讀取和更新。
+環境：已保存分集案例需隔離 PostgreSQL；名稱驗證可獨立執行。
+"""
 from backend.tests.product_fixtures import closed_loop
 from runtime.podcast import podcast_titles, podcasts
 from runtime.storage.database import database_session

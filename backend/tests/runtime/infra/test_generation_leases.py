@@ -1,3 +1,11 @@
+"""驗證 runtime.infra.generation_jobs 對長時間執行工作的租約。
+
+測試情境：
+- 語音對話、Podcast 和背景研究的工作超過初始租約仍不得被另一個執行者領走。
+- 測試取消在持續續租期間仍可結束工作。
+環境：需隔離 PostgreSQL 和本機 provider。
+"""
+
 from backend.tests.research_fixtures import create_confirmed_research
 """慢工作持續續租，取消仍可終止；全部使用隔離 DB 與合成資料。"""
 from datetime import UTC, datetime, timedelta

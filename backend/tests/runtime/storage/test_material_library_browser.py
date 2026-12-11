@@ -1,4 +1,8 @@
-"""新瀏覽器從 server library 找回教材；所有 reopen 必須維持原資料與零模型呼叫。"""
+"""新瀏覽器從 server library 找回教材；所有 reopen 必須維持原資料與零模型呼叫。
+
+對象：教材庫介面經 runtime.api.app 讀回已發布教材和保存的學習入口。
+環境：需隔離 PostgreSQL 與瀏覽器。
+"""
 
 import httpx
 

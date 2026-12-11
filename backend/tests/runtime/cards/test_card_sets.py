@@ -1,4 +1,7 @@
-"""卡組的真 API／DB、來源保留與刪除回歸；只使用合成教材。"""
+"""卡組的真 API／DB、來源保留與刪除回歸；只使用合成教材。
+
+對象：runtime.cards.card_sets 與卡組 API 的建立、讀取、工作狀態和刪除。
+"""
 
 from concurrent.futures import ThreadPoolExecutor
 from copy import deepcopy

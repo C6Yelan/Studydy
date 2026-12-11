@@ -1,4 +1,7 @@
-"""隔離 DB 驗證已完成子圖重用與取消後拒絕晚到結果。"""
+"""隔離 DB 驗證已完成子圖重用與取消後拒絕晚到結果。
+
+對象：runtime.storage.analysis_archive 對 pdf_evidence 已完成子圖的保存與晚到結果拒絕。
+"""
 from copy import deepcopy
 
 from pdf_evidence import material_pipeline

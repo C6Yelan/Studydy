@@ -1,4 +1,8 @@
-"""預覽正式前端建置，執行指定的 Playwright spec。"""
+"""預覽正式前端建置，執行指定的 Playwright spec。
+
+用法：從 repo 根執行 python -m backend.tests.browser_e2e_runner，以預設的知識地圖 mock spec 驗證前端。整合案例會直接指定 spec 給 main。
+前端 → Vite 預覽與 Playwright；整合案例經 local_api 呼叫 runtime.api.app，需隔離 PostgreSQL。預設 mock spec 不需資料庫。
+"""
 
 from __future__ import annotations
 

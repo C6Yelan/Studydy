@@ -1,3 +1,11 @@
+"""驗證 runtime.research.research_sources 的搜尋合併、下載和授權邊界。
+
+測試情境：
+- 保留 DOI 合併後的選取身分與版本讀取位置。
+- 拒絕不安全端點及未授權來源，處理續頁、限流和部分供應商失敗。
+環境：不需資料庫，網路回應使用測試替身。
+"""
+
 import pytest
 from runtime.research import research_sources as sources
 from runtime.errors import SourceError

@@ -1,4 +1,8 @@
-"""影片拆成 provider 對齊切頁、後端生成分鏡、provider 渲染；取消須終止渲染並阻止後續模型請求。不使用真實教材或模型。"""
+"""影片拆成 provider 對齊切頁、後端生成分鏡、provider 渲染；取消須終止渲染並阻止後續模型請求。不使用真實教材或模型。
+
+對象：runtime.podcast 的影片分工與 provider 呼叫順序。
+環境：不需資料庫，對齊、模型與渲染使用受控回應。
+"""
 import base64
 from hashlib import sha256
 import importlib.util

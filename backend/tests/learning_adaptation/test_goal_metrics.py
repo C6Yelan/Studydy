@@ -1,4 +1,8 @@
-"""逐重點目標計數只使用真正作答，概念級承接只形成手動複習提示。"""
+"""逐重點目標計數只使用真正作答，概念級承接只形成手動複習提示。
+
+對象：learning_adaptation.goal_metrics 的重點進度統計。
+環境：不需資料庫。
+"""
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 from uuid import uuid4

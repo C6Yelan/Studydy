@@ -1,4 +1,7 @@
-"""個人顯示名稱：真 API／DB 的正規化、驗證 與帳號隔離。"""
+"""個人顯示名稱：真 API／DB 的正規化、驗證 與帳號隔離。
+
+對象：個人資料 API 與 runtime.accounts.learner_session 的顯示名稱讀寫。
+"""
 from uuid import uuid4
 
 from fastapi.testclient import TestClient

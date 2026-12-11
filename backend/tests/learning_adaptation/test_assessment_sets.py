@@ -1,4 +1,7 @@
-"""單一觀念、多個重點的真 PostgreSQL／API 題組；模型使用受控回應。"""
+"""單一觀念、多個重點的真 PostgreSQL／API 題組；模型使用受控回應。
+
+對象：learning_adaptation.assessment_sets 與 runtime.workers 的背景工作。涵蓋出題排隊、觀念範圍、取消、期限及可用題目發布。
+"""
 
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import nullcontext
@@ -247,6 +250,7 @@ def test_uncertain_commit_reuses_verified_result_without_another_model_call(clos
         nonlocal attempt_count
         attempt_count += 1
         if attempt_count == 1:
+            # 同一個回應中斷分別發生在交易落盤前與落盤後，接手端都必須沿用已驗證的結果。
             if committed:
                 commit(*args, **kwargs)
             raise RuntimeError("Synthetic commit response interruption")
@@ -379,6 +383,7 @@ def test_blocking_semantic_wait_exits_without_publishing(closed_loop, monkeypatc
         thread.start()
         try:
             assert server.entered.wait(5)
+            # 確定模型請求正在等待才中斷，測到的是工作進行中的取消。
             if intent == 'discard':
                 request_material_discard(fixture['learner'].learner_id, fixture['source'].material_id,
                                          dsn=fixture['dsn'])
@@ -386,6 +391,7 @@ def test_blocking_semantic_wait_exits_without_publishing(closed_loop, monkeypatc
                 shutdown.set()
             else:
                 with database_session(fixture['dsn']) as session:
+                    # 只更換租約身分，重現目前工作失去寫入權、資料列仍存在的狀態。
                     session.get(AssessmentSet, set_id).lease_token = uuid4()
             assert finished.wait(3)
             thread.join(1)

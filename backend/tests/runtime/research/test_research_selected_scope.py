@@ -1,3 +1,11 @@
+"""驗證 runtime.research 將已選全文片段轉為教材來源。
+
+測試情境：
+- 重新使用暫存內容須有相同選取範圍，分析時保留原頁位置與原始字元。
+- 索引失敗時不能發布新版本。
+環境：持久來源與發布案例需隔離 PostgreSQL。
+"""
+
 from backend.tests.research_fixtures import create_confirmed_research
 from copy import deepcopy
 from datetime import UTC, datetime, timedelta
@@ -144,6 +152,7 @@ def test_index_failure_cannot_publish_new_head(revisions, monkeypatch):
     from runtime.materials import retrieval
     def failed(*args, **kwargs):
         raise OSError('synthetic index write failure')
+    # 只中斷發布所需的索引寫入，前面的教材分析仍走正式流程。
     monkeypatch.setattr(retrieval, 'publish_index', failed)
     outcome = execute()
     assert outcome.status == 'failed'

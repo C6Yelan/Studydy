@@ -1,3 +1,11 @@
+"""驗證 runtime.infra.semantic_service 的模型請求與運行契約。
+
+測試情境：
+- 各任務共用設定的模型端點，錯誤契約在連線前拒絕。
+- 驗證上下文預算、輸出保留空間與容量升級對舊版綁定的影響。
+環境：不需資料庫，HTTP 回應由測試提供。
+"""
+
 import json
 
 import httpx

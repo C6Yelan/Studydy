@@ -1,3 +1,11 @@
+"""驗證 runtime.podcast.podcast_timeline 與時間軸、字幕路由。
+
+測試情境：
+- 保留講者、原稿、證據及分段時間，拒絕過期音訊和不合法時間。
+- 路由驗證擁有權，補上影片來源範圍時維持原 manifest。
+環境：不需資料庫，路由讀取使用測試替身。
+"""
+
 from copy import deepcopy
 import pytest
 from runtime.podcast.podcast_timeline import build_timeline, webvtt

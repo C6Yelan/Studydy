@@ -1,4 +1,7 @@
-"""Podcast 收聽進度的真 API／DB：接續位置、防重送灌水、刪除與帳號隔離。"""
+"""Podcast 收聽進度的真 API／DB：接續位置、防重送灌水、刪除與帳號隔離。
+
+對象：runtime.podcast 的播放進度寫入、讀取及活動紀錄。
+"""
 from copy import deepcopy
 from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo

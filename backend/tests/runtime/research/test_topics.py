@@ -1,4 +1,7 @@
-"""F3 的確認邊界與真 DB／原發布流程；外部來源及模型為明確替身。"""
+"""F3 的確認邊界與真 DB／原發布流程；外部來源及模型為明確替身。
+
+對象：runtime.research.topics 的研究主題確認、來源選取與 API 接續。
+"""
 from copy import deepcopy
 from uuid import uuid4
 import pytest

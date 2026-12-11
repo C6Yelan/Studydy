@@ -1,3 +1,11 @@
+"""驗證 runtime.research 的免費網頁搜尋、快取與全文取得。
+
+測試情境：
+- 保留網頁結構、技術字面、出處及續頁候選。
+- 重查文章身分與授權，處理 CAPTCHA、限流與快取過期。
+環境：不需資料庫，使用受控網頁回應。
+"""
+
 from copy import deepcopy
 from datetime import UTC, datetime
 from email.utils import format_datetime

@@ -1,3 +1,11 @@
+"""為題組瀏覽器測試啟動 API 與出題工作執行緒。
+
+主要內容：
+- 替 learning_adaptation.assessment_sets 注入受控模型。
+- 由瀏覽器入口觸發正式出題，模型回應以測試資料提供。
+環境：需隔離 PostgreSQL。
+"""
+
 from contextlib import contextmanager
 
 import runtime.api.app as api

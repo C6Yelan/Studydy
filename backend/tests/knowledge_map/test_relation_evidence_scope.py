@@ -1,4 +1,8 @@
-"""關係證據以實際 request 為邊界，不要求先附屬於端點 Claim。"""
+"""關係證據以實際 request 為邊界，不要求先附屬於端點 Claim。
+
+對象：knowledge_map.semantic_projection 的關係證據投影及 structure_rules 的關係驗證。
+環境：不需資料庫。
+"""
 from copy import deepcopy
 
 import pytest

@@ -1,4 +1,8 @@
-"""固定詞時間點驗證對齊規則；不是實際 ASR 品質測試。"""
+"""固定詞時間點驗證對齊規則；不是實際 ASR 品質測試。
+
+對象：runtime.podcast.scene_alignment 的詞時間點與講稿對應。
+環境：不需資料庫。
+"""
 import pytest
 from runtime.podcast.scene_alignment import align_texts,normalized
 

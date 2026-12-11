@@ -1,3 +1,11 @@
+"""驗證 runtime.cards.card_design 如何把合成教材證據轉成整卡設計。
+
+測試情境：
+- 允許整併與移動說明，保留原文、來源身分及瀏覽器所需的長段落。
+- 拒絕捏造證據、不完整的重點或無證據支持的卡片連接。
+環境：不需資料庫，模型回應由測試提供。
+"""
+
 from copy import deepcopy
 import json
 from pathlib import Path

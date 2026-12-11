@@ -1,4 +1,8 @@
-"""進度只驗證一次結構，且並行交卷不會混入同次讀取。"""
+"""進度只驗證一次結構，且並行交卷不會混入同次讀取。
+
+對象：learning_adaptation.learner_progress、assessment_state 與 API 進度輸出。
+環境：需隔離 PostgreSQL。
+"""
 
 from concurrent.futures import ThreadPoolExecutor
 

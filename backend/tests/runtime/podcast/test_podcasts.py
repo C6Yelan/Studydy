@@ -1,4 +1,7 @@
-"""Podcast 真 DB／API 回歸；來源與音訊均為合成 fixture，不宣稱模型品質。"""
+"""Podcast 真 DB／API 回歸；來源與音訊均為合成 fixture，不宣稱模型品質。
+
+對象：runtime.podcast 的教材版本、分集生成、讀回及刪除 API。
+"""
 from runtime.errors import PodcastError
 from concurrent.futures import ThreadPoolExecutor
 from copy import deepcopy

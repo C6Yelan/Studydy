@@ -1,4 +1,7 @@
-"""真 API／隔離 DB：移除互動入口後仍保留原 revision 與內部字幕。"""
+"""真 API／隔離 DB：移除互動入口後仍保留原 revision 與內部字幕。
+
+對象：Podcast 介面透過 runtime.podcast 和 runtime.voice 的 API 使用互動入口。
+"""
 import json
 from threading import Event, Thread
 from sqlalchemy import select, func

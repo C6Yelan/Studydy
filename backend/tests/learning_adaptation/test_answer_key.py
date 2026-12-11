@@ -1,3 +1,11 @@
+"""驗證 learning_adaptation.assessment_sets 回傳的交卷回饋。
+
+測試情境：
+- 交卷後從已保存的題組讀回正解。
+- 未交卷時維持原有回饋，公開題面不露出正解。
+環境：需隔離 PostgreSQL。
+"""
+
 from copy import deepcopy
 
 from fastapi.testclient import TestClient

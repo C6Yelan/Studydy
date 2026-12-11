@@ -1,3 +1,11 @@
+"""驗證 runtime.research 的來源預覽。
+
+測試情境：
+- 優先採用可信摘要，必要時回查原始內容。
+- 保存實際摘錄與來源，拿不到摘要時保留失敗狀態。
+環境：不需資料庫，使用合成來源回應。
+"""
+
 from runtime.research import research_preview as preview
 
 

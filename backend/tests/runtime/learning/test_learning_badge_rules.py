@@ -1,4 +1,8 @@
-"""徽章規則 badge-rules/v8：系列徽章的每一層與特殊成就的未達、剛好達標與取得日期。"""
+"""徽章規則 badge-rules/v8：系列徽章的每一層與特殊成就的未達、剛好達標與取得日期。
+
+對象：runtime.learning.learning_activity 的徽章門檻、系列等級與取得日計算。
+環境：不需資料庫。
+"""
 from datetime import date, datetime, timedelta
 
 import pytest

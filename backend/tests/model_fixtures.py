@@ -1,4 +1,8 @@
-"""Gemma HTTP 邊界的受控回應；保留正式 tokenizer、預算與 JSON 解析流程。"""
+"""Gemma HTTP 邊界的受控回應；保留正式 tokenizer、預算與 JSON 解析流程。
+
+供 runtime.infra.semantic_service 等測試替換外部 HTTP 回應，共用模型資訊、計數與對話回應。
+環境：此模組不需資料庫。
+"""
 import json as json_module
 from pathlib import Path
 import httpx

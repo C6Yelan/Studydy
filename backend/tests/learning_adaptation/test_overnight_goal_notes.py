@@ -1,4 +1,7 @@
-"""建立前目標、可達建議與跨版筆記來源，真 DB 與受控生成。"""
+"""建立前目標、可達建議與跨版筆記來源，真 DB 與受控生成。
+
+對象：learning_adaptation.learning_goals、研究主題的設定承接，以及 runtime.notes 的跨版讀取。
+"""
 from datetime import date, timedelta
 from uuid import UUID
 from sqlalchemy import select

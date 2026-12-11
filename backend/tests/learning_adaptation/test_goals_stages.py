@@ -1,4 +1,8 @@
-"""目標進度只用真實重點證據；規劃不建立學習或假造承接進度。"""
+"""目標進度只用真實重點證據；規劃不建立學習或假造承接進度。
+
+對象：learning_adaptation.learning_goals 的設定、排程及更新，並核對實際作答與改版承接。
+環境：需隔離 PostgreSQL。
+"""
 
 from datetime import date, datetime, timedelta
 from zoneinfo import ZoneInfo

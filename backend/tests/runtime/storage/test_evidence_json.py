@@ -1,4 +1,8 @@
-"""保存真實 PDF 可能出現的零字元，不能刪字或重算既有來源 hash。"""
+"""保存真實 PDF 可能出現的零字元，不能刪字或重算既有來源 hash。
+
+對象：runtime.storage 的證據 JSON 保存，以及 Podcast、Voice 下游對原文的讀取。
+環境：需隔離 PostgreSQL。
+"""
 from copy import deepcopy
 from sqlalchemy import select,text
 from backend.tests.product_fixtures import closed_loop

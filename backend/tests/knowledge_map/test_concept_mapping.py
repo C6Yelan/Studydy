@@ -1,4 +1,8 @@
-"""「移到新版」的概念對應規則：以原文區塊為主、名稱為輔，不猜測拆分。"""
+"""「移到新版」的概念對應規則：以原文區塊為主、名稱為輔，不猜測拆分。
+
+對象：knowledge_map.source_identity。
+環境：不需資料庫。
+"""
 
 from knowledge_map.source_identity import map_concepts
 

@@ -1,4 +1,7 @@
-"""HTTPS 與上傳入口契約；只使用 fixture DB，不建立外部連線。"""
+"""HTTPS 與上傳入口契約；只使用 fixture DB，不建立外部連線。
+
+對象：runtime.api.app 的 HTTPS、代理和來源檢查，以及上傳大小限制。
+"""
 from runtime.api import request_context
 from uuid import uuid4
 from types import SimpleNamespace

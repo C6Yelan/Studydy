@@ -1,3 +1,11 @@
+"""為 pdf_evidence 分析測試準備合成 PDF 與辨識回應。
+
+主要內容：
+- 建立頁面、來源識別與分析請求的測試輸入。
+- 以記憶體模擬階段結果保存，讓流程可驗證局部恢復或接續。
+環境：不需資料庫。
+"""
+
 import hashlib
 import json
 from copy import deepcopy

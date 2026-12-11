@@ -1,4 +1,8 @@
-"""今日量、原排期落後量與完整概念預覽；沒有模型或持久日程。"""
+"""今日量、原排期落後量與完整概念預覽；沒有模型或持久日程。
+
+對象：learning_adaptation.goal_planning 的期程與進度計算。
+環境：不需資料庫。
+"""
 
 from copy import deepcopy
 from datetime import date, timedelta

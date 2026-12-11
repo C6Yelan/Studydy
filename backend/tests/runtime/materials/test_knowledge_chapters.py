@@ -1,4 +1,7 @@
-"""章節分區：驗證器、切窗、補正一次與逐窗退回；不呼叫模型或資料庫。"""
+"""章節分區：驗證器、切窗、補正一次與逐窗退回；不呼叫模型或資料庫。
+
+對象：runtime.materials 的章節分區產生、修補與驗證。
+"""
 import pytest
 
 from runtime.materials import knowledge_chapters as kc

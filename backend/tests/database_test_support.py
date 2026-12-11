@@ -1,4 +1,7 @@
-"""隔離測試資料庫的連線設定、預檢與連線池清理。"""
+"""隔離測試資料庫的連線設定、預檢與連線池清理。
+
+供 conftest 建立和清理逐案例的 PostgreSQL 資料庫。連線設定可離線檢查；預檢及連線池清理會使用測試資料庫。
+"""
 from collections.abc import Mapping
 import time
 

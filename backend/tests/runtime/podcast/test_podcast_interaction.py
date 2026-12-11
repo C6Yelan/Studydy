@@ -1,4 +1,7 @@
-"""Podcast → exact-revision Voice／Assessment；只用隔離 DB 與合成內容。"""
+"""Podcast → exact-revision Voice／Assessment；只用隔離 DB 與合成內容。
+
+對象：runtime.podcast 的互動入口與 runtime.voice、learning_adaptation 的建立流程。
+"""
 from copy import deepcopy
 from backend.tests.qa_fixtures import grounded_answer
 from pathlib import Path

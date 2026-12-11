@@ -1,4 +1,7 @@
-"""現行模型快照與完整性檢查的責任邊界；只用合成資料與隔離 DB。"""
+"""現行模型快照與完整性檢查的責任邊界；只用合成資料與隔離 DB。
+
+對象：learning_adaptation 的作答與進度，以及 runtime.storage 的教材快照完整性檢查。
+"""
 from copy import deepcopy
 from types import SimpleNamespace
 from uuid import UUID

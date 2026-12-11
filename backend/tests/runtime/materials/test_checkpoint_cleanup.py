@@ -1,4 +1,8 @@
-"""Checkpoint 依發布交易清理；內容品質提示不影響工作是否需要接續。"""
+"""Checkpoint 依發布交易清理；內容品質提示不影響工作是否需要接續。
+
+對象：runtime.materials.material_processing 的發布交易與 runtime.storage.analysis_archive。
+環境：需隔離 PostgreSQL。
+"""
 
 import json
 from pathlib import Path

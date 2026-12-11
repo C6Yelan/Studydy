@@ -1,4 +1,7 @@
-"""透過隔離真 API／DB 驗證保存卡組、重新登入與來源回查。"""
+"""透過隔離真 API／DB 驗證保存卡組、重新登入與來源回查。
+
+對象：卡組介面 → runtime.cards.card_sets API → 卡組與來源記錄。
+"""
 
 import httpx
 import psycopg

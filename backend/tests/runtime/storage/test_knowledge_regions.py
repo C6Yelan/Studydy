@@ -1,4 +1,8 @@
-"""地圖區域分組：多來源依主要來源檔，否則依學習順序推導分段。"""
+"""地圖區域分組：多來源依主要來源檔，否則依學習順序推導分段。
+
+對象：runtime.storage.knowledge_reads 的區域分組規則。
+環境：不需資料庫。
+"""
 from runtime.storage.knowledge_reads import group_regions
 
 

@@ -1,4 +1,7 @@
-"""以本地 API、真 PostgreSQL 與 production frontend 驗證帳號隔離；不啟動模型。"""
+"""以本地 API、真 PostgreSQL 與 production frontend 驗證帳號隔離；不啟動模型。
+
+對象：帳號介面 → runtime.api.app → 帳號登入及教材授權。
+"""
 
 import runtime.api.app as api_app
 from backend.tests.browser_e2e_runner import PORT, local_api, main as run_browser

@@ -1,4 +1,7 @@
-"""badge-rules/v8／xp-rules/v5 的真 DB：交卷記錄分天關卡與準時達標、既有資料回溯推導，以及 0019 升級。"""
+"""badge-rules/v8／xp-rules/v5 的真 DB：交卷記錄分天關卡與準時達標、既有資料回溯推導，以及 0019 升級。
+
+對象：runtime.learning.learning_activity 的學習事件匯總以及資料庫 migration。
+"""
 import json
 from copy import deepcopy
 from datetime import datetime, timedelta

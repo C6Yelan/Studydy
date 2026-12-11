@@ -1,3 +1,11 @@
+"""驗證 runtime.podcast 的分集影片佇列、發布及讀取。
+
+測試情境：
+- 音訊完成後排隊，並行處理及重新開啟後仍可讀取成果。
+- 取消、來源異動、過期和刪除須防止晚到成果；API 保留權限與時間軸。
+環境：需隔離 PostgreSQL，渲染使用受控回應。
+"""
+
 from copy import deepcopy
 from datetime import UTC,datetime,timedelta
 from uuid import uuid4

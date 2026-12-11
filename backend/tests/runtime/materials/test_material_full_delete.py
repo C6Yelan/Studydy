@@ -1,4 +1,8 @@
-"""完整刪除教材後，其他教材與已保存學習資料仍保持正確。"""
+"""完整刪除教材後，其他教材與已保存學習資料仍保持正確。
+
+對象：runtime.materials.material_discard 的完整刪除及 runtime.storage.artifacts 的檔案清理。
+環境：需隔離 PostgreSQL 與暫存產物目錄。
+"""
 
 from contextlib import contextmanager
 from hashlib import sha256
@@ -106,6 +110,7 @@ def test_full_delete_rollback_restores_learning_rows_and_quarantined_pdf(learnin
             execute = session.execute
 
             def checked(statement, *args, **kwargs):
+                # 在前面的學習資料清理後才中斷，以驗證資料列和已隔離檔案一併回復。
                 if str(statement).startswith("DELETE FROM artifacts"):
                     raise RuntimeError("synthetic commit-stage failure")
                 return execute(statement, *args, **kwargs)

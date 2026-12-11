@@ -1,3 +1,11 @@
+"""為 runtime.cards 的整卡生成與讀取測試準備卡組。
+
+主要內容：
+- 用已發布的合成教材建立卡組並推進佇列。
+- 提供可控的設計回應與讀取已完成卡組的工具。
+環境：工作佇列與卡組讀寫需隔離 PostgreSQL；回應生成不需資料庫。
+"""
+
 from runtime.cards import card_generation, card_sets
 from runtime.storage.database import database_session
 from runtime.storage.tables import CardSet

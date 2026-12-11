@@ -1,3 +1,11 @@
+"""驗證 runtime.research 的背景研究階段與證據選擇。
+
+測試情境：
+- 研究分輪找證據、反例和方法，接續時重用可驗證的進度。
+- 核對全文與主題相關性，分開呈現證據覆蓋和匯入權利。
+環境：不需資料庫，搜尋和模型回應由測試提供。
+"""
+
 from copy import deepcopy
 import pytest
 from runtime.research import research_workflow as flow

@@ -1,4 +1,8 @@
-"""真正的轉檔 launcher 必須隔離父程序檔案、環境及網路。"""
+"""真正的轉檔 launcher 必須隔離父程序檔案、環境及網路。
+
+對象：document_normalization 的轉檔沙箱入口。以子程序試讀父程序可見的檔案與環境，並測網路隔離。
+環境：不需資料庫，需可啟動實際轉檔沙箱。
+"""
 
 from pathlib import Path
 import socket

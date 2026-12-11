@@ -1,4 +1,8 @@
-"""正式八路子圖、乱序保存及舊進度接續，不呼叫模型。"""
+"""正式八路子圖、乱序保存及舊進度接續，不呼叫模型。
+
+對象：knowledge_map.independent_blocks 與 pdf_evidence.semantic_blocks 的排程、結果保存和接續。
+環境：不需資料庫，檢查點使用記憶體替身。
+"""
 from copy import deepcopy
 from dataclasses import asdict
 from threading import Barrier, Event, Lock
@@ -59,6 +63,7 @@ def test_small_material_that_fits_one_request_is_split_to_use_all_lanes():
             semantic_call=call,archive=BlockArchive(),checkpoint=lambda:None,report=lambda *_:None,check_cancel=lambda:None)
         assert calls==[2]*8 and progress['cursor']==16
         return state
+    # 反轉完成順序，同一份教材應組出相同的全域狀態。
     forward=analyze(lambda handle:handle*.003);backward=analyze(lambda handle:(16-handle)*.003)
     assert forward==backward
 
@@ -69,6 +74,7 @@ def test_failed_gap_resume_does_not_repeat_completed_out_of_order_blocks():
     def call(client,**kwargs):
         handle=kwargs['request']['sections'][0]['evidence'][0][0]
         with mutex:new=handle not in first_attempt;first_attempt.add(handle)
+        # 先讓所有首次請求進場再使第一塊失敗，才能留下後續已完成區塊供重跑。
         if new:gate.wait(timeout=10)
         if handle==0:raise SemanticServiceError('SEMANTIC_RESPONSE_INVALID')
         return response(kwargs)

@@ -1,3 +1,11 @@
+"""管理瀏覽器測試共用的背景工作。
+
+主要內容：
+- 攔住測試未接管的模型 HTTP 請求。
+- 結束時釋放阻塞的工作並回報執行緒錯誤。
+環境：模組本身不連資料庫，傳入的工作可使用隔離 PostgreSQL。
+"""
+
 from contextlib import contextmanager
 from threading import Thread
 

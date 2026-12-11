@@ -1,3 +1,11 @@
+"""驗證 runtime.podcast.podcast_video_plan 如何規劃影片解說。
+
+測試情境：
+- 字幕及解說標記須對應原始講稿、來源和實際詞錨點。
+- 拒絕改寫、跳段、超界版面與脫離來源的標記。
+環境：不需資料庫，使用合成講稿和對齊結果。
+"""
+
 from copy import deepcopy
 import pytest
 from backend.tests.podcast_test_support import beat, video_plan, video_sample

@@ -1,3 +1,11 @@
+"""驗證 runtime.voice 將已核對句子交給音訊工作的流程。
+
+測試情境：
+- 逐句按序提供音訊，取消時停止後續項目。
+- 失敗句可重試並保留已完成音訊，涵蓋舊格式工作及耗時紀錄。
+環境：需隔離 PostgreSQL，合成服務由測試提供。
+"""
+
 from copy import deepcopy
 from uuid import uuid4
 

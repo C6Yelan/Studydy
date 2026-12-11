@@ -1,4 +1,7 @@
-"""Runtime 題組測試共用的合成觀念、受控模型與操作。"""
+"""Runtime 題組測試共用的合成觀念、受控模型與操作。
+
+供 learning_adaptation.assessment_sets 的出題、交卷與補強測試共用。教材與題組操作需隔離 PostgreSQL，受控模型函式可獨立使用。
+"""
 
 from copy import deepcopy
 import io

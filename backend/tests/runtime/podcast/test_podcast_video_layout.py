@@ -1,4 +1,8 @@
-"""語意分鏡的真實字型／像素驗證；不呼叫模型。"""
+"""語意分鏡的真實字型／像素驗證；不呼叫模型。
+
+對象：runtime.podcast.podcast_video_layout 的版面編譯及渲染後的位置檢查。
+環境：不需資料庫，需字型與影像繪製套件。
+"""
 from copy import deepcopy
 import json
 import pytest

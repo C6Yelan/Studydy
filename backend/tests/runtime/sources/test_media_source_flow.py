@@ -1,6 +1,9 @@
 """隔離 DB：圖片組、音訊分段上傳、影片音軌與 YouTube 參照的轉換及來源回查。
 
 語音辨識與 YouTube 讀取以替身取代，不連網、不呼叫模型；沙箱轉檔使用真實 PyAV／PyMuPDF。
+
+
+對象：runtime.sources 的媒體上傳、正規化與 runtime.storage 的發布來源讀取。
 """
 
 import io

@@ -1,3 +1,11 @@
+"""驗證 runtime.research 的研究 API 與背景工作。
+
+測試情境：
+- 搜尋、續頁、全文取得、來源正規化與版本追加。
+- 驗證並行、接續、刪除及重播，避免已失效的來源或工作寫入。
+環境：持久流程案例需隔離 PostgreSQL，外部搜尋與模型由測試替換。
+"""
+
 from copy import deepcopy
 from uuid import uuid4,UUID
 from concurrent.futures import ThreadPoolExecutor

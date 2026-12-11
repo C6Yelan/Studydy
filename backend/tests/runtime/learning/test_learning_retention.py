@@ -1,4 +1,7 @@
-"""真 DB 刪除、去重、每日上限與跨裝置成就領取。"""
+"""真 DB 刪除、去重、每日上限與跨裝置成就領取。
+
+對象：runtime.learning.learning_retention 的學習保留紀錄與領取判定。
+"""
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta
 from threading import Barrier
@@ -55,6 +58,7 @@ def test_deleted_cards_preserve_cross_card_gap_without_double_counting(closed_lo
     cards, ids = ready_cards(f)
     second = card_sets.create_card_set(owner, f['source'].material_id, f['document']['revision'], 'second', ids, 'second', dsn=dsn)['card_set_id']
     with database_session(dsn) as db:
+        # 直接讓第二組可作標記，測試只需要兩組卡上的事件，不需重新生成卡面。
         db.execute(text("UPDATE card_sets SET status='ready' WHERE card_set_id=:id"), {'id': second})
     now = datetime.now(TAIPEI) - timedelta(minutes=1)
     card_reviews.submit_review(owner, cards, ids[0], 'remembered', 0, 'old', dsn=dsn, now=now)
@@ -74,6 +78,7 @@ def test_podcast_deletion_preserves_seconds_and_daily_cap(closed_loop):
     podcast = ready_podcast(f)
     day = datetime.now(TAIPEI).date()
     with database_session(dsn) as db:
+        # 直接建立超過每日採計上限的收聽日，保留原秒數供刪除前後核對。
         db.execute(text('INSERT INTO podcast_listening_days (learner_id,podcast_id,episode_index,listened_on,listened_seconds,updated_at) VALUES (:owner,:podcast,0,:day,3900,now())'), {'owner':owner,'podcast':podcast,'day':day})
     before = activity(f)
     assert before['xp']['sources']['podcast'] == 60
@@ -100,6 +105,7 @@ def test_celebrations_are_claimed_atomically_and_initial_baseline_is_seen(closed
     assert sum('first_answer' in item['badge_ids'] for item in results) == 1
     assert sum(item['level'] is not None for item in results) <= 1
     with database_session(dsn) as db:
+        # 重建首次載入時尚未建立基準的狀態，驗證既有成就會被標為已讀。
         db.execute(text('UPDATE learning_celebrations SET baseline_pending=true WHERE learner_id=:owner'), {'owner':owner})
         db.execute(text('UPDATE learning_awards SET seen=false WHERE learner_id=:owner'), {'owner':owner})
         assert claim_celebrations(db, owner) == {'schema':'celebration-claim/v1','level':None,'badge_ids':[]}
@@ -116,6 +122,7 @@ def test_card_and_stage_caps_are_applied_after_combining_deleted_sources(closed_
     now = datetime.now(TAIPEI) - timedelta(minutes=3)
     concept = f['document']['concepts'][0]['concept_id']
     cards = []
+    # 用已可標記的卡組累積到每日上限，省略與事件計算無關的卡面生成。
     for index in range(25):
         card = card_sets.create_card_set(owner, f['source'].material_id, f['document']['revision'],
             'cap', [concept], f'cap-{index}', dsn=dsn)['card_set_id']
@@ -129,6 +136,7 @@ def test_card_and_stage_caps_are_applied_after_combining_deleted_sources(closed_
     assert activity(f)['xp']['sources']['cards'] == 40
     materials = [create_draft(owner, 'stage', f'stage-{i}', dsn=dsn) for i in range(4)]
     with database_session(dsn) as db:
+        # 直接建立不同教材的達標事件，讓測試聚焦在刪除後的每日合計。
         for material in materials:
             db.execute(text("INSERT INTO goal_milestones (learner_id,material_id,kind,day,created_at) VALUES (:owner,:material,'stage',:day,now())"), {'owner':owner,'material':material,'day':now.date()})
     assert activity(f)['xp']['sources']['goals'] == 45

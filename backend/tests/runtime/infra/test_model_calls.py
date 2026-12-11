@@ -1,4 +1,8 @@
-"""後端標籤、跨步候選及終態私人紀錄；只有合成輸入。"""
+"""後端標籤、跨步候選及終態私人紀錄；只有合成輸入。
+
+對象：runtime.infra.semantic_service 與模型呼叫紀錄，包含 Podcast 對話使用的欄位。
+環境：不需資料庫，記錄及 HTTP 回應使用替身。
+"""
 from datetime import UTC, datetime, timedelta
 import json
 import os

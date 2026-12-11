@@ -1,3 +1,11 @@
+"""驗證語音合成經 Podcast provider 回傳的時間紀錄。
+
+測試情境：
+- 以本機 provider 讓請求先排隊，再進入受控的合成函式。
+- 分別核對排隊與合成的實際耗時。
+環境：不需資料庫；需本機 TCP。
+"""
+
 from concurrent.futures import ThreadPoolExecutor
 from threading import Event
 from uuid import uuid4
@@ -22,6 +30,7 @@ def test_audio_timings_measure_real_provider_queue_and_synthesis(provider_server
             wait_until(lambda: bool(podcast_process.progress({'jobs':[job]})['jobs']))
             assert podcast_process.progress({'jobs':[job]})['jobs'][0]['status']=='queued'
             provider.LOCK.release()
+            # 同一請求先被鎖擋在佇列，放行後再保持合成中，讓兩段時間都可觀察。
             assert started.wait(3)
             assert podcast_process.progress({'jobs':[job]})['jobs'][0]['status']=='running'
             release.set()

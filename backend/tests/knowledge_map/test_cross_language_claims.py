@@ -1,4 +1,8 @@
-"""跨語言敘述可翻譯，技術內容與原始引用不可變；不代表真實模型品質。"""
+"""跨語言敘述可翻譯，技術內容與原始引用不可變；不代表真實模型品質。
+
+對象：knowledge_map 的技術字面保護、語意投影與審查。
+環境：不需資料庫。
+"""
 import pytest
 
 from knowledge_map.claim_literals import preserves_literals

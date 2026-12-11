@@ -1,4 +1,7 @@
-"""真 API／DB／converter；不啟動語意 worker，任何模型 HTTP 都拒絕。"""
+"""真 API／DB／converter；不啟動語意 worker，任何模型 HTTP 都拒絕。
+
+對象：來源上傳介面 → runtime.sources.source_normalization → 轉檔結果與來源回查。
+"""
 
 from threading import Event, Thread
 

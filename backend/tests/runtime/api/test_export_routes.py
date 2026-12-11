@@ -1,4 +1,8 @@
-"""真 API 的匯出權限、固定版本與未發布資料邊界。"""
+"""真 API 的匯出權限、固定版本與未發布資料邊界。
+
+對象：runtime.exports 與匯出 API，包含卡組、筆記與 Podcast 的真實發布狀態。
+環境：需隔離 PostgreSQL。
+"""
 from base64 import b64encode
 from io import BytesIO
 from uuid import uuid4

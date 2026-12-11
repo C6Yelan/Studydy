@@ -1,4 +1,7 @@
-"""真 DB 領取與持久重試；受控失敗不呼叫模型。"""
+"""真 DB 領取與持久重試；受控失敗不呼叫模型。
+
+對象：runtime.materials.material_processing 與 worker 對可重試、終止和維護工作的處理。
+"""
 from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
 from threading import Barrier, Event, Lock
@@ -132,6 +135,7 @@ def test_note_step_does_not_duplicate_claim(closed_loop, tmp_path, monkeypatch):
     with ThreadPoolExecutor(max_workers=2) as pool:
         first = pool.submit(material_notes.step, dsn=fixture['dsn'], call=blocked)
         try:
+            # 等第一個工作者領取筆記並停在模型呼叫，再啟動另一個工作者，檢查筆記不會被重領。
             assert entered.wait(5)
             pool.submit(material_notes.step, dsn=fixture['dsn'], call=answer).result(timeout=5)
             assert len(claimed) == len(set(claimed))
@@ -154,6 +158,7 @@ def test_extra_workers_start_after_single_recovery(monkeypatch):
             entered.append(current_thread().name)
             if len(set(entered)) == 3:
                 all_entered.set()
+        # 各執行緒保持在第一次正規化，避免同一個執行緒反覆進入影響並行判讀。
         all_entered.wait(3)
     monkeypatch.setattr(workers, 'normalize_next', normalize)
     monkeypatch.setattr(workers, 'claim_next_material_processing_run', lambda **_: None)

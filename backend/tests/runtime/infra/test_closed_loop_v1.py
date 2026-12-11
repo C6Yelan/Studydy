@@ -1,4 +1,7 @@
-"""正式資料庫與 API 的閉環測試；共用教材設定由 product_fixtures 提供。"""
+"""正式資料庫與 API 的閉環測試；共用教材設定由 product_fixtures 提供。
+
+對象：runtime.infra.local_app 與 runtime.materials.material_processing。驗證處理紀錄遭竄改時不可回報成功，以及模型離線時可登入、讀回已發布教材。
+"""
 
 from __future__ import annotations
 

@@ -1,4 +1,7 @@
-"""真實隔離 DB：發布快照、速覽與完整筆記缺漏交集、空稿保護。"""
+"""真實隔離 DB：發布快照、速覽與完整筆記缺漏交集、空稿保護。
+
+對象：runtime.notes.material_notes 的摘要讀取、缺漏資訊與發布版本。
+"""
 from copy import deepcopy
 
 import pytest

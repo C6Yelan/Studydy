@@ -1,4 +1,7 @@
-"""共同額度在真隔離 DB 的並行保留與重開連線後不可超支。"""
+"""共同額度在真隔離 DB 的並行保留與重開連線後不可超支。
+
+對象：runtime.materials.maintenance_reanalysis 的共用模型額度保留與結算。
+"""
 
 from concurrent.futures import ThreadPoolExecutor
 

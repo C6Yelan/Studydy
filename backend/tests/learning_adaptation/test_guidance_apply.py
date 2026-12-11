@@ -1,4 +1,8 @@
-"""只套用既有 next_action；不增加學習路徑或評分策略。"""
+"""只套用既有 next_action；不增加學習路徑或評分策略。
+
+對象：learning_adaptation.learner_progress 套用下一步建議的 API，涵蓋過期與並行請求。
+環境：需隔離 PostgreSQL。
+"""
 
 from concurrent.futures import ThreadPoolExecutor
 from threading import Barrier

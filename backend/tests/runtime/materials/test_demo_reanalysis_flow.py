@@ -1,4 +1,8 @@
-"""受控模型走一次全量重分析；正式教材與真實模型不在測試範圍。"""
+"""受控模型走一次全量重分析；正式教材與真實模型不在測試範圍。
+
+對象：runtime.materials.maintenance_reanalysis 從既有來源建置新版、保存筆記並發布的流程。
+環境：需隔離 PostgreSQL。
+"""
 
 import pytest
 from sqlalchemy import delete

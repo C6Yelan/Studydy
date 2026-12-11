@@ -1,4 +1,7 @@
-"""分批讀取仍保留原文、關係與來源；使用隔離資料庫及合成教材。"""
+"""分批讀取仍保留原文、關係與來源；使用隔離資料庫及合成教材。
+
+對象：runtime.cards.card_sets 與 API 的分批讀取契約。
+"""
 from copy import deepcopy
 
 import pytest

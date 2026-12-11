@@ -1,3 +1,11 @@
+"""驗證 runtime.infra.ssh_bridge 轉送請求與遠端認證的行為。
+
+測試情境：
+- 保留請求主體，回應中斷時不可重送。
+- 遠端程式可套用認證，回傳內容不可帶出認證資訊。
+環境：不需資料庫。
+"""
+
 import base64
 import io
 import json

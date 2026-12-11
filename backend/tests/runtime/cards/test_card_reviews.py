@@ -1,4 +1,7 @@
-"""概念卡學習標記的真 API／DB：需要加強清單、冪等、並行、卡組改版／刪除與帳號隔離。"""
+"""概念卡學習標記的真 API／DB：需要加強清單、冪等、並行、卡組改版／刪除與帳號隔離。
+
+對象：runtime.cards.card_reviews 與複習清單 API。
+"""
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta
 from uuid import uuid4

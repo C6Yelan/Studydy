@@ -1,4 +1,8 @@
-"""CPU 音訊工程驗證；合成訊號不代表真實 TTS 音質。"""
+"""CPU 音訊工程驗證；合成訊號不代表真實 TTS 音質。
+
+對象：ops/podcast/audio_mastering.py 與後端影片音訊檢查。涵蓋片段裁切、FFmpeg 音量處理、長度與保護條件。
+環境：不需資料庫。
+"""
 import importlib.util
 import math
 from pathlib import Path

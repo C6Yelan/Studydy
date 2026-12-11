@@ -1,4 +1,8 @@
-"""原稿切分、實測字幕時鐘與既有教學範圍分離。"""
+"""原稿切分、實測字幕時鐘與既有教學範圍分離。
+
+對象：runtime.podcast.podcast_cues、scene_alignment 與影片時間軸的原始資料關係。
+環境：不需資料庫。
+"""
 from copy import deepcopy
 import pytest
 from runtime.podcast.podcast_cues import teaching_cues, caption_units, align_captions, captions_for_episode

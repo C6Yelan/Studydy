@@ -1,4 +1,7 @@
-"""隔離 DB → 真 worker／HTTP → 子程序：取消後下一筆工作必須能繼續。"""
+"""隔離 DB → 真 worker／HTTP → 子程序：取消後下一筆工作必須能繼續。
+
+對象：runtime.podcast.podcast_worker 的音訊工作及 runtime.infra.generation_jobs 的取消和租約。
+"""
 from copy import deepcopy
 from datetime import UTC, datetime, timedelta
 from pathlib import Path

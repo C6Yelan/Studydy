@@ -1,4 +1,8 @@
-"""Runtime 測試共用的合成教材、學習者、API 與教材庫資料。"""
+"""Runtime 測試共用的合成教材、學習者、API 與教材庫資料。
+
+供 runtime.api、教材發布與學習測試共用。由逐案例資料庫建立帳號和合成教材，再經正式來源流程發布。
+環境：API、教材庫與學習資料需隔離 PostgreSQL；純合成輸入可獨立使用。
+"""
 
 from __future__ import annotations
 

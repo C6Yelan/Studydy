@@ -1,4 +1,7 @@
-"""真筆記 API 與隔離 DB 的 UI 保存／來源／按需生成流程。"""
+"""真筆記 API 與隔離 DB 的 UI 保存／來源／按需生成流程。
+
+對象：筆記介面經 API 使用 runtime.notes.material_notes 的生成和讀取流程。
+"""
 import json
 from threading import Event
 from sqlalchemy import select

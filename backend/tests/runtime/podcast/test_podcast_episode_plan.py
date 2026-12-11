@@ -1,4 +1,8 @@
-"""分集保留所選來源與實際處理容量，不評分講稿風格。"""
+"""分集保留所選來源與實際處理容量，不評分講稿風格。
+
+對象：runtime.podcast.podcast_sources 的素材選擇與 podcast_script 的每集容量。
+環境：不需資料庫。
+"""
 import pytest
 from runtime.podcast.podcast_sources import plan_episodes
 from runtime.errors import PodcastError

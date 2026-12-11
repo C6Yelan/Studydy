@@ -1,3 +1,11 @@
+"""為教材改版承接測試準備學習紀錄和新版內容。
+
+主要內容：
+- 建立合成新版及已作答、已讀卡組等舊版狀態。
+- 讀取課程、卡片及活動快照供新舊版比對。
+環境：需隔離 PostgreSQL。
+"""
+
 from copy import deepcopy
 from uuid import uuid4
 

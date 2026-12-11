@@ -1,4 +1,8 @@
-"""背景研究測試的確定性模型回應；不連線、不代表真實來源品質。"""
+"""背景研究測試的確定性模型回應；不連線、不代表真實來源品質。
+
+供 runtime.research 的搜尋、閱讀、選取及確認流程共用。
+環境：API 工作流程與保存狀態需隔離 PostgreSQL；受控搜尋及模型回應可離線使用。
+"""
 from copy import deepcopy
 
 from backend.tests.source_revision_test_support import pdf

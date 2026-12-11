@@ -1,4 +1,8 @@
-"""版面回饋應一次涵蓋所有溢位，避免有限重做只修到第一個框。"""
+"""版面回饋應一次涵蓋所有溢位，避免有限重做只修到第一個框。
+
+對象：runtime.podcast.podcast_video_render 的版面檢查與渲染回饋。
+環境：不需資料庫。
+"""
 import pytest
 from runtime.podcast import podcast_video_render as render
 

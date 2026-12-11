@@ -1,4 +1,8 @@
-"""整組交卷的原子保存、重播、範圍及舊作答保護。"""
+"""整組交卷的原子保存、重播、範圍及舊作答保護。
+
+對象：learning_adaptation.assessment_sets 的交卷交易與學習進度。
+環境：需隔離 PostgreSQL。
+"""
 
 from concurrent.futures import ThreadPoolExecutor
 from copy import deepcopy
@@ -129,6 +133,7 @@ def test_mid_write_failure_rolls_back_all_answers_and_versions(closed_loop, monk
     def fail(*args, **kwargs):
         nonlocal call_count
         call_count += 1
+        # 第一筆走正式寫入，讓第二筆失敗時必須回滾整組，包含已寫入的第一筆。
         if call_count == 2:
             raise RuntimeError("SIMULATED_STORAGE_FAILURE")
         return original_record_answer(*args, **kwargs)

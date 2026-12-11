@@ -1,4 +1,8 @@
-"""媒體來源的純邏輯：YouTube 網址與限制、字幕選擇、WebVTT、時間段頁面與沙箱腳本。不連網。"""
+"""媒體來源的純邏輯：YouTube 網址與限制、字幕選擇、WebVTT、時間段頁面與沙箱腳本。不連網。
+
+對象：runtime.sources.media_sources 及 document_normalization 的媒體格式與沙箱輸入。
+環境：不需資料庫。
+"""
 
 import importlib.util
 import io

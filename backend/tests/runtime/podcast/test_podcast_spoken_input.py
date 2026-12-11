@@ -1,4 +1,8 @@
-"""通用縮寫與原標點的 TTS 輸入回歸；聽感另以真實語音驗證。"""
+"""通用縮寫與原標點的 TTS 輸入回歸；聽感另以真實語音驗證。
+
+對象：ops/podcast/spoken_input.py 的混合語言切句、縮寫與朗讀輸入。
+環境：不需資料庫；需 CosyVoice 環境的英文切詞套件。
+"""
 import importlib.util
 from pathlib import Path
 import unittest

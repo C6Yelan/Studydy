@@ -1,3 +1,11 @@
+"""驗證 runtime.storage.artifacts 的檔案保存與資料庫交易如何配合。
+
+測試情境：
+- 核對檔案完整性、擁有權、重送與來源處理失敗後的留存。
+- 涵蓋對帳與進行中的寫入、刪除回滾及鎖逾時。
+環境：需隔離 PostgreSQL 與暫存檔案。
+"""
+
 from __future__ import annotations
 
 from concurrent.futures import ThreadPoolExecutor

@@ -1,4 +1,8 @@
-"""驗證題組的品質提示、歷史題目比較與完全相同題目防重。"""
+"""驗證題組的品質提示、歷史題目比較與完全相同題目防重。
+
+對象：learning_adaptation.assessment_sets 的生成與發布。
+環境：需隔離 PostgreSQL。
+"""
 
 from copy import deepcopy
 

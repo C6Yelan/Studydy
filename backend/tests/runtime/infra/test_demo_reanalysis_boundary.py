@@ -1,4 +1,8 @@
-"""外送前拒絕預算耗盡，不得把固定原因碼轉成可重試的連線錯誤。"""
+"""外送前拒絕預算耗盡，不得把固定原因碼轉成可重試的連線錯誤。
+
+對象：runtime.infra.semantic_service 的送出前預算檢查與 runtime.materials.maintenance_reanalysis 的維護命令。
+環境：不需資料庫，維護狀態及 provider 由替身供應。
+"""
 
 import pytest
 

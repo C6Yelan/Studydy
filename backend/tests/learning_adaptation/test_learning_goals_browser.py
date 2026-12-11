@@ -1,4 +1,8 @@
-"""真 UI 設目標、選程度、作答，再讀目標進度；模型只用受控替身。"""
+"""真 UI 設目標、選程度、作答，再讀目標進度；模型只用受控替身。
+
+對象：學習目標頁 → API → learning_adaptation.learning_goals 與題組作答。
+環境：需隔離 PostgreSQL 與瀏覽器。
+"""
 
 from datetime import timedelta
 import json

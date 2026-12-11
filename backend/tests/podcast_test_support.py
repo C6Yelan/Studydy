@@ -1,3 +1,11 @@
+"""為 runtime.podcast 測試準備可發布的合成分集。
+
+主要內容：
+- 產生講稿、音訊、對齊結果與多來源分鏡範例。
+- 共用建立及完成工作、發布新版教材的操作。
+環境：佇列與教材操作需隔離 PostgreSQL；純資料範例不需資料庫。
+"""
+
 import base64
 from hashlib import sha256
 import io

@@ -1,4 +1,8 @@
-"""純合成的來源集合 binding，讓結構單元測試使用正式 v1；不冒充產品來源。"""
+"""純合成的來源集合 binding，讓結構單元測試使用正式 v1；不冒充產品來源。
+
+供 knowledge_map 結構、審查及教材分析測試組裝來源集合、頁面及區塊。
+環境：不需資料庫。
+"""
 
 from knowledge_map.structure import build_structure_draft, finalize_knowledge_structure
 from content_identity import canonical_sha256

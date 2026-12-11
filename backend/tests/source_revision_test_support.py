@@ -1,3 +1,11 @@
+"""為 runtime.sources.source_revisions 測試準備可發布的來源版本。
+
+主要內容：
+- 產生合成 PDF，建立來源集合和正式處理工作。
+- 以受控模型完成發布，供不同測試從已知舊版開始。
+環境：版本與工作 fixture 需隔離 PostgreSQL，PDF 及模型回應生成不需資料庫。
+"""
+
 from copy import deepcopy
 from uuid import uuid4
 

@@ -1,4 +1,8 @@
-"""不同觀念可以各自保留題組；切換焦點不改題目範圍或作答授權。"""
+"""不同觀念可以各自保留題組；切換焦點不改題目範圍或作答授權。
+
+對象：learning_adaptation.assessment_sets 的題組建立、讀取與概念切換。
+環境：需隔離 PostgreSQL。
+"""
 
 from uuid import UUID
 

@@ -1,3 +1,11 @@
+"""為 runtime.learning 的活動統計測試準備事件與可收聽的 Podcast。
+
+主要內容：
+- 以指定時間讀取活動和學習節奏。
+- 提供已完成音訊的分集，讓案例寫入收聽進度。
+環境：需隔離 PostgreSQL。
+"""
+
 from copy import deepcopy
 from zoneinfo import ZoneInfo
 

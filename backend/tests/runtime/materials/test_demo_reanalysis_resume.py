@@ -1,4 +1,7 @@
-"""指定失敗維護工作只恢復一次；真隔離DB及受控provider，不呼叫模型。"""
+"""指定失敗維護工作只恢復一次；真隔離DB及受控provider，不呼叫模型。
+
+對象：runtime.materials.maintenance_reanalysis 恢復失敗狀態和後續發布的操作。
+"""
 
 from concurrent.futures import ThreadPoolExecutor
 from copy import deepcopy

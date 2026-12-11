@@ -1,4 +1,8 @@
-"""只驗證 DSP 保護條件；合成訊號不代表真人音訊品質驗收。"""
+"""只驗證 DSP 保護條件；合成訊號不代表真人音訊品質驗收。
+
+對象：ops/podcast/dialogue_audio_repair.py 的起音、邊界、人聲停頓與語速。
+環境：不需資料庫；依賴 CosyVoice 環境的音訊與英文切詞套件。
+"""
 import unittest
 import sys
 from pathlib import Path

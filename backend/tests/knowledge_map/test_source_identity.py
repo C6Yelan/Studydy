@@ -1,3 +1,11 @@
+"""驗證 knowledge_map.source_identity 的來源綁定與跨版身分。
+
+測試情境：
+- 拒絕格式不符的來源綁定。
+- 來源集合更新時，只延續未改動的觀念，受影響關係的端點須重驗。
+環境：不需資料庫。
+"""
+
 from copy import deepcopy
 
 import pytest

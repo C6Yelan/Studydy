@@ -1,4 +1,8 @@
-"""講稿生成、逐段原文核對與合法來源綁定；無真實模型呼叫。"""
+"""講稿生成、逐段原文核對與合法來源綁定；無真實模型呼叫。
+
+對象：Podcast 講稿生成與來源核對，涵蓋 runtime.podcast 的請求、驗證和 provider HTTP 契約。
+環境：不需資料庫，使用測試回應或本機 provider。
+"""
 import json
 from pathlib import Path
 from copy import deepcopy

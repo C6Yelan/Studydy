@@ -1,4 +1,7 @@
-"""以真 API、DB、轉檔及 worker 驗證來源流程，語意回應使用受控 fixture。"""
+"""以真 API、DB、轉檔及 worker 驗證來源流程，語意回應使用受控 fixture。
+
+對象：來源新增與版本更新介面，透過 API 執行 runtime.sources.source_revisions 和教材 worker。
+"""
 
 from contextlib import contextmanager
 import httpx
@@ -73,6 +76,7 @@ def test_real_initial_multiple_sources_browser(revisions, monkeypatch, tmp_path)
     from runtime.materials import knowledge_publication
     monkeypatch.setattr(knowledge_publication, "enqueue_notes", lambda *args: None)
     with psycopg.connect(dsn) as connection:
+        # 同時清掉 fixture 已排入的速覽，避免筆記 worker 在瀏覽器測試期間先呼叫模型。
         connection.execute("DELETE FROM material_notes")
     monkeypatch.setenv("STUDYDY_E2E_INITIAL_REAL", "true")
     monkeypatch.setenv("STUDYDY_E2E_INITIAL_PDF", str(source))

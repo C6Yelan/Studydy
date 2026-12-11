@@ -1,3 +1,11 @@
+"""驗證 knowledge_map.structure 的建立、驗證與發布契約。
+
+測試情境：
+- 材料分段和切片保留原始證據，跳過的頁面不應被接成同一段。
+- 投影逐項修正引文、技術字面與關係，發布須符合來源綁定契約。
+環境：不需資料庫。
+"""
+
 from backend.tests.structure_fixtures import (
     MODEL_REVISION, PRODUCED_AT, RUN_ID, _block, _page, build_knowledge_structure,
 )

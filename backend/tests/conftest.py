@@ -1,3 +1,11 @@
+"""提供 backend/tests 共用的 pytest 資料庫 fixture。
+
+主要內容：
+- 挑選已設定的測試 PostgreSQL 或啟動容器，檢查連線權限。
+- 逐案例建立獨立資料庫並清理連線池與資料庫。
+環境：只有要求資料庫 fixture 的案例才啟動；需 PostgreSQL 或可啟動 PostgreSQL 的 Docker。
+"""
+
 from __future__ import annotations
 
 import os

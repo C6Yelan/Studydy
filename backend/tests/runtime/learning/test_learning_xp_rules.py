@@ -1,4 +1,8 @@
-"""學習活動規則 xp-rules/v5：分段等級曲線、收聽與概念卡 XP、連續天數、概念首次完成與收聽採計上限。"""
+"""學習活動規則 xp-rules/v5：分段等級曲線、收聽與概念卡 XP、連續天數、概念首次完成與收聽採計上限。
+
+對象：runtime.learning.learning_activity 的活動／等級規則與 runtime.podcast.podcast_progress 的收聽計算。
+環境：不需資料庫。
+"""
 from datetime import date, datetime, timedelta
 from types import SimpleNamespace
 from zoneinfo import ZoneInfo

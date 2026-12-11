@@ -1,4 +1,8 @@
-"""外連素材取得或失敗都可轉檔；原檔與一般超連結保留。"""
+"""外連素材取得或失敗都可轉檔；原檔與一般超連結保留。
+
+對象：document_normalization.converter 的 Office 轉檔及 renderer 的資源處理。
+環境：不需資料庫。
+"""
 import hashlib
 import io
 import socket

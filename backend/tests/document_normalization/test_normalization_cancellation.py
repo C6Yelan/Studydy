@@ -1,4 +1,8 @@
-"""可取消的轉檔不以原 60 秒期限殺掉正常工作。"""
+"""可取消的轉檔不以原 60 秒期限殺掉正常工作。
+
+對象：document_normalization 的轉檔管線。涵蓋等待期間取消、執行緒啟動後的資源限制、失敗子程序與暫存檔的清理。
+環境：不需資料庫。
+"""
 import subprocess
 import sys
 import json

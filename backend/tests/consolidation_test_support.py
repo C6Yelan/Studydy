@@ -1,3 +1,11 @@
+"""為教材去重整併測試建立 knowledge_map.structure 輸入。
+
+主要內容：
+- 從合成段落建立概念與關係。
+- 用記憶體保存階段結果，提供保留原文與核准檢查的受控回應。
+環境：不需資料庫。
+"""
+
 from copy import deepcopy
 
 from knowledge_map.structure import SemanticState, apply_semantic_response, build_document_context

@@ -1,3 +1,11 @@
+"""驗證 pdf_evidence.ocr_page_evidence 的頁面判讀與證據投影。
+
+測試情境：
+- 原生文字、失真字形和掃描頁依內容選擇辨識路徑。
+- 保留標題、跨區塊敘述、像素座標與原始字元；過大頁面在渲染前拒絕。
+環境：不需資料庫。
+"""
+
 import hashlib
 import json
 from pathlib import Path

@@ -1,3 +1,11 @@
+"""驗證 learning_adaptation.learning_states 的重點完成狀態。
+
+測試情境：
+- 區分學生尚未通過與系統暫時沒有可測題目。
+- 同一來源重點可共享完成狀態，補強須累積不同題目的答對證據。
+環境：不需資料庫。
+"""
+
 from types import SimpleNamespace
 from uuid import uuid4
 

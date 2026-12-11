@@ -1,4 +1,8 @@
-"""合成內容的離線格式完整性；不呼叫模型。"""
+"""合成內容的離線格式完整性；不呼叫模型。
+
+對象：runtime.exports 的合成卡片、筆記與媒體檔輸出，以及匯出路由的格式邊界。
+環境：不需資料庫。
+"""
 from base64 import b64encode
 from io import BytesIO
 import json

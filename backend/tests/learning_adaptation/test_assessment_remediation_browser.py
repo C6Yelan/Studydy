@@ -1,4 +1,7 @@
-"""錯題補強的真 API／DB 瀏覽器，模型全數由受控 fixture 提供。"""
+"""錯題補強的真 API／DB 瀏覽器，模型全數由受控 fixture 提供。
+
+對象：題組補強頁與 learning_adaptation.assessment_sets 的建立、交卷與結果回讀。建立回應遺失時，從既有補強輪次接續。
+"""
 
 from copy import deepcopy
 import json

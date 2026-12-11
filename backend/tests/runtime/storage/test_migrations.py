@@ -1,4 +1,7 @@
-"""以隔離 PostgreSQL 驗證 migration 安裝、回滾與現行資料約束。"""
+"""以隔離 PostgreSQL 驗證 migration 安裝、回滾與現行資料約束。
+
+對象：runtime.storage.migrations 的正式安裝與升級，以及 migration 所建立的資料庫約束。
+"""
 
 from concurrent.futures import ThreadPoolExecutor
 import shutil

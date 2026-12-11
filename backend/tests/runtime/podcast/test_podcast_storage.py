@@ -1,4 +1,7 @@
-"""Podcast 影片選項、刪除影片、FLAC 保存與 WAV 轉檔、帳號空間上限；隔離 DB 與合成音訊，不呼叫模型。"""
+"""Podcast 影片選項、刪除影片、FLAC 保存與 WAV 轉檔、帳號空間上限；隔離 DB 與合成音訊，不呼叫模型。
+
+對象：runtime.podcast 的分集音訊與影片保存，以及 runtime.storage 的儲存計量。
+"""
 import base64
 from copy import deepcopy
 from hashlib import sha256
@@ -507,6 +510,7 @@ def test_slow_upload_does_not_hold_the_account_lock_and_lock_timeout_is_retryabl
 
     with ThreadPoolExecutor(max_workers=2) as pool:
         slow_upload = pool.submit(send, first_draft, "slow", "慢速寫入".encode())
+        # 讓第一個請求先進入慢速寫入，再測另一份教材能否趁它仍等待時完成。
         time.sleep(1)
         fast, elapsed = pool.submit(send, second_draft, "fast", "另一份教材".encode()).result(timeout=30)
         assert fast.status_code == 202 and elapsed < 4
@@ -541,6 +545,7 @@ def test_same_key_sent_twice_at_once_has_one_writer_and_replays_the_result(close
     send = lambda: client_for(closed_loop).post(f"/v1/materials/{draft}/sources", content=content, headers=headers)
     with ThreadPoolExecutor(max_workers=2) as pool:
         first = pool.submit(send)
+        # 在第一筆寫入仍延遲時送出同一個冪等鍵，驗證併發重送而非事後重播。
         time.sleep(0.5)
         second = pool.submit(send)
         results = [first.result(timeout=30), second.result(timeout=30)]
@@ -731,6 +736,7 @@ def test_account_then_material_lock_order_has_no_deadlock(closed_loop, monkeypat
     def paused(db, *args, **kwargs):
         if not inside.is_set():
             inside.set()
+            # 暫停首筆上傳時保留原本持有的鎖，讓分集與影片工作有機會和它交錯。
             time.sleep(1.5)
         return real(db, *args, **kwargs)
 
@@ -825,6 +831,7 @@ def test_expired_upload_cannot_publish_or_release_successor(closed_loop, monkeyp
             first = pool.submit(send)
             assert entered[0].wait(10)
             with psycopg.connect(dsn) as db:
+                # 讓第一筆仍卡在寫入時立即過期，第二筆才能接管同一鍵的保留。
                 db.execute("UPDATE storage_reservations SET expires_at = now() - interval '1 second' WHERE reservation_id = %s",
                            (calls[0].reservation_id,))
             second = pool.submit(send)
@@ -858,6 +865,7 @@ def test_maintenance_expired_upload_cannot_publish_without_reservation(closed_lo
     with psycopg.connect(dsn) as db:
         db.execute("UPDATE storage_reservations SET expires_at = now() - interval '1 second' WHERE reservation_id = %s",
                    (lease.reservation_id,))
+    # 將期限往前移後執行正常的清理，避免真等到租約逾時。
     storage_usage.release_stale_upload_reservations(dsn=dsn)
     with pytest.raises(storage_usage.StorageBusyError):
         api.upload_source(owner.learner_id, draft, content, "note.txt", "text/plain", "expired", dsn=dsn, upload_lease=lease)
@@ -875,6 +883,7 @@ def test_chunk_after_reservation_cleanup_requires_restart(closed_loop, legacy_me
     assert upload_part(client, draft, "chunk", 0, content[:1], len(content)).status_code == 202
     with psycopg.connect(dsn) as db:
         db.execute("UPDATE storage_reservations SET expires_at = now() - interval '1 second' WHERE material_id = %s", (draft,))
+    # 模擬兩段之間保留已被清理，驗證後一段不能沿用原先的上傳狀態。
     storage_usage.release_stale_upload_reservations(dsn=dsn)
     if legacy_metadata:
         _, meta = media_sources._upload_paths(owner.learner_id, podcasts.UUID(draft), "chunk")

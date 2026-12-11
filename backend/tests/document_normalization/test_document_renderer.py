@@ -1,3 +1,11 @@
+"""驗證 document_normalization.renderer 如何排版教材文字與辨識會載入資源的 HTML。
+
+測試情境：
+- 保留教材用來講解的 HTML 屬性文字，拒絕真正外連標記。
+- 換行時保留公式命令、數字、英文單字和全形字元。
+環境：不需資料庫。
+"""
+
 import pymupdf
 import pytest
 

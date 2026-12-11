@@ -1,3 +1,11 @@
+"""驗證 knowledge_map.localization 和 claim_literals 的教材翻譯。
+
+測試情境：
+- 翻譯時保護程式碼、公式、數量與原始名稱。
+- 僅補正失敗項目，持續失敗時保留可發布的同批內容。
+環境：不需資料庫，模型回應由測試提供。
+"""
+
 from copy import deepcopy
 import pytest
 

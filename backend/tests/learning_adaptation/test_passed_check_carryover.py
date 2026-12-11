@@ -1,4 +1,8 @@
-"""使用受控回應驗證跨版本檢測承接，保留原始成績與來源。"""
+"""使用受控回應驗證跨版本檢測承接，保留原始成績與來源。
+
+對象：learning_adaptation 的檢測承接與 learner_progress。
+環境：需隔離 PostgreSQL。
+"""
 from copy import deepcopy
 
 import pytest

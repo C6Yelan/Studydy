@@ -1,3 +1,11 @@
+"""驗證 runtime.learning.assessment_presence 在題組作答中限制語音問答。
+
+測試情境：
+- 同帳號、教材及瀏覽器的作答期間，暫停新問題、錄音和重試。
+- 交卷、到期或主動離開後釋放作答佔用。
+環境：需隔離 PostgreSQL。
+"""
+
 from datetime import UTC, datetime, timedelta
 from uuid import uuid4
 
@@ -82,6 +90,7 @@ def test_presence_scope_expiry_and_explicit_release(closed_loop):
             assessment_presence.require_allowed(db, account, source, device)
         with pytest.raises(SourceError, match='ASSESSMENT_IN_PROGRESS'):
             assessment_presence.require_allowed(db, owner, material, browser)
+        # 直接讓暫停期間到期，驗證可恢復語音問答而無需等待實際期限。
         db.get(AssessmentPresence, (owner, material, browser)).expires_at = datetime.now(UTC) - timedelta(seconds=1)
     with database_session(dsn) as db:
         assessment_presence.require_allowed(db, owner, material, browser)

@@ -1,3 +1,11 @@
+"""驗證 runtime.storage.database 的連線重用、銷毀與就緒檢查。
+
+測試情境：
+- 工作階段可重用連線，但交易保持隔離。
+- 拒絕無法連線的目標，錯誤不記錄連線詳細資料。
+環境：連線生命週期和就緒案例需隔離 PostgreSQL。
+"""
+
 import pytest
 from sqlalchemy import text
 

@@ -1,3 +1,11 @@
+"""為 runtime.materials.material_discard 的刪除測試建置進行中的教材。
+
+主要內容：
+- 準備合成來源、排隊工作及可用的登入資訊。
+- 用事件控制兩個交易取得教材鎖的次序，重現刪除與其他操作競爭。
+環境：需隔離 PostgreSQL。
+"""
+
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 import io
@@ -85,6 +93,7 @@ def ordered_race(monkeypatch, f, run, first, second, first_module, second_module
         patch.setattr(first_module, "database_session", gated)
         patch.setattr(second_module, "database_session", gated)
         with ThreadPoolExecutor(max_workers=2) as pool:
+            # 等第一個交易握住鎖，第二個交易進入後才放行，讓測試可指定競爭順序。
             first_result = pool.submit(invoke, "first", first)
             assert held.wait(5)
             second_result = pool.submit(invoke, "second", second)

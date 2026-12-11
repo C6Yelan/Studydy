@@ -1,4 +1,8 @@
-"""大卡組用真 HTTP 請求分批進入磁碟暫存；所有內容均為合成資料。"""
+"""大卡組用真 HTTP 請求分批進入磁碟暫存；所有內容均為合成資料。
+
+對象：runtime.api.export_routes 與 runtime.exports.export_cards。涵蓋大批卡面、下載席位、上傳中斷及磁碟暫存清理。
+環境：不需資料庫，使用 ASGI 測試 client 及資料替身。
+"""
 from base64 import b64encode
 from io import BytesIO
 from types import SimpleNamespace

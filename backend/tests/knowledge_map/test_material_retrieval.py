@@ -1,3 +1,11 @@
+"""驗證 knowledge_map.retrieval 與 Podcast 取用教材段落的規則。
+
+測試情境：
+- 索引保留來源位置和否定語意，超長證據可分段讀回。
+- 比對、空查詢和預算不足時保留可用證據並標示缺口。
+環境：不需資料庫。
+"""
+
 from copy import deepcopy
 
 import pytest

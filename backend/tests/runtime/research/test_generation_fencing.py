@@ -1,4 +1,8 @@
-"""過期但尚未被重領的租約，不得保存成功、失敗或中間成果。"""
+"""過期但尚未被重領的租約，不得保存成功、失敗或中間成果。
+
+對象：runtime.research 與 runtime.podcast 保存工作成果時的租約限制。
+環境：需隔離 PostgreSQL，以保存的租約狀態重現逾期。
+"""
 
 from copy import deepcopy
 from datetime import UTC, datetime, timedelta
@@ -60,6 +64,7 @@ def test_topic_generation_fences_success_and_failure(closed_loop, monkeypatch, c
 
     def provider(*_):
         with database_session(dsn) as db:
+            # 在模型回應返回前改變租約，重現成功或失敗的結果晚到時已無權保存。
             change_lease(db, TopicScope, view["topic_id"], condition)
         if failure:
             raise RuntimeError("synthetic provider failure")

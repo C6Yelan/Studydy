@@ -1,3 +1,11 @@
+"""為 runtime.materials.maintenance_reanalysis 建立可重分析的合成教材。
+
+主要內容：
+- 提供已發布的合成教材，可選擇先再發布一版，作為重分析的基準。
+- 用受控模型回應走重分析及教材合併，供案例核對發布結果。
+環境：需隔離 PostgreSQL。
+"""
+
 from copy import deepcopy
 
 import pytest

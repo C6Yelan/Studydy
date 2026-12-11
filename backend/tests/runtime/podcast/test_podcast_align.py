@@ -1,4 +1,8 @@
-"""對齊已取得的詞時間點，不執行 ASR 模型。"""
+"""對齊已取得的詞時間點，不執行 ASR 模型。
+
+對象：runtime.podcast.podcast_cues 的詞錨點對齊和時間換算。
+環境：不需資料庫。
+"""
 from importlib.util import spec_from_file_location,module_from_spec
 from pathlib import Path
 import pytest

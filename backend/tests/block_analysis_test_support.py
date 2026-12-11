@@ -1,3 +1,11 @@
+"""為 pdf_evidence.semantic_blocks 提供合成分析環境。
+
+主要內容：
+- 用記憶體保存子圖與處理進度。
+- 注入模型回應與取消檢查，以重現接續和中斷。
+環境：不需資料庫。
+"""
+
 from copy import deepcopy
 from dataclasses import asdict
 

@@ -1,4 +1,8 @@
-"""使用真 HTTP 與可終止的合成子程序，不呼叫模型或使用產品資料。"""
+"""使用真 HTTP 與可終止的合成子程序，不呼叫模型或使用產品資料。
+
+對象：runtime.podcast 的 provider 程序及 runtime.infra 的語音 HTTP 邊界。
+環境：不需資料庫；需本機 TCP 和合成子程序。
+"""
 import base64
 from concurrent.futures import ThreadPoolExecutor
 from http.server import ThreadingHTTPServer

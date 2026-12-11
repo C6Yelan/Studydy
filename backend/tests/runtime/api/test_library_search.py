@@ -1,4 +1,8 @@
-"""全站搜尋：只查自己未刪除教材的目前版本，依名稱相符程度排序。"""
+"""全站搜尋：只查自己未刪除教材的目前版本，依名稱相符程度排序。
+
+對象：runtime.api.study_routes 的教材庫搜尋端點，涵蓋觀念、卡組、Podcast 分頁及總數。
+環境：需隔離 PostgreSQL。
+"""
 from uuid import uuid4
 
 from fastapi.testclient import TestClient
@@ -75,6 +79,7 @@ def test_library_search_pages_all_categories_with_exact_totals(closed_loop, tmp_
     owner, source, document, dsn = fixture["learner"], fixture["source"], fixture["document"], fixture["dsn"]
     client = _client(fixture, tmp_path, monkeypatch)
     with database_session(dsn) as db:
+        # 直接擴充教材和索引，讓每個分類都超過單頁容量，不必逐份發布教材。
         db.execute(text("UPDATE materials SET display_name='搜尋教材' WHERE material_id=:m"), {"m": source.material_id})
         db.execute(text("""INSERT INTO materials
             (material_id, learner_id, display_name, upload_idempotency_key_sha256, upload_request_fingerprint, created_at)
@@ -114,6 +119,7 @@ def test_library_search_pages_all_categories_with_exact_totals(closed_loop, tmp_
     foreign = _client(fixture, tmp_path, monkeypatch, token=stranger.raw_token).get("/v1/search", params={"q": "搜尋", "category": "all"}).json()
     assert foreign["totals"] == {category: 0 for category in categories}
     with database_session(dsn) as db:
+        # 保留教材及索引，單獨驗證標記為刪除中就會從各分類計數排除。
         db.execute(text("UPDATE materials SET discard_requested_at=now() WHERE material_id=:m"), {"m": source.material_id})
     hidden = client.get("/v1/search", params={"q": "搜尋", "category": "all"}).json()
     assert hidden["totals"] == {"materials": 34, "concepts": 0, "card_sets": 0, "podcasts": 0}

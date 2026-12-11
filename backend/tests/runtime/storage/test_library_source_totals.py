@@ -1,3 +1,11 @@
+"""驗證 runtime.storage.materials 讀取教材庫的媒體來源總量。
+
+測試情境：
+- 影音保持時間單位，圖片使用張數，未知資料不任意換算。
+- 無媒體的教材回傳零。
+環境：需隔離 PostgreSQL。
+"""
+
 import io
 import zipfile
 

@@ -1,4 +1,8 @@
-"""教材審查共用合成資料與暫存 archive。"""
+"""教材審查共用合成資料與暫存 archive。
+
+由 knowledge_map.material_review 和 runtime.review 的審查與補正測試共用合成提案、證據與記憶體 archive。
+環境：不需資料庫。
+"""
 from copy import deepcopy
 from threading import Event, Lock
 import json

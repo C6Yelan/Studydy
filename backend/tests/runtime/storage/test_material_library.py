@@ -1,4 +1,8 @@
-"""驗證教材庫擁有權、固定版本讀取與草稿。"""
+"""驗證教材庫擁有權、固定版本讀取與草稿。
+
+對象：runtime.storage.materials 的教材庫列表與版本選取。
+環境：需隔離 PostgreSQL。
+"""
 
 from uuid import UUID
 

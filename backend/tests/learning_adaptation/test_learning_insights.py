@@ -1,4 +1,8 @@
-"""教材診斷、補強進度、結構難度與個人難點。"""
+"""教材診斷、補強進度、結構難度與個人難點。
+
+對象：教材診斷 API 與 learning_adaptation.learning_insights 的統計投影。
+環境：需隔離 PostgreSQL。
+"""
 
 from fastapi.testclient import TestClient
 

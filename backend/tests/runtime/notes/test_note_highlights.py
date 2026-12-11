@@ -1,4 +1,7 @@
-"""標記與註記錨點：真 API 與隔離 DB；重新對應、v16 區塊結構與三種匯出格式。"""
+"""標記與註記錨點：真 API 與隔離 DB；重新對應、v16 區塊結構與三種匯出格式。
+
+對象：runtime.notes 的筆記標記、錨點與匯出 API。
+"""
 from copy import deepcopy
 from io import BytesIO
 from uuid import uuid4

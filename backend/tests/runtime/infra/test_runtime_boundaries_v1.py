@@ -1,3 +1,11 @@
+"""驗證 runtime.infra 的本機啟動與檢查，以及 runtime.workers 的啟停界線。
+
+測試情境：
+- 檢查設定、儲存身分與 OCR 處理程序的鎖。
+- 模擬啟動超時、併發工作與終止清理，另驗證 API 等待儲存時不阻塞其他請求。
+環境：不需資料庫，儲存就緒與外部命令依情境以替身接管。
+"""
+
 from runtime.api import request_context
 from contextlib import nullcontext
 from pathlib import Path

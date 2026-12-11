@@ -1,4 +1,8 @@
-"""診斷來源、結構難度門檻與複習建議排序。"""
+"""診斷來源、結構難度門檻與複習建議排序。
+
+對象：learning_adaptation.learning_insights 的純規則。
+環境：不需資料庫。
+"""
 from types import SimpleNamespace
 
 from learning_adaptation.learning_insights import diagnosis_input, template_diagnosis, structural_difficulty

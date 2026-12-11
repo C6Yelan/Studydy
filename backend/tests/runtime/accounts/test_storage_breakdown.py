@@ -1,4 +1,8 @@
-"""帳號空間的分類、總計與教材排行；隔離資料。"""
+"""帳號空間的分類、總計與教材排行；隔離資料。
+
+對象：runtime.accounts 的空間統計與來源、產出檔的儲存計量。
+環境：需隔離 PostgreSQL 及暫存產物目錄。
+"""
 from datetime import timedelta
 from uuid import uuid4
 

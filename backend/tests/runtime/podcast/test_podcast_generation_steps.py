@@ -1,3 +1,11 @@
+"""驗證 Podcast 分集在 runtime.podcast 佇列中的生成階段。
+
+測試情境：
+- 進度依工作鎖、已保存講稿和已發布成果回報。
+- 涵蓋並行分集、恢復講稿與超出內容容量後的省略標記。
+環境：需隔離 PostgreSQL，使用合成講稿與音訊。
+"""
+
 from copy import deepcopy
 from datetime import UTC, datetime
 from threading import Lock

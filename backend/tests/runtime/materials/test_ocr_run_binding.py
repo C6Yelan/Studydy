@@ -1,4 +1,8 @@
-"""OCR 執行次數包含局部重辨識，發布後仍須原值讀回。"""
+"""OCR 執行次數包含局部重辨識，發布後仍須原值讀回。
+
+對象：pdf_evidence 的 OCR 處理統計如何經 runtime.materials 發布和讀回。
+環境：需隔離 PostgreSQL，OCR 與語意回應使用替身。
+"""
 
 from io import BytesIO
 from uuid import UUID

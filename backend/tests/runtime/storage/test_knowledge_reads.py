@@ -1,4 +1,7 @@
-"""實際 DB 的按需讀取：來源一致、權限隔離、不再讀完整教材。"""
+"""實際 DB 的按需讀取：來源一致、權限隔離、不再讀完整教材。
+
+對象：runtime.storage.knowledge_reads 與 API 的按需教材讀取。
+"""
 from copy import deepcopy
 from uuid import UUID, uuid4
 
