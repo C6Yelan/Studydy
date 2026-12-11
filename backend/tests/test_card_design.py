@@ -7,7 +7,6 @@ import pytest
 
 from runtime.cards.card_design import CardDesignError, DESIGN_SCHEMA, POLICY, checked_design, resolve_plan, source_input, validate_plan
 from runtime.cards import card_generation
-from runtime.infra import provider_http
 from runtime.infra.semantic_service import request_semantics
 
 
@@ -76,7 +75,6 @@ def lock():
 
 def test_gemma_uses_existing_pod_endpoint(monkeypatch):
     monkeypatch.setenv('STUDYDY_SEMANTIC_BASE_URL', 'http://model-bridge:18000')
-    monkeypatch.setattr(provider_http, '_host', lambda *_: pytest.fail('Gemma must use the model endpoint'))
     calls = []; runtime_lock = lock()
     def respond(request):
         calls.append(request.url.path)

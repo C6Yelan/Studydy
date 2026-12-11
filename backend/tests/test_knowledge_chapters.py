@@ -25,10 +25,17 @@ def test_chapter_range_keeps_five_to_twenty_five_concepts_per_chapter():
     assert kc.chapter_range(3) == (2, 2)
 
 
-def test_validator_accepts_contiguous_chapters():
-    parsed, errors = kc.validate(_response(("生成模型基礎", 0), ("推論與部署", 4)), 9, 2, 3)
+@pytest.mark.parametrize('count, chapters, max_chapters, expected', [
+    pytest.param(9, (("生成模型基礎", 0), ("推論與部署", 4)), 3,
+                 [("生成模型基礎", [0, 1, 2, 3]), ("推論與部署", [4, 5, 6, 7, 8])], id='standard'),
+    # 3 個概念時容不下每章 3 個，仍可分為兩章。
+    pytest.param(3, (("訊號基礎", 0), ("訊號應用", 2)), 2,
+                 [("訊號基礎", [0, 1]), ("訊號應用", [2])], id='small_window'),
+])
+def test_validator_accepts_contiguous_chapters(count, chapters, max_chapters, expected):
+    parsed, errors = kc.validate(_response(*chapters), count, 2, max_chapters)
     assert errors == []
-    assert parsed == [("生成模型基礎", [0, 1, 2, 3]), ("推論與部署", [4, 5, 6, 7, 8])]
+    assert parsed == expected
 
 
 @pytest.mark.parametrize(
@@ -51,10 +58,6 @@ def test_validator_accepts_contiguous_chapters():
 def test_validator_reports_each_problem(response, expected):
     assert kc.validate(response, 9, 2, 3)[1] == expected
 
-
-def test_small_window_does_not_require_three_concepts_per_chapter():
-    # 3 個概念時合理區數至少 2，容不下每章 3 個；不因此判定不合格。
-    assert kc.validate(_response(("訊號基礎", 0), ("訊號應用", 2)), 3, 2, 2)[1] == []
 
 
 def test_windows_prefer_source_changes_and_cover_every_concept_once():

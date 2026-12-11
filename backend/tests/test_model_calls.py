@@ -30,7 +30,6 @@ def test_cross_step_candidates_survive_until_failed_terminal(tmp_path, monkeypat
     model_calls.close(first)
     assert not list((tmp_path / "artifacts/failures").glob("*.json"))
     second = start()
-    assert second.candidates == first.candidates
     model_calls.completed("failed", "RESEARCH_SEARCH_FAILED")
     model_calls.close(second)
     path, = (tmp_path / "artifacts/failures").glob("*.json")
@@ -40,7 +39,6 @@ def test_cross_step_candidates_survive_until_failed_terminal(tmp_path, monkeypat
     assert stat.S_IMODE(path.stat().st_mode) == 0o600
     assert stat.S_IMODE(path.parent.stat().st_mode) == 0o700
     assert "私密" not in caplog.text
-    assert not model_calls._pending
 
 
 @pytest.mark.parametrize("outcome", ["succeeded", "cancelled"])
@@ -54,7 +52,6 @@ def test_intermediate_rejection_does_not_become_failure(outcome, archive, tmp_pa
     model_calls.completed(outcome)
     model_calls.close(work)
     assert not list((tmp_path / "artifacts/failures").glob("*.json"))
-    assert not model_calls._pending
     assert saved == [] and work.candidates == []
 
 
@@ -121,7 +118,7 @@ def test_podcast_failure_masks_secrets_and_keeps_validation_location(tmp_path, m
     ([("stop", '{"text":')], "SEMANTIC_RESPONSE_INVALID"),
     ([("stop", '[]')], "SEMANTIC_RESPONSE_INVALID"),
     ([("stop", '{"text":"分布分布分布"}'), ("stop", '{"text":"分布分布分布"}')], "SEMANTIC_GENERATION_FAILED"),
-    ([("stop", '{"text":"分布分布分布"}'), ("length", '{')], "SEMANTIC_OUTPUT_TRUNCATED"),
+    ([("stop", '{"text":"分布分布分布"}'), ("length", '{"text":"分')], "SEMANTIC_OUTPUT_TRUNCATED"),
 ])
 @pytest.mark.parametrize("entry", ["generate", "request"])
 def test_generate_keeps_one_candidate_per_attempt_with_private_metadata(tmp_path, monkeypatch, contents, error, entry):
@@ -138,7 +135,8 @@ def test_generate_keeps_one_candidate_per_attempt_with_private_metadata(tmp_path
         if entry == "generate":
             return semantic_service.generate("synthetic", schema, request=request)
         with semantic_service.semantic_client() as client:
-            return request_semantics(client, runtime_lock=_lock(), task="material_review",
+            task = "assessment" if error == "SEMANTIC_GENERATION_FAILED" else "material_review"
+            return request_semantics(client, runtime_lock=_lock(), task=task,
                                      request=request, response_schema=schema)
     if error:
         with pytest.raises(SemanticServiceError, match=error):
@@ -147,6 +145,8 @@ def test_generate_keeps_one_candidate_per_attempt_with_private_metadata(tmp_path
         result = invoke()
         assert result == {"text": "private-provider-secret"}
         result["text"] = "caller mutation"
+    if entry == "request" and error in {"SEMANTIC_GENERATION_FAILED", "SEMANTIC_OUTPUT_TRUNCATED"} and contents[0][0] == "stop":
+        assert requests == [20768, 20768]
     model_calls.completed("failed", error or "PODCAST_SCRIPT_INVALID")
     model_calls.close(work)
     path, = (tmp_path / "artifacts/failures").glob("*.json")

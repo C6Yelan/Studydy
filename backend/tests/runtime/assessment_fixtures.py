@@ -14,7 +14,7 @@ from learning_adaptation import assessment_state
 from learning_adaptation import assessment_sets as sets
 from content_identity import canonical_sha256
 from product_fixtures import closed_loop, library_materials, publish_fixture_structure, seed_pdf, seed_run, seed_study_session
-from runtime.materials.material_processing import _record_progress, claim_next_material_processing_run
+from backend.tests.material_processing_test_support import advance_run_to_publishing
 from runtime.infra.semantic_service import SemanticServiceError
 from runtime.storage.tables import Assessment
 from runtime.storage.database import database_session
@@ -36,9 +36,7 @@ def concept_fixture(closed_loop, count=3, *, facts=None, label="Signals", eviden
 
     source = seed_pdf(learner.learner_id, io.BytesIO(payload), str(uuid4()), dsn=dsn)
     run = seed_run(learner.learner_id, source.material_id, str(uuid4()), settings, dsn=dsn)
-    assert claim_next_material_processing_run(dsn=dsn).run.run_id == run.run_id
-    for stage in ("evidence", "semantics", "publishing"):
-        _record_progress(run.run_id, stage, 1, 1, dsn=dsn)
+    advance_run_to_publishing(run.run_id, dsn=dsn)
 
     page_ref = "page:sha256:" + canonical_sha256({
         "source_sha256": source.sha256, "page_number": 1,
@@ -258,28 +256,7 @@ def finish(fixture, variant="initial", *, fail=(), calls=None):
 
 def answer(fixture, group_id, wrong=()):
     group = read(fixture, group_id)
-    answers = []
-    for item in group["items"]:
-        if not item["assessment"]:
-            continue
-        public = item["assessment"]
-        with database_session(fixture["dsn"]) as session:
-            correct_option_id = session.get(
-                Assessment, public["assessment_revision"],
-            ).private_answer_document["correct_option_id"]
-        if item["ordinal"] in wrong:
-            selected_option_id = next(
-                option["option_id"] for option in public["options"]
-                if option["option_id"] != correct_option_id
-            )
-        else:
-            selected_option_id = correct_option_id
-        answers.append({
-            "assessment_revision": public["assessment_revision"],
-            "question_id": public["question_id"],
-            "selected_option_id": selected_option_id,
-        })
-
+    answers = _answers_for_items(fixture["dsn"], group["items"], wrong=wrong)
     sets.submit_set_answers(
         fixture["learner"], fixture["study"].study_session_id, group_id,
         answers, group["set_version"], str(uuid4()), dsn=fixture["dsn"],
@@ -303,18 +280,27 @@ def supplement(fixture, group_id, key=None):
 
 
 def answers_for(fixture, set_id):
+    return _answers_for_items(fixture["dsn"], read(fixture, set_id)["items"])
+
+
+def _answers_for_items(dsn, items, *, wrong=()):
     answers = []
-    items = read(fixture, set_id)["items"]
-    with database_session(fixture["dsn"]) as session:
+    with database_session(dsn) as session:
         for item in items:
             if not item["assessment"]:
                 continue
             public = item["assessment"]
             assessment = session.get(Assessment, public["assessment_revision"])
+            selected_option_id = assessment.private_answer_document["correct_option_id"]
+            if item["ordinal"] in wrong:
+                selected_option_id = next(
+                    option["option_id"] for option in public["options"]
+                    if option["option_id"] != selected_option_id
+                )
             answers.append({
                 "assessment_revision": public["assessment_revision"],
                 "question_id": public["question_id"],
-                "selected_option_id": assessment.private_answer_document["correct_option_id"],
+                "selected_option_id": selected_option_id,
             })
     return answers
 

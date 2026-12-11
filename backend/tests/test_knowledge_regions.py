@@ -5,14 +5,14 @@ from runtime.storage.knowledge_reads import group_regions
 def test_multiple_primary_sources_group_by_source_in_learning_order():
     path = ["c1", "c2", "c3", "c4", "c5"]
     basis, regions = group_regions(path, {
-        "c1": ("s2", "02_推論.pdf"), "c2": ("s1", "01_生成.pptx"),
-        "c4": ("s2", "02_推論.pdf"), "c5": ("s1", "01_生成.pptx"),
+        "c1": ("s2", "02_推論.pdf"), "c2": ("s1", "v1.2 講義"),
+        "c4": ("s2", "02_推論.pdf"), "c5": ("s1", "v1.2 講義"),
     })
     assert basis == "source"
     # 區域依第一次出現的學習順序排列；缺來源的 c3 跟隨前一個概念。
     assert [(r["label"], r["source_id"], r["concept_ids"]) for r in regions] == [
         ("02_推論", "s2", ["c1", "c4"]),
-        ("01_生成", "s1", ["c2", "c3", "c5"]),
+        ("v1.2 講義", "s1", ["c2", "c3", "c5"]),
     ]
 
 
@@ -34,8 +34,3 @@ def test_single_source_splits_into_at_most_four_learning_order_segments():
         assert all(r["source_id"] is None for r in regions)
     assert group_regions([f"c{i}" for i in range(8)], {})[1][0]["label"] == "第 1–4 個概念"
     assert group_regions(["c0"], {})[1][0]["label"] == "第 1 個概念"
-
-
-def test_file_extension_is_removed_only_when_it_looks_like_one():
-    _, regions = group_regions(["a", "b"], {"a": ("s1", "v1.2 講義"), "b": ("s2", "講義.docx")})
-    assert [r["label"] for r in regions] == ["v1.2 講義", "講義"]

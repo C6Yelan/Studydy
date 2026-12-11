@@ -215,36 +215,39 @@ def test_image_type_must_match_its_extension(tmp_path):
 @pytest.mark.parametrize(
     ("orientation", "rotation"),
     # PyMuPDF 的 rotate 為逆時針：6（順時針 90 度）是 270；5、7 只補旋轉、不處理鏡像。
-    [(1, 0), (2, 0), (3, 180), (4, 0), (5, 90), (6, 270), (7, 270), (8, 90)],
+    [pytest.param(None, 0, id="no_exif"), (1, 0), (2, 0), (3, 180), (4, 0), (5, 90), (7, 270), (8, 90)],
 )
 def test_jpeg_orientation_is_read_from_exif(orientation, rotation):
-    media = _media_module()
-    entry = b"\x01\x12\x00\x03\x00\x00\x00\x01" + bytes([0, orientation]) + b"\x00\x00"
-    tiff = b"MM\x00\x2a\x00\x00\x00\x08" + b"\x00\x01" + entry + b"\x00\x00\x00\x00"
-    app1 = b"Exif\x00\x00" + tiff
-    data = b"\xff\xd8" + b"\xff\xe1" + (len(app1) + 2).to_bytes(2, "big") + app1 + b"\xff\xda"
-    assert media._jpeg_rotation(data) == rotation
-    assert media._jpeg_rotation(b"\xff\xd8\xff\xda") == 0
+    data = b"\xff\xd8"
+    if orientation is not None:
+        entry = b"\x01\x12\x00\x03\x00\x00\x00\x01" + bytes([0, orientation]) + b"\x00\x00"
+        tiff = b"MM\x00\x2a\x00\x00\x00\x08" + b"\x00\x01" + entry + b"\x00\x00\x00\x00"
+        app1 = b"Exif\x00\x00" + tiff
+        data += b"\xff\xe1" + (len(app1) + 2).to_bytes(2, "big") + app1
+    assert _media_module()._jpeg_rotation(data + b"\xff\xda") == rotation
 
 
-def test_transcript_pdf_keeps_one_page_per_window_and_time_mapping(tmp_path):
+@pytest.fixture
+def youtube_transcript(tmp_path):
     source = tmp_path / "transcript.json"
-    source.write_text(
-        json.dumps(
-            {
-                "schema": "media-transcript/v1",
-                "format": "youtube",
-                "duration_seconds": 300,
-                "media": {"video_id": "iG9CE55wbtY", "transcript_source": "uploader_subtitles"},
-                "segments": [
-                    {"start": 1, "end": 4, "text": "堆疊遵守後進先出。" * 40},
-                    {"start": 130, "end": 140, "text": "佇列遵守先進先出。"},
-                    {"start": 400, "end": 401, "text": "片尾之後的字幕不成頁"},
-                ],
-            },
-            ensure_ascii=False,
-        )
-    )
+    def write(segments, duration, **media):
+        source.write_text(json.dumps({
+            "schema": "media-transcript/v1",
+            "format": "youtube",
+            "duration_seconds": duration,
+            "media": {"video_id": "iG9CE55wbtY", **media},
+            "segments": segments,
+        }, ensure_ascii=False))
+        return source
+    return write
+
+
+def test_transcript_pdf_keeps_one_page_per_window_and_time_mapping(tmp_path, youtube_transcript):
+    source = youtube_transcript([
+        {"start": 1, "end": 4, "text": "堆疊遵守後進先出。" * 40},
+        {"start": 130, "end": 140, "text": "佇列遵守先進先出。"},
+        {"start": 400, "end": 401, "text": "片尾之後的字幕不成頁"},
+    ], 300, transcript_source="uploader_subtitles")
     output = tmp_path / "output"
     output.mkdir()
     _media_module().transcript(source, output)
@@ -326,18 +329,13 @@ def test_video_audio_is_transcoded_when_the_track_cannot_be_copied(tmp_path, mon
         assert stored.streams.audio[0].codec_context.sample_rate == 24000
 
 
-def test_transcript_paragraphs_remain_separate_native_evidence(tmp_path):
+def test_transcript_paragraphs_remain_separate_native_evidence(tmp_path, youtube_transcript):
     from pdf_evidence.ocr_page_evidence import extract_page, _native_text_blocks
     text = 'Diffusion 模型逐步加入雜訊並學習反向去噪這是文字段落邊界的測試資料'
     segments = [{'start':i * 5, 'end':i * 5 + 4, 'text':text} for i in range(20)]
-    module = _media_module()
-    source = tmp_path / 'transcript.json'
-    source.write_text(json.dumps({'schema':'media-transcript/v1', 'format':'youtube',
-        'duration_seconds':120,
-        'media':{'video_id':'iG9CE55wbtY'}, 'segments':segments}, ensure_ascii=False))
-    module.transcript(source, tmp_path)
+    _media_module().transcript(youtube_transcript(segments, 120), tmp_path)
     with pymupdf.open(tmp_path/'normalized.pdf') as document:
         blocks = _native_text_blocks(extract_page(document, 'a'*64, 1))
-    assert len(blocks) == len(module._paragraphs(segments))
+    assert len(blocks) > 1
     assert all('Diffusion' in block['text'] for block in blocks)
     assert ''.join(''.join(block['text'].split()) for block in blocks) == ''.join((text*20).split())

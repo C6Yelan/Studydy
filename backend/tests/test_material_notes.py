@@ -73,12 +73,6 @@ def check_written_paragraphs(values, kind, model, diagnostics=None):
 
 
 
-def test_complete_notes_preserve_all_claims_and_source_pages():
-    result = full(concepts(), response)
-    assert [p["id"] for p in result] == ["0", "1", "2"]
-    assert {x for p in result for x in p["claim_ids"]} == {"q0", "q1", "q2"}
-    assert [p["evidence"][0]["page"] for p in result] == [1, 2, 3]
-
 
 def test_summary_caps_actual_core_points_before_the_single_review():
     reviews = []
@@ -198,7 +192,8 @@ def test_full_notes_batch_without_omitting_points(monkeypatch):
         calls.append(request)
         return response(request)
     result = full(values, answer)
-    assert len(result) == 3
+    assert [p["id"] for p in result] == ["0", "1", "2"]
+    assert [p["evidence"][0]["page"] for p in result] == [1, 2, 3]
     assert len([r for r in calls if r.get("phase") == "review_paragraph"]) == 3
     assert len([r for r in calls if r.get("phase") != "review_paragraph"]) == 3
     assert {v for p in result for v in p["claim_ids"]} == {"q0", "q1", "q2"}
@@ -324,11 +319,10 @@ def test_content_review_sees_only_cited_original_and_keeps_all_table_rows():
 
 
 
-@pytest.mark.parametrize('failure',['missing','duplicate','source_location','missing_location','empty_location','header_only','string_boolean'])
+@pytest.mark.parametrize('failure',['missing','duplicate','source_location','missing_location','empty_location','header_only','caption_only','callout_only','string_boolean'])
 def test_coverage_requires_each_claim_and_actual_note_locations(failure):
-    values=concepts();raw=response({'concepts':values})
-    raw['paragraphs'][0]['blocks'].append({'type':'table','caption':None,'headers':['名稱'],'rows':[['值']]})
-    p=nc.validate(raw,values)[0]
+    values=concepts()
+    p=nc.validate({'paragraphs':[structured_paragraph()]},values)[0]
     def model(request):
         verdict=response(request)
         if failure=='missing':verdict['coverage']=[]
@@ -337,6 +331,8 @@ def test_coverage_requires_each_claim_and_actual_note_locations(failure):
         if failure=='missing_location':verdict['coverage'][0]['note_parts']=['related.99.blocks.0']
         if failure=='empty_location':verdict['coverage'][0]['note_parts']=[]
         if failure=='header_only':verdict['coverage'][0]['note_parts']=['blocks.1.headers']
+        if failure=='caption_only':verdict['coverage'][0]['note_parts']=['blocks.1.caption']
+        if failure=='callout_only':verdict['coverage'][0]['note_parts']=['blocks.3.callout']
         if failure=='string_boolean':verdict['coverage'][0]['explained']='true'
         return verdict
     with pytest.raises(nc.ReviewInvalid):
@@ -436,12 +432,18 @@ def three_concepts():
 
 
 
-def test_point_too_large_only_because_of_page_context_keeps_its_own_evidence():
+@pytest.fixture
+def concepts_with_page_context():
     values=three_concepts()
     big=values[1]['claims'][0]
     big['context_evidence']=[{**big['evidence'][0],'evidence_id':f'ctx{i}','quote':f'同頁其他區塊 {i}。'*40} for i in range(60)]
     small=values[2]['claims'][0]
     small['context_evidence']=[{**small['evidence'][0],'evidence_id':'header','quote':'欄名'}]
+    return values, big, small
+
+
+def test_point_too_large_only_because_of_page_context_keeps_its_own_evidence(concepts_with_page_context):
+    values, big, small = concepts_with_page_context
     budget=mn.estimate_prompt_tokens(nc.PROMPT,mn.model_request([{**values[1],'claims':[big]}],'summary')[0])-1
     diagnostics=[]
     prepared=mn.fit_page_context(values,'summary',budget,diagnostics)
@@ -468,12 +470,8 @@ def test_errors_that_retry_cannot_fix_are_not_retried(error):
 
 
 
-def test_full_notes_omit_only_oversized_page_context_and_still_fail_when_own_evidence_is_too_large(monkeypatch):
-    values=three_concepts()
-    big=values[1]['claims'][0]
-    big['context_evidence']=[{**big['evidence'][0],'evidence_id':f'ctx{i}','quote':f'同頁其他區塊 {i}。'*40} for i in range(60)]
-    small=values[2]['claims'][0]
-    small['context_evidence']=[{**small['evidence'][0],'evidence_id':'header','quote':'欄名'}]
+def test_full_notes_omit_only_oversized_page_context_and_still_fail_when_own_evidence_is_too_large(monkeypatch, concepts_with_page_context):
+    values, big, small = concepts_with_page_context
     monkeypatch.setattr(mn,'BATCH_TOKENS',mn.estimate_prompt_tokens(nc.PROMPT,mn.model_request([{**values[1],'claims':[big]}],'full')[0])-1)
     diagnostics=[]
     prepared=mn.fit_page_context(values,'full',mn.BATCH_TOKENS,diagnostics)
@@ -535,18 +533,6 @@ def test_every_bullet_row_formula_and_callout_is_a_located_review_part():
 
 
 
-@pytest.mark.parametrize('label',['blocks.1.caption','blocks.3.callout'])
-def test_table_caption_or_callout_label_alone_is_not_an_explanation(label):
-    values=concepts()
-    p=nc.validate({'paragraphs':[structured_paragraph()]},values)[0]
-    def model(request):
-        verdict=response(request)
-        verdict['coverage'][0]['note_parts']=[label]
-        return verdict
-    with pytest.raises(nc.ReviewInvalid):
-        nc.review_paragraph(p,model,claims={q['claim_id']:q for c in values for q in c['claims']},kind='full')
-
-
 
 @pytest.mark.parametrize('latex',[r'\frac{a}{b', r'\foo{x}', '100%', r'\begin{matrix}a\end{matrix}', r'\left( x', 'a \\\\ b', r'x \le y', 'eps_hat', r'\left\mid x \right\mid', 'a \times b'])
 def test_unparseable_or_unsupported_latex_gets_one_correction_then_fails_the_attempt(latex):
@@ -563,7 +549,6 @@ def test_unparseable_or_unsupported_latex_gets_one_correction_then_fails_the_att
     with pytest.raises(ValueError,match='^NOTE_FORMULA_INVALID$'):
         mn.generate_part(concepts(),'full',model,diagnostics)
     assert len(writers)==2 and latex == writers[1]['latex']
-    assert 'NOTE_FORMULA_INVALID' in mn.RETRYABLE_PART_ERRORS
     assert {'event':'response_invalid','code':'NOTE_FORMULA_INVALID'} in diagnostics
     assert latex not in str(diagnostics)
 
@@ -708,15 +693,21 @@ def test_structured_output_schema_uses_enum_instead_of_const():
 
 
 
-def test_math_cannot_be_disguised_as_code_but_original_command_instruction_is_readable():
-    p = {'heading': '指令說明', 'evidence': [{'quote': r'以 \sqrt 指令表示平方根'}],
-        'blocks': [{'type': 'text', 'text': r'`\sqrt` 指令表示平方根'}]}
-    assert nc.text_formula_issues(p) == []
-    p['blocks'][0]['text'] = r'平方根為 `\sqrt{1}`'
-    assert nc.text_formula_issues(p)[0]['part'] == 'blocks.0'
-    p['blocks'][0]['text'] = r'平方根為 $x^2$'
-    assert nc.text_formula_issues(p)
-
+@pytest.mark.parametrize('text, quote, expected_parts', [
+    pytest.param(r'`\sqrt` 指令表示平方根', r'以 \sqrt 指令表示平方根', [], id='quoted_command'),
+    pytest.param(r'平方根為 `\sqrt{1}`', r'以 \sqrt 指令表示平方根', ['blocks.0'], id='formula_in_code'),
+    pytest.param('平方根為 $x^2$', r'以 \sqrt 指令表示平方根', ['blocks.0'], id='dollar_formula'),
+    pytest.param(r'結果為 \tfrac{1}{2}', r'機率 \approx 0.5，使用 \sqrt 指令', ['blocks.0'], id='unsupported_formula'),
+    pytest.param(r'機率 `\approx` 0.5', r'機率 \approx 0.5，使用 \sqrt 指令', ['blocks.0'], id='operator_in_code'),
+    pytest.param(r'語法 `\sqrt`{1}', r'機率 \approx 0.5，使用 \sqrt 指令', ['blocks.0'], id='command_with_argument'),
+    pytest.param('費用 $10 至 $20', '費用 $10 至 $20', [], id='currency'),
+    pytest.param(r'字串以 \n 表示換行', r'字串以 \n 表示換行', [], id='escape'),
+    pytest.param(r'字串以 `\n` 表示換行', r'字串以 `\n` 表示換行', [], id='escape_in_code'),
+    pytest.param(r'讀取 C:\Users\student\notes.txt', r'讀取 C:\Users\student\notes.txt', [], id='windows_path'),
+])
+def test_distinguishes_math_from_literal_text(text, quote, expected_parts):
+    paragraph = {'heading': '說明', 'evidence': [{'quote': quote}], 'blocks': [{'type': 'text', 'text': text}]}
+    assert [issue['part'] for issue in nc.text_formula_issues(paragraph)] == expected_parts
 
 
 def labeled_sources():
@@ -753,21 +744,6 @@ def test_column_label_guard_does_not_cite_unrelated_context(difference):
 
 
 
-@pytest.mark.parametrize('text', [r'結果為 \tfrac{1}{2}', r'機率 `\approx` 0.5', r'語法 `\sqrt`{1}'])
-def test_unsupported_or_code_disguised_math_is_not_plain_text(text):
-    p = {'heading': '數值', 'evidence': [{'quote': r'機率 \approx 0.5，使用 \sqrt 指令'}],
-        'blocks': [{'type': 'text', 'text': text}]}
-    assert nc.text_formula_issues(p)
-
-
-
-def test_currency_prices_are_not_math_delimiters():
-    p = {'heading': '價格', 'evidence': [{'quote': '費用 $10 至 $20'}],
-        'blocks': [{'type': 'text', 'text': '費用 $10 至 $20'}]}
-    assert nc.text_formula_issues(p) == []
-
-
-
 def test_column_label_occurring_inside_cited_body_does_not_replace_header_citation():
     values = labeled_sources()
     claim = values[0]['claims'][0]
@@ -787,12 +763,6 @@ def test_cited_current_header_does_not_import_previous_table_header():
     paragraph = nc.validate({'paragraphs': [para('比較', '投入：低成本', ['q0'], ['e0', 'left-header'])]}, values)[0]
     assert nc.review_paragraph(paragraph, response, claims={'q0': claim}, kind='summary') == []
 
-
-
-@pytest.mark.parametrize('text', [r'字串以 \n 表示換行', r'字串以 `\n` 表示換行', r'讀取 C:\Users\student\notes.txt'])
-def test_programming_escapes_and_paths_are_not_formula_markup(text):
-    p = {'heading': '程式字串', 'evidence': [{'quote': text}], 'blocks': [{'type': 'text', 'text': text}]}
-    assert nc.text_formula_issues(p) == []
 
 
 @pytest.mark.parametrize("kind", ["summary", "full"])

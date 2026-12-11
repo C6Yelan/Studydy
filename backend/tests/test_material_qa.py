@@ -217,24 +217,21 @@ def test_verifier_can_complete_a_missing_citation_from_retrieved_original_text()
     assert len(calls[-1]['request']['sources'])==2
 
 
-def test_unsupported_optional_elaboration_is_removed_without_creating_a_gap():
-    calls=[]
-    generated=response()
-    generated['segments'].append({'text':'所有服務都使用這個設計。','citations':[0]})
-    review=checked(True,False)
-    review['items'][1]['reason']='多餘的普遍性推論，原問題只問FIFO。'
-    review.update(queries=[],missing='')
-    answer=qa.answer('佇列怎麼取資料？',[],None,retrieve=lambda _:[passage()],
-        call=fake_model([generated,review],calls))
-    assert answer['text']=='佇列採先進先出。' and len(calls)==2
-
-
-def test_review_can_remove_unsupported_clause_without_losing_core_step():
+@pytest.mark.parametrize('revision', ['remove_segment', 'correct_clause'])
+def test_review_removes_unsupported_elaboration_and_keeps_core_answer(revision):
+    if revision == 'remove_segment':
+        generated = response()
+        generated['segments'].append({'text': '所有服務都使用這個設計。', 'citations': [0]})
+        review = checked(True, False)
+        review['items'][1]['reason'] = '多餘的普遍性推論，原問題只問FIFO。'
+        review.update(queries=[], missing='')
+    else:
+        generated = response('佇列採先進先出，而且一定在一毫秒內完成。')
+        review = checked(True)
+        review['items'][0].update(correction='佇列採先進先出。', reason='刪除來源未提供的固定耗時。')
     calls = []
-    review = checked(True)
-    review['items'][0].update(correction='佇列採先進先出。', reason='刪除來源未提供的固定耗時。')
     answer = qa.answer('佇列怎麼取資料？', [], None, retrieve=lambda _: [passage()],
-        call=fake_model([response('佇列採先進先出，而且一定在一毫秒內完成。'), review], calls))
+        call=fake_model([generated, review], calls))
     assert answer['text'] == '佇列採先進先出。' and answer['supported']
     assert answer['citations'][0]['evidence'][0]['normalized_page'] == 7
     assert len(calls) == 2
@@ -319,15 +316,21 @@ def test_spoken_interpretation_is_shared_by_retrieval_answer_and_review():
     assert searches == [['threshold']]
 
 
-def test_spoken_interpretation_cannot_change_explicit_numbers_or_identifiers():
-    calls = []; searches = []
-    raw = '模型 v2 的門檻是 0.7 嗎？'
-    model = fake_model([response(), checked(True)], calls)
+@pytest.mark.parametrize('raw, changed, query', [
+    pytest.param('模型 v2 的門檻是 0.7 嗎？', '模型 v3 的門檻是 0.8 嗎？', 'v3 threshold 0.8', id='numbers_and_identifier'),
+    pytest.param('風險分數不等於門檻。', '風險分數等於門檻。', '風險分數等於門檻。', id='spoken_negation'),
+    pytest.param('x != y', 'x = y', 'x = y', id='operator_negation'),
+])
+def test_spoken_interpretation_preserves_explicit_values_and_negation(raw, changed, query):
+    searches = []
+    model = fake_model([response(), checked(True)], [])
+
     def call(path, body):
         if 'interpreted_question' in body['schema']['properties']:
-            return {'queries': ['v3 threshold 0.8'], 'interpreted_question': '模型 v3 的門檻是 0.8 嗎？'}
+            return {'queries': [query], 'interpreted_question': changed}
         assert body['request']['question'] == raw
         return model(path, body)
+
     result = qa.answer(raw, [], None, spoken=True,
         retrieve=lambda queries: searches.append(queries) or [passage()], call=call)
     assert 'question_interpretation' not in result
@@ -381,15 +384,3 @@ def test_speech_terms_keep_nouns_without_copying_previous_numbers_or_conditions(
     result=qa.answer('解釋生成機制。',[],None,retrieve=lambda _: [passage()],
         call=fake_model([generated,checked(True)],[]))
     assert result['speech_terms']==['擴散模型','含噪狀態','採樣器']
-
-
-@pytest.mark.parametrize('raw,changed', [('風險分數不等於門檻。','風險分數等於門檻。'),('x != y','x = y')])
-def test_spoken_interpretation_cannot_remove_comparison_negation(raw,changed):
-    model=fake_model([response(),checked(True)],[])
-    def call(path,body):
-        if 'interpreted_question' in body['schema']['properties']:
-            return {'interpreted_question':changed,'queries':[changed]}
-        assert body['request']['question']==raw
-        return model(path,body)
-    result=qa.answer(raw,[],None,spoken=True,retrieve=lambda _: [passage()],call=call)
-    assert 'question_interpretation' not in result

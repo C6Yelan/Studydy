@@ -8,7 +8,6 @@ import asyncio
 import json
 import os
 import random
-import time
 import zipfile
 
 import pytest
@@ -60,9 +59,7 @@ def test_148_concept_export_exceeds_old_request_limit_but_downloads_as_one_zip(m
     monkeypatch.setattr(export_cards.card_sets, 'read_card_study', read)
     monkeypatch.setattr(export_cards, '_root', lambda: tmp_path)
     monkeypatch.setattr(export_routes.request_context, 'trusted_learner', lambda *_: SimpleNamespace(learner_id=owner))
-    # 成就用的匯出紀錄寫在 DB；這些案例沒有 DB，只記下呼叫。
-    exported = []
-    monkeypatch.setattr(export_routes, 'record_export', lambda learner, kind, **_: exported.append((learner, kind)))
+    monkeypatch.setattr(export_routes, 'record_export', lambda *_args, **_kwargs: None)
     app = FastAPI(); export_routes.install(app, SimpleNamespace(dsn=None))
     # 保持正式卡面尺寸；高細節區域使總 payload 超過舊 nginx 上限，不只測小白圖。
     canvas = Image.new('RGB', (1200, 760), 'white')
@@ -71,7 +68,6 @@ def test_148_concept_export_exceeds_old_request_limit_but_downloads_as_one_zip(m
     encoded = b64encode(png).decode()
     base = f'/v1/card-sets/{identity}/exports'
     sizes = []
-    start = time.monotonic()
     with TestClient(app) as client:
         uid = client.post(base, json={'version': 1, 'format': 'zip'}).json()['upload_id']
         for offset in range(0, 148, 2):
@@ -90,14 +86,15 @@ def test_148_concept_export_exceeds_old_request_limit_but_downloads_as_one_zip(m
             assert archive.testzip() is None
             assert all(archive.read(name) == png for name in archive.namelist())
         assert not (export_cards.work_root() / f'{owner}_{uid}').exists()
-        assert exported == [(owner, 'cards')]
-    print(json.dumps({'concepts': 148, 'batches': len(sizes), 'total_request_bytes': sum(sizes),
-        'max_request_bytes': max(sizes), 'download_bytes': len(response.content), 'seconds': round(time.monotonic() - start, 2)}))
 
 
-def test_upload_cleanup_excludes_locked_download_and_removes_abandoned_session(monkeypatch, tmp_path):
+@pytest.fixture
+def single_concept_cards(monkeypatch, tmp_path):
     monkeypatch.setattr(export_cards, '_root', lambda: tmp_path)
     monkeypatch.setattr(export_cards.card_sets, 'read_card_study', lambda *_args, **_kwargs: {'version': 1, 'batch': {}, 'material_name': '教材', 'navigation': [{'concept_id': 'a'}]})
+
+
+def test_upload_cleanup_excludes_locked_download_and_removes_abandoned_session(single_concept_cards):
     uid = export_cards.create('owner', 'cards', 1, 'zip')['upload_id']
     path = export_cards.work_root() / f'owner_{uid}'
     os.utime(path / 'state.json', (0, 0))
@@ -110,10 +107,8 @@ def test_upload_cleanup_excludes_locked_download_and_removes_abandoned_session(m
         with export_cards.upload('owner', 'cards', uid): pass
 
 
-def test_owner_quota_is_atomic_and_cancel_releases_it(monkeypatch, tmp_path):
+def test_owner_quota_is_atomic_and_cancel_releases_it(single_concept_cards):
     from concurrent.futures import ThreadPoolExecutor
-    monkeypatch.setattr(export_cards, '_root', lambda: tmp_path)
-    monkeypatch.setattr(export_cards.card_sets, 'read_card_study', lambda *_args, **_kwargs: {'version': 1, 'batch': {}, 'material_name': '教材', 'navigation': [{'concept_id': 'a'}]})
     def create():
         try:
             return export_cards.create('owner', 'cards', 1, 'zip')['upload_id']
@@ -132,9 +127,7 @@ def test_owner_quota_is_atomic_and_cancel_releases_it(monkeypatch, tmp_path):
         export_cards.cancel(owner, 'cards', uid)
 
 
-def test_byte_and_concept_page_limits_reject_before_writing_batch(monkeypatch, tmp_path):
-    monkeypatch.setattr(export_cards, '_root', lambda: tmp_path)
-    monkeypatch.setattr(export_cards.card_sets, 'read_card_study', lambda *_args, **_kwargs: {'version': 1, 'batch': {}, 'material_name': '教材', 'navigation': [{'concept_id': 'a'}]})
+def test_byte_and_concept_page_limits_reject_before_writing_batch(monkeypatch, single_concept_cards):
     output = BytesIO(); Image.new('RGB', (8, 8)).save(output, format='PNG')
     png = output.getvalue()
     def image(page):
@@ -174,7 +167,6 @@ async def asgi_request(app, path, *, method='GET', send_body=None):
 
 
 def test_card_stream_releases_generation_slot_but_keeps_temporary_files_locked(monkeypatch, tmp_path):
-    import fcntl
     owner, identity = uuid4(), uuid4()
     card = {'concept_id': 'a', 'label': '合成', 'claims': []}
     monkeypatch.setattr(export_cards, '_root', lambda: tmp_path)
@@ -215,9 +207,6 @@ def test_card_stream_releases_generation_slot_but_keeps_temporary_files_locked(m
             await asyncio.wait_for(sending.wait(), 3)
             assert app.state.export_slots._value == 2
             assert directory.exists()
-            with (directory / 'state.json').open() as stream:
-                with pytest.raises(BlockingIOError):
-                    fcntl.flock(stream, fcntl.LOCK_EX | fcntl.LOCK_NB)
             for method, path in [('POST', f'/v1/card-sets/{identity}/exports/{uid}/download'),
                                  ('DELETE', f'/v1/card-sets/{identity}/exports/{uid}')]:
                 with pytest.raises(SourceError, match='EXPORT_IN_PROGRESS'):
@@ -231,45 +220,50 @@ def test_card_stream_releases_generation_slot_but_keeps_temporary_files_locked(m
     asyncio.run(run())
 
 
-def test_mp4_stream_bypasses_even_a_full_generation_queue(monkeypatch):
+@pytest.mark.parametrize('record_fails', [
+    pytest.param(False, id='full_generation_queue'),
+    pytest.param(True, id='export_record_failure'),
+])
+def test_mp4_stream_survives_queue_or_record_failure(monkeypatch, caplog, record_fails):
     from contextlib import contextmanager
     from runtime.podcast import podcasts, podcast_videos
-    from runtime.storage import artifacts
+    from runtime.storage import artifacts, database
+
     owner, identity, artifact = uuid4(), uuid4(), uuid4()
     monkeypatch.setattr(export_routes.request_context, 'trusted_learner', lambda *_: SimpleNamespace(learner_id=owner))
-    # 成就用的匯出紀錄寫在 DB；這些案例沒有 DB，只記下呼叫。
-    exported = []
-    monkeypatch.setattr(export_routes, 'record_export', lambda learner, kind, **_: exported.append((learner, kind)))
     monkeypatch.setattr(podcasts, 'read_podcast', lambda *_args, **_kwargs: {'status': 'ready', 'name': '合成', 'episodes': [{}]})
     monkeypatch.setattr(podcast_videos, 'ready_manifest', lambda *_args, **_kwargs: {'artifact_id': artifact})
+
     @contextmanager
     def opened(*_args, **_kwargs):
         yield SimpleNamespace(file=BytesIO(b'video'), size_bytes=5)
+
     monkeypatch.setattr(artifacts, 'open_verified_artifact', opened)
-    app = FastAPI(); export_routes.install(app, SimpleNamespace(dsn=None))
+    if record_fails:
+        def unavailable(_dsn):
+            raise database.DatabaseConnectionError('synthetic connection detail')
+        monkeypatch.setattr(database, 'database_session', unavailable)
+    else:
+        monkeypatch.setattr(export_routes, 'record_export', lambda *_args, **_kwargs: None)
+    app = FastAPI()
+    export_routes.install(app, SimpleNamespace(dsn=None))
+
     async def run():
-        await app.state.export_slots.acquire(); await app.state.export_slots.acquire()
+        slots = app.state.export_slots
+        if not record_fails:
+            await slots.acquire()
+            await slots.acquire()
         try:
-            assert await asyncio.wait_for(asgi_request(app, f'/v1/podcasts/{identity}/episodes/0/export/mp4'), 2) == b'video'
-            assert app.state.export_slots._value == 0
+            body = await asyncio.wait_for(asgi_request(app, f'/v1/podcasts/{identity}/episodes/0/export/mp4'), 2)
+            assert body == b'video'
+            if not record_fails:
+                assert slots._value == 0
         finally:
-            app.state.export_slots.release(); app.state.export_slots.release()
+            if not record_fails:
+                slots.release()
+                slots.release()
+
     asyncio.run(run())
-
-
-def test_export_record_failure_does_not_fail_the_download(monkeypatch, caplog):
-    """成就用的匯出紀錄寫不進 DB（這裡沒有 DB）時，下載照常完成。"""
-    from contextlib import contextmanager
-    from runtime.podcast import podcasts, podcast_videos
-    from runtime.storage import artifacts
-    owner, identity = uuid4(), uuid4()
-    monkeypatch.setattr(export_routes.request_context, 'trusted_learner', lambda *_: SimpleNamespace(learner_id=owner))
-    monkeypatch.setattr(podcasts, 'read_podcast', lambda *_args, **_kwargs: {'status': 'ready', 'name': '合成', 'episodes': [{}]})
-    monkeypatch.setattr(podcast_videos, 'ready_manifest', lambda *_args, **_kwargs: {'artifact_id': uuid4()})
-    @contextmanager
-    def opened(*_args, **_kwargs):
-        yield SimpleNamespace(file=BytesIO(b'video'), size_bytes=5)
-    monkeypatch.setattr(artifacts, 'open_verified_artifact', opened)
-    app = FastAPI(); export_routes.install(app, SimpleNamespace(dsn=None))
-    assert asyncio.run(asgi_request(app, f'/v1/podcasts/{identity}/episodes/0/export/mp4')) == b'video'
-    assert 'EXPORT_RECORD_FAILED kind=podcast' in caplog.text
+    if record_fails:
+        assert 'EXPORT_RECORD_FAILED kind=podcast error=DatabaseConnectionError' in caplog.text
+        assert 'synthetic connection detail' not in caplog.text

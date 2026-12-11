@@ -271,10 +271,12 @@ def test_long_summary_pdf_flows_onto_more_pages_without_shrinking_or_dropping_te
         assert any('Bold' in s['font'] and '繁體中文' in s['text'] for s in spans)
 
 
-@pytest.mark.parametrize('name', ['來源.mp3', '來源.M4A', '來源.wav', '來源.mp4', '來源.youtube'])
-def test_media_sources_use_transcript_segments(name):
-    assert documents.source_text({'source_name': name, 'page': 14, 'normalized_page': 4}) == f'{name} · 第 4 段'
-    assert documents.source_text({'source_name': '來源.pdf', 'page': 14, 'normalized_page': 4}) == '來源.pdf · 第 4 頁'
+@pytest.mark.parametrize('name, unit', [
+    ('來源.mp3', '段'), ('來源.M4A', '段'), ('來源.wav', '段'),
+    ('來源.mp4', '段'), ('來源.youtube', '段'), ('來源.pdf', '頁'),
+], ids=['mp3', 'M4A', 'wav', 'mp4', 'youtube', 'pdf'])
+def test_source_format_selects_page_or_transcript_segment(name, unit):
+    assert documents.source_text({'source_name': name, 'page': 14, 'normalized_page': 4}) == f'{name} · 第 4 {unit}'
 
 
 def test_docx_cleans_xml_controls_without_changing_the_note_and_sets_author():

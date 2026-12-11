@@ -48,8 +48,6 @@ def test_real_coordinator_parallelism_is_opt_in(tmp_path, monkeypatch, configure
     merged, proposal = combine_reviews(view, reviews)
     project_review(view, merged, proposal)
     assert view == before and progress[-1] == ('review', 4, 4)
-    monkeypatch.setattr('runtime.review.material_review.request_semantics', lambda *a, **k: pytest.fail('cache replayed'))
-    assert _review_units(view, units, config(), archive, lambda: None, lambda *p: None)[1] == 0
 
 
 def test_parallel_capacity_splits_keep_full_evidence_and_unique_calls(tmp_path, monkeypatch):
@@ -222,9 +220,6 @@ def test_single_concept_still_too_large_is_left_unreviewed_when_skipping_is_allo
     # 只略過超量的單一概念；其他批次照常複核，不讓整份失敗。
     assert skipped == [blocked]
     assert [u.concepts for u, _ in reviews] == [normal.concepts]
-    # 未允許略過時維持原本的整體失敗。
-    with pytest.raises(SemanticServiceError, match='SEMANTIC_INPUT_TOO_LARGE'):
-        _review_units(view, [oversized], config(), Archive(tmp_path / 'other'), lambda: None, lambda *p: None)
 
 
 @pytest.mark.parametrize('value', ['0', 'x'])

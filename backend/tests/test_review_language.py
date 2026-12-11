@@ -3,14 +3,16 @@ from copy import deepcopy
 import pytest
 
 from knowledge_map.localization import POLICY
-from knowledge_map.material_review import ReviewError
 from runtime.review.material_review import _checked_review
-from backend.tests.review_test_support import view, prepare, proposal, wire_proposal
-from backend.tests.review_test_support import Archive
+from backend.tests.review_test_support import Archive, view, prepare, proposal, wire_proposal
 
 
-@pytest.mark.parametrize('edit', ['corrected', 'omitted', 'invalid_literal'])
-def test_review_translation_hints_keep_literals_and_allow_retaining_original(tmp_path, monkeypatch, edit):
+@pytest.mark.parametrize('edit, expected, call_count', [
+    pytest.param('corrected', '效率 敘述 使用8個資源單位。', 1, id='corrected'),
+    pytest.param('omitted', None, 1, id='omitted'),
+    pytest.param('invalid_literal', None, 2, id='invalid_literal'),
+])
+def test_review_translation_hints_keep_literals_and_allow_retaining_original(tmp_path, monkeypatch, edit, expected, call_count):
     document = view()
     document['concepts'][4]['claims'][0]['text'] = '效率 формулировка 使用8個資源單位。'
     unit = prepare(document)
@@ -28,19 +30,11 @@ def test_review_translation_hints_keep_literals_and_allow_retaining_original(tmp
         return wire_proposal(value)
     monkeypatch.setattr('runtime.review.material_review.request_semantics', model)
     lock = {'material_semantics': {'localization_policy': POLICY}, 'material_review': {'prompt': 'synthetic'}}
-    if edit == 'invalid_literal':
-        # 補正一次後仍改動保留代號：只放棄這筆修改、保留原重點，不讓整份複核失敗。
-        result, calls = _checked_review(unit, 1, lock, archive, None, archive.check)
-        assert calls == len(requests) == 2
-        assert result['claim_edits'] == []
-    else:
-        result, calls = _checked_review(unit, 1, lock, archive, None, archive.check)
-        assert calls == len(requests) == 1
-        if edit == 'corrected':
-            assert result['claim_edits'][0]['claim'] == 4
-            assert result['claim_edits'][0]['meaning'] == '效率 敘述 使用8個資源單位。'
-        else:
-            assert result['claim_edits'] == []
+    result, calls = _checked_review(unit, 1, lock, archive, None, archive.check)
+    assert calls == len(requests) == call_count
+    assert [(edit['claim'], edit['meaning']) for edit in result['claim_edits']] == (
+        [(4, expected)] if expected is not None else []
+    )
     assert unit.claims[4]['text'] == '效率 формулировка 使用8個資源單位。'
     assert all(r['language_corrections'][0]['claim'] == 4 and
                r['language_corrections'][0]['original_evidence'] == [4] for r in requests)

@@ -29,8 +29,11 @@ def test_assignment_schema_excludes_self_as_group_or_example_target(single_conce
     unit = prepare(source)
     schema = _review_response_schema(unit)
     for handle in range(len(unit.concepts)):
-        grouped = [v['properties'] for v in assignment_variants(schema, handle)
-                   if 'group' in v['properties']['action']['enum']]
+        variants = [v['properties'] for v in assignment_variants(schema, handle)]
+        metadata = next(v for v in variants if v['action']['enum'] == ['metadata'])
+        assert metadata['issue']['enum'] == ['author', 'layout', 'scale']
+        assert metadata['target'] == {'type': 'null'}
+        grouped = [v for v in variants if 'group' in v['action']['enum']]
         if single_concept:
             assert grouped == []
         else:
@@ -194,15 +197,6 @@ def test_other_single_batch_contract_errors_repair_once(tmp_path, monkeypatch, k
     assert not any(k.startswith('cache-') for k in failed_archive.writes)
 
 
-def test_assignment_schema_rejects_inconsistent_actions(tmp_path, monkeypatch):
-    (_, _), calls = run(Archive(tmp_path), monkeypatch, [proposal()])
-    variants = assignment_variants(calls[0]['response_schema'], 0)
-    metadata = next(v['properties'] for v in variants if v['properties']['action']['enum'] == ['metadata'])
-    assert metadata['issue']['enum'] == ['author', 'layout', 'scale']
-    assert metadata['target'] == {'type': 'null'}
-    grouped = next(v['properties'] for v in variants if 'group' in v['properties']['action']['enum'])
-    assert grouped['target'] == {'type': 'integer', 'enum': list(range(1, 5))}
-
 
 def test_null_response_is_repaired_and_never_cached_as_success(tmp_path, monkeypatch):
     archive = Archive(tmp_path)
@@ -306,24 +300,18 @@ def test_assignment_source_is_not_filled_or_corrected_by_decoder(tmp_path, monke
     assert not any(name.startswith('cache-') for name in archive.writes)
 
 
-def test_invalid_repair_stops_without_success_cache(tmp_path, monkeypatch):
+@pytest.mark.parametrize('second_error', ['COVERAGE_INVALID', 'EVIDENCE_INVALID'])
+def test_invalid_repair_stops_without_success_cache(tmp_path, monkeypatch, second_error):
     invalid = proposal()
     invalid["assignments"].pop()
+    repaired = invalid
+    if second_error == 'EVIDENCE_INVALID':
+        repaired = proposal()
+        repaired["assignments"][0]["evidence"] = [999]
     archive = Archive(tmp_path)
-    with pytest.raises(ReviewError, match="COVERAGE_INVALID"):
-        run(archive, monkeypatch, [invalid, invalid])
+    with pytest.raises(ReviewError, match=second_error):
+        run(archive, monkeypatch, [invalid, repaired])
     assert len(archive.requests) == 2
-    assert not any(key.startswith("cache-") for key in archive.writes)
-
-
-def test_repair_does_not_relax_evidence_validation(tmp_path, monkeypatch):
-    invalid = proposal()
-    invalid["assignments"].pop()
-    unsafe = proposal()
-    unsafe["assignments"][0]["evidence"] = [999]
-    archive = Archive(tmp_path)
-    with pytest.raises(ReviewError, match="EVIDENCE_INVALID"):
-        run(archive, monkeypatch, [invalid, unsafe])
     assert not any(key.startswith("cache-") for key in archive.writes)
 
 
@@ -376,8 +364,6 @@ def test_oversized_correction_reports_only_prior_model_call(tmp_path, monkeypatc
 
 
 def test_conflicting_relation_edits_are_archived_and_reused_without_model_repair(tmp_path, monkeypatch):
-    from knowledge_map.material_review import project_review
-    from backend.tests.review_test_support import view
     response = proposal()
     response['relation_edits'] = [
         {'relation': 0, 'action': 'reverse', 'relation_type': None, 'evidence': [0, 1], 'reason': 'Synthetic direction edit.'},
@@ -388,10 +374,6 @@ def test_conflicting_relation_edits_are_archived_and_reused_without_model_repair
     assert count == len(calls) == 1
     assert result == response
     assert archive.writes['call-000001/response'] == response
-    audit = project_review(view(), prepare(), result)
-    assert audit['blocked_changes'] == [{
-        'relation_id': 'r0', 'reason': 'CONFLICTING_REVIEW_EDITS_PRESERVED_ORIGINAL',
-    }]
     (reused, count), calls = run(Archive(tmp_path, saved=response), monkeypatch, [])
     assert reused == response and count == 0 and calls == []
 

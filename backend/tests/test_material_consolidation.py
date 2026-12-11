@@ -4,7 +4,6 @@ import pytest
 
 from knowledge_map import consolidation as merge
 from knowledge_map.material_review import ReviewError
-from knowledge_map.structure_rules import _revision
 from knowledge_map.structure_validation import validate_knowledge_structure
 from runtime.review.material_consolidation import consolidate_structure
 from runtime.infra.semantic_service import SemanticServiceError

@@ -3,8 +3,8 @@ from __future__ import annotations
 from psycopg.conninfo import conninfo_to_dict
 import pytest
 
-import conftest as fixture_module
-from conftest import DatabaseDsn, _test_postgres_dsn_from_environment
+from backend.tests import database_test_support as fixture_module
+from backend.tests.database_test_support import DatabaseDsn, _test_postgres_dsn_from_environment
 
 
 def test_explicit_test_postgres_dsn_is_redacted_and_keeps_test_database():

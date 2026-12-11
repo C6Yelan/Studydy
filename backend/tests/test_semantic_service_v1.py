@@ -75,13 +75,21 @@ def test_assessment_budget_checks_input_plus_output_before_generation(task, coun
     assert calls.count('/v1/chat/completions') == int(fits)
 
 
-@pytest.mark.parametrize('task,budget', [
-    ('material_semantics', 32718), ('material_review', 32718),
-    ('assessment', 32718), ('assessment_check', 32718),
+@pytest.mark.parametrize('task, count, budget', [
+    pytest.param('material_semantics', 50, 32718, id='material_semantics'),
+    pytest.param('material_review', 50, 32718, id='material_review'),
+    pytest.param('assessment', 50, 32718, id='assessment'),
+    pytest.param('assessment_check', 50, 32718, id='assessment_check'),
+    pytest.param('material_semantics', 1536, 31232, id='count_1536'),
+    pytest.param('material_semantics', 6000, 26768, id='count_6000'),
+    pytest.param('material_semantics', 15000, 17768, id='count_15000'),
 ])
-def test_tasks_share_configured_http_wire(task, budget):
+def test_tasks_share_configured_http_wire(task, count, budget):
+    from copy import deepcopy
+
     lock = _lock()
     lock['semantic_service'].update(model_id='example/semantic-model', revision='a' * 40)
+    original = deepcopy(lock)
     schema = {'type': 'object', 'properties': {'ok': {'type': 'boolean'}},
               'required': ['ok'], 'additionalProperties': False}
     requests = []
@@ -91,7 +99,7 @@ def test_tasks_share_configured_http_wire(task, budget):
         assert body['model'] == 'example/semantic-model'
         assert body['chat_template_kwargs'] == {'enable_thinking': task in {'assessment', 'assessment_check'}}
         if request.url.path == '/tokenize':
-            return httpx.Response(200, json={'count': 50, 'max_model_len': 32768})
+            return httpx.Response(200, json={'count': count, 'max_model_len': 32768})
         assert body['max_tokens'] == budget
         assert [body[k] for k in ('temperature', 'top_p', 'top_k')] == [1.0, 0.95, 64]
         assert body['response_format']['json_schema']['name'] == task
@@ -107,6 +115,7 @@ def test_tasks_share_configured_http_wire(task, budget):
         assert response == {"ok": True}
     assert [path for path, _ in requests] == ['/tokenize', '/v1/chat/completions']
     assert requests[0][1]['messages'] == requests[1][1]['messages']
+    assert lock == original
 
 
 @pytest.mark.parametrize('model,context,extra_model,accepted', [
@@ -288,27 +297,6 @@ def test_invalid_deployment_endpoint_fails_before_network(monkeypatch, endpoint)
             preflight_semantic_service(_lock(), client=client)
 
 
-@pytest.mark.parametrize('task', ['material_semantics', 'material_review', 'assessment', 'assessment_check'])
-@pytest.mark.parametrize('count', [1536, 6000, 15000])
-def test_generation_uses_remaining_context_without_changing_saved_lock(task, count):
-    from copy import deepcopy
-
-    lock = _lock()
-    original = deepcopy(lock)
-    def respond(request):
-        if request.url.path == '/tokenize':
-            return httpx.Response(200, json={'count': count, 'max_model_len': 32768})
-        body = json.loads(request.content)
-        assert body['max_tokens'] == 32768 - count
-        return httpx.Response(200, json={'choices': [{
-            'finish_reason': 'stop', 'message': {'content': '{"ok":true}'},
-        }]})
-    with httpx.Client(transport=httpx.MockTransport(respond)) as client:
-        assert request_semantics(client, runtime_lock=lock, task=task,
-                                 request={}, response_schema={}) == {'ok': True}
-    assert lock == original
-
-
 def test_saved_fixed_budget_remains_the_request_ceiling():
     lock = _lock()
     lock['material_semantics']['max_tokens'] = 8192
@@ -407,21 +395,6 @@ def test_runaway_repetition_retries_once_unless_in_source(text, source, retried)
     assert result == ({'text': 'ok'} if retried else {'text': text})
 
 
-def test_repeated_text_after_retry_is_rejected():
-    requests = []
-    bad = '{"text":"分布分布分布"}'
-    with _chat([('stop', bad), ('stop', bad)], requests) as client:
-        with pytest.raises(SemanticServiceError, match='SEMANTIC_GENERATION_FAILED'):
-            request_semantics(client, runtime_lock=_lock(), task='assessment', request={}, response_schema={})
-    assert len(requests) == 2
-
-
-def test_repeated_text_retry_keeps_budget_and_propagates_failure():
-    requests = []
-    with _chat([('stop', '{"text":"分布分布分布"}'), ('length', '{"text":"分')], requests) as client:
-        with pytest.raises(SemanticServiceError, match='SEMANTIC_OUTPUT_TRUNCATED'):
-            request_semantics(client, runtime_lock=_lock(), task='material_review', request={}, response_schema={})
-    assert requests == [20768, 20768]
 
 
 def test_truncation_retry_rejects_degenerate_result():

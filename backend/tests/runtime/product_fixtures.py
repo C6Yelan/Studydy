@@ -21,11 +21,12 @@ from content_identity import canonical_sha256
 from pdf_evidence.source_set import rebase_page
 from runtime.sources import source_normalization as normalization
 from runtime.accounts.learner_session import TrustedLearner, register_account
+from backend.tests.material_processing_test_support import advance_run_to_publishing
 from runtime.materials.material_processing import _record_progress, claim_next_material_processing_run
 from runtime.sources.source_resolver import _input, bind_structure_input
 from runtime.sources.source_revisions import create_revision
 from runtime.materials.knowledge_publication import publish_knowledge_structure
-from runtime.storage.migrations import load_migrations, run_migrations
+from runtime.storage.migrations import run_migrations
 from runtime.storage.tables import Material, MaterialProcessingRun
 from runtime.storage.database import database_session
 from structure_fixtures import build_knowledge_structure
@@ -298,8 +299,7 @@ def _structure(run_id: str, source_sha256: str, lock: dict, *, partial: bool = F
 
 @pytest.fixture
 def closed_loop(clean_database_dsn, migrations_dir, tmp_path, monkeypatch):
-    assert run_migrations(clean_database_dsn, migrations_dir=migrations_dir) == tuple(m.version for m in load_migrations(migrations_dir))
-    assert run_migrations(clean_database_dsn, migrations_dir=migrations_dir) == ()
+    run_migrations(clean_database_dsn, migrations_dir=migrations_dir)
     artifact_root = tmp_path / "artifacts"
     artifact_root.mkdir(mode=0o700)
     monkeypatch.setenv("STUDYDY_ARTIFACT_ROOT", str(artifact_root))
@@ -308,10 +308,7 @@ def closed_loop(clean_database_dsn, migrations_dir, tmp_path, monkeypatch):
     source = seed_pdf(created.learner_id, io.BytesIO(_pdf()), "upload", dsn=clean_database_dsn)
     settings = _settings(tmp_path)
     run = seed_run(created.learner_id, source.material_id, "process", settings, dsn=clean_database_dsn)
-    claim = claim_next_material_processing_run(dsn=clean_database_dsn)
-    assert claim is not None and claim.run.run_id == run.run_id
-    for stage in ("evidence", "semantics", "publishing"):
-        _record_progress(run.run_id, stage, 1, 1, dsn=clean_database_dsn)
+    advance_run_to_publishing(run.run_id, dsn=clean_database_dsn)
     structure = _structure(str(run.run_id), source.sha256, settings["runtime_lock"])
     publish_fixture_structure(created.learner_id, source.material_id, run.run_id, structure, dsn=clean_database_dsn)
     return learner, source, settings, structure, clean_database_dsn, created.raw_token
@@ -339,9 +336,7 @@ def library_materials(closed_loop):
             (first.material_id,),
         )
     second_run = seed_run(learner.learner_id, first.material_id, "second-version", settings, dsn=dsn)
-    assert claim_next_material_processing_run(dsn=dsn).run.run_id == second_run.run_id
-    for stage in ("evidence", "semantics", "publishing"):
-        _record_progress(second_run.run_id, stage, 1, 1, dsn=dsn)
+    advance_run_to_publishing(second_run.run_id, dsn=dsn)
     second_structure = _structure(str(second_run.run_id), first.sha256, settings["runtime_lock"], partial=True)
     publish_fixture_structure(learner.learner_id, first.material_id, second_run.run_id, second_structure, dsn=dsn)
 

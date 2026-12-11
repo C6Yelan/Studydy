@@ -1,7 +1,7 @@
 import pytest
 from sqlalchemy import text
 
-from conftest import dispose_database_engine
+from backend.tests.database_test_support import dispose_database_engine
 from runtime.storage.database import database_ready, database_session
 
 
