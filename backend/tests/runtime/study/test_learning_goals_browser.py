@@ -52,7 +52,7 @@ def test_goal_browser_saves_and_counts_real_answers_without_completing_material(
     thread.start()
     try:
         with local_api(app):
-            assert run_browser("e2e/api/learning-goals.spec.ts") == 0
+            assert run_browser("e2e/api/learning-goals/learning-goals.spec.ts") == 0
     finally:
         stop.set()
         thread.join(timeout=10)

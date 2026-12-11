@@ -33,7 +33,7 @@ def test_notes_browser_persists_annotations_and_generates_full_notes(closed_loop
     thread = Thread(target=worker)
     thread.start()
     try:
-        with local_api(app): assert run_browser("e2e/api/notes.spec.ts") == 0
+        with local_api(app): assert run_browser("e2e/api/notes/notes.spec.ts") == 0
     finally:
         stop.set(); thread.join(timeout=10)
     assert not thread.is_alive() and not errors

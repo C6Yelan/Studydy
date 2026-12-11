@@ -43,7 +43,7 @@ def test_failed_initial_source_can_be_replaced_in_browser(revisions, monkeypatch
     worker.start()
     try:
         with local_api(app):
-            assert run_browser('e2e/api/failed-source-removal.spec.ts') == 0
+            assert run_browser('e2e/api/material-flow/failed-source-removal.spec.ts') == 0
     finally:
         worker.stop()
 
@@ -78,7 +78,7 @@ def test_real_initial_multiple_sources_browser(revisions, monkeypatch, tmp_path)
     worker.start()
     try:
         with local_api(app):
-            assert run_browser("e2e/api/initial-sources.spec.ts") == 0
+            assert run_browser("e2e/api/material-flow/initial-sources.spec.ts") == 0
     finally:
         worker.stop()
     assert attempts == []

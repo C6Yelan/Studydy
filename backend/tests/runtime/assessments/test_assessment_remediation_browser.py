@@ -87,7 +87,7 @@ def test_direct_remediation_resumes_after_lost_create_response_without_duplicate
     thread.start()
     try:
         with local_api(app):
-            result = run_browser("e2e/api/assessment-remediation.spec.ts")
+            result = run_browser("e2e/api/assessment/assessment-remediation.spec.ts")
             if result:
                 with database_session(fixture["dsn"]) as session:
                     groups = list(session.scalars(select(AssessmentSet).where(

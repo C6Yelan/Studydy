@@ -53,7 +53,7 @@ def test_podcast_voice_assessment_browser_uses_original_revision(closed_loop,mon
             except Exception as error:errors.append(type(error).__name__);return
     thread=Thread(target=worker);thread.start()
     try:
-        with local_api(app):assert run_browser('e2e/api/podcast-interaction.spec.ts',timeout_seconds=120)==0
+        with local_api(app):assert run_browser('e2e/api/podcasts/podcast-interaction.spec.ts',timeout_seconds=120)==0
     finally:stop.set();thread.join(timeout=10)
     assert not thread.is_alive() and not errors and requests==[]
     with database_session(dsn) as db:
