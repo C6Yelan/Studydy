@@ -5,14 +5,19 @@ import httpx
 import psycopg
 from uuid import uuid4
 
-from browser_e2e_runner import browser_app, local_api, main as run_browser
+from backend.tests.browser_e2e_runner import browser_app, local_api, main as run_browser
 from runtime.workers import RuntimeWorkers
-from product_fixtures import closed_loop
+from backend.tests.product_fixtures import closed_loop
 from backend.tests.source_revision_test_support import pdf, revisions
 from runtime.materials import material_processing as processing
 from runtime.sources.source_normalization import create_draft, upload_source, normalize_next, read_sources
 from runtime.sources.source_revisions import create_revision
 from runtime.infra.material_runtime import MaterialAnalysisError
+
+import pytest
+
+
+pytestmark = pytest.mark.integration
 
 
 @contextmanager

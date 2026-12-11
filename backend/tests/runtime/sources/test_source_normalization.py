@@ -20,7 +20,10 @@ from runtime.storage.tables import MaterialSourceSet, SourceNormalization, Artif
 from runtime.storage.database import database_session
 from runtime.materials.material_processing import claim_next_material_processing_run, _record_progress
 from runtime.materials.material_discard import request_material_discard
-from product_fixtures import publish_fixture_structure, closed_loop
+from backend.tests.product_fixtures import publish_fixture_structure, closed_loop
+
+
+pytestmark = pytest.mark.integration
 
 ROOT=Path(__file__).resolve().parents[4]
 TEXT=b'Stacks\nA stack follows LIFO order.\nPush adds an item to the top of the stack.\nPop removes the most recently added item.\n'

@@ -16,7 +16,10 @@ from runtime.accounts.learner_session import (
     device_label, login_account, register_account, resolve_session,
 )
 from runtime.storage.migrations import run_migrations
-from product_fixtures import HEADERS, ORIGIN, _app
+from backend.tests.product_fixtures import HEADERS, ORIGIN, _app
+
+
+pytestmark = pytest.mark.integration
 
 PASSWORD = "Synthetic account password 42"
 NEW_PASSWORD = "Another synthetic password 77"

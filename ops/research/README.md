@@ -12,7 +12,7 @@
 research_output=$(mktemp -d /tmp/studydy-research-acquisition.XXXXXX)
 PYTHONPATH=backend/src backend/.venv/bin/python ops/research/benchmark.py \
   --output "$research_output"
-PYTHONPATH=backend/src backend/.venv/bin/pytest -q ops/research/test_egress.py ops/research/test_benchmark.py
+PYTHONPATH=backend/src backend/.venv/bin/python -m pytest -q ops/research/test_egress.py ops/research/test_benchmark.py
 node --check ops/research/browser.mjs
 ```
 
@@ -53,4 +53,4 @@ Chromium 每個樣本使用新 context，阻擋 service worker、WebSocket、pop
 - Chromium 僅保留為開發比較工具；有具體、獲授權且 direct／API 不足的來源時再評估，不能僅因頁面可渲染就增加產品 runtime。
 - 不使用不透明的模型瀏覽結果取得 canonical 全文；AI 不決定出口或授權。
 
-回歸入口為 `backend/tests/test_research_sources.py`、`backend/tests/runtime/materials/test_research.py`、`ops/research/test_egress.py`、`ops/research/test_benchmark.py` 與 `frontend/e2e/mock/material-tools.spec.ts`。公開來源的實際取得與 fake provider／隔離 DB 回歸須分開解讀，不把其中一者通過當作另一者驗收。
+回歸入口為 `backend/tests/runtime/research/test_research_sources.py`、`backend/tests/runtime/research/test_research.py`、`ops/research/test_egress.py`、`ops/research/test_benchmark.py` 與 `frontend/e2e/mock/material-tools.spec.ts`。公開來源的實際取得與 fake provider／隔離 DB 回歸須分開解讀，不把其中一者通過當作另一者驗收。

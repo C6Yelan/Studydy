@@ -1,7 +1,7 @@
 from copy import deepcopy
 
 from knowledge_map.structure import SemanticState, apply_semantic_response, build_document_context
-from structure_fixtures import _block, _page, build_knowledge_structure
+from backend.tests.structure_fixtures import _block, _page, build_knowledge_structure
 
 
 def document(texts=None, labels=None, relations=None):

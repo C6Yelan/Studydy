@@ -10,8 +10,11 @@ from fastapi.testclient import TestClient
 import runtime.materials.material_discard as discard
 from runtime.storage.artifacts import _root
 from runtime.storage.database import database_session
-from product_fixtures import HEADERS, ORIGIN, _app, library_materials, product_snapshot, closed_loop
-from assessment_fixtures import learning_records
+from backend.tests.product_fixtures import HEADERS, ORIGIN, _app, library_materials, product_snapshot, closed_loop
+from backend.tests.assessment_fixtures import learning_records
+
+
+pytestmark = pytest.mark.integration
 
 
 def test_full_learned_material_delete_preserves_every_other_material(learning_records, tmp_path, monkeypatch):

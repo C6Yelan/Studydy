@@ -4,8 +4,8 @@ from uuid import uuid4
 import psycopg
 import pymupdf
 
-from assessment_fixtures import answer, concept_fixture, create, finish
-from product_fixtures import publish_fixture_structure
+from backend.tests.assessment_fixtures import answer, concept_fixture, create, finish
+from backend.tests.product_fixtures import publish_fixture_structure
 from runtime.cards import card_generation, card_reviews, card_sets
 from runtime.learning.learning_activity import learning_activity, learning_rhythm
 from runtime.materials.material_processing import _record_progress, claim_next_material_processing_run
@@ -57,7 +57,7 @@ def new_revision(fixture, mutation):
 
 
 def card_response(path, body):
-    """合成卡面設計與核對回應（同 materials/test_card_generation.py），不呼叫模型。"""
+    """合成卡面設計與核對回應（同 runtime/cards/test_card_generation.py），不呼叫模型。"""
     assert path == "/semantics" and body["task"] == "concept_card"
     if "pages" not in body["schema"]["properties"]:
         return {"supported": True, "core_preserved": True, "issues": []}

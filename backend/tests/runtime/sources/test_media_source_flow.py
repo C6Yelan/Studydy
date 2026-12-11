@@ -25,7 +25,10 @@ from runtime.storage.database import database_session
 from runtime.storage.knowledge_reads import resolve_evidence_source
 from runtime.storage.tables import Artifact
 from backend.tests.media_source_test_support import HEADERS, TRANSCRIPT, _wave, _client, _draft, _fake_stt, _png, _youtube, _add_youtube, _publish
-from product_fixtures import closed_loop  # noqa: F401
+from backend.tests.product_fixtures import closed_loop  # noqa: F401
+
+
+pytestmark = pytest.mark.integration
 
 def _video(path, seconds=3):
     import numpy

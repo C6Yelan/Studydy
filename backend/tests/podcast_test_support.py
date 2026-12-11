@@ -104,7 +104,7 @@ def beats(fixture, *, spoken=None):
 
 
 def new_head(f):
-    from product_fixtures import seed_run, _structure, publish_fixture_structure
+    from backend.tests.product_fixtures import seed_run, _structure, publish_fixture_structure
 
     owner,source,settings,_,dsn,_=f
     run=seed_run(owner.learner_id,source.material_id,'new-head-interaction',settings,dsn=dsn)

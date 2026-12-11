@@ -1,7 +1,7 @@
 from fastapi.testclient import TestClient
 
-from assessment_fixtures import concept_fixture
-from product_fixtures import ORIGIN, _app
+from backend.tests.assessment_fixtures import concept_fixture
+from backend.tests.product_fixtures import ORIGIN, _app
 from runtime.notes import material_notes as mn
 
 

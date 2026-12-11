@@ -10,7 +10,7 @@ from sqlalchemy import select
 import runtime.materials.material_discard as discard
 import runtime.materials.material_processing as processing
 import runtime.storage.artifacts as artifacts
-from product_fixtures import _pdf, seed_pdf, seed_run
+from backend.tests.product_fixtures import _pdf, seed_pdf, seed_run
 from runtime.errors import SourceError
 from runtime.storage.database import database_session
 from runtime.storage.tables import Material, MaterialProcessingRun as RunRow

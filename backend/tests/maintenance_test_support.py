@@ -4,7 +4,7 @@ import pytest
 
 from backend.tests.note_test_support import answer
 from backend.tests.source_revision_test_support import keep_response
-from model_fixtures import model_transport
+from backend.tests.model_fixtures import model_transport
 from runtime.materials import maintenance_reanalysis as maintenance
 from runtime.storage.knowledge_structures import read_knowledge_structure
 from backend.tests.consolidation_test_support import keep_consolidation_response

@@ -9,7 +9,7 @@ import pymupdf
 
 from content_identity import canonical_sha256
 from knowledge_map.structure import SemanticState, apply_semantic_response, build_document_context
-from structure_fixtures import _block, _page
+from backend.tests.structure_fixtures import _block, _page
 
 
 class Client:

@@ -12,7 +12,10 @@ from runtime.accounts.learner_session import (
     resolve_session, revoke_session,
 )
 from runtime.storage.migrations import run_migrations
-from product_fixtures import HEADERS, ORIGIN, _app
+from backend.tests.product_fixtures import HEADERS, ORIGIN, _app
+
+
+pytestmark = pytest.mark.integration
 
 PASSWORD = "Synthetic account password 42"
 def test_credentials_are_salted_unique_and_registration_is_atomic(clean_database_dsn):

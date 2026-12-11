@@ -5,7 +5,7 @@ import pymupdf
 from fastapi.testclient import TestClient
 
 import runtime.api.app as api
-from product_fixtures import publish_fixture_structure
+from backend.tests.product_fixtures import publish_fixture_structure
 from runtime.materials.material_processing import claim_next_material_processing_run, _record_progress
 from runtime.sources import media_sources
 from runtime.sources.source_revisions import create_revision

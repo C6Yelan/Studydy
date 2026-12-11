@@ -8,7 +8,7 @@ import pytest
 from sqlalchemy import select
 
 from backend.tests.source_revision_test_support import pdf, revisions
-from product_fixtures import closed_loop, seed_study_session
+from backend.tests.product_fixtures import closed_loop, seed_study_session
 from runtime.materials.material_processing import (
     claim_next_material_processing_run, execute_claimed_material_processing_run,
     request_material_processing_cancellation,
@@ -20,6 +20,9 @@ from runtime.storage.knowledge_structures import read_knowledge_structure
 from runtime.storage.knowledge_reads import resolve_evidence_source
 from runtime.storage.tables import KnowledgeStructure, Material, MaterialSourceSet
 from runtime.storage.database import database_session
+
+
+pytestmark = pytest.mark.integration
 
 
 
@@ -114,7 +117,7 @@ def test_run_only_cancel_retains_head_and_unreferenced_old_map_is_pruned_on_succ
 
 
 def test_research_base_revision_is_retained_after_append(revisions):
-    from research_fixtures import create_confirmed_research
+    from backend.tests.research_fixtures import create_confirmed_research
     from runtime.research import research
     from runtime.storage.knowledge_structures import _prune_unreferenced_structures
     learner,material,settings,dsn,add,start,execute,_,old,_=revisions
@@ -548,7 +551,7 @@ def test_card_set_multisource_references_remain_exact_after_new_head(revisions):
     """圖卡經正式發布的合成雙來源，分別回查檔案、原始頁與 Evidence 區塊。"""
     from backend.tests.cards_test_support import finish as finish_cards, response as card_response
     from runtime.cards.card_sets import create_card_set, read_card_study
-    from product_fixtures import product_snapshot
+    from backend.tests.product_fixtures import product_snapshot
 
     learner, material, _, dsn, add, start, execute, _, original, _ = revisions
     second = add("B.pdf", "A queue removes the first inserted element first.")

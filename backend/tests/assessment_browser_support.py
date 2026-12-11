@@ -1,7 +1,7 @@
 from contextlib import contextmanager
 
 import runtime.api.app as api
-from browser_e2e_runner import browser_app
+from backend.tests.browser_e2e_runner import browser_app
 from learning_adaptation import assessment_sets as sets
 
 from backend.tests.browser_test_support import browser_worker

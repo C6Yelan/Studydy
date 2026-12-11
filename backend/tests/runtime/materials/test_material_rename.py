@@ -7,8 +7,11 @@ from fastapi.testclient import TestClient
 import runtime.materials.material_discard as material_discard
 import runtime.storage.materials as material_storage
 from runtime.storage.materials import MaterialLibraryError, read_material_library, rename_material
-from product_fixtures import HEADERS, ORIGIN, _app, closed_loop, library_materials, product_snapshot
+from backend.tests.product_fixtures import HEADERS, ORIGIN, _app, closed_loop, library_materials, product_snapshot
 from backend.tests.material_discard_test_support import claim, create, ordered_race, request, unused
+
+
+pytestmark = pytest.mark.integration
 
 
 def test_owner_rename_is_a_unicode_setter_without_identity_changes(library_materials, tmp_path, monkeypatch):

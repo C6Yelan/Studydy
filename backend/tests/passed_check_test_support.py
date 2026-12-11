@@ -3,8 +3,8 @@ from uuid import uuid4
 
 import pymupdf
 
-from assessment_fixtures import answer, concept_fixture, create, finish, read, supplement
-from product_fixtures import publish_fixture_structure, seed_study_session
+from backend.tests.assessment_fixtures import answer, concept_fixture, create, finish, read, supplement
+from backend.tests.product_fixtures import publish_fixture_structure, seed_study_session
 from runtime.materials.material_processing import claim_next_material_processing_run, _record_progress
 from runtime.sources.source_normalization import upload_source, normalize_next, read_sources
 from runtime.sources.source_revisions import create_revision

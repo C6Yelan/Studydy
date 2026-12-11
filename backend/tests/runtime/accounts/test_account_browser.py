@@ -1,8 +1,13 @@
 """以本地 API、真 PostgreSQL 與 production frontend 驗證帳號隔離；不啟動模型。"""
 
 import runtime.api.app as api_app
-from browser_e2e_runner import PORT, local_api, main as run_browser
-from product_fixtures import closed_loop
+from backend.tests.browser_e2e_runner import PORT, local_api, main as run_browser
+from backend.tests.product_fixtures import closed_loop
+
+import pytest
+
+
+pytestmark = pytest.mark.integration
 
 
 def test_account_browser_with_real_api_and_database(closed_loop, monkeypatch):

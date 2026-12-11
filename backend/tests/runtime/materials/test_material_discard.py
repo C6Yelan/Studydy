@@ -15,12 +15,15 @@ import runtime.sources.source_revisions as revisions
 import runtime.storage.artifacts as artifacts
 import runtime.workers as workers
 from backend.tests.material_discard_test_support import claim, create, ordered_race, request, unused
-from product_fixtures import _structure, closed_loop, publish_fixture_structure
+from backend.tests.product_fixtures import _structure, closed_loop, publish_fixture_structure
 from runtime.accounts.learner_session import register_account
 from runtime.errors import SourceError
 from runtime.storage.knowledge_structures import KnowledgeStructureStoreError, read_knowledge_structure
 from runtime.storage.tables import Material
 from runtime.storage.database import database_session
+
+
+pytestmark = pytest.mark.integration
 
 ORIGIN = "http://127.0.0.1:4173"
 

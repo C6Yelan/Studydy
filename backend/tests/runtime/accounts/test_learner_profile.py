@@ -3,8 +3,13 @@ from uuid import uuid4
 
 from fastapi.testclient import TestClient
 
-from product_fixtures import HEADERS, ORIGIN, _app, closed_loop
+from backend.tests.product_fixtures import HEADERS, ORIGIN, _app, closed_loop
 from runtime.accounts.learner_session import register_account
+
+import pytest
+
+
+pytestmark = pytest.mark.integration
 
 
 def _client(dsn, token, tmp_path, monkeypatch):

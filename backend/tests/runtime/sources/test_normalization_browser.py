@@ -5,9 +5,14 @@ from threading import Event, Thread
 import httpx
 
 import runtime.api.app as api
-from browser_e2e_runner import PORT, local_api, main as run_browser
+from backend.tests.browser_e2e_runner import PORT, local_api, main as run_browser
 from runtime.sources.source_normalization import normalize_next
-from product_fixtures import closed_loop
+from backend.tests.product_fixtures import closed_loop
+
+import pytest
+
+
+pytestmark = pytest.mark.integration
 
 
 def test_real_normalization_browser(closed_loop, monkeypatch):

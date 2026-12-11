@@ -34,3 +34,8 @@ test = [
     "soundfile==0.14.0",
     "wordninja==2.0.0",
 ]
+
+[tool.pytest.ini_options]
+markers = [
+    "integration: tests from the backend runtime suite",
+]
