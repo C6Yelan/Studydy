@@ -10,7 +10,7 @@ from knowledge_map.structure import validate_knowledge_structure
 from runtime.sources.source_revisions import SourceError, create_revision, retry_revision
 from runtime.storage.knowledge_structures import read_knowledge_structure
 from product_fixtures import closed_loop
-from backend.tests.runtime.sources.test_source_revisions import revisions
+from backend.tests.source_revision_test_support import revisions
 
 
 def test_consolidation_review_only_preserves_source_locations_and_old_revision(revisions, monkeypatch):

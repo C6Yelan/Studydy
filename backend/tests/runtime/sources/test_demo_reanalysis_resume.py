@@ -7,7 +7,9 @@ from uuid import uuid4
 
 import pytest
 
-from test_demo_reanalysis_flow import maintained, revisions, closed_loop
+from backend.tests.source_revision_test_support import revisions
+from product_fixtures import closed_loop
+from test_demo_reanalysis_flow import maintained
 from runtime.materials import maintenance_reanalysis as maintenance
 from runtime.materials.material_processing import claim_next_material_processing_run, execute_claimed_material_processing_run
 from runtime.sources.source_revisions import create_revision

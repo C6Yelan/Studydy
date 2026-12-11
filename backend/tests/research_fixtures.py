@@ -1,4 +1,10 @@
 """背景研究測試的確定性模型回應；不連線、不代表真實來源品質。"""
+from copy import deepcopy
+
+from backend.tests.source_revision_test_support import pdf
+from runtime.errors import SourceError
+from runtime.research import research, topics
+from runtime.sources.source_normalization import normalize_next
 
 
 def review_provider(path,body):
@@ -62,3 +68,60 @@ def create_confirmed_research(owner,material,request,key,*,dsn):
     expected=scope['version']-1 if scope['status']=='approved' else scope['version']
     approved=topics.approve(owner,scope['topic_id'],expected,scope['proposal'],key+':approve',dsn=dsn)
     return research.read(owner,approved['research_id'],dsn=dsn)
+
+
+PLAN={'title':'佇列入門','goals':['理解 FIFO，不討論實作效能最佳化'],'topics':['佇列的資料順序']}
+
+
+CANDIDATE={'id':'paper','kind':'paper','title':'Queue source','authors':'Fixture','year':2026,'description':'A queue removes the first inserted item first.','doi':None,
+    'url':'https://example.org/paper','download_url':'https://example.org/paper.pdf','license':'cc-by','license_url':None,
+    'version':'publishedVersion','eligible':True,'reason':'fixture','state':'candidate'}
+
+
+def fixtures(monkeypatch,empty=False):
+    calls=[];data=pdf('A queue removes the first inserted element first.')
+    monkeypatch.setattr(topics,'provider',lambda *a,**kwargs:deepcopy(PLAN))
+    monkeypatch.setattr(research,'provider',review_provider)
+    def search(*a,**kwargs):calls.append(a);return ([] if empty else [deepcopy(CANDIDATE)]),None,[]
+    monkeypatch.setattr(research.research_sources,'search',search)
+    monkeypatch.setattr(research.research_sources,'acquire',lambda c,**kwargs:(data,'application/pdf','.pdf',{'id':c['id'],'license':'cc-by'}))
+    return calls
+
+
+def candidate(i='paper1'):
+    return {'id':i,'kind':'paper','title':'Synthetic queue','authors':'Fixture author','year':2026,'description':'A queue removes the first inserted item first.',
+        'doi':None,'url':f'https://example.org/{i}','download_url':f'https://example.org/{i}.pdf',
+        'license':'cc-by','license_url':'https://creativecommons.org/licenses/by/4.0/',
+        'version':'publishedVersion','eligible':True,'reason':'synthetic','state':'candidate'}
+
+
+def mock_search(monkeypatch):
+    monkeypatch.setattr(research,'provider',review_provider)
+    monkeypatch.setattr(research.research_sources,'search',lambda *a,**kwargs:([candidate()],None,[]))
+    from runtime.research import research_reading
+    def unavailable(*a,**kw):raise SourceError('RESEARCH_DOWNLOAD_FAILED')
+    monkeypatch.setattr(research_reading,'read_public_document',unavailable)
+    payload=pdf('A queue removes the first inserted item first.')
+    monkeypatch.setattr(research.research_sources,'acquire',lambda c,**kwargs:(payload,'application/pdf','.pdf',{'id':c['id'],'license':'cc-by'}))
+    return payload
+
+
+def ready(owner,material,dsn,monkeypatch):
+    mock_search(monkeypatch)
+    r=create_confirmed_research(owner,material,'補充佇列','research',dsn=dsn)
+    identity=r['research_id'];search_to_selection(owner,identity,dsn)
+    research.action(owner,identity,'acquire',['paper1'],dsn=dsn)
+    assert research.step(dsn=dsn);assert normalize_next(dsn=dsn)
+    assert research.step(dsn=dsn);assert research.step(dsn=dsn)
+    checked=research.read(owner,identity,dsn=dsn)
+    assert checked['status']=='ready', [(c['state'],c.get('error_code')) for c in checked['candidates']]
+    return identity
+
+
+BODY='''<html><head><title>A learning example</title><meta name="author" content="A Teacher">
+<link rel="license" href="https://creativecommons.org/licenses/by-sa/4.0/"></head><body>
+<nav>unrelated navigation</nav><article><h1>A learning example</h1>
+<p>This paragraph explains a learning example and its necessary conditions. Do not omit the conditions or replace them with a summary. It provides enough context for learning.</p>
+<pre><code>if x &lt; 10:\n    return x != 0</code></pre>
+<table><tr><th>Code</th><th>Meaning</th></tr><tr><td>200</td><td>Success</td></tr></table>
+</article><footer>unrelated footer</footer></body></html>'''

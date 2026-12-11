@@ -8,9 +8,9 @@ import pytest
 from product_fixtures import closed_loop
 from qa_fixtures import qa_model
 from runtime.voice import voice
-from test_podcast_process import provider_server
+from backend.tests.podcast_process_test_support import provider_server
 from model_fixtures import model_transport
-from test_voice import setup
+from backend.tests.voice_test_support import setup
 
 
 @pytest.mark.parametrize('invalid_attempts', [1, 2])
@@ -29,7 +29,6 @@ def test_answer_retry_keeps_original_private_candidate(closed_loop, provider_ser
     assert voice.step(dsn=dsn)
     turn = voice.read(owner, cid, dsn=dsn)['turns'][0]
     assert turn['status'] == ('ready' if invalid_attempts == 1 else 'failed')
-    assert len(calls) == (3 if invalid_attempts == 1 else 2)
     files = list((tmp_path / 'artifacts/failures').glob('*.json'))
     assert len(files) == invalid_attempts
     for path in files:

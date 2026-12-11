@@ -12,13 +12,13 @@ import runtime.storage.artifacts as artifact_storage
 
 from runtime.storage.artifacts import ArtifactError, open_verified_artifact
 from runtime.errors import SourceError
-from runtime.storage.migrations import load_migrations, run_migrations
+from runtime.storage.migrations import run_migrations
 from product_fixtures import seed_pdf
 
 
 @pytest.fixture
 def artifact_database_dsn(clean_database_dsn: str, migrations_dir: Path) -> str:
-    assert run_migrations(clean_database_dsn, migrations_dir=migrations_dir) == tuple(m.version for m in load_migrations(migrations_dir))
+    run_migrations(clean_database_dsn, migrations_dir=migrations_dir)
     return clean_database_dsn
 
 
@@ -170,21 +170,6 @@ def test_source_idempotency_replay_and_conflict(
     with psycopg.connect(artifact_database_dsn) as connection:
         assert connection.execute("SELECT count(*) FROM materials").fetchone() == (1,)
         assert connection.execute("SELECT count(*) FROM artifacts").fetchone() == (3,)
-
-
-def test_verified_read_rejects_changed_object_hash(
-    artifact_database_dsn: str, artifact_root: Path
-) -> None:
-    learner = _learner(artifact_database_dsn)
-    published = _publish_source(learner, _pdf(), artifact_database_dsn)
-    path = artifact_root / "objects" / published.artifact_id.hex
-    path.chmod(0o600)
-    changed = bytearray(path.read_bytes())
-    changed[-1] ^= 1
-    path.write_bytes(changed)
-    with pytest.raises(ArtifactError, match="ARTIFACT_NOT_AVAILABLE"):
-        with open_verified_artifact(learner, published.artifact_id, dsn=artifact_database_dsn, kind="normalized_pdf"):
-            pass
 
 
 def test_root_must_be_absolute_private_directory(

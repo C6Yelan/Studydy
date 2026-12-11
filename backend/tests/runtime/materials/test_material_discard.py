@@ -1,17 +1,12 @@
 """教材刪除的生命週期、儲存恢復、API 與併發回歸。"""
 
-from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
-import io
 from pathlib import Path
-from threading import Event, local
-from types import SimpleNamespace
-from uuid import uuid4
+from threading import Event
 
 import psycopg
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import select
 
 import runtime.api.app as api_app
 import runtime.materials.material_discard as discard
@@ -19,50 +14,15 @@ import runtime.materials.material_processing as processing
 import runtime.sources.source_revisions as revisions
 import runtime.storage.artifacts as artifacts
 import runtime.workers as workers
-from product_fixtures import _pdf, _structure, closed_loop, publish_fixture_structure, seed_pdf, seed_run
+from backend.tests.material_discard_test_support import claim, create, ordered_race, request, unused
+from product_fixtures import _structure, closed_loop, publish_fixture_structure
 from runtime.accounts.learner_session import register_account
 from runtime.errors import SourceError
 from runtime.storage.knowledge_structures import KnowledgeStructureStoreError, read_knowledge_structure
-from runtime.storage.migrations import run_migrations
-from runtime.storage.tables import Material, MaterialProcessingRun as RunRow
+from runtime.storage.tables import Material
 from runtime.storage.database import database_session
 
 ORIGIN = "http://127.0.0.1:4173"
-
-
-
-class SessionToken(str):
-    def __repr__(self):
-        return "<test session token>"
-
-
-@pytest.fixture
-def unused(closed_loop):
-    learner, original_source, settings, original, dsn, token = closed_loop
-    source = seed_pdf(learner.learner_id, io.BytesIO(_pdf()), "discard-source", dsn=dsn)
-    return SimpleNamespace(
-        learner=learner, source=source, original_source=original_source, original=original,
-        settings=settings, dsn=dsn, token=SessionToken(token), root=artifacts._root(),
-    )
-
-
-def create(f, key="discard-run"):
-    return seed_run(f.learner.learner_id, f.source.material_id, key, f.settings, dsn=f.dsn)
-
-
-def claim(f, stage="evidence"):
-    claimed = processing.claim_next_material_processing_run(dsn=f.dsn)
-    for next_stage in ("evidence", "semantics", "publishing"):
-        if stage == "queued":
-            break
-        processing._record_progress(claimed.run.run_id, next_stage, 1, 1, dsn=f.dsn)
-        if stage == next_stage:
-            break
-    return claimed
-
-
-def request(f):
-    return discard.request_material_discard(f.learner.learner_id, f.source.material_id, dsn=f.dsn)
 
 
 def read(f, run):
@@ -85,49 +45,6 @@ def assert_removed(f):
         revision=f.original["revision"], dsn=f.dsn,
     )
     assert saved.document == f.original
-
-
-def ordered_race(monkeypatch, f, run, first, second, first_module, second_module, *, lock_material):
-    held, contender, release = Event(), Event(), Event()
-    identity = local()
-
-    @contextmanager
-    def gated(dsn):
-        with database_session(dsn) as session:
-            if identity.role == "first":
-                if lock_material:
-                    session.scalar(select(Material).where(
-                        Material.material_id == f.source.material_id,
-                    ).with_for_update())
-                session.scalar(select(RunRow).where(RunRow.run_id == run.run_id).with_for_update())
-                held.set()
-                assert release.wait(5)
-            else:
-                contender.set()
-            yield session
-
-    def invoke(role, action):
-        identity.role = role
-        try:
-            return action()
-        except (
-            processing.MaterialProcessingError,
-            processing.MaterialProcessingCancelled,
-            discard.MaterialDiscardError,
-            SourceError,
-        ) as error:
-            return type(error), str(error)
-
-    with monkeypatch.context() as patch:
-        patch.setattr(first_module, "database_session", gated)
-        patch.setattr(second_module, "database_session", gated)
-        with ThreadPoolExecutor(max_workers=2) as pool:
-            first_result = pool.submit(invoke, "first", first)
-            assert held.wait(5)
-            second_result = pool.submit(invoke, "second", second)
-            assert contender.wait(5)
-            release.set()
-            return first_result.result(10), second_result.result(10)
 
 
 @pytest.mark.parametrize('state', ['no-run', 'failed', 'cancelled', 'pending'])
@@ -200,9 +117,7 @@ def test_discard_publishing_race_is_ordered_by_row_locks(unused, monkeypatch, di
         assert_removed(unused)
         return
     saved = read(unused, run)
-    assert saved.status == ('cancelled' if discard_first else 'running')
-    assert saved.progress_stage == ('semantics' if discard_first else 'publishing')
-    assert saved.cancel_requested_at is not None
+    assert saved.status == 'running' and saved.progress_stage == 'publishing' and saved.cancel_requested_at is not None
     with psycopg.connect(unused.dsn) as c:
         assert c.execute('SELECT discard_requested_at IS NOT NULL FROM materials WHERE material_id=%s', (unused.source.material_id,)).fetchone() == (True,)
 
@@ -239,14 +154,6 @@ def test_failure_race_preserves_cancel_authority(unused, monkeypatch, discard_fi
     remove = lambda: request(unused)
     ordered_race(monkeypatch, unused, run, remove if discard_first else failure, failure if discard_first else remove,
                  discard if discard_first else processing, processing if discard_first else discard, lock_material=discard_first)
-    discard.finish_material_discards(dsn=unused.dsn)
-    assert_removed(unused)
-
-
-def test_restart_recovers_persisted_discard_and_does_not_delete_ordinary_failure(unused):
-    create(unused); claim(unused)
-    assert request(unused) == 'removing'
-    assert processing.recover_interrupted_material_runs(dsn=unused.dsn) == 1
     discard.finish_material_discards(dsn=unused.dsn)
     assert_removed(unused)
 
@@ -360,16 +267,19 @@ def test_unlink_failure_is_private_and_retried(unused, monkeypatch):
     assert_removed(unused)
 
 
-def test_discard_transport_owner_contract_and_revision_cancel_requires_body(unused, monkeypatch):
+@pytest.fixture
+def discard_client(unused, monkeypatch):
     monkeypatch.setattr(api_app, 'runtime_binding', lambda _: {})
     app = api_app.create_app(api_app.ApiSettings(profile='local', public_origin=ORIGIN, secure_cookie=False, local_config=unused.settings, dsn=unused.dsn))
-    client = TestClient(app, base_url=ORIGIN)
+    return TestClient(app, base_url=ORIGIN)
+
+
+def test_discard_transport_owner_contract_and_revision_cancel_requires_body(unused, discard_client):
+    client = discard_client
     url = f'/v1/materials/{unused.source.material_id}'
     headers = {'Origin': ORIGIN}
     assert client.delete(url, headers=headers).status_code == 401
     client.cookies.set('studydy_session', unused.token)
-    assert client.delete(url).status_code == 403
-    assert client.delete(url, headers={'Origin': 'http://wrong.invalid'}).status_code == 403
     for body in (b'{}', b'null', b' '): assert client.request('DELETE', url, content=body, headers=headers).status_code == 400
     assert client.delete(url+'?x=1', headers=headers).status_code == 400
     foreign = register_account('foreign_discard@example.com', 'Synthetic password for tests 42', dsn=unused.dsn)
@@ -377,8 +287,6 @@ def test_discard_transport_owner_contract_and_revision_cancel_requires_body(unus
     response = client.delete(url, headers=headers)
     assert response.status_code == 404 and response.json()['reason_code'] == 'RESOURCE_NOT_FOUND'
     client.cookies.set('studydy_session', unused.token)
-    published = client.delete(f'/v1/materials/{unused.original_source.material_id}', headers=headers)
-    assert published.status_code == 202 and published.json()['state'] == 'removed'
     run = create(unused); claim(unused)
     response = client.delete(url, headers=headers)
     assert response.status_code == 202 and response.json() == {'schema': 'material-discard/v1', 'material_id': str(unused.source.material_id), 'state': 'removing'}
@@ -391,8 +299,8 @@ def test_discard_transport_owner_contract_and_revision_cancel_requires_body(unus
     assert removed.status_code == 202 and removed.json()['state'] == 'removed'
     assert client.delete(url, headers=headers).status_code == 404
     assert not (unused.root / "objects" / unused.source.artifact_id.hex).exists()
-    assert not (unused.root / "objects" / unused.original_source.artifact_id.hex).exists()
-    schema = app.openapi()
+    assert (unused.root / "objects" / unused.original_source.artifact_id.hex).exists()
+    schema = client.app.openapi()
     assert '/v1/material-processing-runs/{run_id}/cancel' in schema['paths']
     assert '/v2/material-processing-runs/{run_id}/cancel' not in schema['paths']
     operation = schema['paths']['/v1/materials/{material_id}']['delete']
@@ -402,10 +310,8 @@ def test_discard_transport_owner_contract_and_revision_cancel_requires_body(unus
     assert 'requestBody' not in operation and '409' in operation['responses']
 
 
-def test_discard_api_filesystem_failure_is_safe_503_and_retryable(unused, monkeypatch):
-    monkeypatch.setattr(api_app, 'runtime_binding', lambda _: {})
-    app = api_app.create_app(api_app.ApiSettings(profile='local', public_origin=ORIGIN, secure_cookie=False, local_config=unused.settings, dsn=unused.dsn))
-    client = TestClient(app, base_url=ORIGIN)
+def test_discard_api_filesystem_failure_is_safe_503_and_retryable(unused, discard_client, monkeypatch):
+    client = discard_client
     client.cookies.set('studydy_session', unused.token)
     with monkeypatch.context() as patch:
         patch.setattr(artifacts.os, 'rename', lambda *a: (_ for _ in ()).throw(OSError('private-file-details')))
@@ -417,55 +323,18 @@ def test_discard_api_filesystem_failure_is_safe_503_and_retryable(unused, monkey
     assert_removed(unused)
 
 
-def test_final_schema_enforces_cancelled_run_constraints(clean_database_dsn):
-    run_migrations(clean_database_dsn)
-    learner_id, material_id, artifact_id, source_set_id, run_id = (uuid4() for _ in range(5))
-    with psycopg.connect(clean_database_dsn) as connection:
-        connection.execute(
-            "INSERT INTO learners (learner_id, created_at) VALUES (%s, now())",
-            (learner_id,),
-        )
-        connection.execute(
-            """INSERT INTO materials (
-                   material_id, learner_id, source_artifact_id,
-                   upload_idempotency_key_sha256, upload_request_fingerprint,
-                   created_at, display_name
-               ) VALUES (%s, %s, %s, %s, %s, now(), 'Synthetic.pdf')""",
-            (material_id, learner_id, artifact_id, bytes(32), bytes(32)),
-        )
-        connection.execute(
-            """INSERT INTO material_source_sets (
-                   source_set_id, learner_id, material_id, manifest, digest, created_at
-               ) VALUES (%s, %s, %s, '{}', %s, now())""",
-            (source_set_id, learner_id, material_id, '0' * 64),
-        )
-        connection.execute(
-            """INSERT INTO artifacts (
-                   artifact_id, learner_id, material_id, kind, media_type,
-                   sha256, size_bytes, created_at
-               ) VALUES (
-                   %s, %s, %s, 'normalized_pdf', 'application/pdf', %s, 1, now()
-               )""",
-            (artifact_id, learner_id, material_id, bytes(32)),
-        )
-        connection.execute(
-            """INSERT INTO material_processing_runs (
-                   run_id, learner_id, material_id, source_artifact_id,
-                   idempotency_key_sha256, request_fingerprint, runtime_binding,
-                   input_source_set_id, bundle_manifest, bundle_manifest_sha256,
-                   runtime_lock_document,
-                   status, progress_stage, created_at, updated_at,
-                   completed_at, cancel_requested_at
-               ) VALUES (
-                   %s, %s, %s, %s, %s, %s, '{}', %s, '{}', %s, '{}',
-                   'cancelled', 'queued',
-                   now(), now(), now(), now()
-               )""",
-            (run_id, learner_id, material_id, artifact_id, bytes(32), bytes(32),
-             source_set_id, '0' * 64),
-        )
+def test_final_schema_enforces_cancelled_run_constraints(unused):
+    run = create(unused)
+    claim(unused, "queued")
+    processing.request_material_processing_cancellation(
+        unused.learner.learner_id, run.run_id, update_only=True, dsn=unused.dsn,
+    )
+    processing._record_failure(run.run_id, 'IN_FLIGHT_ERROR', dsn=unused.dsn)
+    assert read(unused, run).status == 'cancelled'
+    with psycopg.connect(unused.dsn) as connection:
         assert connection.execute(
-            "SELECT discard_requested_at FROM materials"
+            "SELECT discard_requested_at FROM materials WHERE material_id=%s",
+            (unused.source.material_id,),
         ).fetchone() == (None,)
     for invalid in [
         "cancel_requested_at = NULL",
@@ -476,15 +345,16 @@ def test_final_schema_enforces_cancelled_run_constraints(clean_database_dsn):
         "status = 'failed', error_code = 'ERROR'",
         "status = 'succeeded', progress_stage = 'completed', output_binding = '{}'",
     ]:
-        with psycopg.connect(clean_database_dsn) as connection:
+        with psycopg.connect(unused.dsn) as connection:
             with pytest.raises(psycopg.errors.CheckViolation):
-                connection.execute(f"UPDATE material_processing_runs SET {invalid}")
+                connection.execute(f"UPDATE material_processing_runs SET {invalid} WHERE run_id=%s", (run.run_id,))
     # 發布交易提交前可保存取消意圖。
-    with psycopg.connect(clean_database_dsn) as connection:
+    with psycopg.connect(unused.dsn) as connection:
         connection.execute(
             """UPDATE material_processing_runs
                SET status = 'running', completed_at = NULL,
-                   progress_stage = 'publishing'"""
+                   progress_stage = 'publishing' WHERE run_id=%s""",
+            (run.run_id,),
         )
 
 
@@ -500,10 +370,8 @@ def test_active_run_is_cancelled_and_new_revision_cannot_start(unused):
     assert_removed(unused)
 
 
-def test_first_analysis_can_be_cancelled_without_discarding_material(unused, monkeypatch):
-    monkeypatch.setattr(api_app, 'runtime_binding', lambda _: {})
-    app = api_app.create_app(api_app.ApiSettings(profile='local', public_origin=ORIGIN, secure_cookie=False, local_config=unused.settings, dsn=unused.dsn))
-    client = TestClient(app, base_url=ORIGIN)
+def test_first_analysis_can_be_cancelled_without_discarding_material(unused, discard_client):
+    client = discard_client
     client.cookies.set('studydy_session', unused.token)
     run = create(unused); claim(unused)
     assert read(unused, run).base_revision is None

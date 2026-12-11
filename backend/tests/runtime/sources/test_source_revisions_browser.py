@@ -8,7 +8,7 @@ import runtime.api.app as api
 from browser_e2e_runner import PORT, local_api, main as run_browser
 from runtime.workers import RuntimeWorkers
 from product_fixtures import closed_loop
-from test_source_revisions import pdf, revisions
+from backend.tests.source_revision_test_support import pdf, revisions
 from runtime.materials import material_processing as processing
 from runtime.sources.source_normalization import create_draft, upload_source, normalize_next, read_sources
 from runtime.sources.source_revisions import create_revision

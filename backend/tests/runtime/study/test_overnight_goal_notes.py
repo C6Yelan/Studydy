@@ -17,7 +17,7 @@ from test_version_moves import new_revision
 
 
 def test_goal_is_kept_before_first_publication(closed_loop, monkeypatch, tmp_path):
-    from test_source_revisions import pdf
+    from backend.tests.source_revision_test_support import pdf
     from test_media_source_flow import _publish
     owner, _, _, _, dsn, _ = closed_loop
     material = create_draft(owner.learner_id, 'pending goal', 'pending-goal', dsn=dsn)
@@ -36,7 +36,7 @@ def test_goal_is_kept_before_first_publication(closed_loop, monkeypatch, tmp_pat
 
 
 def test_topic_preferences_survive_source_selection(closed_loop, monkeypatch):
-    from test_topics import fixtures, PLAN
+    from backend.tests.research_fixtures import fixtures, PLAN
     from research_fixtures import search_to_selection
     owner, _, _, _, dsn, _ = closed_loop
     fixtures(monkeypatch)

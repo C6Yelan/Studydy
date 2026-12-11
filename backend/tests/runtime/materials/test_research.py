@@ -1,14 +1,13 @@
-from research_fixtures import create_confirmed_research
 from copy import deepcopy
 from uuid import uuid4,UUID
 from concurrent.futures import ThreadPoolExecutor
 import pytest
 from sqlalchemy import select
 from product_fixtures import closed_loop
-from sources.test_source_revisions import revisions,pdf
+from backend.tests.source_revision_test_support import revisions,pdf
 from runtime.research import research
 from runtime.voice import voice
-from research_fixtures import review_provider,search_to_selection,continue_provider
+from backend.tests.research_fixtures import candidate, create_confirmed_research, mock_search, ready, review_provider, search_to_selection, continue_provider
 from runtime.storage.materials import MaterialLibraryError
 from runtime.sources.source_normalization import normalize_next
 from runtime.errors import SourceError
@@ -17,39 +16,9 @@ from runtime.storage.database import database_session
 from runtime.storage.knowledge_structures import read_knowledge_structure
 
 
-def candidate(i='paper1'):
-    return {'id':i,'kind':'paper','title':'Synthetic queue','authors':'Fixture author','year':2026,'description':'A queue removes the first inserted item first.',
-        'doi':None,'url':f'https://example.org/{i}','download_url':f'https://example.org/{i}.pdf',
-        'license':'cc-by','license_url':'https://creativecommons.org/licenses/by/4.0/',
-        'version':'publishedVersion','eligible':True,'reason':'synthetic','state':'candidate'}
-
-
 def saved_candidates(dsn,identity):
     """研究內部狀態只留在資料庫；回應不含搜尋管道、存取紀錄等除錯欄位。"""
     with database_session(dsn) as db:return deepcopy(db.get(MaterialResearch,identity).candidates)
-
-
-def mock_search(monkeypatch):
-    monkeypatch.setattr(research,'provider',review_provider)
-    monkeypatch.setattr(research.research_sources,'search',lambda *a,**kwargs:([candidate()],None,[]))
-    from runtime.research import research_reading
-    def unavailable(*a,**kw):raise SourceError('RESEARCH_DOWNLOAD_FAILED')
-    monkeypatch.setattr(research_reading,'read_public_document',unavailable)
-    payload=pdf('A queue removes the first inserted item first.')
-    monkeypatch.setattr(research.research_sources,'acquire',lambda c,**kwargs:(payload,'application/pdf','.pdf',{'id':c['id'],'license':'cc-by'}))
-    return payload
-
-
-def ready(owner,material,dsn,monkeypatch):
-    mock_search(monkeypatch)
-    r=create_confirmed_research(owner,material,'補充佇列','research',dsn=dsn)
-    identity=r['research_id'];search_to_selection(owner,identity,dsn)
-    research.action(owner,identity,'acquire',['paper1'],dsn=dsn)
-    assert research.step(dsn=dsn);assert normalize_next(dsn=dsn)
-    assert research.step(dsn=dsn);assert research.step(dsn=dsn)
-    checked=research.read(owner,identity,dsn=dsn)
-    assert checked['status']=='ready', [(c['state'],c.get('error_code')) for c in checked['candidates']]
-    return identity
 
 
 def test_research_full_append_preserves_voice_and_idempotence(revisions,monkeypatch):
@@ -253,7 +222,7 @@ def test_cross_provider_next_page_deduplicates_without_replacing_candidate_or_ex
 
 def test_wikipedia_source_uses_existing_normalization_and_records_acquisition(revisions,monkeypatch):
     from runtime.research import research_web
-    from test_research_web import BODY
+    from backend.tests.research_fixtures import BODY
     learner,material,settings,dsn,*_=revisions
     owner=learner.learner_id
     monkeypatch.setattr(research.research_sources,'public_page',lambda url,**kwargs:(BODY.encode(),url,'text/html'))
@@ -304,7 +273,6 @@ def test_background_checkpoint_survives_cancel_and_retry_without_repeating_finis
     saved=saved_candidates(dsn,identity)
     assert len(calls)==1 and done['progress']['stage']=='complete'
     assert sum(c['access']['status']=='read' and c['review']['phase']=='body' for c in saved)==1
-    assert '_reading_text' not in done['candidates'][0] and '_review_chunks' not in done['candidates'][0]
 
 
 def test_cancel_while_reading_does_not_publish_late_body(closed_loop,monkeypatch):

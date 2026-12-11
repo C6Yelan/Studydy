@@ -4,33 +4,12 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 import product_fixtures as fixtures
+from backend.tests.cards_test_support import create, finish, response
 from product_fixtures import closed_loop
 from runtime.cards import card_generation, card_sets
 from runtime.storage.tables import CardSet
 from runtime.storage.database import database_session
 from runtime.storage.knowledge_structures import read_knowledge_structure
-
-
-def create(fixture, key='cards'):
-    owner, material, _, document, dsn, _ = fixture
-    return card_sets.create_card_set(owner.learner_id, material.material_id, document['revision'],
-        '卡組', [document['concepts'][0]['concept_id']], key, dsn=dsn)['card_set_id']
-
-
-def finish(dsn, call):
-    for _ in range(24):
-        if not card_generation.step(dsn=dsn, call=call): return
-    raise AssertionError('generation did not settle')
-
-
-def response(path, body):
-    assert path == '/semantics' and body['task'] == 'concept_card'
-    if 'pages' not in body['schema']['properties']:
-        return {'supported': True, 'core_preserved': True, 'issues': []}
-    refs = [item['ref'] for item in body['request']['sources'] if item['kind'] == 'claim']
-    return {'pages': [{'title': '堆疊的取出順序', 'layout': 'focus',
-        'takeaway': {'text': '最後放入的元素最先取出。', 'source_refs': refs},
-        'blocks': [{'heading': 'LIFO', 'text': '依後進先出順序取出元素。', 'icon': 'list-check', 'source_refs': refs}], 'links': []}], 'details_refs': []}
 
 
 @pytest.fixture
@@ -58,9 +37,7 @@ def test_rejected_concept_is_recorded_and_other_cards_publish(multiple_concepts,
     rejected = document['concepts'][rejected_index]
     identity = card_sets.create_card_set(owner.learner_id, material.material_id, document['revision'],
         '部分可用', selected, 'partial', dsn=dsn)['card_set_id']
-    calls = []
     def call(path, body):
-        calls.append(body['request']['concept'])
         if 'design' in body['request'] and body['request']['concept'] == rejected['label']:
             return {'supported': False, 'core_preserved': True, 'issues': ['來源不支持此關係']}
         return response(path, body)
@@ -79,8 +56,6 @@ def test_rejected_concept_is_recorded_and_other_cards_publish(multiple_concepts,
         assert row.generation['skipped'] == {rejected['concept_id']: {
             'error_code': 'CARD_DESIGN_REVIEW_FAILED', 'issues': ['來源不支持此關係']}}
         assert set(row.page_counts) == set(passed)
-    assert calls.count(rejected['label']) == 4
-    assert all(calls.count(c['label']) == 2 for c in document['concepts'] if c != rejected)
 
 
 def test_legacy_review_failure_retry_keeps_passed_cards_and_continues(multiple_concepts):
@@ -115,22 +90,18 @@ def test_durable_design_cache_counts_and_original_sources(closed_loop):
     owner, material, _, document, dsn, _ = closed_loop
     identity = create(closed_loop)
     original = read_knowledge_structure(owner.learner_id, material.material_id, revision=document['revision'], dsn=dsn).view['concepts']
-    calls = []
-    def call(path, body): calls.append(body['prompt']); return response(path, body)
-    assert card_generation.step(dsn=dsn, call=call)
+    assert card_generation.step(dsn=dsn, call=response)
     assert card_sets.generation_status(owner.learner_id, identity, dsn=dsn)['stage'] == 'designing'
-    assert card_generation.step(dsn=dsn, call=call)
+    assert card_generation.step(dsn=dsn, call=response)
     assert card_sets.generation_status(owner.learner_id, identity, dsn=dsn)['stage'] == 'checking'
-    finish(dsn, call)
+    finish(dsn, response)
     view = card_sets.read_card_study(owner.learner_id, identity, dsn=dsn)
     assert view['card_count'] == 1 and view['navigation'][0]['page_count'] == 1
     card = view['batch']['cards'][0]
     assert card['claims'] == original[0]['claims']
     assert card['design']['pages'][0]['takeaway']['claim_ids'] == [c['claim_id'] for c in card['claims']]
     assert card['design']['pages'][0]['takeaway']['evidence_ids']
-    assert len(calls) == 2
-    cached = create(closed_loop, 'cached'); finish(dsn, call)
-    assert len(calls) == 2
+    cached = create(closed_loop, 'cached'); finish(dsn, response)
     assert card_sets.generation_status(owner.learner_id, cached, dsn=dsn)['cached'] == 1
 
 

@@ -7,8 +7,8 @@ import pymupdf
 import pytest
 from sqlalchemy import select
 
+from backend.tests.source_revision_test_support import pdf, revisions
 from product_fixtures import closed_loop, seed_study_session
-from runtime.infra.material_runtime import runtime_binding
 from runtime.materials.material_processing import (
     claim_next_material_processing_run, execute_claimed_material_processing_run,
     request_material_processing_cancellation,
@@ -21,87 +21,6 @@ from runtime.storage.knowledge_reads import resolve_evidence_source
 from runtime.storage.tables import KnowledgeStructure, Material, MaterialSourceSet
 from runtime.storage.database import database_session
 
-
-
-def pdf(text):
-    with pymupdf.open() as document:
-        document.new_page().insert_text((72, 72), text)
-        return document.tobytes()
-
-
-@pytest.fixture
-def revisions(closed_loop, monkeypatch):
-    learner, _, settings, _, dsn, _ = closed_loop
-    settings['runtime_lock']['material_semantics']['max_concurrency'] = 1
-    from pdf_evidence import material_pipeline
-    import runtime.materials.material_processing as processing
-    monkeypatch.setattr(processing, "runtime_preflight", lambda config: runtime_binding(config))
-    monkeypatch.setattr(material_pipeline, "material_request_fits", lambda *_, **kwargs: True)
-    actual = material_pipeline.analyze_material
-    from backend.tests.runtime.sources.test_material_review_flow import keep_response
-    from test_material_consolidation import keep_consolidation_response
-
-    monkeypatch.setattr('runtime.review.material_review.request_semantics',
-                        lambda _client, **kw: keep_response(kw['request']))
-    monkeypatch.setattr('runtime.review.material_consolidation.request_semantics',
-                        lambda _client, **kw: keep_consolidation_response(kw['request']))
-    requests = []
-
-    def semantic(_client, **kwargs):
-        request = kwargs["request"]
-        requests.append(deepcopy(request))
-        rows = [
-            row for section in request["sections"]
-            for row in section["evidence"] if row[2] != "heading"
-        ]
-        result = {
-            "concepts": [
-                {
-                    "l": "教材概念", "a": [],
-                    "c": [{"m": f"教材說明了 {row[3].split()[1]} 的用法。", "s": [row[0]]}],
-                }
-                for row in rows
-            ],
-            "relations": [],
-        }
-        return result
-
-    def analyze(*args, **kwargs):
-        return actual(*args, **kwargs, semantic_call=semantic)
-
-    monkeypatch.setattr(processing, "analyze_material", analyze)
-    material = create_draft(learner.learner_id, "Combined textbook", "new-material", dsn=dsn)
-
-    def add(name, text):
-        identity = upload_source(
-            learner.learner_id, material, pdf(text), name,
-            "application/pdf", str(uuid4()), dsn=dsn,
-        )
-        assert normalize_next(dsn=dsn)
-        return next(
-            source["normalization_id"]
-            for source in read_sources(learner.learner_id, material, dsn=dsn)["sources"]
-            if source["source_id"] == identity
-        )
-
-    def start(ids, key, base=None):
-        return create_revision(
-            learner.learner_id, material, ids, key, settings,
-            base_revision=base, dsn=dsn,
-        )
-
-    def execute():
-        claim = claim_next_material_processing_run(dsn=dsn)
-        return execute_claimed_material_processing_run(claim, settings, dsn=dsn)
-
-    first = add("A.pdf", "A stack uses LIFO to remove the last inserted element first.")
-    start([first], "initial")
-    initial_run = execute()
-    assert initial_run.status == "succeeded", initial_run.error_code
-    document = read_knowledge_structure(
-        learner.learner_id, material, run_id=initial_run.run_id, dsn=dsn,
-    ).document
-    return learner, material, settings, dsn, add, start, execute, initial_run, document, requests
 
 
 def test_append_uses_only_new_semantics_preserves_history_and_replays_after_promotion(revisions):
@@ -628,7 +547,7 @@ def test_staged_source_removal_is_owned_and_keeps_published_sources(revisions):
 
 def test_card_set_multisource_references_remain_exact_after_new_head(revisions):
     """圖卡經正式發布的合成雙來源，分別回查檔案、原始頁與 Evidence 區塊。"""
-    from materials.test_card_generation import finish as finish_cards, response as card_response
+    from backend.tests.cards_test_support import finish as finish_cards, response as card_response
     from runtime.cards.card_sets import create_card_set, read_card_study
     from product_fixtures import product_snapshot
 

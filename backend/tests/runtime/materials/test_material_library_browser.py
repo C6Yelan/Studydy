@@ -3,17 +3,14 @@
 import httpx
 
 import runtime.api.app as api_app
-from browser_e2e_runner import PORT, local_api, main as run_browser
+from browser_e2e_runner import browser_app, local_api, main as run_browser
 from product_fixtures import library_materials, product_snapshot, closed_loop
 
 
 def test_library_browser_reads_existing_records_without_generation(library_materials, monkeypatch):
     fixture = library_materials
     monkeypatch.setattr(api_app, "runtime_binding", lambda _: {})
-    app = api_app.create_app(api_app.ApiSettings(
-        profile="local", public_origin=f"http://127.0.0.1:{PORT}", secure_cookie=False,
-        local_config=fixture["settings"], dsn=fixture["dsn"],
-    ))
+    app = browser_app(fixture["settings"], fixture["dsn"])
     writes = []
     read_paths = []
     model_calls = []

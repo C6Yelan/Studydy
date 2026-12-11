@@ -155,7 +155,6 @@ def test_api_boundaries_and_owner_isolation(two_concepts, tmp_path, monkeypatch)
     assert client.post(url, headers=keyed, json=body).status_code == 401
     assert client.get("/v1/card-reviews").status_code == 401
     client.cookies.set("studydy_session", token)
-    assert client.post(url, json=body, headers={"Idempotency-Key": "api-1"}).status_code == 403
     assert client.post(url, headers=HEADERS, json=body).status_code == 400
     for change in [{"rating": "easy"}, {"rating": "fuzzy"}, {"expected_review_count": -1}, {"concept_id": "concept:bad"}, {"schema": "x"}, {"extra": 1}]:
         assert client.post(url, headers=keyed, json={**body, **change}).status_code == 400, change

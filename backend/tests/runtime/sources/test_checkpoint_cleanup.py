@@ -15,7 +15,7 @@ from runtime.storage.analysis_archive import (
 )
 from runtime.storage.knowledge_structures import read_knowledge_structure
 from product_fixtures import product_snapshot, closed_loop
-from test_source_revisions import revisions
+from backend.tests.source_revision_test_support import revisions
 
 
 def _review_semantics(monkeypatch, reject_claim):

@@ -111,7 +111,7 @@ def test_file_tampering_fails_when_used_and_at_publication(closed_loop, role):
     path.write_bytes(bytes([contents[0] ^ 1]) + contents[1:])
     assert read_knowledge_structure(learner.learner_id, source.material_id,
                                     revision=document['revision'], dsn=dsn).document == document
-    with pytest.raises(artifacts.ArtifactError):
+    with pytest.raises(artifacts.ArtifactError, match='^ARTIFACT_NOT_AVAILABLE$'):
         with artifacts.open_verified_artifact(learner.learner_id, identity, dsn=dsn):
             pytest.fail('corrupt bytes were exposed')
     locator = (learner.learner_id, source.material_id, document['revision'], document['evidence'][0]['evidence_id'])

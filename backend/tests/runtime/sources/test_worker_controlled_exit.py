@@ -13,7 +13,7 @@ import runtime.workers as workers
 from runtime.storage.tables import Material, MaterialProcessingRun
 from runtime.storage.database import database_session
 from backend.tests.inference_test_support import blocked_http
-from test_source_revisions import revisions
+from backend.tests.source_revision_test_support import revisions
 from product_fixtures import closed_loop
 
 

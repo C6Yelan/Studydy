@@ -126,7 +126,7 @@ def test_podcast_failure_masks_secrets_and_keeps_validation_location(tmp_path, m
 @pytest.mark.parametrize("entry", ["generate", "request"])
 def test_generate_keeps_one_candidate_per_attempt_with_private_metadata(tmp_path, monkeypatch, contents, error, entry):
     from runtime.infra import semantic_service, local_ai_config
-    from test_semantic_service_v1 import _chat, _lock
+    from backend.tests.model_fixtures import _chat, _lock
     monkeypatch.setattr(local_ai_config, "configured_lock", _lock)
     monkeypatch.setenv("VLLM_API_KEY", "private-provider-secret")
     requests = []

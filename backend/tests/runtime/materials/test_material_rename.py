@@ -8,7 +8,7 @@ import runtime.materials.material_discard as material_discard
 import runtime.storage.materials as material_storage
 from runtime.storage.materials import MaterialLibraryError, read_material_library, rename_material
 from product_fixtures import HEADERS, ORIGIN, _app, closed_loop, library_materials, product_snapshot
-from test_material_discard import claim, create, ordered_race, request, unused
+from backend.tests.material_discard_test_support import claim, create, ordered_race, request, unused
 
 
 def test_owner_rename_is_a_unicode_setter_without_identity_changes(library_materials, tmp_path, monkeypatch):
@@ -37,7 +37,6 @@ def test_owner_rename_is_a_unicode_setter_without_identity_changes(library_mater
     assert {k: v for k, v in snapshot.items() if k != "materials"} == {
         k: v for k, v in after.items() if k != "materials"
     }
-    assert client.post(path, json={"schema": "material-rename/v1", "display_name": "Valid"}).status_code == 403
     client.cookies.set("studydy_session", fixture["foreign"].raw_token)
     assert client.post(
         path, headers=HEADERS, json={"schema": "material-rename/v1", "display_name": "Foreign"},

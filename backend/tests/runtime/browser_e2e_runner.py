@@ -15,13 +15,21 @@ from uuid import uuid4
 
 import uvicorn
 
-
 ROOT = Path(__file__).resolve().parents[3]
 FRONTEND = ROOT / "frontend"
 VITE = FRONTEND / "node_modules/.bin/vite"
 PLAYWRIGHT = FRONTEND / "node_modules/.bin/playwright"
 PORT = int(os.environ.get("STUDYDY_E2E_FRONTEND_PORT", "4390"))
 API_PORT = int(os.environ.get("STUDYDY_E2E_API_PORT", "8209"))
+
+
+def browser_app(settings, dsn):
+    from runtime.api import app as api_app
+
+    return api_app.create_app(api_app.ApiSettings(
+        profile="local", public_origin=f"http://127.0.0.1:{PORT}", secure_cookie=False,
+        local_config=settings, dsn=dsn,
+    ))
 
 
 def _port_is_free() -> bool:

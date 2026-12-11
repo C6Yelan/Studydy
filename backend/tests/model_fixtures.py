@@ -1,5 +1,6 @@
 """Gemma HTTP 邊界的受控回應；保留正式 tokenizer、預算與 JSON 解析流程。"""
 import json as json_module
+from pathlib import Path
 import httpx
 
 
@@ -19,3 +20,21 @@ def model_transport(monkeypatch, respond):
             value = {'choices': [{'finish_reason': 'stop', 'message': {'content': json_module.dumps(result)}}]}
         return httpx.Response(200, json=value, request=httpx.Request('POST', url))
     monkeypatch.setattr('runtime.infra.semantic_service._post', post)
+
+
+def _lock() -> dict:
+    lock=json_module.loads((Path(__file__).parents[2] / "local_ai/runtime-lock.json").read_text())
+    # 原有邊界案例刻意驗證仍支援的 32K 設定。
+    lock["semantic_service"]["max_model_len"]=32768
+    return lock
+
+
+def _chat(contents, requests, *, count=12000):
+    def respond(request):
+        if request.url.path == '/tokenize':
+            return httpx.Response(200, json={'count': count, 'max_model_len': 32768})
+        body = json_module.loads(request.content)
+        requests.append(body['max_tokens'])
+        finish, content = contents[len(requests) - 1]
+        return httpx.Response(200, json={'choices': [{'finish_reason': finish, 'message': {'content': content}}]})
+    return httpx.Client(transport=httpx.MockTransport(respond))

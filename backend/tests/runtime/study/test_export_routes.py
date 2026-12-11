@@ -15,8 +15,8 @@ from runtime.cards import card_sets
 from runtime.exports import export_cards
 from runtime.accounts.learner_session import register_account
 from test_note_queue import answer as note_answer
-from test_card_generation import create as create_cards, finish as finish_cards, response as card_response
-from test_podcasts import create as create_podcast, complete as finish_podcast
+from backend.tests.cards_test_support import create as create_cards, finish as finish_cards, response as card_response
+from backend.tests.podcast_test_support import create as create_podcast, complete as finish_podcast
 from sqlalchemy import text
 from runtime.storage.database import database_session
 
@@ -139,7 +139,7 @@ def test_podcast_mp3_owner_and_missing_video_never_generates(closed_loop, tmp_pa
 def test_podcast_existing_video_and_transcript_export_exact_saved_content(closed_loop, tmp_path, monkeypatch):
     from base64 import b64decode
     from runtime.podcast import podcast_videos
-    from test_podcast_videos import bundle
+    from backend.tests.podcast_test_support import bundle
     owner, _, _, _, dsn, token = closed_loop
     identity = create_podcast(closed_loop, video=True)['podcast_id']
     finish_podcast(dsn)

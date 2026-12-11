@@ -8,14 +8,14 @@ import pytest
 from sqlalchemy import select
 
 from product_fixtures import closed_loop
-from materials.test_podcasts import create, script, wav
+from backend.tests.podcast_test_support import complete, create, script, wav
 from runtime.podcast import podcasts, podcast_process
 from functools import partial
 from runtime.podcast.podcast_worker import step
 from runtime.workers import BackgroundWorker
 from runtime.storage.tables import Podcast, PodcastScenes, PodcastVideo
 from runtime.storage.database import database_session
-from test_podcast_process import provider_server, provider, wait_until, alive
+from backend.tests.podcast_process_test_support import provider_server, provider, wait_until, alive
 from runtime.infra.generation_jobs import cancellable_job
 
 
@@ -69,32 +69,27 @@ def test_cancel_or_delete_running_text_job_unblocks_next(closed_loop, monkeypatc
 
 
 @pytest.mark.parametrize('action', ['cancel', 'delete'])
-@pytest.mark.parametrize('stage', ['audio'])
-def test_cancel_or_delete_running_job_kills_child_and_unblocks_next(closed_loop, provider_server, monkeypatch, tmp_path, action, stage):
+def test_cancel_or_delete_running_job_kills_child_and_unblocks_next(closed_loop, provider_server, monkeypatch, tmp_path, action):
     owner, _, _, _, dsn, _ = closed_loop
     identity = create(closed_loop)['podcast_id']
-    if stage == 'audio':
-        claimed = podcasts.claim_step(dsn=dsn)
-        podcasts.finish_step(claimed, script=script(claimed), dsn=dsn)
+    claimed = podcasts.claim_step(dsn=dsn)
+    podcasts.finish_step(claimed, script=script(claimed), dsn=dsn)
     next_id = create(closed_loop, key='next-job')['podcast_id']
     marker = tmp_path / 'started'
     blocked = False
 
-    def wait_first(kind, cancelled):
+    def generate_audio(body, *, cancelled=None, **kwargs):
         nonlocal blocked
-        if kind == stage and not blocked:
+        if not blocked:
             blocked = True
             podcast_process.run([sys.executable, '-c',
                 'import os,time,pathlib,sys;pathlib.Path(sys.argv[1]).write_text(str(os.getpid()));time.sleep(60)', str(marker)],
                 timeout=65, cancelled=cancelled)
+        return wav(), None
 
     def generate_script(body, **kwargs):
         # 下一筆節目的講稿替身；本案例只阻塞配音。
         return script({'episode': {'claims': body['claims']}})
-
-    def generate_audio(body, *, cancelled=None, **kwargs):
-        wait_first('audio', cancelled)
-        return wav(), None
 
     from runtime.podcast import podcast_worker
     monkeypatch.setattr(podcast_worker, 'script', generate_script)
@@ -146,7 +141,6 @@ def test_cancel_deletes_completed_media_and_all_child_jobs_but_keeps_material(cl
     claimed = podcasts.claim_step(dsn=dsn)
     podcasts.finish_step(claimed, audio=wav(), audio_provider='synthetic', dsn=dsn)
     if all_audio_ready:
-        from materials.test_podcasts import complete
         complete(dsn)
     view = podcasts.read_podcast(owner.learner_id, identity, dsn=dsn)
     assert view['generation']['active'] is True
@@ -198,7 +192,6 @@ def test_audio_lease_tracks_worker_liveness_not_generation_duration(closed_loop,
 
 @pytest.mark.parametrize('model', [PodcastVideo, PodcastScenes])
 def test_child_lease_renews_and_delete_still_cancels(closed_loop, provider_server, model):
-    from materials.test_podcasts import complete
     from uuid import UUID, uuid4
     owner, _, _, _, dsn, _ = closed_loop
     identity = create(closed_loop, video=True)['podcast_id']
@@ -227,7 +220,6 @@ def test_child_lease_renews_and_delete_still_cancels(closed_loop, provider_serve
 
 
 def test_preview_requires_all_media_and_retry_preserves_ready_episodes(closed_loop):
-    from materials.test_podcasts import complete
     owner, _, _, _, dsn, _ = closed_loop
     identity = create(closed_loop, video=True)['podcast_id']
     with database_session(dsn) as db:

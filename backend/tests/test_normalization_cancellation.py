@@ -7,7 +7,7 @@ from uuid import uuid4
 from pathlib import Path
 import pytest
 from document_normalization import converter
-from test_podcast_process import alive
+from backend.tests.podcast_process_test_support import alive
 
 
 @pytest.mark.parametrize('jobs', [1, 8])

@@ -1,14 +1,7 @@
 from copy import deepcopy
 import pytest
+from backend.tests.podcast_test_support import beat
 from runtime.podcast.podcast_video_plan import validate_cues, validate_plan, timeline_for_video
-
-
-def beat(index, claim, turns):
-    refs = [{'source_index': index, 'evidence_ids': [item['evidence_id'] for item in claim['evidence']]}]
-    return {
-        'beat_id': f'beat-{index}', 'title': f'重點 {index + 1}',
-        'turns': [{**turn, 'parts': [{'text': turn['text'], 'source_refs': refs}]} for turn in turns],
-    }
 
 
 def sample():

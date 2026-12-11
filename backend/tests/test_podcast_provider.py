@@ -1,5 +1,4 @@
 """講稿生成、逐段原文核對與合法來源綁定；無真實模型呼叫。"""
-import importlib.util
 import json
 from pathlib import Path
 from copy import deepcopy
@@ -7,8 +6,7 @@ import pytest
 
 from runtime.podcast import podcast_script_generation as provider
 
-spec=importlib.util.spec_from_file_location('podcast_provider',Path(__file__).resolve().parents[2]/'ops/podcast/provider.py')
-host=importlib.util.module_from_spec(spec);spec.loader.exec_module(host)
+from backend.tests.podcast_process_test_support import provider as host
 
 
 def body():

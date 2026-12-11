@@ -8,10 +8,9 @@ from runtime.podcast import podcast_scenes as scenes, podcast_videos as videos
 from runtime.podcast.scene_alignment import normalized
 from runtime.storage.tables import VoiceConversation, VoiceTurn, StudySession, AnswerEvent
 from runtime.storage.database import database_session
-from browser_e2e_runner import PORT, local_api, main as run_browser
+from browser_e2e_runner import browser_app, local_api, main as run_browser
 from product_fixtures import closed_loop
-from materials.test_podcasts import wav
-from materials.test_podcast_interaction import beats, new_head
+from backend.tests.podcast_test_support import beats, new_head, wav
 from qa_fixtures import qa_model
 
 
@@ -41,8 +40,7 @@ def test_podcast_voice_assessment_browser_uses_original_revision(closed_loop,mon
         raise AssertionError('UNEXPECTED_PROVIDER_REQUEST')
     monkeypatch.setattr(voice,'provider',provider)
     monkeypatch.setattr(api,'runtime_binding',lambda _: {})
-    app=api.create_app(api.ApiSettings(profile='local',public_origin=f'http://127.0.0.1:{PORT}',
-        secure_cookie=False,local_config=settings,dsn=dsn))
+    app=browser_app(settings,dsn)
     monkeypatch.setenv('STUDYDY_E2E_PODCAST_INTERACTION','true')
     monkeypatch.setenv('STUDYDY_E2E_PODCAST_DATA',json.dumps({'podcast':str(view['podcast_id']),
         'material':str(source.material_id),'revision':document['revision'],'run':view['run_id']}))

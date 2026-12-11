@@ -12,7 +12,7 @@ from runtime.storage.analysis_archive import _material_directory
 from runtime.storage.tables import MaterialProcessingRun
 from runtime.storage.database import database_session
 from product_fixtures import _settings, closed_loop
-from test_source_revisions import revisions
+from backend.tests.source_revision_test_support import revisions
 
 
 def test_only_material_dependencies_and_actual_model_define_resume_compatibility(tmp_path):

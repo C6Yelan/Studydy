@@ -3,7 +3,7 @@ from copy import deepcopy
 
 import pytest
 from fastapi.testclient import TestClient
-from materials.test_card_generation import response as card_response
+from backend.tests.cards_test_support import response as card_response
 
 import runtime.api.app as api
 from runtime.api.models import project_knowledge_structure

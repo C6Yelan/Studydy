@@ -6,52 +6,23 @@ from uuid import uuid4
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import select, func
-from product_fixtures import closed_loop, seed_run, _structure, publish_fixture_structure, seed_study_session
-from materials.test_podcasts import create, wav
+from product_fixtures import closed_loop, seed_study_session
+from backend.tests.podcast_test_support import beats, new_head
 from runtime.podcast import podcasts, podcast_scenes as scenes, podcast_videos as videos
 from runtime.voice import voice
 from runtime.api.app import create_app, ApiSettings
-from runtime.podcast.podcast_script import SCHEMA, digest
+from runtime.podcast.podcast_script import digest
 from runtime.podcast.podcast_timeline import build_timeline, webvtt
 from runtime.podcast.scene_alignment import normalized
 from runtime.errors import SourceError
 from runtime.storage.tables import Podcast, PodcastScenes, VoiceTurn, AnswerEvent
 from runtime.storage.database import database_session
-from runtime.materials.material_processing import claim_next_material_processing_run, _record_progress
 from learning_adaptation.study_sessions import set_current_study_concept
-
-MASTERING={'policy':'podcast-mastering/v1','integrated_lufs':-19,'true_peak_dbtp':-2,'loudness_range_lu':3}
-
-
-def beats(fixture, *, spoken=None):
-    owner,_,_,_,dsn,_=fixture
-    saved=create(fixture)
-    while (state:=podcasts.claim_step(dsn=dsn)):
-        episode=state['episode']
-        if not episode['script']:
-            turns=[{'speaker':'host','text':spoken or c['text'],'parts':[{'text':spoken or c['text'],'source_refs':[{
-                'source_index':i,'evidence_ids':[e['evidence_id'] for e in c['evidence']]}]}]} for i,c in enumerate(episode['claims'])]
-            script={'schema':SCHEMA,'provider':'synthetic','segments':[{'beat_id':'beat-0','title':'整合教學重點','turns':turns}],
-                'review':{k:{'passed':True,'reason':'synthetic'} for k in ('correctness','teaching_quality')}}
-            podcasts.finish_step(state,script=script,dsn=dsn)
-        else:podcasts.finish_step(state,audio=wav(),audio_provider='synthetic',audio_mastering=MASTERING,dsn=dsn)
-    return podcasts.read_podcast(owner.learner_id,saved['podcast_id'],dsn=dsn)
-
 
 def context(view):
     episode=view['episodes'][0]
     return {'podcast_id':str(view['podcast_id']),'episode_index':0,'script_sha256':digest(episode['script']),
         'source_refs':[{'segment_index':0,'turn_index':0,'start':0,'end':len(episode['script']['segments'][0]['turns'][0]['text'])}]}
-
-
-def new_head(f):
-    owner,source,settings,_,dsn,_=f
-    run=seed_run(owner.learner_id,source.material_id,'new-head-interaction',settings,dsn=dsn)
-    assert claim_next_material_processing_run(dsn=dsn).run.run_id==run.run_id
-    for stage in ('evidence','semantics','publishing'):_record_progress(run.run_id,stage,1,1,dsn=dsn)
-    document=_structure(str(run.run_id),source.sha256,settings['runtime_lock'],partial=True)
-    publish_fixture_structure(owner.learner_id,source.material_id,run.run_id,document,dsn=dsn)
-    return document
 
 
 def test_beats_queue_alignment_and_timeline_without_video(closed_loop):
@@ -82,16 +53,23 @@ def test_beats_queue_alignment_and_timeline_without_video(closed_loop):
         {'segment_index': 0, 'turn_index': i, 'start': 0, 'end': len(text)} for i, text in enumerate(turns)]
 
 
-def test_timeline_api_waits_for_alignment_after_audio_finishes(closed_loop,monkeypatch):
-    """音訊完成後、對齊寫入前讀時間軸：回可重試的 409，不是 500。"""
+@pytest.fixture
+def timeline_client(closed_loop, monkeypatch):
     import runtime.api.app as api
     monkeypatch.setattr(api,'runtime_binding',lambda _: {})
-    owner,_,settings,_,dsn,token=closed_loop
+    _,_,settings,_,dsn,token=closed_loop
     view=beats(closed_loop,spoken='堆疊會依後進先出的順序處理。先放入的項目會留在較後面處理。')
     origin='http://127.0.0.1:4173'
     client=TestClient(create_app(ApiSettings(profile='local',public_origin=origin,secure_cookie=False,local_config=settings,dsn=dsn)),base_url=origin)
     client.cookies.set('studydy_session',token)
     root=f"/v1/podcasts/{view['podcast_id']}/episodes/0"
+    return view, client, root
+
+
+def test_timeline_api_waits_for_alignment_after_audio_finishes(closed_loop,timeline_client):
+    """音訊完成後、對齊寫入前讀時間軸：回可重試的 409，不是 500。"""
+    owner, _, _, _, dsn, _ = closed_loop
+    view, client, root = timeline_client
     def not_ready(path):
         response=client.get(root+path)
         assert response.status_code==409
@@ -118,16 +96,10 @@ def test_timeline_api_waits_for_alignment_after_audio_finishes(closed_loop,monke
     assert response.json()['retryable'] is False
 
 
-def test_timeline_api_reports_alignment_that_will_not_finish(closed_loop,monkeypatch):
+def test_timeline_api_reports_alignment_that_will_not_finish(closed_loop,timeline_client):
     """對齊失敗或沒有對齊工作（舊版講稿不建工作）不會自行完成：回不可重試的 409。"""
-    import runtime.api.app as api
-    monkeypatch.setattr(api,'runtime_binding',lambda _: {})
-    owner,_,settings,_,dsn,token=closed_loop
-    view=beats(closed_loop,spoken='堆疊會依後進先出的順序處理。先放入的項目會留在較後面處理。')
-    origin='http://127.0.0.1:4173'
-    client=TestClient(create_app(ApiSettings(profile='local',public_origin=origin,secure_cookie=False,local_config=settings,dsn=dsn)),base_url=origin)
-    client.cookies.set('studydy_session',token)
-    root=f"/v1/podcasts/{view['podcast_id']}/episodes/0"
+    owner, _, _, _, dsn, _ = closed_loop
+    view, client, root = timeline_client
     def unavailable(status):
         assert scenes.read(owner.learner_id,view['podcast_id'],dsn=dsn)['episodes'][0]['status']==status
         for path in ('/timeline','/subtitles'):

@@ -39,7 +39,7 @@ def ready_podcast(fixture):
         owner, fixture["source"].material_id, fixture["document"]["revision"], "合成教學",
         [c["concept_id"] for c in fixture["document"]["concepts"]], "podcast", delivery="solo", dsn=dsn,
     )["podcast_id"]
-    from test_podcasts import complete
+    from backend.tests.podcast_test_support import complete
 
     complete(dsn)
     with database_session(dsn) as db:

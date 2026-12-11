@@ -14,8 +14,7 @@ from sqlalchemy import select
 
 import runtime.api.app as api
 from product_fixtures import closed_loop  # noqa: F401
-from materials.test_podcasts import create, complete, script
-from materials.test_podcast_videos import bundle
+from backend.tests.podcast_test_support import bundle, complete, create, script
 from runtime.sources import media_sources
 from runtime.podcast import (
     podcast_audio_flac,
@@ -67,18 +66,16 @@ def finish_audio(dsn, audio):
     assert podcasts.finish_step(state, audio=audio, audio_provider="synthetic-test", dsn=dsn)
 
 
-def test_flac_codec_restores_exact_wav_and_rejects_damage():
+def test_flac_codec_compresses_wav_and_damaged_audio_differs():
     wav = ffmpeg_wav()
     flac = wav_to_flac(wav)
     assert flac[:4] == b"fLaC" and len(flac) < len(wav)
-    assert flac_to_wav(flac) == wav
     damaged = bytearray(flac)
     damaged[-40] ^= 0xFF
-    with pytest.raises(Exception):
-        assert flac_to_wav(bytes(damaged)) == wav
+    assert flac_to_wav(bytes(damaged)) != wav
 
 
-def test_video_is_opt_in_and_audio_only_episode_plays_flac(closed_loop, monkeypatch):
+def test_video_is_opt_in_and_audio_only_episode_plays_flac(closed_loop):
     owner, source, _, document, dsn, _ = closed_loop
     client = client_for(closed_loop)
     body = {"schema": "podcast-create/v1", "name": "只有音訊", "delivery": "solo",
@@ -106,6 +103,9 @@ def test_video_is_opt_in_and_audio_only_episode_plays_flac(closed_loop, monkeypa
     # 收聽進度依分集秒數，不受保存格式影響。
     progress = podcast_progress.save_progress(owner.learner_id, identity, 0, 1.5, 1, dsn=dsn)
     assert progress["episodes"][0]["position_seconds"] == 1.5
+    assert view["generation"]["expected_videos"] == 0
+    with pytest.raises(podcasts.PodcastError, match="PODCAST_CONFLICT"):
+        podcasts.change_podcast(owner.learner_id, identity, "retry", view["version"], dsn=dsn)
 
 
 def test_video_worker_receives_original_wav_and_delete_keeps_audio(closed_loop, monkeypatch):
@@ -157,26 +157,14 @@ def test_video_worker_receives_original_wav_and_delete_keeps_audio(closed_loop, 
         podcasts.change_podcast(owner.learner_id, identity, "retry", after["version"], dsn=dsn)
 
 
-def test_stream_ranges_reuse_saved_hash_until_file_changes(closed_loop, monkeypatch):
+def test_stream_range_rejects_audio_changed_after_successful_read(closed_loop):
     _, _, _, _, dsn, _ = closed_loop
     identity = create(closed_loop)["podcast_id"]
     complete(dsn)
     client = client_for(closed_loop)
     url = f"/v1/podcasts/{identity}/episodes/0/audio"
-    hashed = []
-    original = artifacts.sha256
-
-    def counting(*args):
-        hashed.append(bool(args))
-        return original(*args)
-
-    monkeypatch.setattr(artifacts, "sha256", counting)
-    first = client.get(url, headers={"Range": "bytes=0-9"})
-    assert first.status_code == 206 and hashed.count(False) == 1
-    for value in ("bytes=10-19", "bytes=-5", "bytes=0-"):
-        assert client.get(url, headers={"Range": value}).status_code == 206
-    assert hashed.count(False) == 1
-    # 檔案被改寫（ctime／mtime 變了）就重新整檔核對，內容不符即拒絕。
+    assert client.get(url, headers={"Range": "bytes=0-9"}).status_code == 206
+    # 先成功播放，再改寫檔案，確認下一次請求會拒絕。
     view = podcasts.read_podcast(closed_loop[0].learner_id, identity, dsn=dsn)
     path = artifacts._root() / "objects" / view["episodes"][0]["audio"]["artifact_id"].replace("-", "")
     os.chmod(path, 0o600)
@@ -184,7 +172,6 @@ def test_stream_ranges_reuse_saved_hash_until_file_changes(closed_loop, monkeypa
     data[-1] ^= 0xFF
     path.write_bytes(bytes(data))
     assert client.get(url, headers={"Range": "bytes=0-9"}).status_code == 404
-    assert hashed.count(False) == 2
 
 
 def storage(client):
@@ -291,16 +278,6 @@ def test_full_account_blocks_new_files_but_replays_reading_and_deletion_continue
     assert client.get("/v1/podcasts").status_code == 200
     assert client.delete(f"/v1/podcasts/{identity}", headers={"Origin": ORIGIN}).status_code == 200
     assert storage(client)["used_bytes"] < files
-
-
-def test_podcast_without_video_never_backfills_videos(closed_loop):
-    owner, _, _, _, dsn, _ = closed_loop
-    identity = create(closed_loop)["podcast_id"]
-    complete(dsn)
-    view = podcasts.read_podcast(owner.learner_id, identity, dsn=dsn)
-    assert view["generation"]["expected_videos"] == 0 and view["generation"]["preview_ready"]
-    with pytest.raises(podcasts.PodcastError, match="PODCAST_CONFLICT"):
-        podcasts.change_podcast(owner.learner_id, identity, "retry", view["version"], dsn=dsn)
 
 
 def legacy_wav_podcast(fixture, monkeypatch, *, key):

@@ -1,22 +1,15 @@
 import json
-from pathlib import Path
 
 import httpx
 import pytest
 
+from backend.tests.model_fixtures import _chat, _lock
 from runtime.infra.semantic_service import (
     SemanticServiceError,
     material_request_fits,
     preflight_semantic_service,
     request_semantics,
 )
-
-
-def _lock() -> dict:
-    lock=json.loads((Path(__file__).parents[2] / "local_ai/runtime-lock.json").read_text())
-    # 原有邊界案例刻意驗證仍支援的 32K 設定。
-    lock["semantic_service"]["max_model_len"]=32768
-    return lock
 
 
 def test_gemma_64k_capacity_upgrade_preserves_old_binding_and_rejects_downgrade():
@@ -362,17 +355,6 @@ def test_truncation_archives_only_safe_phase_and_token_metadata(monkeypatch):
         'response_validation': 'candidate_output_truncated',
     }
     assert secret not in json.dumps(saved)
-
-
-def _chat(contents, requests, *, count=12000):
-    def respond(request):
-        if request.url.path == '/tokenize':
-            return httpx.Response(200, json={'count': count, 'max_model_len': 32768})
-        body = json.loads(request.content)
-        requests.append(body['max_tokens'])
-        finish, content = contents[len(requests) - 1]
-        return httpx.Response(200, json={'choices': [{'finish_reason': finish, 'message': {'content': content}}]})
-    return httpx.Client(transport=httpx.MockTransport(respond))
 
 
 def test_truncation_retries_once_with_smaller_output_ceiling():

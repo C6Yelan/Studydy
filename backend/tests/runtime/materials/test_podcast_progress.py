@@ -14,7 +14,7 @@ from runtime.accounts.learner_session import register_account
 from runtime.materials.material_discard import request_material_discard
 from runtime.storage.database import database_session
 from runtime.storage.tables import Podcast
-from test_podcasts import complete, create
+from backend.tests.podcast_test_support import complete, create
 
 TAIPEI = ZoneInfo("Asia/Taipei")
 
@@ -116,7 +116,6 @@ def test_api_boundaries_and_owner_isolation(closed_loop, tmp_path, monkeypatch):
     assert client.get(url).status_code == 401
     assert client.post(url, headers=HEADERS, json=body).status_code == 401
     client.cookies.set("studydy_session", token)
-    assert client.post(url, json=body).status_code == 403
     for change in [{"episode_index": -1}, {"position_seconds": -1}, {"listened_seconds": 1.5},
                    {"listened_seconds": 99999}, {"schema": "x"}, {"extra": 1}]:
         assert client.post(url, headers=HEADERS, json={**body, **change}).status_code == 400, change

@@ -9,8 +9,8 @@ from sqlalchemy import func, select
 
 from product_fixtures import closed_loop
 from research_fixtures import create_confirmed_research
-from materials.test_podcast_scenes import ready, alignment
-from materials.test_topics import PLAN
+from backend.tests.podcast_test_support import ready, alignment
+from backend.tests.research_fixtures import PLAN
 from runtime.research import research, topics
 from runtime.podcast import podcast_scenes as scenes
 from runtime.storage.database import database_session
@@ -104,7 +104,7 @@ def test_scene_saves_fence_every_checkpoint_and_completion(closed_loop, conditio
 
 @pytest.mark.parametrize("condition", ["current", "expired", "replaced"])
 def test_research_upload_fences_artifact_creation(closed_loop, condition):
-    from sources.test_source_revisions import pdf
+    from backend.tests.source_revision_test_support import pdf
     from runtime.sources.source_normalization import upload_source
     from runtime.storage.tables import Artifact
 
@@ -139,7 +139,7 @@ def test_research_upload_fences_artifact_creation(closed_loop, condition):
 
 @pytest.mark.parametrize("condition", ["current", "expired", "replaced"])
 def test_research_revision_handoff_fences_new_runs(closed_loop, monkeypatch, condition):
-    from materials.test_research import ready as research_ready
+    from backend.tests.research_fixtures import ready as research_ready
     from runtime.storage.tables import MaterialProcessingRun
 
     learner, source, config, _, dsn, _ = closed_loop

@@ -3,7 +3,7 @@ from product_fixtures import closed_loop
 from runtime.podcast import podcast_titles, podcasts
 from runtime.storage.database import database_session
 from runtime.storage.tables import Podcast
-from test_podcasts import create, script, wav
+from backend.tests.podcast_test_support import create, script, wav
 
 
 def test_title_validation_rejects_vague_or_oversized_names():
@@ -93,7 +93,7 @@ def test_title_keeps_512_and_length_schema_and_saves_truncation(tmp_path, monkey
     from runtime.infra import semantic_service
     from runtime.materials import knowledge_chapters
     from runtime.infra import model_calls
-    from test_semantic_service_v1 import _chat, _lock
+    from backend.tests.model_fixtures import _chat, _lock
     original = _lock()
     snapshot = deepcopy(original)
     monkeypatch.setattr(knowledge_chapters, "configured_lock", lambda: original)

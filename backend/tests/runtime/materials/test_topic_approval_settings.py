@@ -6,7 +6,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy import func, select
 
 from product_fixtures import closed_loop, HEADERS, ORIGIN, _app
-from materials.test_topics import fixtures, PLAN
+from backend.tests.research_fixtures import fixtures, PLAN
 from research_fixtures import search_to_selection
 from runtime.research import topics
 from runtime.storage.database import database_session

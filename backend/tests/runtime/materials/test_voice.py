@@ -3,8 +3,9 @@ from copy import deepcopy
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import select
+from backend.tests.voice_test_support import setup, audio_fixture
 from product_fixtures import closed_loop
-from sources.test_source_revisions import revisions
+from backend.tests.source_revision_test_support import revisions
 from runtime.voice import voice
 from qa_fixtures import grounded_answer, qa_model
 from runtime.errors import SourceError
@@ -12,12 +13,6 @@ from runtime.storage.tables import VoiceConversation, VoiceTurn
 from runtime.storage.database import database_session
 from runtime.materials.material_discard import request_material_discard
 import runtime.api.app as api
-
-
-def setup(f):
-    owner,source,_,_,dsn,_=f
-    c=voice.create(owner.learner_id,source.material_id,'conversation',dsn=dsn)
-    return owner.learner_id,source.material_id,c['conversation_id'],dsn
 
 
 def test_conversation_reads_do_not_wait_for_another_material_reader(closed_loop):
@@ -133,7 +128,7 @@ def test_voice_discard_and_late_result(closed_loop):
     with database_session(dsn) as db:assert not db.scalars(select(VoiceTurn)).all()
 
 
-def test_voice_api_origin_owner_and_validation(closed_loop):
+def test_voice_api_requires_session_and_valid_turn(closed_loop):
     learner,source,settings,_,dsn,token=closed_loop
     origin='http://127.0.0.1:4183'
     app=api.create_app(api.ApiSettings(profile='local',public_origin=origin,secure_cookie=False,local_config=settings,dsn=dsn))
@@ -142,7 +137,6 @@ def test_voice_api_origin_owner_and_validation(closed_loop):
     h={'Origin':origin,'Idempotency-Key':'voice-api','X-Studydy-Browser-Id':str(uuid4())}
     assert client.post(url,headers=h).status_code==401
     client.cookies.set('studydy_session',token)
-    assert client.post(url).status_code==403
     r=client.post(url,headers=h);assert r.status_code==201,r.text
     c=r.json()['conversation_id']
     assert client.get(f'/v1/voice-conversations/{c}').headers['cache-control']=='private, no-store'
@@ -162,15 +156,6 @@ def test_expired_voice_result_cannot_publish(closed_loop):
     voice.finish(state,{'text':'舊工作回答','supported':True,'citations':[0]},dsn=dsn)
     voice.finish(renewed,grounded_answer(renewed,dsn,'有效的回答'),dsn=dsn)
     assert voice.read(owner,cid,dsn=dsn)['turns'][0]['answer']['text']=='有效的回答'
-
-
-def audio_fixture():
-    import io, wave
-    output = io.BytesIO()
-    with wave.open(output, 'wb') as wav:
-        wav.setnchannels(1);wav.setsampwidth(2);wav.setframerate(24000)
-        wav.writeframes(b'\x00\x01' * 24000)
-    return output.getvalue()
 
 
 def test_saved_voice_audio_supports_seeking_without_bypassing_owner(closed_loop):

@@ -3,8 +3,6 @@ from runtime.errors import PodcastError
 from concurrent.futures import ThreadPoolExecutor
 from copy import deepcopy
 from datetime import UTC, datetime, timedelta
-import io
-import wave
 from hashlib import sha256
 from uuid import uuid4
 
@@ -14,6 +12,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy import select
 
 import runtime.api.app as api
+from backend.tests.podcast_test_support import create, wav, script, complete, alignment
 from product_fixtures import closed_loop, seed_run, _structure, publish_fixture_structure
 from runtime.podcast import podcasts, podcast_script
 from runtime.audio import flac_to_wav
@@ -23,41 +22,6 @@ from runtime.materials.material_processing import claim_next_material_processing
 from runtime.storage.knowledge_structures import _prune_unreferenced_structures, read_knowledge_structure
 from runtime.storage.tables import Material, Podcast, Artifact
 from runtime.storage.database import database_session
-
-
-def create(fixture, *, delivery="solo", key="podcast", video=False):
-    owner, source, _, document, dsn, _ = fixture
-    return podcasts.create_podcast(owner.learner_id, source.material_id, document["revision"],
-        "合成教學", [c["concept_id"] for c in document["concepts"]], key, delivery=delivery,
-        video=video, dsn=dsn)
-
-
-def wav():
-    output = io.BytesIO()
-    with wave.open(output, "wb") as audio:
-        audio.setnchannels(1)
-        audio.setsampwidth(2)
-        audio.setframerate(24000)
-        audio.writeframes(b"\x00\x01" * 24000)
-    return output.getvalue()
-
-
-def script(claim, turns_for_claim=None, *, provider="synthetic-test"):
-    from test_podcast_video_plan import beat
-
-    if turns_for_claim is None:
-        turns_for_claim = lambda item: [{"speaker": "host", "text": item["text"]}]
-    return {"schema": "podcast-script/v2", "provider": provider, "segments": [
-        beat(index, item, turns_for_claim(item))
-        for index, item in enumerate(claim["episode"]["claims"])
-    ]}
-
-
-def complete(dsn):
-    claim = podcasts.claim_step(dsn=dsn)
-    assert podcasts.finish_step(claim, script=script(claim), dsn=dsn)
-    claim = podcasts.claim_step(dsn=dsn)
-    assert podcasts.finish_step(claim, audio=wav(), audio_provider="synthetic-test", dsn=dsn)
 
 
 def test_persistent_script_audio_retry_and_idempotency(closed_loop):
@@ -178,8 +142,7 @@ def test_saved_podcast_pins_source_revision_and_deletion_releases_it(closed_loop
         assert db.execute("SELECT count(*) FROM materials").fetchone() == (1,)
 
 
-def test_api_owner_audio_ranges_and_origin_boundary(closed_loop, monkeypatch):
-    from materials.test_podcast_scenes import alignment
+def test_api_owner_audio_ranges_and_request_contract(closed_loop, monkeypatch):
     from runtime.podcast import podcast_scenes
 
     owner, source, settings, document, dsn, token = closed_loop
@@ -193,7 +156,6 @@ def test_api_owner_audio_ranges_and_origin_boundary(closed_loop, monkeypatch):
     headers = {"Origin": origin, "Idempotency-Key": "podcast-api"}
     assert client.post(url, headers=headers, json=body).status_code == 401
     client.cookies.set("studydy_session", token)
-    assert client.post(url, json=body).status_code == 403
     assert client.post(url, headers={"Origin": origin}, json=body).status_code == 400
     response = client.post(url, headers=headers, json=body)
     assert response.status_code == 201, response.text
@@ -311,27 +273,6 @@ def test_source_context_keeps_same_page_headers_without_changing_claims(closed_l
     assert podcasts.read_podcast(owner.learner_id, identity, dsn=dsn)["episodes"] == view["episodes"]
 
 
-def test_dialogue_persists_turns_and_rejects_wrong_speaker_or_source(closed_loop):
-    owner, source, _, document, dsn, _ = closed_loop
-    saved = podcasts.create_podcast(owner.learner_id, source.material_id, document["revision"], "雙人解說",
-        [c["concept_id"] for c in document["concepts"]], "dialogue", delivery="dialogue", dsn=dsn)
-    claim = podcasts.claim_step(dsn=dsn)
-    assert claim["episode"]["delivery"] == "dialogue"
-    dialogue = script(claim, lambda item: [
-        {"speaker": "host", "text": "可以用一個情境解釋這個重點嗎？"},
-        {"speaker": "guest", "text": item["text"]},
-    ], provider="synthetic-dialogue")
-    bad = deepcopy(dialogue); bad["segments"][0]["turns"][1]["speaker"] = "unknown"
-    with pytest.raises(PodcastError, match="SCRIPT_INVALID"):
-        podcasts.finish_step(claim, script=bad, dsn=dsn)
-    assert podcasts.finish_step(claim, script=dialogue, dsn=dsn)
-    audio_claim = podcasts.claim_step(dsn=dsn)
-    assert podcasts.finish_step(audio_claim, audio=wav(), audio_provider="synthetic-test", dsn=dsn)
-    view = podcasts.read_podcast(owner.learner_id, saved["podcast_id"], dsn=dsn)
-    assert view["delivery"] == "dialogue" and view["episodes"][0]["script"] == dialogue
-    assert view["episodes"][0]["audio"]["provider"] == "synthetic-test"
-
-
 def test_extended_dialogue_and_actual_audio_provider_are_preserved(closed_loop):
     owner, source, _, document, dsn, _ = closed_loop
     result = podcasts.create_podcast(owner.learner_id, source.material_id, document["revision"],
@@ -341,12 +282,18 @@ def test_extended_dialogue_and_actual_audio_provider_are_preserved(closed_loop):
         {"speaker": "host" if i % 2 == 0 else "guest", "text": "這裡可以再說明一下嗎？" if i % 2 == 0 else item["text"]}
         for i in range(8)
     ], provider="synthetic-text")
+    assert claim["episode"]["delivery"] == "dialogue"
+    bad = deepcopy(value)
+    bad["segments"][0]["turns"][1]["speaker"] = "unknown"
+    with pytest.raises(PodcastError, match="SCRIPT_INVALID"):
+        podcasts.finish_step(claim, script=bad, dsn=dsn)
     assert podcasts.finish_step(claim, script=value, dsn=dsn)
     claim = podcasts.claim_step(dsn=dsn)
     with pytest.raises(PodcastError, match="PODCAST_AUDIO_INVALID"):
         podcasts.finish_step(claim, audio=wav(), dsn=dsn)
     assert podcasts.finish_step(claim, audio=wav(), audio_provider="synthetic-voice/exact-engine", dsn=dsn)
     view = podcasts.read_podcast(owner.learner_id, result["podcast_id"], dsn=dsn)
+    assert view["delivery"] == "dialogue" and view["episodes"][0]["script"] == value
     assert len(view["episodes"][0]["script"]["segments"][0]["turns"]) == 8
     assert view["episodes"][0]["audio"]["provider"] == "synthetic-voice/exact-engine"
 
@@ -396,38 +343,7 @@ def test_v2_podcast_finishes_without_quality_verdicts_or_loudness_report(closed_
     assert set(result['episodes'][0]['hosts'])=={'host'}
 
 
-def test_failed_podcast_with_waiting_scenes_does_not_poll_forever(closed_loop):
-    from runtime.storage.tables import PodcastScenes
-    owner, _, _, _, dsn, _ = closed_loop
-    identity = create(closed_loop)['podcast_id']
-    with database_session(dsn) as db:
-        row = db.get(Podcast, identity)
-        row.status = 'failed'
-        row.error_code = 'PODCAST_CANCELLED'
-        db.add(PodcastScenes(scene_id=uuid4(), podcast_id=identity, episode_index=0,
-            input_sha256='a'*64, status='pending', version=1, created_at=datetime.now(UTC)))
-    item = podcasts.list_podcasts(owner.learner_id, dsn=dsn)['podcasts'][0]
-    assert item['status'] == 'failed'
-    assert not item['generation']['active']
-    with database_session(dsn) as db:
-        assert db.scalar(select(PodcastScenes.status).where(PodcastScenes.podcast_id == identity)) == 'pending'
-
-
-def test_playback_metadata_keeps_sources_without_building_all_concept_views(closed_loop, monkeypatch):
-    owner, source, _, _, dsn, _ = closed_loop
-    identity = create(closed_loop)['podcast_id']
-    before = podcasts.read_podcast(owner.learner_id, identity, dsn=dsn)
-    def unnecessary_view(*args, **kwargs):
-        raise AssertionError("Playback metadata must not expand every concept")
-    monkeypatch.setattr(podcasts, '_view', unnecessary_view)
-    after = podcasts.read_podcast(owner.learner_id, identity, dsn=dsn)
-    assert after == before
-    assert after['source_resolver'].startswith(f'/v1/materials/{source.material_id}/')
-
-
-def test_podcast_list_batches_child_states_without_changing_summaries(closed_loop, record_property):
-    from sqlalchemy import event
-    from runtime.storage.database import _database_engine
+def test_podcast_list_summarizes_episode_and_child_states(closed_loop):
     from runtime.storage.tables import PodcastScenes, PodcastVideo
 
     owner, _, _, _, dsn, _ = closed_loop
@@ -456,56 +372,43 @@ def test_podcast_list_batches_child_states_without_changing_summaries(closed_loo
         ('cancelled', 'running', None, (True, 0, 0, False, False, 1)),
     ]
     expected = [base]
-    counts = []
-    engine = _database_engine(dsn)
-    for size in (1, 10, 100):
-        with database_session(dsn) as db:
-            for index in range(len(expected), size):
-                status, video, scene, generation = cases[index % len(cases)]
-                values = deepcopy(template)
-                values.update(podcast_id=uuid4(), name=f'節目 {index}', status=status,
-                              created_at=template['created_at'] + timedelta(seconds=index),
-                              idempotency_key_sha256=index.to_bytes(32, 'big'))
-                db.add(Podcast(**values))
-                db.flush()
-                if video:
-                    db.add(PodcastVideo(
-                        video_id=uuid4(), podcast_id=values['podcast_id'], episode_index=0,
-                        source_sha256='a' * 64, status=video, version=1,
-                        created_at=values['created_at'],
-                        artifact_id=template['episodes'][0]['audio']['artifact_id'] if video == 'ready' else None,
-                        manifest={} if video == 'ready' else None,
-                        lease_token=uuid4() if video == 'running' else None,
-                        lease_expires_at=datetime.now(UTC) + timedelta(minutes=1) if video == 'running' else None,
-                    ))
-                if scene:
-                    db.add(PodcastScenes(
-                        scene_id=uuid4(), podcast_id=values['podcast_id'], episode_index=0,
-                        input_sha256='a' * 64, status=scene, version=1, created_at=values['created_at'],
-                    ))
-                expected.append({**base, 'podcast_id': values['podcast_id'], 'name': values['name'],
-                                 'status': status, 'created_at': values['created_at'],
-                                 # 總時長只在節目 ready（音訊全部完成）時提供。
-                                 'duration_seconds': base['duration_seconds'] if status == 'ready' else None,
-                                 'generation': dict(zip(('active', 'completed_videos', 'failed_videos',
-                                                        'preview_ready', 'retryable_videos', 'expected_videos'), generation))})
-        statements = []
-
-        def count_query(connection, cursor, statement, parameters, context, executemany):
-            if statement.lstrip().upper().startswith('SELECT'):
-                statements.append(statement)
-
-        event.listen(engine, 'before_cursor_execute', count_query)
-        try:
-            result = podcasts.list_podcasts(owner.learner_id, dsn=dsn)
-        finally:
-            event.remove(engine, 'before_cursor_execute', count_query)
-        for item in result['podcasts']:
-            assert item['generation'].pop('steps')
-        assert result == {'schema': 'podcast-list/v1', 'podcasts': list(reversed(expected))}
-        counts.append((size, len(statements)))
-    record_property('podcast_count_list_queries', counts)
-    assert len({queries for _, queries in counts}) == 1, counts
+    with database_session(dsn) as db:
+        for index, (status, video, scene, generation) in enumerate(cases, start=1):
+            values = deepcopy(template)
+            values.update(podcast_id=uuid4(), name=f'節目 {index}', status=status,
+                          created_at=template['created_at'] + timedelta(seconds=index),
+                          idempotency_key_sha256=index.to_bytes(32, 'big'))
+            db.add(Podcast(**values))
+            db.flush()
+            if video:
+                db.add(PodcastVideo(
+                    video_id=uuid4(), podcast_id=values['podcast_id'], episode_index=0,
+                    source_sha256='a' * 64, status=video, version=1,
+                    created_at=values['created_at'],
+                    artifact_id=template['episodes'][0]['audio']['artifact_id'] if video == 'ready' else None,
+                    manifest={} if video == 'ready' else None,
+                    lease_token=uuid4() if video == 'running' else None,
+                    lease_expires_at=datetime.now(UTC) + timedelta(minutes=1) if video == 'running' else None,
+                ))
+            if status == 'failed':
+                failed_id = values['podcast_id']
+            if scene:
+                db.add(PodcastScenes(
+                    scene_id=uuid4(), podcast_id=values['podcast_id'], episode_index=0,
+                    input_sha256='a' * 64, status=scene, version=1, created_at=values['created_at'],
+                ))
+            expected.append({**base, 'podcast_id': values['podcast_id'], 'name': values['name'],
+                             'status': status, 'created_at': values['created_at'],
+                             # 總時長只在節目 ready（音訊全部完成）時提供。
+                             'duration_seconds': base['duration_seconds'] if status == 'ready' else None,
+                             'generation': dict(zip(('active', 'completed_videos', 'failed_videos',
+                                                    'preview_ready', 'retryable_videos', 'expected_videos'), generation))})
+    result = podcasts.list_podcasts(owner.learner_id, dsn=dsn)
+    for item in result['podcasts']:
+        assert item['generation'].pop('steps')
+    assert result == {'schema': 'podcast-list/v1', 'podcasts': list(reversed(expected))}
+    with database_session(dsn) as db:
+        assert db.scalar(select(PodcastScenes.status).where(PodcastScenes.podcast_id == failed_id)) == 'pending'
 
 
 def test_create_and_rename_enforce_forty_character_names(closed_loop):

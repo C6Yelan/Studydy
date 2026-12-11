@@ -8,17 +8,9 @@ from urllib.parse import parse_qs
 import httpx
 import pytest
 
+from backend.tests.research_fixtures import BODY
 from runtime.research import research_sources as sources, research_web as web
 from runtime.errors import SourceError
-
-
-BODY='''<html><head><title>A learning example</title><meta name="author" content="A Teacher">
-<link rel="license" href="https://creativecommons.org/licenses/by-sa/4.0/"></head><body>
-<nav>unrelated navigation</nav><article><h1>A learning example</h1>
-<p>This paragraph explains a learning example and its necessary conditions. Do not omit the conditions or replace them with a summary. It provides enough context for learning.</p>
-<pre><code>if x &lt; 10:\n    return x != 0</code></pre>
-<table><tr><th>Code</th><th>Meaning</th></tr><tr><td>200</td><td>Success</td></tr></table>
-</article><footer>unrelated footer</footer></body></html>'''
 
 
 @pytest.fixture(autouse=True)

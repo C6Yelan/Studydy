@@ -9,7 +9,7 @@ import pytest
 from sqlalchemy import func, select
 
 from product_fixtures import closed_loop
-from sources.test_source_revisions import revisions
+from backend.tests.source_revision_test_support import revisions
 from research_fixtures import review_provider, search_to_selection
 from runtime.research import research
 from runtime.errors import SourceError
@@ -22,7 +22,7 @@ from runtime.storage.database import database_session
 
 @pytest.mark.parametrize("scope_change", ["same", "quotes", "pages", "full"])
 def test_research_reuses_staged_bytes_only_with_the_same_scope(closed_loop, scope_change):
-    from sources.test_source_revisions import pdf
+    from backend.tests.source_revision_test_support import pdf
 
     learner, source, _, _, dsn, _ = closed_loop
     attempts = []

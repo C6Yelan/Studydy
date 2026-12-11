@@ -20,6 +20,10 @@ def test_published_material_has_searchable_index_and_exact_evidence(closed_loop)
         assert found and found[0]['text'] == 'A stack follows LIFO order.'
         assert found[0]['evidence']['evidence_id'] == structure['evidence'][0]['evidence_id']
         assert found[0]['evidence']['normalized_page'] == 1
+        context = retrieval.evidence_context(db, learner.learner_id, source.material_id, structure['revision'],
+                                            [structure['evidence'][0]['evidence_id']])
+        assert context and found[0]['passage_id'] == context[0]['passage_id']
+
 
 
 def test_retrieval_never_crosses_owner_or_revision(closed_loop):
@@ -29,15 +33,6 @@ def test_retrieval_never_crosses_owner_or_revision(closed_loop):
             retrieval.search(db, uuid4(), source.material_id, structure['revision'], ['Stack'])
         with pytest.raises(SourceError, match='RETRIEVAL_INDEX_REQUIRED'):
             retrieval.search(db, learner.learner_id, source.material_id, 'knowledge-structure:sha256:' + '0' * 64, ['Stack'])
-
-
-def test_concept_and_podcast_paths_use_same_index(closed_loop):
-    learner, source, _, structure, dsn, _ = closed_loop
-    with database_session(dsn) as db:
-        found = retrieval.search(db, learner.learner_id, source.material_id, structure['revision'], ['Stack'])
-        context = retrieval.evidence_context(db, learner.learner_id, source.material_id, structure['revision'],
-                                            [structure['evidence'][0]['evidence_id']])
-        assert found and context and found[0]['passage_id'] == context[0]['passage_id']
 
 
 def test_search_input_is_data_not_tsquery_syntax(closed_loop):

@@ -1,6 +1,6 @@
 from runtime.research import research_reading as reading, research_sources as sources
 from runtime.errors import SourceError
-from test_research_web import BODY
+from backend.tests.research_fixtures import BODY
 
 
 URL='https://medium.com/@teacher/an-agent-123456789abc'

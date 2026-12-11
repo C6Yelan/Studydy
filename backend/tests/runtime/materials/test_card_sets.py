@@ -7,7 +7,7 @@ from uuid import uuid4
 import psycopg
 import pytest
 from fastapi.testclient import TestClient
-from materials.test_card_generation import finish as finish_cards, response as card_response
+from backend.tests.cards_test_support import finish as finish_cards, response as card_response
 from sqlalchemy import select
 
 import runtime.api.app as api
@@ -56,6 +56,11 @@ def test_concurrent_replay_conflict_and_delete_cannot_resurrect(closed_loop):
         create(closed_loop, name="不同意圖")
     identity = results[0]["card_set_id"]
     assert card_sets.delete_card_set(owner.learner_id, identity, dsn=dsn) == card_sets.delete_card_set(owner.learner_id, identity, dsn=dsn)
+    with psycopg.connect(dsn) as db:
+        assert db.execute(
+            "SELECT name, knowledge_structure_revision, concept_ids FROM card_sets WHERE card_set_id=%s",
+            (identity,),
+        ).fetchone() == ("", None, [])
     assert card_sets.list_card_sets(owner.learner_id, dsn=dsn)["card_sets"] == []
     with pytest.raises(MaterialLibraryError, match="RESOURCE_NOT_FOUND"):
         create(closed_loop)
@@ -116,7 +121,6 @@ def test_api_auth_provenance_validation_and_owner_isolation(closed_loop, monkeyp
     body = {"schema": "card-set-create/v1", "knowledge_structure_revision": document["revision"], "name": "複習", "concept_ids": [c["concept_id"] for c in document["concepts"]]}
     assert client.post(url, headers=headers, json=body).status_code == 401
     client.cookies.set("studydy_session", token)
-    assert client.post(url, json=body).status_code == 403
     assert client.post(url, headers={"Origin": origin}, json=body).status_code == 400
     assert client.post(url, headers=headers, json={**body, "learner_id": str(owner.learner_id)}).status_code == 400
     assert client.post(url, headers=headers, json={**body, "concept_ids": body["concept_ids"] * 2}).status_code == 400
@@ -125,7 +129,6 @@ def test_api_auth_provenance_validation_and_owner_isolation(closed_loop, monkeyp
     saved = response.json()
     detail = f"/v1/card-sets/{saved['card_set_id']}"
     edit = {"schema": "card-set-update/v1", "name": "重新命名", "expected_version": saved["version"]}
-    assert client.post(detail + "/update", json=edit).status_code == 403
     assert client.post(detail + "/update", headers={"Origin": origin}, json={**edit, "concept_ids": []}).status_code == 400
     assert client.post(url, headers=headers, json=body).json() == saved
     finish_cards(dsn, card_response)

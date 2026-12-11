@@ -10,7 +10,7 @@ from runtime.podcast import podcast_process
 from runtime.infra.generation_jobs import cancellable_job
 from runtime.storage.tables import VoiceTurn, TopicScope, MaterialResearch
 from runtime.storage.database import database_session
-from test_podcast_process import provider_server, wait_until
+from backend.tests.podcast_process_test_support import provider_server, wait_until
 
 
 @pytest.mark.parametrize('kind', ['voice', 'topic', 'research'])

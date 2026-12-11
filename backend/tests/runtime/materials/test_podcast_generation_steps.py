@@ -1,13 +1,14 @@
-from uuid import uuid4
+from copy import deepcopy
 from datetime import UTC, datetime
 from threading import Lock
 
+import pytest
+
 from product_fixtures import closed_loop
-from materials.test_podcasts import create, script, wav
-from materials.test_podcast_scenes import alignment
+from backend.tests.podcast_test_support import alignment, create, script, wav
 from runtime.podcast import podcasts, podcast_scenes, podcast_process
 from runtime.storage.database import database_session
-from runtime.storage.tables import PodcastVideo
+from runtime.storage.tables import Podcast, PodcastVideo
 
 
 def test_generation_steps_follow_queue_lock_and_published_results(closed_loop, monkeypatch):
@@ -27,12 +28,7 @@ def test_generation_steps_follow_queue_lock_and_published_results(closed_loop, m
     monkeypatch.setattr(podcast_generation,'live_progress',local_progress)
     with podcast_process.tracked_lock(Lock(), None, metadata, '/script'):
         assert view()[0]['status']=='running'
-    claims=state['episode']['claims']
-    verified={'schema':'podcast-script/v2','provider':'synthetic-test','segments':[
-        {'beat_id':f'beat-{i}','title':'已核對重點','turns':[{'speaker':'host','text':claim['text'],
-          'parts':[{'text':claim['text'],'source_refs':[{'source_index':i,'evidence_ids':[e['evidence_id'] for e in claim['evidence']]}]}]}]}
-        for i,claim in enumerate(claims)]}
-    podcasts.finish_step(state, script=verified, dsn=dsn)
+    podcasts.finish_step(state, script=script(state), dsn=dsn)
     assert [s['status'] for s in view()]==['completed','queued','waiting','waiting']
     assert view()[0]['elapsed_seconds']>=0
     state=podcasts.claim_step(dsn=dsn)
@@ -66,16 +62,20 @@ def test_omitted_content_survives_script_audio_and_api(closed_loop):
     assert episode['script']['segments']==value['segments']
 
 
-def test_parallel_episodes_keep_lease_and_resume_saved_scripts(closed_loop, monkeypatch):
-    from copy import deepcopy
-    from datetime import timedelta
-    from runtime.storage.tables import Podcast
-    from runtime.infra.generation_jobs import check_job
-    owner, _, _, _, dsn, _ = closed_loop
+@pytest.fixture
+def two_episodes(closed_loop):
+    _, _, _, _, dsn, _ = closed_loop
     identity = create(closed_loop)["podcast_id"]
     with database_session(dsn) as db:
         row = db.get(Podcast, identity)
         row.episodes = [deepcopy(row.episodes[0]), deepcopy(row.episodes[0])]
+    return dsn, identity
+
+
+def test_parallel_episodes_keep_lease_and_resume_saved_scripts(two_episodes):
+    from datetime import timedelta
+    from runtime.infra.generation_jobs import check_job
+    dsn, identity = two_episodes
     claims = podcasts.claim_step(dsn=dsn, parallel=True)
     assert [c["index"] for c in claims] == [0, 1]
     assert claims[0]["token"] == claims[1]["token"]
@@ -97,16 +97,10 @@ def test_parallel_episodes_keep_lease_and_resume_saved_scripts(closed_loop, monk
         assert all(e["script"] for e in row.episodes)
 
 
-def test_worker_produces_episodes_concurrently(closed_loop, monkeypatch):
-    from copy import deepcopy
+def test_worker_produces_episodes_concurrently(two_episodes, monkeypatch):
     from threading import Barrier
     from runtime.podcast import podcast_worker
-    from runtime.storage.tables import Podcast
-    owner, _, _, _, dsn, _ = closed_loop
-    identity = create(closed_loop)["podcast_id"]
-    with database_session(dsn) as db:
-        row = db.get(Podcast, identity)
-        row.episodes = [deepcopy(row.episodes[0]), deepcopy(row.episodes[0])]
+    dsn, identity = two_episodes
     barrier = Barrier(2)
     def generate(body, **kwargs):
         barrier.wait(timeout=5)

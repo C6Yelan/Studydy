@@ -4,32 +4,16 @@ from uuid import uuid4
 import pytest
 from sqlalchemy import select,func
 from product_fixtures import closed_loop
-from sources.test_source_revisions import revisions,pdf
+from backend.tests.source_revision_test_support import revisions
 from runtime.research import topics,research
 from runtime.storage.materials import MaterialLibraryError
-from research_fixtures import review_provider,search_to_selection
+from backend.tests.research_fixtures import PLAN, fixtures, review_provider, search_to_selection
 from runtime.sources.source_normalization import normalize_next
 from runtime.infra.local_ai_config import configured_lock
 from runtime.errors import SourceError
 from runtime.materials.material_discard import request_material_discard
 from runtime.storage.tables import TopicScope, MaterialResearch, Material
 from runtime.storage.database import database_session
-
-PLAN={'title':'佇列入門','goals':['理解 FIFO，不討論實作效能最佳化'],'topics':['佇列的資料順序']}
-CANDIDATE={'id':'paper','kind':'paper','title':'Queue source','authors':'Fixture','year':2026,'description':'A queue removes the first inserted item first.','doi':None,
-    'url':'https://example.org/paper','download_url':'https://example.org/paper.pdf','license':'cc-by','license_url':None,
-    'version':'publishedVersion','eligible':True,'reason':'fixture','state':'candidate'}
-
-
-def fixtures(monkeypatch,empty=False):
-    calls=[];data=pdf('A queue removes the first inserted element first.')
-    monkeypatch.setattr(topics,'provider',lambda *a,**kwargs:deepcopy(PLAN))
-    monkeypatch.setattr(research,'provider',review_provider)
-    def search(*a,**kwargs):calls.append(a);return ([] if empty else [deepcopy(CANDIDATE)]),None,[]
-    monkeypatch.setattr(research.research_sources,'search',search)
-    monkeypatch.setattr(research.research_sources,'acquire',lambda c,**kwargs:(data,'application/pdf','.pdf',{'id':c['id'],'license':'cc-by'}))
-    return calls
-
 
 def prepare(owner,dsn,monkeypatch,empty=False):
     calls=fixtures(monkeypatch,empty)
@@ -198,7 +182,7 @@ def test_discard_created_material_cannot_be_resurrected(closed_loop,monkeypatch)
     assert not research.step(dsn=dsn)
 
 
-def test_topic_api_requires_identity_origin_and_exact_scope(closed_loop,monkeypatch):
+def test_topic_api_requires_identity_and_exact_scope(closed_loop,monkeypatch):
     import runtime.api.app as api
     from fastapi.testclient import TestClient
     learner,_,settings,_,dsn,token=closed_loop
@@ -208,7 +192,6 @@ def test_topic_api_requires_identity_origin_and_exact_scope(closed_loop,monkeypa
     client=TestClient(app,base_url=origin);headers={'Origin':origin,'Idempotency-Key':'topic-api'}
     assert client.post('/v1/topics',headers=headers,json={'request':'佇列'}).status_code==401
     client.cookies.set('studydy_session',token)
-    assert client.post('/v1/topics',json={'request':'佇列'}).status_code==403
     assert client.post('/v1/topics',headers=headers,json={'request':'佇列','learner_id':str(learner.learner_id)}).status_code==400
     r=client.post('/v1/topics',headers=headers,json={'request':'佇列'});assert r.status_code==202
     identity=r.json()['topic_id'];topics.step(dsn=dsn)

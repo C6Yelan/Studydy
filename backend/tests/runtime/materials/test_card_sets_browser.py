@@ -4,11 +4,10 @@ import httpx
 import psycopg
 from threading import Event, Thread
 
-import runtime.api.app as api
 from runtime.cards import card_generation
-from browser_e2e_runner import PORT, local_api, main as run_browser
+from browser_e2e_runner import browser_app, local_api, main as run_browser
 from product_fixtures import closed_loop
-from materials.test_card_generation import response
+from backend.tests.cards_test_support import response
 
 
 def test_card_sets_browser(closed_loop, monkeypatch):
@@ -17,10 +16,7 @@ def test_card_sets_browser(closed_loop, monkeypatch):
     def reject(*args, **kwargs):
         raise AssertionError("MODEL_NOT_ALLOWED")
     monkeypatch.setattr(httpx.HTTPTransport, "handle_request", reject)
-    app = api.create_app(api.ApiSettings(
-        profile="local", public_origin=f"http://127.0.0.1:{PORT}", secure_cookie=False,
-        local_config=settings, dsn=dsn,
-    ))
+    app = browser_app(settings, dsn)
     stop = Event()
     failures = []
 

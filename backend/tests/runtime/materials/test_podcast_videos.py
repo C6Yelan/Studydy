@@ -1,46 +1,19 @@
 from copy import deepcopy
 from datetime import UTC,datetime,timedelta
-from hashlib import sha256
-import base64
 from uuid import uuid4
 
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import select
 from product_fixtures import closed_loop
-from materials.test_podcasts import create,complete,script
+from backend.tests.podcast_test_support import bundle, complete, create, script, wav
 from runtime.podcast import podcasts,podcast_videos as videos
 from runtime.api.app import ApiSettings,create_app
 from runtime.accounts.learner_session import register_account
 from runtime.materials.material_discard import request_material_discard
-from runtime.podcast.podcast_video_plan import POLICY
-from runtime.podcast.scene_alignment import normalized
 from runtime.errors import SourceError
 from runtime.storage.tables import Artifact, Podcast, PodcastVideo
 from runtime.storage.database import database_session
-
-
-def bundle(state):
-    episode=state['episode'];turns=[t for s in episode['script']['segments'] for t in s['turns']]
-    cues=[{'title':f'重點{i+1}','parts':[{'turn_index':i,'text':turn['text']}]} for i,turn in enumerate(turns)]
-    duration=episode['audio']['duration_seconds'];starts=[i*duration/len(cues) for i in range(len(cues))]
-    anchors=[{'script_offset':0,'text':normalized(t['text'])[:24],'audio_start':starts[i],
-              'boundary_script_offset':0,'boundary_text':normalized(t['text'])[:24],'boundary_audio_start':starts[i]} for i,t in enumerate(turns)]
-    raw=b'\x00\x00\x00\x18ftyp'+b'synthetic-test-video'*10
-    plan={'schema':'podcast-storyboard/v4','pages':[{
-        'title':'合成影片','start_cue':0,'end_cue':len(cues)-1,
-        'elements':[
-            {'kind':'box','cue_index':0,'text':'','x':700,'y':200,'w':1110,'h':650,'size':28,'color':'teal','filled':False},
-            {'kind':'text','cue_index':0,'text':'合成測試標頭','x':760,'y':248,'w':990,'h':96,'size':64,'color':'teal','filled':False},
-            {'kind':'text','cue_index':0,'text':'合成測試標頭','x':174,'y':230,'w':456,'h':51,'size':34,'color':'teal','filled':False},
-        ],
-        'spotlight':{'layout':'concept','steps':[{'start_cue':0,'rails':[2],'card':[0,1]}]},
-        'emphasis':[{'element_index':1,'start_cue':0,'end_cue':len(cues)-1,'kind':'highlight','quote':'標頭','color':'teal'}],
-    }]}
-    return {'policy':POLICY,'model':'synthetic-test','cues':cues,'plan':plan,
-            'alignment':{'starts':starts,'anchors':anchors,'duration':duration,'method':'synthetic','producer':'synthetic'},
-            'render':{'width':1920,'height':1080,'fps':60,'duration':duration,'sha256':sha256(raw).hexdigest()},
-            'video':base64.b64encode(raw).decode()}
 
 
 def ready(fixture):
@@ -212,7 +185,6 @@ def test_delivery_automatically_queues_video_and_keeps_original_roles(closed_loo
         {'speaker':'host','text':'這個觀念要如何解釋？'},{'speaker':'guest','text':item['text']}
     ] if delivery=='dialogue' else [{'speaker':'host','text':item['text']}])
     assert podcasts.finish_step(state,script=value,dsn=dsn)
-    from materials.test_podcasts import wav
     state=podcasts.claim_step(dsn=dsn)
     assert podcasts.finish_step(state,audio=wav(),audio_provider='synthetic',dsn=dsn)
     assert videos.read(owner.learner_id,saved['podcast_id'],0,dsn=dsn)['status']=='pending'

@@ -6,7 +6,7 @@ import pytest
 from sqlalchemy import delete
 
 from product_fixtures import closed_loop
-from test_source_revisions import revisions
+from backend.tests.source_revision_test_support import revisions
 from test_material_review_flow import keep_response
 from test_material_consolidation import keep_consolidation_response
 from runtime.materials import maintenance_reanalysis as maintenance

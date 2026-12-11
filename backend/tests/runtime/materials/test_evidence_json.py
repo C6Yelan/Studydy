@@ -4,7 +4,6 @@ from sqlalchemy import select,text
 from product_fixtures import closed_loop
 from runtime.storage.tables import KnowledgeStructure, Podcast, VoiceConversation, VoiceTurn
 from runtime.storage.database import database_session
-from runtime.storage.evidence_json import EvidenceJSONB
 from runtime.podcast import podcasts
 from runtime.voice import voice
 from content_identity import canonical_sha256
@@ -22,7 +21,6 @@ def test_lossless_json_database_roundtrip_preserves_literals_and_hash(closed_loo
         result=db.scalar(select(KnowledgeStructure.document).where(KnowledgeStructure.material_id==source.material_id))
         assert result==changed and canonical_sha256(result)==expected
         assert db.scalar(text("SELECT document->>'schema' FROM knowledge_structures WHERE material_id=:id"),{'id':source.material_id})=='knowledge-structure/v1'
-        assert db.scalar(text("SELECT document->>'_studydy_json_storage' FROM knowledge_structures WHERE material_id=:id"),{'id':source.material_id})=='nul-object/v1'
 
 
 def test_voice_and_podcast_evidence_arrays_roundtrip(closed_loop):

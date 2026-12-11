@@ -2,8 +2,7 @@ from concurrent.futures import ThreadPoolExecutor
 from threading import Event
 from uuid import uuid4
 
-from test_podcast_process import provider_server, wait_until
-from test_podcast_provider import host as provider
+from backend.tests.podcast_process_test_support import provider, provider_server, wait_until
 from runtime.podcast import podcast_process
 from runtime.infra import provider_http
 

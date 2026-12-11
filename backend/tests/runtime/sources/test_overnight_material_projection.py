@@ -5,7 +5,7 @@ from uuid import UUID
 
 from content_identity import canonical_sha256
 from product_fixtures import closed_loop
-from test_source_revisions import revisions
+from backend.tests.source_revision_test_support import revisions
 from runtime.materials.material_processing import read_material_processing_run
 from runtime.storage.database import database_session
 from runtime.storage.tables import MaterialProcessingRun, KnowledgeStructure
@@ -37,7 +37,8 @@ def test_run_additions_and_published_counts_survive_old_structure_cleanup(revisi
 
 
 def test_existing_spoken_review_is_projected_without_rewriting_structure(closed_loop, monkeypatch, tmp_path):
-    from test_media_source_flow import _client, _draft, _youtube, _add_youtube, _publish, TRANSCRIPT
+    from backend.tests.media_source_test_support import _client, _draft, _youtube, _add_youtube, TRANSCRIPT
+    from test_media_source_flow import _publish
     from runtime.sources import media_sources
     from runtime.sources.source_normalization import normalize_next, read_sources
     from runtime.review.review_flags import uncertain_concepts

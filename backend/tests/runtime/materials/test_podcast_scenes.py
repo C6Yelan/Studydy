@@ -4,23 +4,12 @@ from uuid import uuid4
 import pytest
 from sqlalchemy import select
 from product_fixtures import closed_loop
-from materials.test_podcasts import create,complete,wav
+from backend.tests.podcast_test_support import alignment, create, ready, wav
 from runtime.podcast import podcast_scenes as scenes,podcasts
 from runtime.podcast.scene_alignment import normalized
 from runtime.errors import SourceError
 from runtime.storage.tables import PodcastScenes, Podcast
 from runtime.storage.database import database_session
-
-
-def ready(fixture):
-    p=create(fixture);complete(fixture[4]);return p['podcast_id']
-
-
-def alignment(state):
-    episode=state['episode'];texts=[normalized(' '.join(t['text'] for t in s['turns'])) for s in episode['script']['segments']]
-    duration=episode['audio']['duration_seconds'];starts=[i*duration/len(texts) for i in range(len(texts))]
-    return {'starts':starts,'anchors':[{'script_offset':0,'text':t[:min(16,len(t))],'audio_start':starts[i],'boundary_script_offset':0,'boundary_text':t[:min(16,len(t))],'boundary_audio_start':starts[i]} for i,t in enumerate(texts)],
-        'duration':duration,'method':'synthetic-test','producer':'synthetic-test'}
 
 
 def test_publish_reopen_and_preserve_audio(closed_loop):
