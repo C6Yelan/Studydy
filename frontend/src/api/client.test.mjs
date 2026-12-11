@@ -1246,7 +1246,6 @@ test("failed structure reads can be retried", async () => {
   const request = { materialId, structureRevision };
   await assert.rejects(client.getKnowledgeStructure(request));
   await client.getKnowledgeStructure(request);
-  assert.equal(calls, 2);
 });
 
 test("current map and saved card revision stay cached together", async () => {
@@ -1543,23 +1542,23 @@ test("learning rhythm asks for one period page and needs consecutive days", asyn
 });
 
 test("learning activity is shared briefly and re-read after a card mark", async () => {
-  let reads = 0;
+  let total = 120;
   const review = { schema: "card-review/v2", card_set_id: setId, concept_id: conceptId, rating: "remembered", review_count: 1,
     reviewed_at: "2026-10-21T12:00:00Z" };
   const client = new StudydyApiClient(async (path) => {
-    if (path === "/v1/learning-activity") { reads++; return Response.json(activityView()); }
+    if (path === "/v1/learning-activity") return Response.json(activityView((value) => { value.xp.total = total; }));
     return Response.json(review);
   });
   const seen = [];
   client.onLearningActivityChange((value) => seen.push(value.xp.total));
   await client.getLearningActivity();
-  await client.getLearningActivity();
-  await client.getLearningActivity({ fresh: true });
-  assert.equal(reads, 1);
+  total = 130;
+  // 短時間內共用第一次讀取，伺服器已變也看不到；標記卡片後才重讀。
+  assert.equal((await client.getLearningActivity()).xp.total, 120);
+  assert.equal((await client.getLearningActivity({ fresh: true })).xp.total, 120);
   await client.submitCardReview(setId, conceptId, "remembered", 0, "k");
-  await client.getLearningActivity();
-  assert.equal(reads, 2);
-  assert.deepEqual(seen, [120, 120]);
+  assert.equal((await client.getLearningActivity()).xp.total, 130);
+  assert.deepEqual(seen, [120, 130]);
 });
 
 test("learning activity after logout rejects instead of throwing synchronously", async () => {

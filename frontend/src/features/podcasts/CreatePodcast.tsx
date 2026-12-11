@@ -6,6 +6,7 @@ import { StateView } from "../../ui/StateView";
 import { useConceptContext } from "../material-flow/useConceptContext";
 import { claimText } from "../../ui/claim-text";
 import { FlowFooter } from "../material-flow/Flow";
+import { validName } from "../material-flow/InlineNameEditor";
 import { ChapterGroups, ConceptPickTools, PreviewSheet, chapterGroups, usePhoneLayout, type SelectionFilter } from "../material-flow/ConceptPick";
 import "../material-flow/creation.css";
 
@@ -53,9 +54,8 @@ export function CreatePodcast({ apiClient, route }: {
     return () => { cancelled = true; };
   }, [apiClient, route.materialId, route.runId, route.structureRevision, reload]);
   const previewRead = useConceptContext(apiClient, route.materialId, route.structureRevision, previewId ? [previewId] : []);
-  const validName = name.trim().length > 0 && Array.from(name.trim()).length <= 40 && !/[\p{Cc}\p{Cs}]/u.test(name);
   const save = async () => {
-    if (!view || !selected.size || !validName || saving.current) return;
+    if (!view || !selected.size || !validName(name) || saving.current) return;
     saving.current = true; setBusy(true); setSaveError(null);
     const body = { schema: "podcast-create/v1" as const, name: name.trim(), delivery, video,
       knowledge_structure_revision: view.knowledge_structure_revision, concept_ids: [...selected] };
@@ -122,7 +122,7 @@ export function CreatePodcast({ apiClient, route }: {
     </div>
     <FlowFooter
       secondary={<div className="cards-create-summary"><strong>已選 {selected.size} 個概念<span className="pick-claim-total"> · {claimCount} 個重點</span></strong><span>{delivery === "dialogue" ? "雙人對談" : "單人解說"} · {video ? "聲音＋影片" : "只有聲音"} · 製作要幾分鐘，可以先離開這頁。</span></div>}
-      primary={<button type="button" className="primary-button" disabled={busy || !selected.size || !validName} onClick={() => void save()}>{busy ? "正在建立…" : "開始製作 Podcast"}</button>} />
+      primary={<button type="button" className="primary-button" disabled={busy || !selected.size || !validName(name)} onClick={() => void save()}>{busy ? "正在建立…" : "開始製作 Podcast"}</button>} />
     {phone && <PreviewSheet title={preview?.label ?? "概念重點預覽"} open={previewId !== null} onClose={() => setPreviewId(null)}>
       {previewState}
       {preview && <section className="podcast-concept-preview" aria-label={`${preview.label}重點預覽`}>{previewClaims}</section>}

@@ -73,10 +73,11 @@ export function QuizLeave({ onLeave }: { onLeave: () => void }) {
 }
 
 export function QuestionPreparation({ ready, total, label }: { ready: number; total: number; label: string }) {
+  const preparationText = total > 0 ? `已準備 ${ready} / ${total} 題` : "正在讀取準備進度…";
   return <div className="question-preparation">
     <div className="question-preparation-message"><img src="/assets/studydy/processing-laptop.png" alt="" />
-      <div><p>正在出題，準備好後會自動顯示。</p><p role="status">{total > 0 ? `已準備 ${ready} / ${total} 題` : "正在讀取準備進度…"}</p>
-        <Progress aria-label={label} value={ready > 0 ? ready : undefined} max={Math.max(1, total)} aria-valuetext={total > 0 ? `已準備 ${ready} / ${total} 題` : "正在讀取準備進度…"} /></div>
+      <div><p>正在出題，準備好後會自動顯示。</p><p role="status">{preparationText}</p>
+        <Progress aria-label={label} value={ready > 0 ? ready : undefined} max={Math.max(1, total)} aria-valuetext={preparationText} /></div>
     </div>
     <div className="question-skeleton" aria-hidden="true"><i />{[0, 1, 2, 3].map(key => <span key={key} />)}</div>
   </div>;

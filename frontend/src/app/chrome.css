@@ -1,9 +1,5 @@
-/* 全站外框精修：升級彈窗（不改元件行為，只調呈現）。 */
+/* 升級彈窗的原生 dialog 預設樣式覆寫（其餘樣式在 shell.css）。 */
 
-/* 升級：背景柔化，卡片上方加淺色光暈，主要按鈕佔滿寬度。 */
-.level-up {
-  backdrop-filter: blur(3px);
-}
 /* 對話框本身就是全螢幕背景（點它即關閉），取消瀏覽器預設的置中框線與尺寸限制。 */
 dialog.level-up {
   width: auto;
@@ -19,28 +15,4 @@ dialog.level-up:not([open]) {
 }
 dialog.level-up::backdrop {
   background: transparent;
-}
-.level-up-card {
-  gap: 8px;
-  width: min(380px, 100%);
-  padding: 30px 24px 22px;
-  background: linear-gradient(180deg, #fff8e6 0, var(--surface) 160px);
-  box-shadow: 0 30px 60px -24px rgba(29, 52, 110, 0.55);
-}
-.level-up-eyebrow {
-  padding: 3px 12px;
-  border-radius: 999px;
-  background: var(--warning-soft);
-  font-size: 13px;
-}
-.level-up-card strong {
-  background: linear-gradient(90deg, var(--amber-deep), var(--coral));
-  -webkit-background-clip: text;
-  background-clip: text;
-  color: transparent;
-  font-size: 36px;
-}
-.level-up-card > .primary-button {
-  justify-self: stretch;
-  min-height: 46px;
 }

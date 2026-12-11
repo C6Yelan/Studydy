@@ -248,7 +248,6 @@ export function materialRun(value: unknown): value is MaterialProcessingRunView 
       !!binding &&
       binding.schema === "material-run-output-binding/v1" &&
       revision(binding.knowledge_structure_revision, "knowledge-structure") &&
-      Number.isInteger(binding.page_count) &&
       binding.page_count === item.total_pages &&
       item.completed_at !== null
     );
@@ -584,7 +583,6 @@ const ratings = ["forgot", "remembered"];
 
 export function cardReviews(value: unknown): value is CardReviewsView {
   const item = object(value);
-  const count = (n: unknown) => Number.isInteger(n) && (n as number) >= 0;
   if (!item || item.schema !== "card-reviews/v2" || !count(item.forgot_count)
     || !Array.isArray(item.sets) || !Array.isArray(item.marks) || !Array.isArray(item.cards)) return false;
   const sets = item.sets.map(object);
@@ -1019,7 +1017,6 @@ export function podcastProgress(value: unknown): value is PodcastProgressView {
 
 export function progressSummary(value: unknown): value is ProgressSummaryView {
   const item = object(value);
-  const count = (value: unknown) => Number.isInteger(value) && (value as number) >= 0;
   return !!item && item.schema === "progress-summary/v1" && isUuid(item.material_id)
     && revision(item.knowledge_structure_revision, "knowledge-structure")
     && (item.study_session_id === null || isUuid(item.study_session_id))

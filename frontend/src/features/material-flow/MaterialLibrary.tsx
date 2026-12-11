@@ -2,6 +2,7 @@ import { sourceTotalsLabel } from "./source-summary";
 import { useStudyStart } from "../study-session/useStudyStart";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { InlineConfirm } from "../../ui/InlineConfirm";
+import { headStructure } from "./material-memory";
 
 import { errorMessage, type StudydyApiClient } from "../../api/client";
 import type {
@@ -21,12 +22,13 @@ import { formatFileSize } from "./material-flow";
 
 type LibraryTopic = {topic_id:string; request:string; proposal:{title:string}|null; status:string; version:number;
   research:{status:string; material_id:string|null}|null};
-const topicStages:Record<string,string> = {searching:'正在搜尋來源', selecting:'等待選取來源', acquiring:'正在取得來源',
+// 找更多資料的來源工作階段文案；與 research.ts 不同，這裡 ready 是「準備教材分析」。
+const sourceStageLabels:Record<string,string> = {searching:'正在搜尋來源', selecting:'等待選取來源', acquiring:'正在取得來源',
   normalizing:'正在轉換來源', ready:'正在準備教材分析', submitted:'已送入教材分析', failed:'準備未完成', cancelled:'已停止，可接續處理'};
 const topicWorking = (topic:LibraryTopic) => topic.status === 'pending' || ['searching','acquiring','normalizing','ready'].includes(topic.research?.status ?? '');
 // 確認範圍前（規劃中、等待確認、規劃失敗）也列出，離開後才能回到同一個主題。
 const planningStages:Record<string,string> = {pending:'正在規劃學習範圍', ready:'等待確認觀念與細節', failed:'規劃未完成，可重新規劃'};
-const topicStage = (topic:LibraryTopic) => planningStages[topic.status] ?? topicStages[topic.research?.status ?? ''] ?? '等待更新';
+const topicStage = (topic:LibraryTopic) => planningStages[topic.status] ?? sourceStageLabels[topic.research?.status ?? ''] ?? '等待更新';
 
 function isProcessing(status: string | undefined) {
   return status === "pending" || status === "running";
@@ -207,10 +209,7 @@ export function MaterialLibrary({ apiClient }: { apiClient: StudydyApiClient }) 
         {items.map((item) => {
           const latest = item.latest_attempt;
           const topic = topics.find(topic => topic.research?.material_id === item.material_id);
-          const available = item.available_structures;
-          const structure =
-            available.find((value) => value.knowledge_structure_revision === item.head_revision) ??
-            available[0];
+          const structure = headStructure(item);
           const savedSession =
             structure &&
             item.study_sessions.find(
@@ -295,7 +294,7 @@ export function MaterialLibrary({ apiClient }: { apiClient: StudydyApiClient }) 
                   : formatFileSize(item.size_bytes)}
               </p>
               {item.source_totals && <p className="library-metadata">{sourceTotalsLabel(item.source_totals)}</p>}
-              {topic && !latest && <p className="library-state">{topicStages[topic.research!.status] ?? '準備中'}</p>}
+              {topic && !latest && <p className="library-state">{sourceStageLabels[topic.research!.status] ?? '準備中'}</p>}
               {isProcessingRun ? (
                 <p className="library-state">正在建立知識地圖…</p>
               ) : (

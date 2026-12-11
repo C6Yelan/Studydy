@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { InlineConfirm } from "../../ui/InlineConfirm";
 import { errorMessage, type StudydyApiClient } from "../../api/client";
-import { InlineNameEditor } from "./InlineNameEditor";
+import { InlineNameEditor, validName } from "./InlineNameEditor";
 import { useDismissibleMenu } from "./useDismissibleMenu";
 import { writeRoute } from "../../app/routes";
 import type { MaterialLibraryItem, MaterialDiscardView } from "../../api/contracts";
@@ -71,10 +71,7 @@ export function MaterialManagement({
       setMode(null);
     }
   };
-  const valid =
-    name.trim().length > 0 &&
-    Array.from(name.trim()).length <= 40 &&
-    !/[\p{Cc}\p{Cs}]/u.test(name);
+  const valid = validName(name);
   const submit = async () => {
     if (inFlight.current || !mode || (mode === "rename" && !valid)) return;
     inFlight.current = true;

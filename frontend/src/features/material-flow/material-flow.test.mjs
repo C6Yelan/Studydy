@@ -4,7 +4,6 @@ import test from "node:test";
 import {
   materialProgressStageLabel,
   materialCurrentStagePercent,
-  materialOverallProgressPercent,
   materialFailureMessage,
 } from "./material-flow.ts";
 
@@ -27,14 +26,7 @@ function processing(stage, completed, total = 45, status = "running") {
   return { progress_stage: stage, completed_pages: completed, total_pages: total, status };
 }
 
-test("only published success has overall percent; stage counts use their own real units", () => {
-  for (const stage of ["queued", "evidence", "semantics", "review", "publishing"]) {
-    for (const status of ["running", "failed", "cancelled"]) {
-      assert.equal(materialOverallProgressPercent(processing(stage, 368, 368, status)), null);
-    }
-  }
-  for (const status of ["succeeded", "partial"])
-    assert.equal(materialOverallProgressPercent(processing("completed", 368, 368, status)), 100);
+test("stage counts use their own real units", () => {
   assert.equal(materialCurrentStagePercent(processing("semantics", 368, 368)), null);
   assert.equal(materialCurrentStagePercent(processing("evidence", 3, 45)), 6);
   assert.equal(materialCurrentStagePercent({ ...processing("semantics", 368, 368), completed_units: 99, total_units: 100 }), 99);

@@ -32,14 +32,12 @@ type StudyData = {
   selectedSet: AssessmentSetView | null;
 };
 
+// 概念總數、題組目標、概念狀態與目前概念的成員已由 API 回應檢查（response-validation 的 studyWorkspace）保證；
+// 補強週期與先備概念不在那裡檢查，這裡補上。
 function validBinding(data: StudyData): boolean {
   const concepts = new Set(data.view.concepts.map((concept) => concept.concept_id));
   return (
-    data.assessmentSets.every((group) => concepts.has(group.target_concept_id)) &&
     data.progress.assessment_cycles.every((cycle) => concepts.has(cycle.concept_id)) &&
-    data.progress.concept_count === data.view.concept_count &&
-    data.progress.concept_states.every((state) => concepts.has(state.concept_id)) &&
-    (data.progress.current_concept_id === null || concepts.has(data.progress.current_concept_id)) &&
     data.progress.next_action.prerequisite_concept_ids.every((id) => concepts.has(id))
   );
 }
@@ -348,7 +346,7 @@ export function StudySessionPage({
           </button>
         </div>
       )}
-      <div className={`study-workspace is-${layoutMode}-mode without-rail`}>
+      <div className={`study-workspace is-${layoutMode}-mode`}>
         <div className="study-main">
           <div className={`study-learning-grid is-${layoutMode}-mode is-set-mode`}>
             {showMaterial && (

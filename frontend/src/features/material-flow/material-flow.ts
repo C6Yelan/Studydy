@@ -28,7 +28,7 @@ type ProcessingProgress = Pick<
   "base_revision" | "status" | "progress_stage" | "completed_pages" | "total_pages" | "completed_units" | "total_units"
 >;
 
-export function materialStageCount(run: ProcessingProgress): { completed: number; total: number } | null {
+function materialStageCount(run: ProcessingProgress): { completed: number; total: number } | null {
   const stage = run.progress_stage;
   if (!["evidence", "semantics", "review", "indexing"].includes(stage)) return null;
   // 舊工作的區塊／檢核分母無法從頁數重建，保持未定量。
@@ -42,10 +42,6 @@ export function materialStageCount(run: ProcessingProgress): { completed: number
 export function materialCurrentStagePercent(run: ProcessingProgress): number | null {
   const count = materialStageCount(run);
   return count ? Math.floor(count.completed / count.total * 100) : null;
-}
-
-export function materialOverallProgressPercent(run: ProcessingProgress): number | null {
-  return run.progress_stage === "completed" && ["succeeded", "partial"].includes(run.status) ? 100 : null;
 }
 
 export function materialStageCountLabel(run: ProcessingProgress): string {

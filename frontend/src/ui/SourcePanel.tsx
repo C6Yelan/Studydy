@@ -1,12 +1,13 @@
 import { useEffect, useRef, useSyncExternalStore } from "react";
 import { createPortal } from "react-dom";
 import type { EvidenceSourceView } from "../api/contracts";
+import { formatSourceTime } from "./source-links";
 
 /**
  * 全站共用的右側原文面板，外觀與操作比照知識地圖的概念詳情：
  * 點任何來源頁碼都在同一個面板顯示（後點的取代先點的），正文讓出右側空間。
  */
-export type SourceEntry = { key: string; source: EvidenceSourceView; name: string; place: string; quotes: string[]; opener: HTMLElement | null };
+type SourceEntry = { key: string; source: EvidenceSourceView; name: string; quotes: string[]; opener: HTMLElement | null };
 
 let current: SourceEntry | null = null;
 const listeners = new Set<() => void>();
@@ -28,13 +29,6 @@ function close() {
 
 // 轉換出的原文常有只剩箭頭或標點的行，顯示時略過。
 const meaningful = (line: string) => /[\p{L}\p{N}]/u.test(line);
-
-function clock(seconds: number): string {
-  const whole = Math.floor(seconds);
-  const hours = Math.floor(whole / 3600);
-  const rest = `${String(Math.floor((whole % 3600) / 60)).padStart(2, "0")}:${String(whole % 60).padStart(2, "0")}`;
-  return hours ? `${hours}:${rest}` : rest;
-}
 
 export function SourcePanelHost({ routeKey }: { routeKey: string }) {
   const entry = useSyncExternalStore(subscribe, read);
@@ -65,9 +59,9 @@ export function SourcePanelHost({ routeKey }: { routeKey: string }) {
     {source.playback && <section>
       <h3>原音</h3>
       {source.playback.kind === "audio"
-        ? <audio className="source-media" controls preload="metadata" src={`${source.playback.url}#t=${Math.floor(source.playback.start_seconds)}`} aria-label={`從 ${clock(source.playback.start_seconds)} 播放原音`} />
+        ? <audio className="source-media" controls preload="metadata" src={`${source.playback.url}#t=${Math.floor(source.playback.start_seconds)}`} aria-label={`從 ${formatSourceTime(source.playback.start_seconds)} 播放原音`} />
         : <iframe className="source-media source-youtube" src={`https://www.youtube-nocookie.com/embed/${source.playback.video_id}?start=${Math.floor(source.playback.start_seconds)}&rel=0`}
-          title={`YouTube 影片，從 ${clock(source.playback.start_seconds)} 播放`} allow="encrypted-media; picture-in-picture" allowFullScreen referrerPolicy="strict-origin-when-cross-origin" />}
+          title={`YouTube 影片，從 ${formatSourceTime(source.playback.start_seconds)} 播放`} allow="encrypted-media; picture-in-picture" allowFullScreen referrerPolicy="strict-origin-when-cross-origin" />}
     </section>}
     <div className="source-side-actions">
       <a className="primary-button" href={source.preview_url} target="_blank" rel="noopener noreferrer">{source.playback ? "開啟逐字稿頁" : source.format === "images" ? "開啟圖片頁" : "開啟 PDF 來源頁"}</a>

@@ -115,7 +115,10 @@ export type AccountSessions = { schema: "account-sessions/v2"; sessions: Account
 export type LibrarySearchCategory = "all" | "materials" | "concepts" | "card_sets" | "podcasts";
 export type LibrarySearchView = {
   schema: "library-search/v1"; query: string;
-  materials: { material_id: string; display_name: string; run_id: string | null; knowledge_structure_revision: string | null }[];
+  materials: ({ material_id: string; display_name: string } & (
+    | { run_id: string; knowledge_structure_revision: string }
+    | { run_id: null; knowledge_structure_revision: null }
+  ))[];
   concepts: {
     material_id: string; material_name: string; run_id: string; knowledge_structure_revision: string;
     concept_id: string; label: string; claim_count: number;
@@ -231,7 +234,7 @@ export type LearningGoalSummary = {
   achieved: boolean; days_remaining: number; overdue_days: number; behind_points: number;
   daily_limit: 20; quota_over_limit: boolean; scheduled_over_limit: boolean; today_stage: GoalStage;
 };
-export type LearningGoal = Omit<LearningGoalSummary, "material_id" | "material_name" | "knowledge_structure_revision" | "run_id"> & {
+type LearningGoal = Omit<LearningGoalSummary, "material_id" | "material_name" | "knowledge_structure_revision" | "run_id"> & {
   suggestions: { kind: "extend_date" | "lower_target"; target_date: string; target_percent: 60 | 80 | 100; daily_points: number }[];
   future_stages: GoalStage[]; preview_offset: number; preview_has_more: boolean; manual_review: GoalConcept[];
   update_notice: { knowledge_structure_revision: string; previous_points: number; current_points: number } | null;
@@ -338,12 +341,12 @@ export type KnowledgeRegionsView = {
 export type LearningActivityDay = {
   date: string; xp: number; answers: number; correct: number; card_reviews: number; listened_seconds: number; active: boolean;
 };
-export type LearningQuestKind = "mark_cards" | "continue_study" | "finish_podcast_episode";
+type LearningQuestKind = "mark_cards" | "continue_study" | "finish_podcast_episode";
 export type LearningQuest = {
   kind: LearningQuestKind; progress: number; target: number; done: boolean;
   material_id: string | null; study_session_id: string | null; podcast_id: string | null; episode_index: number | null;
 };
-export type LearningXp = {
+type LearningXp = {
   total: number; today: number; level: number; level_xp: number; level_target: number;
   sources: { answers: number; concepts: number; cards: number; podcast: number; goals: number; difficulties: number };
 };
@@ -453,7 +456,7 @@ export type StudyWorkspaceView = {
   progress: StudyProgressView;
 };
 
-export type CardDesignSources = { claim_ids: string[]; relation_ids: string[]; evidence_ids: string[] };
+type CardDesignSources = { claim_ids: string[]; relation_ids: string[]; evidence_ids: string[] };
 export type CardDesignPage = {
   title: string; layout: "focus" | "compare" | "flow" | "grid";
   takeaway: CardDesignSources & { text: string };
@@ -477,7 +480,7 @@ export type CardReviewItem = {
   card: ConceptCard;
 };
 
-export type CardReviewMark = { card_set_id: string; concept_id: string; rating: CardReviewRating; review_count: number };
+type CardReviewMark = { card_set_id: string; concept_id: string; rating: CardReviewRating; review_count: number };
 
 export type CardReviewsView = {
   schema: "card-reviews/v2";
@@ -518,7 +521,7 @@ export type CardGeneration = {
   completed: number; total: number; error_code: string | null;
   retained_original: number; cached: number;
 };
-export type CardTextEdit = { source: string; text: string };
+type CardTextEdit = { source: string; text: string };
 
 export type CardSetSummary = {
   version: number;
@@ -639,13 +642,13 @@ type NextActionView = {
 
 export type GuidanceApply = { schema: "guidance-apply/v1"; guidance_revision: string };
 
-export type DiagnosisPoint = {
+type DiagnosisPoint = {
   claim_id: string; title: string; answer_count: number; correct_count: number; latest_is_correct: boolean | null;
   consecutive_correct_count: number; required_consecutive_correct: number; completed: boolean;
   evidence: Pick<EvidenceView, "evidence_id" | "page" | "source_id" | "source_name" | "normalized_page">[];
 };
-export type DiagnosisFinding = { concept_id: string; label: string; points: DiagnosisPoint[] };
-export type DiagnosisRecommendation = { concept_id: string; label: string; reason: string };
+type DiagnosisFinding = { concept_id: string; label: string; points: DiagnosisPoint[] };
+type DiagnosisRecommendation = { concept_id: string; label: string; reason: string };
 export type LearningDiagnosisView = {
   schema: "learning-diagnosis/v2"; material_id: string; knowledge_structure_revision: string;
   scope: "material";
@@ -731,7 +734,7 @@ type AssessmentSetSummaryBase = {
   completed_at: string | null;
 };
 
-export type ConceptAssessmentSetSummary = AssessmentSetSummaryBase & { kind: "diagnostic" | "remediation"; target_concept_id: string };
+type ConceptAssessmentSetSummary = AssessmentSetSummaryBase & { kind: "diagnostic" | "remediation"; target_concept_id: string };
 export type AssessmentSetSummary = ConceptAssessmentSetSummary;
 
 type AssessmentSetItem = {
@@ -826,7 +829,7 @@ export type SourceUploadProgress = {
   source_id: string | null;
 };
 /** 音訊（含影片音軌）由私人媒體端點播放；YouTube 用內嵌播放器。 */
-export type MediaPlayback = {
+type MediaPlayback = {
   kind: "audio" | "youtube";
   start_seconds: number;
   end_seconds: number;
@@ -847,7 +850,7 @@ export type EvidenceSourceView = {
   playback?: MediaPlayback;
 };
 
-export type PodcastGenerationStep = {
+type PodcastGenerationStep = {
   episode_index: number; step: "script" | "audio" | "alignment" | "video";
   status: "waiting" | "queued" | "running" | "completed" | "failed" | "skipped";
   started_at: string | null; elapsed_seconds: number | null; queue_ahead: number | null;
@@ -872,7 +875,7 @@ export type PodcastContext = {
   podcast_id: string; episode_index: number; script_sha256: string;
   source_refs: {segment_index:number;turn_index:number;start:number;end:number}[];
 };
-export type PodcastSourceReference = {source_index:number;evidence_ids:string[]};
+type PodcastSourceReference = {source_index:number;evidence_ids:string[]};
 export type PodcastScript = {
   schema: "podcast-script/v2";
   segments: { beat_id: string; title: string;
@@ -912,7 +915,7 @@ export type VersionMoveUnmapped = {
   reason: "split" | "ambiguous" | "not_found" | "merged_unfinished";
 };
 
-export type VersionMoveCardSet = {
+type VersionMoveCardSet = {
   card_set_id: string;
   name: string;
   from_revision: string;
@@ -989,11 +992,11 @@ export type NoteBlock =
 type NoteSource = { id: string; anchor: string; heading: string; claim_ids: string[]; evidence_ids: string[];
   concepts: { concept_id: string; label: string }[]; evidence: EvidenceView[] };
 /** 筆記小節：有層級的標題與條列、表格、公式、醒目區塊。 */
-export type NoteSection = NoteSource & { level: 1 | 2 | 3; blocks: NoteBlock[] };
+type NoteSection = NoteSource & { level: 1 | 2 | 3; blocks: NoteBlock[] };
 export type NoteParagraph = NoteSection;
-export type NoteSectionSnapshot = { target_type: "section"; id: string; anchor: string; heading: string; level: 1 | 2 | 3 };
+type NoteSectionSnapshot = { target_type: "section"; id: string; anchor: string; heading: string; level: 1 | 2 | 3 };
 export type NoteMarkupTarget = NoteParagraph | NoteSectionSnapshot;
-export type NoteOutlineEntry = { paragraph_id: string; level: 1 | 2 | 3; number: string; heading: string };
+type NoteOutlineEntry = { paragraph_id: string; level: 1 | 2 | 3; number: string; heading: string };
 export type NoteSourceSection = {
   section_id: string; heading: string; level: 1 | 2 | 3; parent_id: string | null; paragraph_ids: string[];
   outline: { section_id: string; heading: string; level: 2 | 3 }[];

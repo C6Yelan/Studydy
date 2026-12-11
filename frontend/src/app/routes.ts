@@ -68,11 +68,13 @@ export function readRoute(pathname: string): RouteRead {
         return "";
       }
     });
+  // idSegment（第四段）依路徑可能是教材 run、卡組、Podcast 或研究的 ID，也可能是 review／new／scopes 這類字面段；
+  // 確認是 runs 路徑後才以 runId 命名。
   const [
     materialSegment,
     materialId,
     resourceSegment,
-    runId,
+    idSegment,
     structureSegment,
     structureRevision,
     sessionSegment,
@@ -101,43 +103,43 @@ export function readRoute(pathname: string): RouteRead {
     return { route, isCanonical: routePath(route) === pathname };
   }
   let route: AppRoute;
-  if (resourceSegment === "concept-cards" && runId === "review" && segments.length === 4) {
+  if (resourceSegment === "concept-cards" && idSegment === "review" && segments.length === 4) {
     route = { name: "card-review", materialId };
-  } else if ((resourceSegment === "concept-cards" || resourceSegment === "podcasts") && uuidPattern.test(runId)
+  } else if ((resourceSegment === "concept-cards" || resourceSegment === "podcasts") && uuidPattern.test(idSegment)
     && (segments.length === 4 || (resourceSegment === "concept-cards" && segments.length === 5 && (structureSegment === "edit" || structureSegment === "review")))) {
-    route = resourceSegment === "podcasts" ? { name: "podcast", podcastId: runId, materialId }
-      : structureSegment === "review" ? { name: "card-review", cardSetId: runId, materialId }
-      : { name: segments.length === 5 ? "card-set-edit" : "card-set", cardSetId: runId, materialId };
-  } else if (resourceSegment === "research" && runId === "scopes" && segments.length === 5 && uuidPattern.test(structureSegment)) {
+    route = resourceSegment === "podcasts" ? { name: "podcast", podcastId: idSegment, materialId }
+      : structureSegment === "review" ? { name: "card-review", cardSetId: idSegment, materialId }
+      : { name: segments.length === 5 ? "card-set-edit" : "card-set", cardSetId: idSegment, materialId };
+  } else if (resourceSegment === "research" && idSegment === "scopes" && segments.length === 5 && uuidPattern.test(structureSegment)) {
     // 教材找更多資料的範圍確認頁：在教材側欄內顯示。
     route = { name: "topic", topicId: structureSegment, materialId };
-  } else if (resourceSegment === "research" && segments.length === 4 && uuidPattern.test(runId)) {
-    route = { name: "research", materialId, researchId: runId };
+  } else if (resourceSegment === "research" && segments.length === 4 && uuidPattern.test(idSegment)) {
+    route = { name: "research", materialId, researchId: idSegment };
   } else if (segments.length === 3 && (resourceSegment === "concept-cards" || resourceSegment === "podcasts" || resourceSegment === "research" || resourceSegment === "notes")) {
     route = { name: "material-content", materialId, kind: resourceSegment };
-  } else if (segments.length === 4 && resourceSegment === "sources" && runId === "new") {
+  } else if (segments.length === 4 && resourceSegment === "sources" && idSegment === "new") {
     route = { name: "material-source-upload", materialId };
   } else if (segments.length === 3 && resourceSegment === "settings") {
     route = { name: "material-settings", materialId };
   } else if (segments.length === 3 && resourceSegment === "sources") {
     route = { name: "material-sources", materialId };
-  } else if (resourceSegment !== "runs" || !uuidPattern.test(runId)) {
+  } else if (resourceSegment !== "runs" || !uuidPattern.test(idSegment)) {
     return fallback;
   } else if (segments.length === 4) {
-    route = { name: "material-run", materialId, runId };
+    route = { name: "material-run", materialId, runId: idSegment };
   } else if (
     structureSegment !== "knowledge-structures" ||
     !structurePattern.test(structureRevision)
   ) {
     return fallback;
   } else if (segments.length === 6) {
-    route = { name: "knowledge-map", materialId, runId, structureRevision };
+    route = { name: "knowledge-map", materialId, runId: idSegment, structureRevision };
   } else if (segments.length === 7 && sessionSegment === "progress") {
-    route = { name: "material-progress", materialId, runId, structureRevision };
+    route = { name: "material-progress", materialId, runId: idSegment, structureRevision };
   } else if (segments.length === 7 && sessionSegment === "create-podcast") {
-    route = { name: "podcast-create", materialId, runId, structureRevision };
+    route = { name: "podcast-create", materialId, runId: idSegment, structureRevision };
   } else if (segments.length === 7 && sessionSegment === "create-cards") {
-    route = { name: "card-set-create", materialId, runId, structureRevision };
+    route = { name: "card-set-create", materialId, runId: idSegment, structureRevision };
   } else if (
     sessionSegment === "study-sessions" &&
     uuidPattern.test(studySessionId) &&
@@ -149,7 +151,7 @@ export function readRoute(pathname: string): RouteRead {
     route = {
       name: "study-session",
       materialId,
-      runId,
+      runId: idSegment,
       structureRevision,
       studySessionId,
       ...(segments.length === 10 ? { assessmentSetId } : {}),

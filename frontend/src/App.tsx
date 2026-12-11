@@ -15,10 +15,12 @@ type SessionState =
   | { status: "ready"; identity: LearnerIdentity; api: StudydyApiClient }
   | { status: "failed"; message: string; logoutPending: boolean };
 
+const onAccountPath = () => ["/login", "/register"].includes(window.location.pathname);
+
 export default function App() {
   // 登入／註冊頁本身不是登入後要回去的頁面。
   const startRoute = (): AppRoute =>
-    ["/login", "/register"].includes(window.location.pathname) ? { name: "home" } : readRoute(window.location.pathname).route;
+    onAccountPath() ? { name: "home" } : readRoute(window.location.pathname).route;
   const [route, setRoute] = useState<AppRoute>(startRoute);
   const loginDestination = useRef<AppRoute>(startRoute());
   const [session, setSession] = useState<SessionState>({ status: "starting" });
@@ -31,7 +33,7 @@ export default function App() {
     currentClient.current?.invalidate();
     currentClient.current = null;
     setSession({ status: "signed-out" });
-    if (!["/login", "/register"].includes(window.location.pathname)) {
+    if (!onAccountPath()) {
       window.history.replaceState(null, "", "/login");
       window.dispatchEvent(new PopStateEvent("popstate"));
     }
@@ -45,7 +47,7 @@ export default function App() {
     api.onSessionExpired = () => {
       if (currentClient.current !== api) return;
       // 登入過期時把當下頁面記成登入後的目的地（登出另有自己的目的地）。
-      if (!["/login", "/register"].includes(window.location.pathname))
+      if (!onAccountPath())
         loginDestination.current = readRoute(window.location.pathname).route;
       clearPrivateView();
     };
@@ -57,7 +59,7 @@ export default function App() {
     const api = newClient();
     const remembered = readSessionHint();
     if (remembered) {
-      if (["/login", "/register"].includes(window.location.pathname))
+      if (onAccountPath())
         writeRoute({ name: "home" }, true);
       setSession({ status: "ready", identity: remembered, api });
       return;
@@ -65,7 +67,7 @@ export default function App() {
     void api.ensureSession().then(
       (identity) => {
         if (currentClient.current === api) {
-          if (["/login", "/register"].includes(window.location.pathname))
+          if (onAccountPath())
             writeRoute({ name: "home" }, true);
           saveSessionHint(identity);
           setSession({ status: "ready", identity, api });
@@ -117,7 +119,7 @@ export default function App() {
 
   useEffect(() => {
     const readLocation = () => {
-      if (["/login", "/register"].includes(window.location.pathname)) {
+      if (onAccountPath()) {
         setRoute({ name: "home" });
         return;
       }
@@ -139,7 +141,7 @@ export default function App() {
   if (session.status !== "ready") {
     const mode = window.location.pathname === "/register" ? "register" : "login";
     if (
-      ["/login", "/register"].includes(window.location.pathname) ||
+      onAccountPath() ||
       session.status === "signed-out"
     )
       return (

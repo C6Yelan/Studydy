@@ -2,6 +2,9 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperti
 import type { DesignedConceptCard, ConceptCardContext, CardDesignPage } from "../../api/contracts";
 type ArtworkModule = typeof import("./ConceptCardArtwork");
 let cachedArtwork: ArtworkModule | null = null;
+// 內容超出卡面多於 1px 才算可捲動；下緣至少還剩 4px 才顯示「還有更多」（容許量測的小數誤差）。
+const SCROLLABLE_SLACK_PX = 1;
+const MORE_BELOW_SLACK_PX = 4;
 
 export function useConceptArtwork() {
   const [artworkModule, setArtwork] = useState<ArtworkModule | null>(() => cachedArtwork);
@@ -92,8 +95,8 @@ function CardImage({ card, structure, cacheOwner, artworkModule, pages, pageInde
     const element = reader.current;
     if (!element || !ready) { setScrollable(false); setMoreBelow(false); return; }
     const update = () => {
-      setScrollable(element.scrollHeight - element.clientHeight > 1);
-      setMoreBelow(element.scrollHeight - element.scrollTop - element.clientHeight > 4);
+      setScrollable(element.scrollHeight - element.clientHeight > SCROLLABLE_SLACK_PX);
+      setMoreBelow(element.scrollHeight - element.scrollTop - element.clientHeight > MORE_BELOW_SLACK_PX);
     };
     update();
     const observer = new ResizeObserver(update);
@@ -125,7 +128,7 @@ function CardImage({ card, structure, cacheOwner, artworkModule, pages, pageInde
   };
   return <><div className="visual-card-frame"><div ref={reader} className={`visual-card${scrollable ? " is-scrollable" : ""}${moreBelow ? " has-more" : ""}`} tabIndex={scrollable ? 0 : undefined}
     aria-label={scrollable ? "卡片內容（可捲動）" : undefined} style={ready ? { "--card-canvas-h": result.height } as CSSProperties : undefined}
-    onScroll={event => { const element = event.currentTarget; setMoreBelow(element.scrollHeight - element.scrollTop - element.clientHeight > 4); }}>
+    onScroll={event => { const element = event.currentTarget; setMoreBelow(element.scrollHeight - element.scrollTop - element.clientHeight > MORE_BELOW_SLACK_PX); }}>
     <canvas ref={canvas} className="visual-concept-card" width={1200} height={760} hidden={!ready}
       role="img" aria-label={`${card.label}視覺化概念卡`} title={`${card.label}｜概念卡${pages.length > 1 ? ` · ${pageIndex + 1}/${pages.length}` : ""}`}
       data-layout="designed" data-image-index={pageIndex + 1} data-image-count={pages.length} />

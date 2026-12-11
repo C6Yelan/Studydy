@@ -2,7 +2,7 @@ import type { ConceptCard, EvidenceView, ConceptCardContext, RelationType } from
 import { textUnits } from "./card-text.ts";
 
 export function hasCardEvidence(evidence: EvidenceView) {
-  return !!evidence.quote.trim() && evidence.page > 0 && !!evidence.source_locator.block_id;
+  return !!evidence.quote.trim();
 }
 
 const sourceIndexes = new WeakMap<ConceptCardContext["concepts"], {

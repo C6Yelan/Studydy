@@ -1,6 +1,6 @@
 import type { Candidate } from './SourceCandidates';
 
-export type TaskDraft = { selected: string[]; editing: boolean; sourceQuery: string };
+type TaskDraft = { selected: string[]; editing: boolean; sourceQuery: string };
 export type ResearchDraft = { query: string; tasks: Record<string, TaskDraft> };
 
 export type ResearchSummary = {

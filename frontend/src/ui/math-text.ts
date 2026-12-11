@@ -1,7 +1,7 @@
-export type MathPart = { kind: "text" | "code" | "math"; text: string; latex?: string; display?: boolean };
+type MathPart = { kind: "text" | "code"; text: string } | { kind: "math"; text: string; latex: string; display: boolean };
 
 // 僅轉換已決定的字面記法；未知識別符與程式碼保持原文。
-export function notationLatex(text: string): string {
+function notationLatex(text: string): string {
   return text.replace(/\bproduct_([A-Za-z0-9]+)\b/g, "\\prod_{$1}")
     .replace(/\b(alpha|beta|gamma|theta|sigma|mu|eta|epsilon|lambda|[A-Za-z])_bar_([A-Za-z0-9]+)\b/g,
       (_, name: string, sub: string) => `\\bar{${name.length > 1 ? "\\" : ""}${name}}_{${sub}}`)
@@ -32,5 +32,5 @@ export function mathParts(text: string, notation = true): MathPart[] {
 
 /** 搜尋、ARIA 與 title 用的純文字：去掉公式定界符號，保留公式原文。 */
 export function mathPlainText(text: string): string {
-  return mathParts(text, false).map(part => part.kind === "math" ? part.latex! : part.text).join("");
+  return mathParts(text, false).map(part => part.kind === "math" ? part.latex : part.text).join("");
 }

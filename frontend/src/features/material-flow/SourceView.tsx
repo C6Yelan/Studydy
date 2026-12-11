@@ -9,7 +9,7 @@ import type { SourceListView, MaterialLibraryItem, SourceView as SourceItem } fr
 import { writeRoute } from "../../app/routes";
 import { BackLink } from "../../ui/BackLink";
 import { StateView } from "../../ui/StateView";
-import { rememberMaterial } from "./material-memory";
+import { headStructure, rememberMaterial } from "./material-memory";
 import { MaterialRemoveControl } from "./MaterialRemoveControl";
 import { automaticPollIntervalMs } from "./material-flow";
 import { FlowFooter, FlowHeader, FlowStage, LearningSteps, uploadSteps } from "./Flow";
@@ -141,10 +141,7 @@ export function SourceView({
       window.clearTimeout(timer);
     };
   }, [apiClient, materialId, reload]);
-  const currentStructure =
-    material?.available_structures.find(
-      (item) => item.knowledge_structure_revision === material.head_revision,
-    ) ?? material?.available_structures[0];
+  const currentStructure = material && headStructure(material);
   useEffect(() => {
     if (!material || currentStructure || settingsLoaded.current) return;
     let cancelled = false;
@@ -278,13 +275,13 @@ export function SourceView({
     return <section key={group} className="source-group" aria-label={group === "research" ? "找更多資料加入的來源" : "使用者上傳"}>
       {currentStructure && <h3 className="source-group-title">{group === "research" ? "找更多資料加入的來源" : "使用者上傳"}<small>{groupSources.length} 份</small></h3>}
       <ol className="source-list">
-        {(collapsed ? groupSources.slice(0, SOURCE_PREVIEW_COUNT) : groupSources).map((source, index) => { const displayName=source.display_name??source.original_name; return (
+        {(collapsed ? groupSources.slice(0, SOURCE_PREVIEW_COUNT) : groupSources).map((source, index) => { const displayName=source.display_name??source.original_name; const metadata=sourceMetadata(source); return (
           <li className={`source-row${source.status === "failed" ? " is-failed" : ""}`} key={source.source_id} aria-label={displayName}>
             <span className="source-number">{currentStructure ? displayedSources.indexOf(source) + 1 : index + 1}</span>
             <div className="source-content">
               <strong className="source-name source-name-readable" title={displayName}>{displayName}</strong>
               <div className="source-metadata">
-                {sourceMetadata(source) && <span>{sourceMetadata(source)}</span>}
+                {metadata && <span>{metadata}</span>}
                 {source.source_kind === "document" && source.analysis_mode === "selected" && source.analysis_page_count != null && <span>依學習需求選讀 {source.analysis_page_count} 頁中的相關段落</span>}
                 {currentStructure && <span className={source.included ? "is-included" : undefined}>{source.included ? "目前地圖使用中" : "尚未納入目前地圖"}</span>}
               </div>

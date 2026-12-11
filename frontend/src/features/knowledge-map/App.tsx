@@ -8,7 +8,6 @@ import type {
   KnowledgeOutlineView,
   MapProgressView,
   MaterialLibraryItem,
-  StudySessionView,
 } from "../../api/contracts";
 import { writeRoute, type AppRoute } from "../../app/routes";
 import { StateView } from "../../ui/StateView";
@@ -31,10 +30,6 @@ export default function KnowledgeMap({
   route: Extract<AppRoute, { name: "knowledge-map" | "material-progress" }>;
 }) {
   const [progress, setProgress] = useState<MapProgressView | null>(null);
-  const [savedSession, setSavedSession] = useState<Pick<
-    StudySessionView,
-    "study_session_id" | "status"
-  > | null>(null);
   const [isLoadingProgress, setIsLoadingProgress] = useState(true);
   const [progressMessage, setProgressMessage] = useState<string | null>(null);
   const [reload, setReload] = useState(0);
@@ -53,7 +48,6 @@ export default function KnowledgeMap({
     if (loadedRouteKey.current !== routeKey) {
       setView(null);
       setProgress(null);
-      setSavedSession(null);
       loadedRouteKey.current = routeKey;
     }
     const openCurrentHead = (material: MaterialLibraryItem) => {
@@ -88,13 +82,7 @@ export default function KnowledgeMap({
               item.knowledge_structure_revision === route.structureRevision,
           );
           return saved
-            ? {
-                saved,
-                progress: await apiClient.readMapProgress(
-                  saved.study_session_id,
-                  route.structureRevision,
-                ),
-              }
+            ? await apiClient.readMapProgress(saved.study_session_id, route.structureRevision)
             : null;
         })
         .then(
@@ -129,10 +117,7 @@ export default function KnowledgeMap({
         if (cancelled) return;
         if (progressResult.error)
           setProgressMessage("暫時無法讀取最近的學習進度，仍可瀏覽教材地圖。");
-        else {
-          setProgress(progressResult.value?.progress ?? null);
-          setSavedSession(progressResult.value?.saved ?? null);
-        }
+        else setProgress(progressResult.value);
       } catch (error) {
         if (cancelled) return;
         // 網址中的教材、處理紀錄或地圖版本不存在：教材也不存在時顯示找不到教材，否則提供開啟目前版本。
@@ -245,7 +230,6 @@ export default function KnowledgeMap({
   return (
     <KnowledgeMapWorkspace
       key={view.knowledge_structure_revision}
-      learningStateStatus={savedSession?.status ?? null}
       mapRoute={route}
       {...shared}
     />

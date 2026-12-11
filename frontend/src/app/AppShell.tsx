@@ -165,7 +165,7 @@ export function AppShell({
   const toggle = <button className="rail-toggle" type="button" aria-expanded={!collapsed} onClick={toggleRail}>
     <Icon name={collapsed ? "chevron-right" : "chevron-left"} size={20} /><span className="rail-label">{collapsed ? "展開側欄" : "收合側欄"}</span>
   </button>;
-  const classes = ["app-shell", isLearningWorkspace ? "is-workspace" : "is-standard", materialId && "is-material", wideRoutes.includes(route.name) && "is-wide",
+  const classes = ["app-shell", isLearningWorkspace && "is-workspace", materialId && "is-material", wideRoutes.includes(route.name) && "is-wide",
     route.name === "home" && "is-home", collapsed && "is-rail-collapsed", focusMode && "is-focus"];
   return (
     <MaterialRunWorkspaceContext.Provider value={setMaterialRunId}>

@@ -33,3 +33,10 @@ export function citationNumberRanges(numbers: number[]): string {
   }
   return ranges.join("、");
 }
+
+export function formatSourceTime(seconds: number): string {
+  const whole = Math.floor(seconds);
+  const hours = Math.floor(whole / 3600);
+  const rest = `${String(Math.floor((whole % 3600) / 60)).padStart(2, "0")}:${String(whole % 60).padStart(2, "0")}`;
+  return hours ? `${hours}:${rest}` : rest;
+}

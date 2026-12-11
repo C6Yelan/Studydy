@@ -8,7 +8,7 @@ import "./concept-pick.css";
 /** 建立卡組、調整卡組、建立 Podcast 共用的「挑概念」頁：頁頂（麵包屑、標題、步驟、說明）、左右兩個面板、底部固定列。 */
 
 export type SelectionFilter = "all" | "selected" | "unselected";
-export type ChapterGroup = { id: string; label: string; ids: string[] };
+type ChapterGroup = { id: string; label: string; ids: string[] };
 
 /**
  * 依地圖章節分組。只有 basis 為 chapters、區域剛好涵蓋全部概念、且至少兩章時才分組；

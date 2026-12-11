@@ -1,12 +1,12 @@
 import { ProcessingSources } from "./ProcessingSources";
 import { Progress } from "../../ui/Progress";
 import type { MaterialProcessingRunView } from "../../api/contracts";
-import { materialCurrentStagePercent, materialOverallProgressPercent, materialProgressStageLabel,
+import { materialCurrentStagePercent, materialProgressStageLabel,
   materialProgressStages, materialStageCountLabel, materialElapsedLabel } from "./material-flow";
 
-export function ProcessingProgress({ run, now, showSources = true }: { run: MaterialProcessingRunView; now: number; showSources?: boolean }) {
+export function ProcessingProgress({ run, now }: { run: MaterialProcessingRunView; now: number }) {
   const percent = materialCurrentStagePercent(run);
-  const finished = materialOverallProgressPercent(run) === 100;
+  const finished = run.status === "succeeded" || run.status === "partial";
   const active = run.status === "pending" || run.status === "running";
   const stageLabel = materialProgressStageLabel(run.progress_stage);
   const countLabel = materialStageCountLabel(run);
@@ -34,7 +34,7 @@ export function ProcessingProgress({ run, now, showSources = true }: { run: Mate
           : "此階段尚無可計算的工作總數。"}</p>}
       </section>
     </div>
-    {showSources && <ProcessingSources run={run}/>}
+    <ProcessingSources run={run}/>
     <dl className="processing-times">
       <div><dt>已耗時</dt><dd>{materialElapsedLabel(run.created_at, active ? now : Date.parse(run.completed_at ?? run.updated_at))}</dd></div>
       <div><dt>最近更新</dt><dd><time dateTime={run.updated_at}>{new Date(run.updated_at).toLocaleTimeString("zh-TW")}</time></dd></div>

@@ -35,11 +35,11 @@ export const sourceReasons: Record<string, string> = {
 };
 const states: Record<string, string> = { normalizing: '轉換中', ready: '已取得', failed: '取得失敗' };
 
-export function sourceKindLabel(kind: string) {
+function sourceKindLabel(kind: string) {
   return kind === 'wikipedia' ? 'Wikipedia' : kind === 'official' ? '官方教學' : kind === 'web' ? '網頁文章' : '學術論文';
 }
 
-export function sourceHost(url: string) {
+function sourceHost(url: string) {
   try { return new URL(url).hostname.replace(/^www\./, ''); } catch { return ''; }
 }
 

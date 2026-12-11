@@ -11,7 +11,7 @@ export function formulaElement(text: string, size: number, bold: boolean, color:
   for (const part of parts) {
     const html = part.kind === "math" ? mathHtml(part.latex!, part.display) : null;
     if (html === null) element.append(document.createTextNode(part.text));
-    else { const span = document.createElement("span"); span.className = part.display ? "math-text math-text-display" : "math-text"; span.innerHTML = html; element.append(span); }
+    else { const span = document.createElement("span"); span.className = part.kind === "math" && part.display ? "math-text math-text-display" : "math-text"; span.innerHTML = html; element.append(span); }
   }
   document.body.append(element);
   return element;

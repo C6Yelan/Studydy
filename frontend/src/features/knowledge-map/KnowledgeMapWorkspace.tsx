@@ -33,7 +33,6 @@ import type {
   KnowledgeRegionsView,
   MapProgressView,
   ConceptDifficultyView,
-  StudySessionView,
 } from "../../api/contracts";
 import { useConceptContext } from "../material-flow/useConceptContext";
 import { errorMessage } from "../../api/client";
@@ -1242,7 +1241,6 @@ export function KnowledgeMapWorkspace({
 }: {
   apiClient: StudydyApiClient;
   progress: MapProgressView | null;
-  learningStateStatus: StudySessionView["status"] | null;
   isLoadingProgress: boolean;
   progressMessage: string | null;
   onReloadProgress: () => void;

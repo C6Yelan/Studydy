@@ -464,69 +464,65 @@ export function AssessmentSetPanel({
       {answering && !paper && <div className="quiz-top"><QuizLeave onLeave={onLeave} /></div>}
       {answering && presenceError && <p className="form-error" role="status">作答狀態暫時無法同步：{presenceError}</p>}
       {waiting && (
-        <header className={`surface assessment-set-header${waiting ? " is-preparing" : ""}`}>
-          {waiting ? (
-            <>
-              <div className="preparation-heading">
-                <p className="eyebrow">{isRemediation ? "再練重點" : "觀念重點檢測"}</p>
-                <h2 ref={preparationTitle} tabIndex={-1}>
-                  {starting
-                    ? "正在開始本輪練習…"
-                    : intervention
-                      ? ready > 0
-                        ? "部分題目已準備完成"
-                        : "這次題目尚未準備完成。"
-                      : "正在準備本輪練習"}
-                </h2>
-              </div>
-              {intervention && (
-                <p>
-                  {ready > 0
-                    ? `目前已準備 ${ready} 題${group?.can_publish_partial ? "，可以先開始練習" : ""}${group?.can_retry ? "，也可以再試著準備其餘題目" : ""}。`
-                    : "你可以稍後再試，或先查看知識地圖。"}
-                </p>
-              )}
-              {!intervention && <QuestionPreparation ready={ready} total={total} label="準備進度" />}
-              {readError}
-              {intervention && (
-                <div className="assessment-set-actions">
-                  {group?.can_publish_partial && (
-                    <button
-                      className="primary-button"
-                      disabled={busy}
-                      onClick={() => void action("publish-partial")}
-                    >
-                      先做已準備的 {ready} 題
-                    </button>
-                  )}
-                  {group?.can_retry && (
-                    <button
-                      className="secondary-button"
-                      disabled={busy}
-                      onClick={() => void action("retry")}
-                    >
-                      再試一次
-                    </button>
-                  )}
-                  {/* partial_ready 算進行中，後端建立新題組會回 409，所以只有 failed 才提供。 */}
-                  {group?.status === "failed" && (
-                    <button className="secondary-button" disabled={busy} onClick={() => void startAgain()}>
-                      換一組新題目
-                    </button>
-                  )}
-                </div>
-              )}
-              {!intervention && (
-                <p className="preparation-note">完成後會自動顯示題目；也可以先離開，稍後再回來。</p>
-              )}
-              <div className="assessment-set-actions preparation-navigation">
-                <button className="text-button" onClick={onBackToMap}>
-                  <Icon name="arrow-left" size={16} />
-                  查看知識地圖
+        <header className="surface assessment-set-header is-preparing">
+          <div className="preparation-heading">
+            <p className="eyebrow">{isRemediation ? "再練重點" : "觀念重點檢測"}</p>
+            <h2 ref={preparationTitle} tabIndex={-1}>
+              {starting
+                ? "正在開始本輪練習…"
+                : intervention
+                  ? ready > 0
+                    ? "部分題目已準備完成"
+                    : "這次題目尚未準備完成。"
+                  : "正在準備本輪練習"}
+            </h2>
+          </div>
+          {intervention && (
+            <p>
+              {ready > 0
+                ? `目前已準備 ${ready} 題${group?.can_publish_partial ? "，可以先開始練習" : ""}${group?.can_retry ? "，也可以再試著準備其餘題目" : ""}。`
+                : "你可以稍後再試，或先查看知識地圖。"}
+            </p>
+          )}
+          {!intervention && <QuestionPreparation ready={ready} total={total} label="準備進度" />}
+          {readError}
+          {intervention && (
+            <div className="assessment-set-actions">
+              {group?.can_publish_partial && (
+                <button
+                  className="primary-button"
+                  disabled={busy}
+                  onClick={() => void action("publish-partial")}
+                >
+                  先做已準備的 {ready} 題
                 </button>
-              </div>
-            </>
-          ) : null}
+              )}
+              {group?.can_retry && (
+                <button
+                  className="secondary-button"
+                  disabled={busy}
+                  onClick={() => void action("retry")}
+                >
+                  再試一次
+                </button>
+              )}
+              {/* partial_ready 算進行中，後端建立新題組會回 409，所以只有 failed 才提供。 */}
+              {group?.status === "failed" && (
+                <button className="secondary-button" disabled={busy} onClick={() => void startAgain()}>
+                  換一組新題目
+                </button>
+              )}
+            </div>
+          )}
+          {!intervention && (
+            <p className="preparation-note">完成後會自動顯示題目；也可以先離開，稍後再回來。</p>
+          )}
+          <div className="assessment-set-actions preparation-navigation">
+            <button className="text-button" onClick={onBackToMap}>
+              <Icon name="arrow-left" size={16} />
+              查看知識地圖
+            </button>
+          </div>
         </header>
       )}
       {!waiting && group && closed && !paper && hero}

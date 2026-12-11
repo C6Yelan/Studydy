@@ -56,7 +56,7 @@ export function Dashboard({ apiClient }: { apiClient: StudydyApiClient }) {
     : null;
   // 「繼續上次的冒險」：接續學習中的教材，其次查看已完成成果、開啟尚未開始的地圖。
   const island = focus && { materialId: focus.material_id, completed: focusProgress?.completed ?? 0, total: focusProgress?.total ?? 0 };
-  const startFocus = () => void launch.start({ materialId: focus!.material_id, runId: focusSession!.run_id, structureRevision: focusSession!.knowledge_structure_revision });
+  const startFocus = focus && focusSession ? () => void launch.start({ materialId: focus.material_id, runId: focusSession.run_id, structureRevision: focusSession.knowledge_structure_revision }) : undefined;
   const next: QuickItem = focus && continueRoute && focusSession?.status === "completed"
     ? { icon: "check", kicker: "查看學習成果", title: focus.display_name, meta: "這份教材已完成學習", cta: "查看", island, onOpen: () => writeRoute(continueRoute) }
     : focus && continueRoute ? { icon: "learning", kicker: "繼續學習", title: focusProgress?.currentLabel ?? focus.display_name,

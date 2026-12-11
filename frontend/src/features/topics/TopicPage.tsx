@@ -147,14 +147,23 @@ export function TopicPage({api,topicId,embedded=false}:{api:StudydyApiClient;top
  if(notFound)return <NotFoundView title="找不到這個學習主題" description="這個主題可能已被刪除，或不屬於目前登入的帳號。" back={{label:'從主題建立教材',route:{name:'topics'}}}/>;
  const scopeReady=!!draft&&!!draft.title.trim()&&draft.topics.some(x=>x.trim())&&draft.goals.some(x=>x.trim())&&[...draft.topics,...draft.goals].every(item=>item.length<=500)&&[...draft.topics,...draft.goals].reduce((sum,item)=>sum+item.length,0)<=12000;
  const approve=()=>{if(!draft||!view)return;const clean={...draft,goals:draft.goals.filter(x=>x.trim()),topics:draft.topics.filter(x=>x.trim())};setDraft(clean);void perform(async()=>{const payload={expected_version:view.version,proposal:clean,...(!view.material_id?{learning_goal:learningSettings.goal?{target_date:learningSettings.goal.date,target_percent:learningSettings.goal.percent}:null}:{})};const body=JSON.stringify(payload);if(approveIntent.current?.body!==body)approveIntent.current={body,key:crypto.randomUUID()};const approved=await api.studyTools<Topic>(`/v1/topics/${view.topic_id}/approve`,payload,approveIntent.current.key);approveIntent.current=null;if(alive.current){if(view.material_id&&approved.research_id)writeRoute({name:'research',materialId:view.material_id,researchId:approved.research_id});else setView(approved);}});};
- const buildTitle=work?.run_id?(removing?'正在刪除教材…':completed?(view?.proposal?.title??'新島嶼誕生'):cancelled?'已取消教材處理':failed?'教材處理失敗':cancelling?'正在取消教材處理':materialRun?.status==='pending'?'等待開始處理':materialRun?'正在分析教材':'正在讀取處理狀態'):work?.deleted?'查詢已刪除':'正在建立教材';
+ const buildTitle=()=>{
+  if(!work?.run_id)return work?.deleted?'查詢已刪除':'正在建立教材';
+  if(removing)return '正在刪除教材…';
+  if(completed)return view?.proposal?.title??'新島嶼誕生';
+  if(cancelled)return '已取消教材處理';
+  if(failed)return '教材處理失敗';
+  if(cancelling)return '正在取消教材處理';
+  if(materialRun?.status==='pending')return '等待開始處理';
+  return materialRun?'正在分析教材':'正在讀取處理狀態';
+ };
  const buildDescription=completed?`使用你選擇的 ${work?.selection.length??0} 份來源，已完成這份教材。`:removing?'分析已停止，正在刪除 PDF 與處理紀錄。':cancelling?'已收到取消要求，會在目前進行中的步驟完成後安全停止。':cancelled?'這次分析已停止。若不再需要這份教材，可以刪除 PDF 與處理紀錄。':'取得的來源會保留，可離開頁面，稍後回來查看進度。';
  if(work?.run_id) return <section className={`flow-page processing-page task-page${analyzing?' is-processing':''}`}>
   {completed
    // 完成時島名是主角，寫在下方的完成卡裡，頁首只留返回列。
    ?<div className="run-material-return"><BackLink label="回到我的群島" onClick={back}/><span>{view?.proposal?.title}</span></div>
    :<FlowHeader back={<div className="run-material-return"><BackLink label="回到我的群島" onClick={back}/><span>{view?.proposal?.title}</span></div>}
-    title={buildTitle} description={failed?undefined:buildDescription}/>}
+    title={buildTitle()} description={failed?undefined:buildDescription}/>}
   <LearningSteps labels={topicSteps} current={completed?topicSteps.length:3}/>
   {errorNotice}
   <section aria-label="教材分析子流程">
@@ -214,7 +223,7 @@ export function TopicPage({api,topicId,embedded=false}:{api:StudydyApiClient;top
  </FlowStage>}
  {!inputStage&&view?.status==='approved'&&work&&<FlowStage className={`topic-sources${!hasMaterial?' is-selecting':''}`} icon={hasMaterial?(completed?'check':failed?'warning':'map'):'search'}
   tone={completed?'success':failed?'failure':cancelled?'attention':undefined}
-  title={hasMaterial?buildTitle:'選擇教材來源'}
+  title={hasMaterial?buildTitle():'選擇教材來源'}
   description={hasMaterial?buildDescription:'勾選適合的論文、教學或網頁來源，再建立知識地圖。'}
   aside={!hasMaterial&&<span className="flow-chip">{stages[work.status]}</span>}
   footer={<FlowFooter

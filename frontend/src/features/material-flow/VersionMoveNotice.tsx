@@ -27,7 +27,7 @@ function UnmappedList({ title, items }: { title: string; items: VersionMoveUnmap
 
 // 預覽也包含自動承接與上一入口；沒有待移項目時仍可顯示完成與返回。
 // 概念卡頁不放頁首更新入口，改由各卡組的「可更新」標籤送出這個事件，只預選那個卡組。
-export const OPEN_CARD_SET_UPDATE = "studydy:update-card-set";
+const OPEN_CARD_SET_UPDATE = "studydy:update-card-set";
 export function openCardSetUpdate(cardSetId: string) { window.dispatchEvent(new CustomEvent(OPEN_CARD_SET_UPDATE, { detail: cardSetId })); }
 
 /**

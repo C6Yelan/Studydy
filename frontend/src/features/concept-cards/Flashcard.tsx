@@ -7,13 +7,12 @@ import type { DesignedConceptCard, ConceptCardContext, ConceptDifficulty } from 
 import { claimText } from "../../ui/claim-text";
 import { VisualConceptCard } from "./VisualConceptCard";
 import { evidencePlace, SourceButton, sourceLinks } from "../../ui/SourceButton";
-import { cardContent } from "./card-content";
+import { cardGroupEvidence } from "./card-content";
 import { cardRelations, cardSourceIndex, hasCardEvidence } from "./card-relation";
 
-export function Flashcard({ card, structure, materialName, apiClient, sourceResolver, pageIndex, difficulty, back, onFlip, downloadName }: {
+export function Flashcard({ card, structure, apiClient, sourceResolver, pageIndex, difficulty, back, onFlip, downloadName }: {
   card: DesignedConceptCard;
   structure: ConceptCardContext;
-  materialName: string;
   apiClient: StudydyApiClient;
   sourceResolver: string;
   pageIndex: number;
@@ -23,14 +22,14 @@ export function Flashcard({ card, structure, materialName, apiClient, sourceReso
   downloadName: () => Promise<string>;
 }) {
   const relations = cardRelations(card, structure);
-  const content = cardContent(card, structure);
-  const shownEvidence = [...card.claims.flatMap(claim => claim.evidence), ...(content?.kind === "group" ? content.items.flatMap(item => item.evidence) : [])];
+  const shownEvidence = [...card.claims.flatMap(claim => claim.evidence), ...cardGroupEvidence(card, structure)];
   const unresolved = structure.relations.filter(r => (r.source_concept_id === card.concept_id || r.target_concept_id === card.concept_id)
     && !relations.some(item => item.relation.relation_id === r.relation_id));
   const review = structure.status.quality === "needs_review" || structure.status.processing !== "succeeded" || structure.status.decision !== "retain";
+  const evidenceIndex = cardSourceIndex(structure).evidence;
   const designed = card.design.pages[pageIndex];
   const pageEvidence = [...new Set([designed.takeaway, ...designed.blocks, ...designed.links].flatMap(item => item.evidence_ids))]
-    .flatMap(id => { const evidence = cardSourceIndex(structure).evidence.get(id); return evidence ? [evidence] : []; });
+    .flatMap(id => { const evidence = evidenceIndex.get(id); return evidence ? [evidence] : []; });
   const headings = designed.layout === "compare" ? designed.blocks.slice(0, 2).map(block => block.heading) : [];
   const timed = pageEvidence.length > 0 && pageEvidence.every(item => evidencePlace(item).endsWith("段"));
   const numbers = [...new Set(pageEvidence.map(item => item.normalized_page ?? item.page))].sort((a, b) => a - b);
@@ -75,7 +74,7 @@ export function Flashcard({ card, structure, materialName, apiClient, sourceReso
                 <p>{relation.learner_reason || "此關係尚無說明。"}</p>
                 <p>此關係的方向或來源需要確認；以下列出可回查的來源。</p>
                 <div className="flashcard-source-links">{sourceLinks(relation.evidence_refs.flatMap(id => {
-                  const evidence = cardSourceIndex(structure).evidence.get(id);
+                  const evidence = evidenceIndex.get(id);
                   return evidence && hasCardEvidence(evidence) ? [evidence] : [];
                 })).map(evidence =>
                   <SourceButton key={evidence.evidence_id} apiClient={apiClient} resolver={sourceResolver} evidence={evidence} />)}</div>

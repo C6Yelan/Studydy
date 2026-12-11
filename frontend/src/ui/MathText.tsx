@@ -12,7 +12,7 @@ export function MathText({ text, code = false, notation = true }: { text: string
   if (code) return <>{text}</>;
   return <>{mathParts(text, notation).map((part, i) => {
     if (part.kind !== "math") return part.text;
-    const html = mathHtml(part.latex!, part.display);
+    const html = mathHtml(part.latex, part.display);
     return html === null ? part.text : <span key={i} className={part.display ? "math-text math-text-display" : "math-text"} dangerouslySetInnerHTML={{ __html: html }}/>;
   })}</>;
 }

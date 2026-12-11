@@ -287,9 +287,8 @@ export function relationTitle(type: MapRelation["type"], source: string, target:
 }
 
 // 沒選島時（剛打開或關掉卡片後）鏡頭框住目前這站和接下來幾站，讓航線看得到。
-export const ROUTE_FRAME_AHEAD = 3;
+const ROUTE_FRAME_AHEAD = 3;
 
-/** 初始鏡頭要框住的站：起點站加上第 n+1～n+3 站中有畫在畫面上的；起點不在畫面上就回傳空陣列。 */
 /** 路線上 startId 起算的目前這站和接下來 ROUTE_FRAME_AHEAD 站（不管有沒有畫出來）。 */
 export function routeStationIds(path: KnowledgeOutlineView["initial_learning_path"], startId: string) {
   const start = path.find((step) => step.concept_id === startId);
@@ -299,20 +298,14 @@ export function routeStationIds(path: KnowledgeOutlineView["initial_learning_pat
     .filter((id): id is string => !!id)];
 }
 
+/** 初始鏡頭要框住的站：起點站加上第 n+1～n+3 站中有畫在畫面上的；起點不在畫面上就回傳空陣列。 */
 export function routeFrameIds(path: KnowledgeOutlineView["initial_learning_path"], startId: string, visibleIds: Set<string>) {
-  const start = path.find((step) => step.concept_id === startId);
-  if (!start || !visibleIds.has(startId)) return [];
-  const byPosition = new Map(path.map((step) => [step.position, step.concept_id]));
-  const ids = [startId];
-  for (let position = start.position + 1; position <= start.position + ROUTE_FRAME_AHEAD; position++) {
-    const id = byPosition.get(position);
-    if (id && visibleIds.has(id)) ids.push(id);
-  }
-  return ids;
+  if (!visibleIds.has(startId)) return [];
+  return routeStationIds(path, startId).filter((id) => visibleIds.has(id));
 }
 
 // 島名 18px，縮放 2/3 時約 12px，是島名還讀得出來的下限；鏡頭不為了塞進更多島而縮得比這更小。
-export const READABLE_ZOOM = 2 / 3;
+const READABLE_ZOOM = 2 / 3;
 
 // 沒選島時框航線的縮放下限（島名約 13.5px）：使用者驗收時嫌 2/3 太小，寧可少框幾站也不縮到這以下。
 export const ROUTE_FRAME_MIN_ZOOM = 0.75;

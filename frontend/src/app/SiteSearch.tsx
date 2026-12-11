@@ -103,8 +103,8 @@ export function SiteSearch({ apiClient }: { apiClient: StudydyApiClient }) {
   const needle = query.toLocaleLowerCase();
   const groups = result ? [
     { id: "materials", label: "教材", icon: "book", items: result.materials.map(item => ({ key: item.material_id, title: item.display_name,
-      meta: item.knowledge_structure_revision ? "開啟知識地圖" : "知識地圖尚未建立", onOpen: () => {
-        if (item.run_id && item.knowledge_structure_revision) writeRoute({ name: "knowledge-map", materialId: item.material_id, runId: item.run_id, structureRevision: item.knowledge_structure_revision });
+      meta: item.run_id ? "開啟知識地圖" : "知識地圖尚未建立", onOpen: () => {
+        if (item.run_id) writeRoute({ name: "knowledge-map", materialId: item.material_id, runId: item.run_id, structureRevision: item.knowledge_structure_revision });
         else writeRoute({ name: "materials" });
       } })) },
     { id: "concepts", label: "概念", icon: "map", items: result.concepts.map(item => ({ key: `${item.material_id}:${item.concept_id}`, title: item.label,

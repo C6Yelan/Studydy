@@ -40,19 +40,18 @@ function ControlIcon({ name }: { name: "play" | "pause" | "previous" | "next" | 
 
 // 播放中每 15 秒回報一次位置與實際收聽秒數。
 const SYNC_INTERVAL_MS = 15_000;
-export type ProgressSync = (body: PodcastProgressUpdate, keepalive: boolean) => Promise<unknown>;
+type ProgressSync = (body: PodcastProgressUpdate, keepalive: boolean) => Promise<unknown>;
 
 export function PodcastPlayer({ view, index, storageKey, settingsKey, rememberPosition, autoPlay, onEnded, onPrevious, onNext, mediaRef, videoState, timelineReady, resumeAt, onSync, theater, onTheater }: {
   view: PodcastView; index: number; storageKey: string; settingsKey: string; rememberPosition: { current: boolean };
-  mediaRef?: {current: HTMLMediaElement | null};
+  mediaRef: {current: HTMLMediaElement | null};
   videoState: ReturnType<typeof usePodcastVideo>;
   timelineReady: boolean; theater: boolean; onTheater: () => void;
   autoPlay: boolean; onEnded: (autoAdvance:boolean) => void; onPrevious: () => void; onNext: () => void;
   // 伺服器保存的本集位置（跨裝置接續）；沒有時改用此瀏覽器保存的位置。
-  resumeAt?: number | null; onSync?: ProgressSync;
+  resumeAt: number | null; onSync: ProgressSync;
 }) {
-  const internalMedia = useRef<HTMLMediaElement>(null);
-  const media = mediaRef ?? internalMedia;
+  const media = mediaRef;
   const video: VideoView['video'] = videoState.state?.status === 'ready' ? videoState.state.video : null;
   // 有影片播影片；沒勾影片或影片已刪除時，同一個播放器直接播音訊。
   const mediaSrc = view.status === 'ready' ? `/v1/podcasts/${view.podcast_id}/episodes/${index}/${video ? 'video/media' : 'audio'}` : undefined;
@@ -86,7 +85,7 @@ export function PodcastPlayer({ view, index, storageKey, settingsKey, rememberPo
     catch { setStorageError(true); }
   }, [storageKey,index,rememberPosition]);
   const sync = useCallback((element: HTMLMediaElement, options: { ended?: boolean; keepalive?: boolean } = {}) => {
-    if (!onSync || !rememberPosition.current || !Number.isFinite(element.currentTime) || element.readyState === 0) return;
+    if (!rememberPosition.current || !Number.isFinite(element.currentTime) || element.readyState === 0) return;
     measure(!element.paused && !element.ended);
     const seconds = Math.floor(listening.current.seconds);
     const position = Math.max(0, element.currentTime);

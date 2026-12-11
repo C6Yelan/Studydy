@@ -26,7 +26,7 @@ const youtubeHosts = new Set([
   "www.youtu.be",
 ]);
 
-export function formatFor(name: string, formats: FormatCapability[]): FormatCapability | undefined {
+function formatFor(name: string, formats: FormatCapability[]): FormatCapability | undefined {
   return formats.find((item) => name.toLowerCase().endsWith(item.extension));
 }
 
@@ -46,7 +46,7 @@ export function queuedSize(item: QueuedSource): number {
 }
 
 /** 音訊／影片長度先在瀏覽器讀 metadata；讀不到時交由伺服器核對。 */
-export function mediaDuration(file: File): Promise<number | null> {
+function mediaDuration(file: File): Promise<number | null> {
   return new Promise((resolve) => {
     const element = document.createElement(file.type.startsWith("video/") ? "video" : "audio");
     const url = URL.createObjectURL(file);
@@ -64,8 +64,7 @@ export function mediaDuration(file: File): Promise<number | null> {
   });
 }
 
-function fileProblem(file: File, format: FormatCapability | undefined): string | null {
-  if (!format) return "目前不支援這個檔案格式。";
+function fileProblem(file: File, format: FormatCapability): string | null {
   if (file.size === 0) return "教材不可為空白檔案。";
   if (
     format.kind === "document" &&
@@ -93,12 +92,16 @@ export async function queueFiles(
   const imageFormat = capabilities.formats.find((format) => format.kind === "image");
   for (const file of files) {
     const format = formatFor(file.name, capabilities.formats);
+    if (!format) {
+      rejected.push(`「${file.name}」：目前不支援這個檔案格式。`);
+      continue;
+    }
     const problem = fileProblem(file, format);
     if (problem) {
       rejected.push(`「${file.name}」：${problem}`);
       continue;
     }
-    if (format!.kind === "image") {
+    if (format.kind === "image") {
       let set = next.find((item) => item.kind === "images" && item.status === "pending");
       if (!set) {
         set = { key: crypto.randomUUID(), kind: "images", status: "pending", error: null, progress: null, images: [] };
@@ -118,7 +121,7 @@ export async function queueFiles(
       next[index] = { ...set, images: [...images, file], packed: undefined };
       continue;
     }
-    if (format!.kind === "audio" || format!.kind === "video") {
+    if (format.kind === "audio" || format.kind === "video") {
       const seconds = await mediaDuration(file);
       if (seconds !== null && seconds > capabilities.max_media_seconds + 1) {
         rejected.push(`「${file.name}」：長度超過 ${capabilities.max_media_seconds / 3600} 小時上限。`);

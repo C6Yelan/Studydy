@@ -7,6 +7,7 @@ import { routePath, writeRoute, type AppRoute } from "../../app/routes";
 import { StateView } from "../../ui/StateView";
 import { useConceptContext } from "../material-flow/useConceptContext";
 import { FlowFooter } from "../material-flow/Flow";
+import { validName } from "../material-flow/InlineNameEditor";
 import { ChapterGroups, ClampedClaims, ConceptPickTools, PickHead, PreviewSheet, chapterGroups, usePhoneLayout, type SelectionFilter } from "../material-flow/ConceptPick";
 import "../material-flow/creation.css";
 import { MathText } from "../../ui/MathText";
@@ -117,9 +118,8 @@ export function CreateCardSet({ apiClient, route, embedded = false }: {
   const back = () => writeRoute(route.name === "card-set-edit"
     ? fromCollection ? { name: "concept-cards" } : { name: "card-set", cardSetId: route.cardSetId, ...(route.materialId ? { materialId: route.materialId } : {}) }
     : { ...route, name: "knowledge-map" });
-  const validName = name.trim().length > 0 && Array.from(name.trim()).length <= 40 && !/[\p{Cc}\p{Cs}]/u.test(name);
   const save = async () => {
-    if (!view || !validName || !selected.size || saving.current || conflict) return;
+    if (!view || !validName(name) || !selected.size || saving.current || conflict) return;
     const conceptIds = [...selected];
     const body = {
       schema: "card-set-create/v1" as const,
@@ -211,7 +211,7 @@ export function CreateCardSet({ apiClient, route, embedded = false }: {
       secondary={<div className="cards-create-summary"><strong>已選 {selected.size} 個概念</strong><span>每個概念會做成一張或多張卡，依重點內容安排。</span></div>}
       primary={<div>
         {editing && <button className="secondary-button" type="button" disabled={busy} onClick={back}>取消變更</button>}
-        <button className="primary-button" type="button" disabled={busy || !validName || selected.size === 0 || conflict} onClick={() => void save()}>
+        <button className="primary-button" type="button" disabled={busy || !validName(name) || selected.size === 0 || conflict} onClick={() => void save()}>
           {busy ? "正在保存…" : editing ? "保存變更" : "建立並開始翻卡"}
         </button>
       </div>} />

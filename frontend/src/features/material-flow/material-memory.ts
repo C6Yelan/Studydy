@@ -12,6 +12,12 @@ export function rememberedMaterial(api: StudydyApiClient, materialId: string): M
   return materials.get(api)?.get(materialId) ?? null;
 }
 
+/** 教材目前的地圖版本；找不到現行版本時退回第一筆。 */
+export function headStructure(material: MaterialLibraryItem) {
+  return material.available_structures.find((item) => item.knowledge_structure_revision === material.head_revision)
+    ?? material.available_structures[0];
+}
+
 export function rememberMaterial(api: StudydyApiClient, material: MaterialLibraryItem): void {
   let index = materials.get(api);
   if (!index) { index = new Map(); materials.set(api, index); }

@@ -13,10 +13,12 @@ import { prefetchVoiceAssets, useContinuousVoice } from './useContinuousVoice';
 const pending = new Set(['transcribing','pending','answering','speaking']);
 const labels:Record<string,string> = { transcribing:'正在辨識你的問題…', pending:'等待教材回答…', answering:'正在依教材整理回答…', speaking:'正在產生語音…', failed:'本次處理未完成', cancelled:'已取消' };
 const stageLabels:Record<string,string> = {retrieval:'正在查找教材依據…',answering:'正在整理回答…',checking:'正在核對回答來源…',tts_queued:'正在等待語音製作…',tts_synthesizing:'正在準備語音…'};
+// 捲到離底部這個距離（px）以內，仍視為在跟隨最新回覆。
+const FOLLOW_LATEST_PX = 48;
 const mascot = '/assets/Studydy_角色素材/引導/guide_present.png';
 
 /** 建議問題只用知識結構裡真實存在的概念名稱與關係，句型固定，不由模型生成。 */
-export function suggestedQuestions(outline: Pick<KnowledgeOutlineView,'concepts'|'relations'|'initial_learning_path'>): string[] {
+function suggestedQuestions(outline: Pick<KnowledgeOutlineView,'concepts'|'relations'|'initial_learning_path'>): string[] {
  const names = new Map(outline.concepts.map(concept => [concept.concept_id, concept.label.trim()]));
  const known = (id: string) => Boolean(names.get(id));
  const path = [...outline.initial_learning_path].sort((a, b) => a.position - b.position).map(step => step.concept_id).filter(known);
@@ -205,7 +207,7 @@ export function VoicePanel({api,materialId,revision,podcastContext,podcastMedia,
   {view&&!view.is_current_revision&&<p className="voice-revision-note">使用先前的教材版本。開啟新對話可使用更新後內容。</p>}
   <div className="voice-body">
    <div className="voice-turns" ref={transcript} aria-live="polite" aria-relevant="additions text" tabIndex={0} aria-label="小幫手紀錄" onScroll={event=>{
-    const element=event.currentTarget;followLatest.current=element.scrollHeight-element.clientHeight-element.scrollTop<48;
+    const element=event.currentTarget;followLatest.current=element.scrollHeight-element.clientHeight-element.scrollTop<FOLLOW_LATEST_PX;
     if(followLatest.current)setBehind(false);
    }}>
     {(!id||view?.turns.length===0)&&!showOutgoing&&<div className="voice-empty"><img className="voice-empty-mascot" src={mascot} alt=""/><h3>教材裡哪個地方想再了解？</h3><p>{mode==='voice'?'正在聆聽。說完稍停，會自動送出；語音製作中暫停收音，完成後可在播放時開口打斷。':'輸入問題，回答會附上教材來源頁碼。'}</p>
@@ -217,7 +219,9 @@ export function VoicePanel({api,materialId,revision,podcastContext,podcastMedia,
      const citations=answer?.citations.map(citation=>({...citation,evidence:answerSources({...answer,citations:[citation]}).sources}))??[];
      if(turn.status==='cancelled'&&!turn.answer)return <article className="voice-turn voice-cancelled" key={turn.turn_id}><small>已取消這次提問</small></article>;
      const waiting=pending.has(turn.status);
-     const waitingLabel=(waiting?stageLabels[turn.stage??'']:undefined)??labels[turn.status]??'正在處理…';
+     // 等待文案：優先用目前階段，其次用回合狀態。
+     const stageLabel=waiting?stageLabels[turn.stage??'']:undefined;
+     const waitingLabel=stageLabel??labels[turn.status]??'正在處理…';
      return <article key={turn.turn_id} className="voice-turn">
       <div className="voice-question" aria-label="你的提問">{turn.context&&<small>Podcast 第 {turn.context.episode_index+1} 集 · 所選段落</small>}<p>{turn.question||'語音提問'}</p>{turn.answer?.question_interpretation&&<small>依對話理解為：{turn.answer.question_interpretation.used}</small>}</div>
       <div className="voice-reply"><img className="voice-avatar" src={mascot} alt=""/>

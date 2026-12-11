@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { MathText } from "../../ui/MathText";
 
-export type CardListItem = { key: string; label: string; current: boolean; status: string | null };
+type CardListItem = { key: string; label: string; current: boolean; status: string | null };
 
 /** 卡片左側的清單欄：列出所有卡片與標記狀態，點選跳到該卡；目前卡自動捲到可見，概念多時可搜尋。 */
 export function CardList({ items, disabled, onSelect }: { items: CardListItem[]; disabled?: boolean; onSelect: (index: number) => void }) {

@@ -47,6 +47,21 @@ export function NoteText({ text, path, formula = false, display }: { text: strin
 }
 
 type Draft = { id: string; paragraph_id: string | null; body: string; selection?: NoteSelection };
+// 註記欄寬度（筆記容器本身）小於此值時，註記改成釘選按鈕加抽屜。
+const NARROW_NOTE_PX = 720;
+// 視窗寬度（不是容器）不超過此值時，選取工具列放在選取範圍下方，其餘放上方。
+const PHONE_VIEWPORT_PX = 720;
+const TOOLBAR_MAX_WIDTH_PX = 600;
+const TOOLBAR_EDGE_GAP_PX = 8;
+
+function toolbarPosition(rect: DOMRect) {
+  const width = Math.min(TOOLBAR_MAX_WIDTH_PX, window.innerWidth - 2 * TOOLBAR_EDGE_GAP_PX);
+  return {
+    left: Math.max(TOOLBAR_EDGE_GAP_PX, Math.min(rect.left, window.innerWidth - width - TOOLBAR_EDGE_GAP_PX)),
+    top: window.innerWidth <= PHONE_VIEWPORT_PX ? Math.min(rect.bottom + 8, window.innerHeight - 180) : Math.max(8, rect.top - 100),
+  };
+}
+
 type Selected = { ranges: NoteSelection[]; quote: string; rect: DOMRect; formula?: HTMLElement };
 
 function CommentCard({ annotation, draft, active, busy, change, save, cancel, edit, remove, activate }: {
@@ -85,7 +100,7 @@ export function NoteMarkup({ api, view, saved, openConcept, renderPrevious, chil
     const measure = () => {
       // 隱藏的那一種筆記量不到寬度與位置；保留上次量到的版面，切回來時 ResizeObserver 會再量。
       if (!element.getClientRects().length) return;
-      const isNarrow = element.clientWidth < 720;
+      const isNarrow = element.clientWidth < NARROW_NOTE_PX;
       setNarrow(isNarrow);
       const top = element.getBoundingClientRect().top;
       let bottom = 0;
@@ -217,7 +232,7 @@ export function NoteMarkup({ api, view, saved, openConcept, renderPrevious, chil
       {narrow && cards.map(c => <button key={c.id} className="note-comment-pin" type="button" style={{ top: positions[c.id] ?? 0 }} aria-label="開啟註記" onClick={() => activate(c.id)}><Icon name="chat" size={18}/></button>)}
     </div>
     <dialog ref={drawer} className="note-comments-drawer" aria-label="註記邊欄"><button type="button" className="text-button" onClick={() => drawer.current?.close()}>關閉註記</button>{narrow && cards.filter(c => c.id === active || c.id === draft?.id).map(c => card(c.id, c.annotation))}</dialog>
-    {selected && createPortal(<div ref={toolbar} className="note-selection-toolbar" role="toolbar" aria-label="選取文字工具列" style={{ left: Math.max(8, Math.min(selected.rect.left, window.innerWidth - Math.min(600, window.innerWidth - 16) - 8)), top: window.innerWidth <= 720 ? Math.min(selected.rect.bottom + 8, window.innerHeight - 180) : Math.max(8, selected.rect.top - 100) }} onMouseDown={e => { e.preventDefault(); (e.target as HTMLElement).closest("button")?.focus({ preventScroll: true }); }}>
+    {selected && createPortal(<div ref={toolbar} className="note-selection-toolbar" role="toolbar" aria-label="選取文字工具列" style={toolbarPosition(selected.rect)} onMouseDown={e => { e.preventDefault(); (e.target as HTMLElement).closest("button")?.focus({ preventScroll: true }); }}>
       <div className="note-selection-styles"><span className="note-selection-label">螢光筆</span>{styles.map(([style, label]) => <button key={style} type="button" className={`note-style-${style}`} aria-label={`標記${label}`} title={label} disabled={busy} onClick={() => mark(style)}>{["yellow", "green", "blue", "pink"].includes(style) ? <span aria-hidden="true"/> : label}</button>)}<button type="button" disabled={busy} onClick={removeMarks}>移除標記</button></div>
       <div className="note-selection-actions"><button type="button" onClick={() => { window.dispatchEvent(new CustomEvent("studydy:ask-note", { detail: { materialId: view.material_id, text: selected.quote } })); setSelected(null); }}>問小幫手</button>
         <button type="button" disabled={selected.ranges.length !== 1} title={selected.ranges.length !== 1 ? "註記請選取同一段內的文字" : undefined} onClick={() => { const id = crypto.randomUUID(); setDraft({ id, paragraph_id: selected.ranges[0].paragraph_id, selection: selected.ranges[0], body: "" }); setActive(id); setSelected(null); if (narrow) drawer.current?.showModal(); }}>寫註記</button>

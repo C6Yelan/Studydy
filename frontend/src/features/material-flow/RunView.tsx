@@ -1,6 +1,6 @@
 import { ProcessingSources } from "./ProcessingSources";
 import { MaterialRunWorkspaceContext } from "../../app/AppShell";
-import { rememberMaterial } from "./material-memory";
+import { headStructure, rememberMaterial } from "./material-memory";
 import { Breadcrumb } from "../../ui/Breadcrumb";
 import { MaterialRunFailure } from "./MaterialRunFailure";
 import { useCallback, useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
@@ -461,10 +461,7 @@ function RevisionRun({
       cancelled = true;
     };
   }, [apiClient, run.material_id, run.status]);
-  const currentStructure =
-    material?.available_structures.find(
-      (item) => item.knowledge_structure_revision === material.head_revision,
-    ) ?? material?.available_structures[0];
+  const currentStructure = material && headStructure(material);
   const cancelling = run.cancel_requested_at !== null && activeRun(run);
   const completed = run.status === "succeeded" || run.status === "partial";
   const title =

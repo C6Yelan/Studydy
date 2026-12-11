@@ -4,7 +4,7 @@ import type { EvidenceSourceView, EvidenceView } from "../api/contracts";
 import { openSource } from "./SourcePanel";
 import "./source-reference.css";
 
-import { citationNumberRanges, sourceLinks } from "./source-links";
+import { citationNumberRanges, formatSourceTime, sourceLinks } from "./source-links";
 export { sourceLinks } from "./source-links";
 
 export function AnswerSourceList({ apiClient, resolver, citations }: {
@@ -33,17 +33,10 @@ export function evidencePlace(
 }
 
 /** 完整來源名稱：文件標「PDF 第 N 頁」，音訊／影片／YouTube 標「第 N 段」。 */
-export function evidenceSourceTitle(
+function evidenceSourceTitle(
   evidence: Pick<EvidenceView, "page" | "normalized_page" | "source_name">,
 ): string {
   return `${evidence.source_name ?? "教材"} · ${evidencePlace(evidence)}`;
-}
-
-function clock(seconds: number): string {
-  const whole = Math.floor(seconds);
-  const hours = Math.floor(whole / 3600);
-  const rest = `${String(Math.floor((whole % 3600) / 60)).padStart(2, "0")}:${String(whole % 60).padStart(2, "0")}`;
-  return hours ? `${hours}:${rest}` : rest;
 }
 
 export function SourceButton({
@@ -91,13 +84,14 @@ export function SourceButton({
   const open = async () => {
     const loaded = await load();
     if (!loaded || !mounted.current) return;
-    const loadedPlace = loaded.playback ? `▶ ${clock(loaded.playback.start_seconds)}` : loaded.format === "images" ? loaded.label : `p.${loaded.normalized_page}`;
     openSource({ key: `${resolver}:${evidence.evidence_id}`, source: loaded, name: loaded.display_name ?? loaded.original_name,
-      place: loadedPlace, quotes: evidence.references?.map(item => item.quote ?? "") ?? (reference ? [reference.quote] : []), opener: opener.current });
+      quotes: evidence.references?.map(item => item.quote ?? "") ?? (reference ? [reference.quote] : []), opener: opener.current });
   };
   useEffect(() => { if (reference) void load(); }, [resolver, evidence.evidence_id]);
-  const place = source?.playback ? `▶ ${clock(source.playback.start_seconds)}` : source?.format === "images" ? source.label : source ? `p.${source.normalized_page}` : "來源";
+  const place = source?.playback ? `▶ ${formatSourceTime(source.playback.start_seconds)}` : source?.format === "images" ? source.label : source ? `p.${source.normalized_page}` : "來源";
   const name = source?.display_name ?? source?.original_name ?? evidence.source_name ?? "教材";
+  const listIcon = source?.playback ? "▶" : source?.format === "images" ? "▧" : "▤";
+  const listNumber = reference?.number ? `${citationNumberRanges(reference.numbers ?? [reference.number])}. ` : "";
   const mergedReference = reference?.list && (evidence.citation_count ?? 0) > 1;
   const content = (
     <>
@@ -111,10 +105,10 @@ export function SourceButton({
         title={title ?? label}
       >
         {reference ? (reference.list ? mergedReference ? <>
-          <span className="source-reference-fixed">{source?.playback ? "▶" : source?.format === "images" ? "▧" : "▤"} {reference.number ? `${citationNumberRanges(reference.numbers ?? [reference.number])}. ` : ""}</span>
+          <span className="source-reference-fixed">{listIcon} {listNumber}</span>
           <span className="source-reference-filename">{name}</span>
           <span className="source-reference-fixed"> · {place}</span>
-        </> : <>{source?.playback ? "▶" : source?.format === "images" ? "▧" : "▤"} {reference.number ? `${citationNumberRanges(reference.numbers ?? [reference.number])}. ` : ""}{name} · {place}</> : <sup>[{reference.number ?? place}]</sup>) : busy
+        </> : <>{listIcon} {listNumber}{name} · {place}</> : <sup>[{reference.number ?? place}]</sup>) : busy
           ? "正在讀取來源…"
           : label ?? (evidence.source_name
             ? evidenceSourceTitle(evidence)

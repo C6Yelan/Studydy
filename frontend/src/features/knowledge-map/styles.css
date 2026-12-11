@@ -34,22 +34,6 @@
   border-radius: var(--radius-card);
   background: var(--surface);
 }
-.view-heading {
-  display: flex;
-  align-items: start;
-  justify-content: space-between;
-  gap: 16px;
-  margin-bottom: 12px;
-}
-.view-heading h2 {
-  margin: 0;
-  font-size: 22px;
-}
-.view-heading p {
-  margin: 4px 0 0;
-  color: var(--text-secondary);
-  font-size: 14px;
-}
 /* 畫布節點、連線與詳情面板。 */
 .focus-graph,
 .focus-graph.surface {
@@ -611,65 +595,6 @@
   background: var(--warning-soft);
 }
 
-/* 複習概念、教材重點與學習入口。 */
-.review-list {
-  grid-area: list;
-  min-width: 0;
-}
-.review-list h3 {
-  font-size: 15px;
-  display: flex;
-  justify-content: space-between;
-  gap: 8px;
-  padding: 16px 0;
-}
-.review-list h3 small {
-  font-size: 12px;
-  color: var(--text-secondary);
-  font-weight: 400;
-}
-.review-list ul {
-  list-style: none;
-  padding: 3px;
-  margin: 0;
-  display: grid;
-  gap: 8px;
-  max-height: clamp(300px, 65dvh, 720px);
-  overflow-y: auto;
-}
-.review-list button {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) 16px;
-  gap: 8px;
-  width: 100%;
-  padding: 14px;
-  text-align: left;
-  color: var(--text-primary);
-  background: var(--surface);
-  border: 1px solid transparent;
-  border-radius: var(--radius-input);
-  cursor: pointer;
-  background: var(--page-cool); border-radius: 16px;
-}
-.review-list button strong {
-  overflow-wrap: anywhere;
-}
-.review-list button > svg {
-  grid-column: 2;
-  grid-row: 1;
-}
-.review-list button:hover {
-  background: var(--page-cool);
-}
-.review-list button[aria-current="true"] {
-  border-color: var(--studydy-blue);
-  background: var(--studydy-blue-soft);
-}
-.review-list button:focus-visible {
-  outline: 2px solid var(--studydy-blue);
-  outline-offset: 2px;
-}
-
 .map-limit-note {
   max-width: min(330px, 100%);
   margin: 0;
@@ -718,12 +643,6 @@
 
   .map-view {
     padding: 12px;
-  }
-  .view-heading {
-    flex-direction: column;
-  }
-  .view-heading h2 {
-    font-size: 20px;
   }
 }
 

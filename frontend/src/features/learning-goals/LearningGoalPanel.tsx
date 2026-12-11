@@ -50,7 +50,7 @@ export function useLearningGoal(api: StudydyApiClient, materialId: string) {
   return { view, goal: view?.goal ?? null, error, adjusting, adjustError, editing, setEditing, launch, save, adjust, begin,
     retry: () => setReload(value => value + 1) };
 }
-export type LearningGoalState = ReturnType<typeof useLearningGoal>;
+type LearningGoalState = ReturnType<typeof useLearningGoal>;
 
 export function TodayConceptsBlock({ state }: { state: LearningGoalState }) {
   const { goal, view, launch, begin } = state;

@@ -238,7 +238,7 @@ function ReviewCard({ title, cache, apiClient, item, list, onMarked, processed, 
         <span className="card-dock-count"><b>{position + 1}</b> / {total}{pages > 1 && !loadFailed && <small> · 卡面 {localPage + 1} / {pages}</small>}</span>
       </>}>
     {loaded
-      ? <Flashcard downloadName={() => cardPngName(loaded.study, loaded.card.concept_id, localPage, pages)} back={back} onFlip={() => setBack(value => !value)} key={`${cardKey}:${localPage}`} card={loaded.card} difficulty={difficulty?.concepts.find(concept => concept.concept_id === loaded.card.concept_id)} structure={loaded.context} pageIndex={localPage} materialName={item.material_name} apiClient={apiClient} sourceResolver={loaded.sourceResolver} />
+      ? <Flashcard downloadName={() => cardPngName(loaded.study, loaded.card.concept_id, localPage, pages)} back={back} onFlip={() => setBack(value => !value)} key={`${cardKey}:${localPage}`} card={loaded.card} difficulty={difficulty?.concepts.find(concept => concept.concept_id === loaded.card.concept_id)} structure={loaded.context} pageIndex={localPage} apiClient={apiClient} sourceResolver={loaded.sourceResolver} />
       // 讀取中維持卡面原本的大小，上下張按鈕和標記列不會跟著跳。
       : <div className="card-face-pending"><StateView title={error ? "無法讀取這張卡片" : "正在讀取卡片"} description={error ?? "正在取得卡面與來源。"} tone={error ? "failure" : "loading"} live={!error}
         action={error ? <button className="primary-button" type="button" onClick={() => { setFailure(null); setRetry((value) => value + 1); }}>重新讀取</button> : undefined} /></div>}

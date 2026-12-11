@@ -276,7 +276,7 @@ function CardStudy({ view, apiClient, materialId, onReload, marks, onMarked, wea
             <span className="card-dock-count" aria-live="polite">{dockCount}</span>
             {markError && <p className="form-error" role="alert">標記尚未保存。{markError}</p>}
           </>}>
-          {card && batch ? <Flashcard downloadName={() => cardPngName(view, card.concept_id, localPage, localCount)} back={back} onFlip={() => setBack(value => !value)} key={`${card.concept_id}:${localPage}`} card={card} difficulty={difficulty.data?.concepts.find(item => item.concept_id === card.concept_id)} pageIndex={localPage} structure={batch.context} materialName={view.material_name} apiClient={apiClient} sourceResolver={view.source_resolver} />
+          {card && batch ? <Flashcard downloadName={() => cardPngName(view, card.concept_id, localPage, localCount)} back={back} onFlip={() => setBack(value => !value)} key={`${card.concept_id}:${localPage}`} card={card} difficulty={difficulty.data?.concepts.find(item => item.concept_id === card.concept_id)} pageIndex={localPage} structure={batch.context} apiClient={apiClient} sourceResolver={view.source_resolver} />
             : <StateView title={error ? "無法讀取這批卡片" : "正在讀取卡片"} description={error ?? "正在取得這個觀念及來源。"} tone={error ? "failure" : "loading"} action={error ? <button className="primary-button" onClick={onReload}>重新讀取卡組</button> : undefined} />}
         </CardNavFrame>}
     </div>

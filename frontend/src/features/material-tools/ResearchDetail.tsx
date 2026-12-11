@@ -65,7 +65,11 @@ export function ResearchDetail({ api, materialId, researchId, draft, onDraftChan
   const publishedRevision = completed ? view?.run?.output_binding?.knowledge_structure_revision : undefined;
   const selectionMatches = !!view && view.selection.length === selected.length && view.selection.every(id => selected.includes(id));
   const canConfirm = view?.status === 'ready' && !editing && selectionMatches;
-  const currentStage = submitted || canConfirm ? 2 : view?.progress && view.status === 'searching' || !view?.candidates.length || (['failed', 'cancelled'].includes(view?.status ?? '') && !view?.selection.length) ? 0 : 1;
+  // 階段 0：還在搜尋、沒有可選來源，或失敗／取消且沒選過來源；階段 2：已送出或可確認；其餘為選取來源。
+  const stillSearching = !!view?.progress && view.status === 'searching';
+  const noSourceToPick = !view?.candidates.length;
+  const stoppedWithoutSelection = ['failed', 'cancelled'].includes(view?.status ?? '') && !view?.selection.length;
+  const currentStage = submitted || canConfirm ? 2 : stillSearching || noSourceToPick || stoppedWithoutSelection ? 0 : 1;
   const editable = !!view && ['selecting', 'ready', 'failed'].includes(view.status);
   const canNavigate = [editable, editable && !!view?.candidates.length, view?.status === 'ready' && selectionMatches];
   // 切換只檢視已可用的階段；後端狀態變更時回到實際工作階段。

@@ -155,7 +155,7 @@ function RarityTag({ rarity }: { rarity: Rarity }) {
   return <span className={`badge-rarity is-rarity-${rarity}`}>{rarityNames[rarity]}</span>;
 }
 
-export function BadgeMedal({ badge, size = 56 }: { badge: KnownBadge; size?: number }) {
+function BadgeMedal({ badge, size = 56 }: { badge: KnownBadge; size?: number }) {
   const special = isSpecial(badge.badge_id) ? specials[badge.badge_id] : null;
   const text = special ? { tier: 4, icon: special.icon } : { tier: badgeText[badge.badge_id]!.tier, icon: series[badgeText[badge.badge_id]!.series].icon };
   return <span className={`badge-medal ${special ? "is-special" : `is-tier-${text.tier}`}${badge.earned ? " is-earned" : " is-locked"}`} style={{ width: size, height: size }} aria-hidden="true">

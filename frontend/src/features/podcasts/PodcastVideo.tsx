@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { errorMessage, type StudydyApiClient } from '../../api/client';
 import { InlineConfirm } from '../../ui/InlineConfirm';
 import { Icon } from '../../ui/Icon';
@@ -14,8 +14,6 @@ export type VideoView = {
 
 export function usePodcastVideo(api: StudydyApiClient, podcastId: string, index: number, audioSha?: string, scriptSha?: string) {
   const [state,setState]=useState<VideoView|null>(null),[error,setError]=useState(''),[reload,setReload]=useState(0);
-  const [busy,setBusy]=useState(false),alive=useRef(false);
-  useEffect(()=>{alive.current=true;return()=>{alive.current=false}},[]);
   const path=`/v1/podcasts/${podcastId}/episodes/${index}/video`;
   useEffect(()=>{
     let cancelled=false,timer:ReturnType<typeof setTimeout>|undefined;
@@ -34,15 +32,7 @@ export function usePodcastVideo(api: StudydyApiClient, podcastId: string, index:
     void read();return()=>{cancelled=true;clearTimeout(timer)};
   },[api,path,podcastId,index,audioSha,scriptSha,reload]);
   const current=state?.podcast_id===podcastId&&state.episode_index===index?state:null;
-  const act=async(action:'prepare'|'retry')=>{
-    if(busy)return;setBusy(true);setError('');
-    try{
-      await api.studyTools(action==='prepare'?path:path+'/actions',action==='prepare'?{}:{action,expected_version:current?.version});
-      if(alive.current)setReload(n=>n+1);
-    }catch(e){if(alive.current)setError(errorMessage(e));}
-    finally{if(alive.current)setBusy(false);}
-  };
-  return {state:current,error,busy,act,reload:()=>setReload(n=>n+1)};
+  return {state:current,error,reload:()=>setReload(n=>n+1)};
 }
 
 // 每集的「刪除影片」：只刪影片檔，音訊、逐字稿、時間軸與收聽進度保留，之後本集改播音訊。

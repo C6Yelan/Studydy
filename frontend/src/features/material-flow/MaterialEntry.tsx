@@ -3,7 +3,7 @@ import { errorMessage, isNotFound, type StudydyApiClient } from "../../api/clien
 import { writeRoute } from "../../app/routes";
 import { NotFoundView, materialNotFound } from "../../ui/NotFoundView";
 import { StateView } from "../../ui/StateView";
-import { rememberMaterial } from "./material-memory";
+import { headStructure, rememberMaterial } from "./material-memory";
 
 /** /materials/{id}：讀取教材後導向目前的知識地圖；尚未建立地圖時導向處理進度或來源頁。 */
 export function MaterialEntry({ apiClient, materialId }: { apiClient: StudydyApiClient; materialId: string }) {
@@ -15,8 +15,7 @@ export function MaterialEntry({ apiClient, materialId }: { apiClient: StudydyApi
     void apiClient.getMaterial(materialId).then((material) => {
       if (cancelled) return;
       rememberMaterial(apiClient, material);
-      const structure = material.available_structures.find((item) => item.knowledge_structure_revision === material.head_revision)
-        ?? material.available_structures[0];
+      const structure = headStructure(material);
       const run = material.latest_attempt;
       if (structure) writeRoute({ name: "knowledge-map", materialId, runId: structure.run_id, structureRevision: structure.knowledge_structure_revision }, true);
       else if (run && (run.status === "pending" || run.status === "running")) writeRoute({ name: "material-run", materialId, runId: run.run_id }, true);

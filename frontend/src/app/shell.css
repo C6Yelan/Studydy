@@ -660,8 +660,8 @@
 }
 .account-settings section {
   display: grid;
-  gap: 10px;
-  padding: 18px 0;
+  gap: 8px;
+  padding: 16px 0;
 }
 .account-settings section + section {
   border-top: 1px solid var(--border);
@@ -677,12 +677,12 @@
 }
 .account-settings form {
   display: grid;
-  gap: 10px;
+  gap: 8px;
 }
 .account-settings footer {
   display: flex;
   justify-content: flex-end;
-  margin-top: 2px;
+  margin-top: 0;
 }
 .account-settings .form-error {
   margin: 0;
@@ -698,11 +698,11 @@
 }
 .profile-field {
   display: grid;
-  gap: 6px;
+  gap: 4px;
   font-weight: 800;
 }
 .profile-help {
-  margin: 0;
+  margin: -2px 0 0;
   color: var(--text-muted);
   font-size: 13px;
 }
@@ -717,19 +717,21 @@
   place-items: center;
   padding: 16px;
   background: rgba(29, 39, 66, 0.28);
+  backdrop-filter: blur(3px);
   animation: level-up-fade 0.25s ease-out;
 }
 .level-up-card {
   position: relative;
   display: grid;
   justify-items: center;
-  gap: 6px;
-  width: min(360px, 100%);
-  padding: 28px 24px 24px;
+  gap: 8px;
+  width: min(380px, 100%);
+  padding: 30px 24px 22px;
   overflow: hidden;
   border-radius: var(--radius-panel);
-  background: var(--surface);
-  box-shadow: var(--shadow);
+  /* 卡片上方加淺色光暈。 */
+  background: linear-gradient(180deg, #fff8e6 0, var(--surface) 160px);
+  box-shadow: 0 30px 60px -24px rgba(29, 52, 110, 0.55);
   text-align: center;
   animation: level-up-pop 0.5s cubic-bezier(0.2, 1.4, 0.4, 1);
 }
@@ -755,13 +757,24 @@
 }
 .level-up-eyebrow {
   margin: 0;
+  padding: 3px 12px;
+  border-radius: 999px;
+  background: var(--warning-soft);
   color: var(--amber-deep);
+  font-size: 13px;
   font-weight: 900;
 }
 .level-up-card strong {
-  color: var(--text-primary);
-  font-size: 32px;
+  background: linear-gradient(90deg, var(--amber-deep), var(--coral));
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  font-size: 36px;
   font-weight: 900;
+}
+.level-up-card > .primary-button {
+  justify-self: stretch;
+  min-height: 46px;
 }
 .level-up-card p:not(.level-up-eyebrow) {
   margin: 0 0 10px;
@@ -784,10 +797,3 @@
     animation: none;
   }
 }
-
-/* 帳號設定：欄位與說明間距收緊；內容可捲動時底部淡出提示還有「修改密碼」「登入裝置」。 */
-.account-settings section { gap: 8px; padding: 16px 0; }
-.account-settings form { gap: 8px; }
-.profile-field { gap: 4px; }
-.profile-help { margin-top: -2px; }
-.account-settings footer { margin-top: 0; }
