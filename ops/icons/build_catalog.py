@@ -2,15 +2,15 @@ from pathlib import Path
 import argparse, json, hashlib, xml.etree.ElementTree as ET
 
 ROOT = Path(__file__).resolve().parents[2]
-parser = argparse.ArgumentParser(
-    description="Build offline concept-card icon geometry from public Tabler sources"
-)
-parser.add_argument("--tabler", type=Path, required=True)
-args = parser.parse_args()
 
 
 def main():
-    icons = json.loads((args.tabler / "icons.json").read_text())
+    parser = argparse.ArgumentParser(
+        description="Build offline concept-card icon geometry from public Tabler sources"
+    )
+    parser.add_argument("--tabler", type=Path, required=True)
+    tabler_dir = parser.parse_args().tabler
+    icons = json.loads((tabler_dir / "icons.json").read_text())
     # 素材進入產品前只接收靜態 SVG 幾何，不允許外部 URL、script 或事件屬性。
     allowed = {
         "path": {"d"},
@@ -23,7 +23,7 @@ def main():
     }
     shapes = {}
     for name in icons:
-        root = ET.parse(args.tabler / "icons/outline" / f"{name}.svg").getroot()
+        root = ET.parse(tabler_dir / "icons/outline" / f"{name}.svg").getroot()
         nodes = []
         for node in root:
             tag = node.tag.rsplit("}", 1)[-1]
@@ -50,11 +50,11 @@ def main():
     write(
         "sources.json",
         {
-            "tabler_version": json.loads((args.tabler / "package.json").read_text())[
+            "tabler_version": json.loads((tabler_dir / "package.json").read_text())[
                 "version"
             ],
             "tabler_metadata_sha256": hashlib.sha256(
-                (args.tabler / "icons.json").read_bytes()
+                (tabler_dir / "icons.json").read_bytes()
             ).hexdigest(),
             "icons": len(icons),
             "licenses": {
@@ -63,7 +63,7 @@ def main():
         },
     )
     (ROOT / "frontend/public/licenses/tabler-icons.txt").write_bytes(
-        (args.tabler / "LICENSE").read_bytes()
+        (tabler_dir / "LICENSE").read_bytes()
     )
     print(f"Generated {len(icons)} icons")
 

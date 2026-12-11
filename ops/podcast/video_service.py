@@ -5,33 +5,31 @@ from hashlib import sha256
 import json
 import os
 from pathlib import Path
-import subprocess
 import sys
 import tempfile
 
 PROJECT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(PROJECT / "backend/src"))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 from runtime.podcast import podcast_process
 from runtime.podcast.podcast_video_plan import validate_cues, merge_cue_groups, POLICY
 from runtime.podcast.podcast_video_render import ensure_space
 from runtime.podcast.podcast_script import script_input
+from process_environment import worker_environment
 
 
 def _check(cancelled):
     podcast_process.check(cancelled, "VIDEO_CANCELLED")
 
 
-def _process(args, env, timeout, cancelled):
-    try:
-        return podcast_process.run(
-            args,
-            env=env,
-            timeout=timeout,
-            cancelled=cancelled,
-            cancel_code="VIDEO_CANCELLED",
-        ).returncode
-    except subprocess.TimeoutExpired:
-        raise ValueError("VIDEO_RENDER_FAILED") from None
+def _process(args, env, cancelled):
+    return podcast_process.run(
+        args,
+        env=env,
+        timeout=None,
+        cancelled=cancelled,
+        cancel_code="VIDEO_CANCELLED",
+    ).returncode
 
 
 def _audio(body):
@@ -130,9 +128,7 @@ def render(body, *, cancelled):
         request = directory / "request.json"
         result = directory / "result.json"
         audio.write_bytes(raw)
-        env = {
-            k: v for k, v in os.environ.items() if k != "STUDYDY_PODCAST_PROVIDER_TOKEN"
-        }
+        env = worker_environment()
         env["PYTHONPATH"] = str(PROJECT / "backend/src")
         args = [
             python,
@@ -154,7 +150,7 @@ def render(body, *, cancelled):
                 ensure_ascii=False,
             )
         )
-        checked = _process(args + ["--validate"], env, None, cancelled)
+        checked = _process(args + ["--validate"], env, cancelled)
         if checked:
             code = (
                 json.loads(result.read_text()).get("error", "VIDEO_LAYOUT_INVALID")
@@ -174,7 +170,7 @@ def render(body, *, cancelled):
                 ensure_ascii=False,
             )
         )
-        rendered = _process(args, env, None, cancelled)
+        rendered = _process(args, env, cancelled)
         if rendered:
             code = (
                 json.loads(result.read_text()).get("error", "VIDEO_RENDER_FAILED")

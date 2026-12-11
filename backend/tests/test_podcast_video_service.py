@@ -1,6 +1,7 @@
 """影片拆成 provider 對齊切頁、後端生成分鏡、provider 渲染；取消須終止渲染並阻止後續模型請求。不使用真實教材或模型。"""
 import importlib.util
 from pathlib import Path
+from subprocess import CompletedProcess
 import sys
 from threading import Event, Timer
 from uuid import uuid4
@@ -52,7 +53,7 @@ def test_cancel_running_renderer_stops_child():
     timer=Timer(.3,cancelled.set);timer.start()
     try:
         with pytest.raises(ValueError,match='VIDEO_CANCELLED'):
-            service._process([sys.executable,'-c','import time; time.sleep(30)'],None,10,cancelled)
+            service._process([sys.executable,'-c','import time; time.sleep(30)'],None,cancelled)
     finally:timer.cancel()
 
 
@@ -86,11 +87,11 @@ def test_one_storyboard_call_without_quality_review_or_rewrite(tmp_path,monkeypa
         assert '"evidence_id"' not in prompt and all('claim' not in s for s in source['sources'])
         assert 'anchor' in prompt and 'key_terms' in prompt
         calls.append(prompt);return model_design(schema,kind)
-    def process(args,env,timeout,cancelled):
+    def process(args,*,env,timeout,cancelled,cancel_code):
         assert timeout is None
         result=Path(args[5])
         if args[-1]=='--validate':
-            if failure=='layout':result.write_text('{"error":"VIDEO_LAYOUT_INVALID:bad bounds"}');return 1
+            if failure=='layout':result.write_text('{"error":"VIDEO_LAYOUT_INVALID:bad bounds"}');return CompletedProcess(args,1)
             from runtime.podcast.podcast_video_layout import compile_layout
             request=json.loads(Path(args[3]).read_text())
             assert all('cue_index' not in n for s in request['semantic_plan']['sections'] for p in s['pages'] for n in p['nodes'])
@@ -104,10 +105,10 @@ def test_one_storyboard_call_without_quality_review_or_rewrite(tmp_path,monkeypa
             assert {m['quote'] for p in value['pages'] for m in p['emphasis']}=={'必要條件'}
             result.write_text(json.dumps({'valid':True,'plan':value}))
         else:
-            if failure=='render':return 1
+            if failure=='render':return CompletedProcess(args,1)
             rendered.append(True);result.write_text('{}');result.with_suffix('.mp4').write_bytes(b'synthetic video')
-        return 0
-    monkeypatch.setattr(service,'_process',process)
+        return CompletedProcess(args,0)
+    monkeypatch.setattr(service.podcast_process,'run',process)
     body={'episode':episode,'audio':base64.b64encode(audio).decode(),'source_context':context,'podcast_id':'p','episode_index':0,'source_resolver':'/source'}
     align=lambda *a,**k:alignment
     if failure:
@@ -136,14 +137,14 @@ def test_measured_grouping_reaches_storyboard_and_render_without_dropping_turns(
             assert schema['properties']['sections']['minItems']==schema['properties']['sections']['maxItems']==1
             return model_design(schema)
         return {k:{'passed':True,'reason':'synthetic'} for k in ('correctness','teaching_quality')}
-    def process(args,env,timeout,cancelled):
+    def process(args,*,env,timeout,cancelled,cancel_code):
         request=json.loads(Path(args[3]).read_text());assert len(request['cues'])==1 and len(request['cues'][0]['parts'])==3
         result=Path(args[5])
         value=plan();value['pages'][0]['end_cue']=0;value['pages'][0]['elements'][1]['cue_index']=0
         value['pages'][0]['motion']['groups'][1]['start_cue']=0
         result.write_text(json.dumps({'valid':True,'plan':value}) if args[-1]=='--validate' else '{}')
         if args[-1]!='--validate':result.with_suffix('.mp4').write_bytes(b'synthetic')
-        return 0
-    monkeypatch.setattr(service,'_process',process)
+        return CompletedProcess(args,0)
+    monkeypatch.setattr(service.podcast_process,'run',process)
     result=run(monkeypatch,{'episode':episode,'audio':base64.b64encode(raw).decode(),'source_context':{},'podcast_id':'p','episode_index':0,'source_resolver':'/source'},model,lambda *a,**k:alignment)
     assert len(result['cues'])==1 and 'groups' not in result['alignment']

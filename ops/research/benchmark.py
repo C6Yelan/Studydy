@@ -90,6 +90,43 @@ def digest(data):
     return hashlib.sha256(data).hexdigest()
 
 
+def extract_xml(body, sample, method, row):
+    root = ET.fromstring(body)
+    row["title"] = "".join(root.find(".//article-title").itertext())
+    doi = next(
+        (
+            e.text
+            for e in root.iter("article-id")
+            if e.get("pub-id-type") == "doi"
+        ),
+        None,
+    )
+    row["identity_match"] = doi == sample.get("doi")
+    license_node = root.find(".//license")
+    if license_node is not None:
+        href = next(
+            (
+                e.get("{http://www.w3.org/1999/xlink}href")
+                for e in license_node.iter()
+                if "creativecommons.org/"
+                in e.get("{http://www.w3.org/1999/xlink}href", "")
+            ),
+            "",
+        )
+        row["license"] = sources._license(
+            href.replace("http://", "https://")
+        ) or ("unsupported:" + href if href else "unknown")
+        row["license_source"] = href or None
+    body_node = root.find(".//body")
+    text = "\n".join(body_node.itertext()) if body_node is not None else ""
+    row["extraction_quality"] = (
+        ("xml-body-poc" if method == "B" else "xml-not-supported-in-production")
+        if len(text) > 100
+        else "none"
+    )
+    return text
+
+
 def fetch_record(sample, method, url, directory):
     row = dict(
         id=sample["id"],
@@ -146,39 +183,7 @@ def fetch_record(sample, method, url, directory):
             row["extraction_quality"] = "metadata-only"
             text = json.dumps(work, ensure_ascii=False)
         elif "xml" in kind:
-            root = ET.fromstring(body)
-            row["title"] = "".join(root.find(".//article-title").itertext())
-            doi = next(
-                (
-                    e.text
-                    for e in root.iter("article-id")
-                    if e.get("pub-id-type") == "doi"
-                ),
-                None,
-            )
-            row["identity_match"] = doi == sample.get("doi")
-            license_node = root.find(".//license")
-            if license_node is not None:
-                href = next(
-                    (
-                        e.get("{http://www.w3.org/1999/xlink}href")
-                        for e in license_node.iter()
-                        if "creativecommons.org/"
-                        in e.get("{http://www.w3.org/1999/xlink}href", "")
-                    ),
-                    "",
-                )
-                row["license"] = sources._license(
-                    href.replace("http://", "https://")
-                ) or ("unsupported:" + href if href else "unknown")
-                row["license_source"] = href or None
-            body_node = root.find(".//body")
-            text = "\n".join(body_node.itertext()) if body_node is not None else ""
-            row["extraction_quality"] = (
-                ("xml-body-poc" if method == "B" else "xml-not-supported-in-production")
-                if len(text) > 100
-                else "none"
-            )
+            text = extract_xml(body, sample, method, row)
         else:
             title = re.search(r"<title[^>]*>(.*?)</title>", text, re.S | re.I)
             row["title"] = re.sub("<[^>]+>", "", title[1]).strip() if title else None
@@ -225,11 +230,6 @@ def fetch_record(sample, method, url, directory):
 
 def qualify(results):
     for row in results:
-        # 沒有 HTML title 的 XML／JSON 頁面尚未驗證身分，不等於 DOI 不符。
-        if row["method"] == "C" and not row.get("title"):
-            row["identity_match"] = None
-            if row.get("failure_reason") == "IDENTITY_MISMATCH":
-                row["failure_reason"] = None
         row["qualified_full_text"] = (
             row["outcome"] == "retrieved"
             and row.get("identity_match") is True
@@ -247,6 +247,45 @@ def qualify(results):
                 if row.get("identity_match") is False
                 else "LICENSE_OR_FULL_TEXT_UNCONFIRMED"
             )
+
+
+def compare_browser(directory):
+    pins = {}
+    for host in sorted({urlsplit(s["url"]).hostname for s in SAMPLES}):
+        addresses = socket.getaddrinfo(host, 443, type=socket.SOCK_STREAM)
+        if not addresses or any(
+            not ipaddress.ip_address(a[4][0]).is_global for a in addresses
+        ):
+            raise ValueError("Nonpublic DNS: " + host)
+        pins[host] = next(
+            (a[4][0] for a in addresses if ":" not in a[4][0]), addresses[0][4][0]
+        )
+    with Gate(pins) as gate:
+        thread = threading.Thread(target=gate.serve_forever, daemon=True)
+        thread.start()
+        config = dict(
+            samples=SAMPLES,
+            pins=pins,
+            directory=str(directory),
+            proxy=f"http://127.0.0.1:{gate.server_address[1]}",
+        )
+        (directory / "browser-input.json").write_text(json.dumps(config, indent=2))
+        try:
+            subprocess.run(
+                [
+                    "node",
+                    str(Path(__file__).with_name("browser.mjs")),
+                    str(directory / "browser-input.json"),
+                    str(directory / "browser.json"),
+                ],
+                check=True,
+                timeout=360,
+                cwd=ROOT,
+            )
+        finally:
+            gate.shutdown()
+            thread.join()
+    return json.loads((directory / "browser.json").read_text())
 
 
 def main():
@@ -320,42 +359,7 @@ def main():
             )
         )
         (directory / "direct.json").write_text(json.dumps(results, indent=2))
-    pins = {}
-    for host in sorted({urlsplit(s["url"]).hostname for s in SAMPLES}):
-        addresses = socket.getaddrinfo(host, 443, type=socket.SOCK_STREAM)
-        if not addresses or any(
-            not ipaddress.ip_address(a[4][0]).is_global for a in addresses
-        ):
-            raise ValueError("Nonpublic DNS: " + host)
-        pins[host] = next(
-            (a[4][0] for a in addresses if ":" not in a[4][0]), addresses[0][4][0]
-        )
-    with Gate(pins) as gate:
-        thread = threading.Thread(target=gate.serve_forever, daemon=True)
-        thread.start()
-        config = dict(
-            samples=SAMPLES,
-            pins=pins,
-            directory=str(directory),
-            proxy=f"http://127.0.0.1:{gate.server_address[1]}",
-        )
-        (directory / "browser-input.json").write_text(json.dumps(config, indent=2))
-        try:
-            subprocess.run(
-                [
-                    "node",
-                    str(Path(__file__).with_name("browser.mjs")),
-                    str(directory / "browser-input.json"),
-                    str(directory / "browser.json"),
-                ],
-                check=True,
-                timeout=360,
-                cwd=ROOT,
-            )
-        finally:
-            gate.shutdown()
-            thread.join()
-    results.extend(json.loads((directory / "browser.json").read_text()))
+    results.extend(compare_browser(directory))
     qualify(results)
     (directory / "run.json").write_text(
         json.dumps(

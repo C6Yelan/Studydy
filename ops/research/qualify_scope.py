@@ -20,6 +20,97 @@ from runtime.research import (
 from runtime.infra.provider_http import provider
 
 
+def write_progress(output, step, stage, state, calls, source_requests, started):
+    print(
+        json.dumps(
+            {
+                "step": step,
+                "stage": stage,
+                "candidates": len(state["candidates"]),
+                "body_verified": sum(
+                    c.get("review", {}).get("phase") == "body"
+                    for c in state["candidates"]
+                ),
+                "calls": len(calls),
+                "elapsed_seconds": round(time.monotonic() - started),
+            },
+            ensure_ascii=False,
+        ),
+        flush=True,
+    )
+    output.with_suffix(".progress.json").write_text(
+        json.dumps(
+            {
+                "search_state": state["search_state"],
+                "source_requests": source_requests,
+                "sources": [
+                    {
+                        "title": c["title"],
+                        "eligible": c.get("eligible"),
+                        "access": c.get("access"),
+                        "screening": c.get("screening"),
+                        "review_phase": c.get("review", {}).get("phase"),
+                        "read_position": c.get("_read_plan_cursor"),
+                        "read_sections": len(c.get("_read_plan", [])),
+                    }
+                    for c in state["candidates"]
+                ],
+            },
+            ensure_ascii=False,
+            indent=2,
+        )
+    )
+
+
+def write_report(args, scope, state, source_sha256, started, failure, calls, steps, source_requests):
+    result = {
+        "research_id": state["research_id"],
+        "source_sha256": source_sha256,
+        "request": args.request,
+        "scope": scope,
+        "elapsed_seconds": round(time.monotonic() - started, 3),
+        "failure": failure,
+        "calls": calls,
+        "steps": steps,
+        "source_requests": source_requests,
+        "search_state": state["search_state"],
+        "status": state.get("status"),
+        "candidates": deepcopy(state["candidates"]),
+    }
+    result["documents"] = {
+        c["id"]: c["_document_snapshot"]
+        for c in state["candidates"]
+        if c.get("_document_snapshot")
+    }
+    result["qualification"] = (
+        "failed"
+        if failure
+        else "covered"
+        if state["search_state"].get("finish_reason") == "covered"
+        else "partial"
+    )
+    for candidate in result["candidates"]:
+        for key in list(candidate):
+            if key.startswith("_"):
+                candidate.pop(key)
+    args.output.write_text(json.dumps(result, ensure_ascii=False, indent=2))
+    print(
+        json.dumps(
+            {
+                "status": result["status"],
+                "qualification": result["qualification"],
+                "failure": failure,
+                "coverage": result["search_state"].get("coverage"),
+                "calls": len(calls),
+                "elapsed_seconds": result["elapsed_seconds"],
+            },
+            ensure_ascii=False,
+        ),
+        flush=True,
+    )
+    return result
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--request", required=True)
@@ -139,45 +230,7 @@ def main():
                 candidate["_document_snapshot"] = receipt
             steps.append({"stage": stage, "calls": len(calls) - before})
             if len(calls) > before or stage == "searching":
-                print(
-                    json.dumps(
-                        {
-                            "step": step,
-                            "stage": stage,
-                            "candidates": len(state["candidates"]),
-                            "body_verified": sum(
-                                c.get("review", {}).get("phase") == "body"
-                                for c in state["candidates"]
-                            ),
-                            "calls": len(calls),
-                            "elapsed_seconds": round(time.monotonic() - started),
-                        },
-                        ensure_ascii=False,
-                    ),
-                    flush=True,
-                )
-                args.output.with_suffix(".progress.json").write_text(
-                    json.dumps(
-                        {
-                            "search_state": state["search_state"],
-                            "source_requests": source_requests,
-                            "sources": [
-                                {
-                                    "title": c["title"],
-                                    "eligible": c.get("eligible"),
-                                    "access": c.get("access"),
-                                    "screening": c.get("screening"),
-                                    "review_phase": c.get("review", {}).get("phase"),
-                                    "read_position": c.get("_read_plan_cursor"),
-                                    "read_sections": len(c.get("_read_plan", [])),
-                                }
-                                for c in state["candidates"]
-                            ],
-                        },
-                        ensure_ascii=False,
-                        indent=2,
-                    )
-                )
+                write_progress(args.output, step, stage, state, calls, source_requests, started)
             if state["status"] == "selecting":
                 break
         else:
@@ -187,52 +240,7 @@ def main():
     except Exception as error:
         failure = str(error)
     finally:
-        result = {
-            "research_id": state["research_id"],
-            "source_sha256": source_sha256,
-            "request": args.request,
-            "scope": scope,
-            "elapsed_seconds": round(time.monotonic() - started, 3),
-            "failure": failure,
-            "calls": calls,
-            "steps": steps,
-            "source_requests": source_requests,
-            "search_state": state["search_state"],
-            "status": state.get("status"),
-            "candidates": deepcopy(state["candidates"]),
-        }
-        result["documents"] = {
-            c["id"]: c["_document_snapshot"]
-            for c in state["candidates"]
-            if c.get("_document_snapshot")
-        }
-        result["qualification"] = (
-            "failed"
-            if failure
-            else "covered"
-            if state["search_state"].get("finish_reason") == "covered"
-            else "partial"
-        )
-        for candidate in result["candidates"]:
-            for key in list(candidate):
-                if key.startswith("_"):
-                    candidate.pop(key)
-        args.output.parent.mkdir(parents=True, exist_ok=True)
-        args.output.write_text(json.dumps(result, ensure_ascii=False, indent=2))
-        print(
-            json.dumps(
-                {
-                    "status": result["status"],
-                    "qualification": result["qualification"],
-                    "failure": failure,
-                    "coverage": result["search_state"].get("coverage"),
-                    "calls": len(calls),
-                    "elapsed_seconds": result["elapsed_seconds"],
-                },
-                ensure_ascii=False,
-            ),
-            flush=True,
-        )
+        result = write_report(args, scope, state, source_sha256, started, failure, calls, steps, source_requests)
     return int(result["qualification"] != "covered")
 
 

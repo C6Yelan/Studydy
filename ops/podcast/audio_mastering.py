@@ -106,8 +106,10 @@ def _run(source, filters, output=None):
 
 
 def master(source, output):
-    measured = _run(source, "loudnorm=I=-19:TP=-2:LRA=11:print_format=json")
-    second = "loudnorm=I=-19:TP=-2:LRA=11:linear=true:print_format=json"
+    loudnorm = "loudnorm=I=-19:TP=-2:LRA=11"
+    measurement = f"{loudnorm}:print_format=json"
+    measured = _run(source, measurement)
+    second = f"{loudnorm}:linear=true:print_format=json"
     for key, param in [
         ("input_i", "measured_I"),
         ("input_tp", "measured_TP"),
@@ -117,7 +119,7 @@ def master(source, output):
         second += f":{param}={float(measured[key])}"
     second += f":offset={float(measured['target_offset'])}"
     _run(source, second, output)
-    final = _run(output, "loudnorm=I=-19:TP=-2:LRA=11:print_format=json")
+    final = _run(output, measurement)
     # 量測最後 24kHz PCM；不可用第一輪估計冒充成品結果。
     # 正規化照常執行；量測值供觀察，不因小幅偏離目標丟棄可用音訊。
     return {

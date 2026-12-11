@@ -20,8 +20,8 @@ def test_snapshot_write_failure_cannot_count_as_full_text(tmp_path,monkeypatch):
 
 
 def test_missing_html_title_is_unverified_not_a_claimed_doi_mismatch():
-    result=dict(id='xml',method='C',title='',outcome='retrieved',identity_match=False,
-        license='unknown',extraction_quality='markers-present',failure_reason='IDENTITY_MISMATCH')
+    result=dict(id='xml',method='C',title='',outcome='retrieved',identity_match=None,
+        license='unknown',extraction_quality='markers-present',failure_reason=None)
     qualify([result])
     assert result['identity_match'] is None
     assert result['failure_reason']=='LICENSE_OR_FULL_TEXT_UNCONFIRMED'
@@ -39,8 +39,8 @@ def test_raw_xml_and_unsupported_license_do_not_inflate_coverage():
 
 def test_extract_official_main_ignores_navigation_script_and_keeps_literals():
     text='Important condition: x != 0. '+('Network data ' * 15)
-    assert text in main_text('<nav>ignore</nav><main><p>'+text+'</p><script>secret</script><pre>a &lt; b</pre></main>')
-    result=main_text('<main>'+text+'<script>secret</script></main>')
+    result=main_text('<nav>ignore</nav><main><p>'+text+'</p><script>secret</script><pre>a &lt; b</pre></main>')
+    assert text in result
     assert 'secret' not in result
 
 

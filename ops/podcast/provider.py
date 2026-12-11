@@ -22,12 +22,15 @@ from threading import Lock, BoundedSemaphore
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "backend/src"))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from runtime.podcast import podcast_process
+from process_environment import worker_environment
 
 
 LOCK = Lock()
 ASR_LOCK = Lock()
 # 與後端影片 worker 數一致；同時渲染的集數各自使用 NVENC。
 VIDEO_LOCK = BoundedSemaphore(int(os.environ.get("STUDYDY_VIDEO_WORKERS", "1")))
+DEFAULT_REQUEST_MIB = 18
+REQUEST_MIB = {"/align": 140, "/video": 140, "/media-transcribe": 66}
 
 
 def failure_code(error):
@@ -73,7 +76,7 @@ def record_job(path, body, started, error):
     logging.getLogger("studydy.podcast.jobs").info(json.dumps(event))
 
 
-def audio(body, *, with_metadata=False, cancelled=None):
+def audio(body, *, cancelled=None):
     # Podcast 由使用者取消或程序結果結束，不用固定秒數終止長音訊。
     with tempfile.TemporaryDirectory(prefix="studydy-podcast-audio-") as directory:
         output = Path(directory) / "audio.wav"
@@ -86,11 +89,7 @@ def audio(body, *, with_metadata=False, cancelled=None):
             input=json.dumps(body, ensure_ascii=False),
             timeout=None,
             cancelled=cancelled,
-            env={
-                k: v
-                for k, v in os.environ.items()
-                if k != "STUDYDY_PODCAST_PROVIDER_TOKEN"
-            },
+            env=worker_environment(),
         )
         if result.returncode != 0 or not output.is_file():
             raise RuntimeError("PODCAST_AUDIO_INVALID")
@@ -100,7 +99,7 @@ def audio(body, *, with_metadata=False, cancelled=None):
         metadata = None
         if body.get("purpose") == "podcast":
             metadata = json.loads(output.with_suffix(".json").read_text())
-        return (data, metadata) if with_metadata else data
+        return data, metadata
 
 
 def transcribe(body, *, cancelled=None):
@@ -127,14 +126,7 @@ def transcribe(body, *, cancelled=None):
             input=data,
             timeout=None,
             cancelled=cancelled,
-            env={
-                **{
-                    k: v
-                    for k, v in os.environ.items()
-                    if k != "STUDYDY_PODCAST_PROVIDER_TOKEN"
-                },
-                "STUDYDY_STT_HINTS": hints,
-            },
+            env={**worker_environment(), "STUDYDY_STT_HINTS": hints},
         )
         if result.returncode != 0 or not output.is_file():
             raise RuntimeError("VOICE_TRANSCRIPT_INVALID")
@@ -162,11 +154,7 @@ def media_transcribe(body, *, cancelled=None):
             ],
             timeout=None,
             cancelled=cancelled,
-            env={
-                k: v
-                for k, v in os.environ.items()
-                if k != "STUDYDY_PODCAST_PROVIDER_TOKEN"
-            },
+            env=worker_environment(),
         )
         if result.returncode != 0 or not output.is_file():
             raise RuntimeError("MEDIA_TRANSCRIPT_FAILED")
@@ -208,11 +196,7 @@ def align_audio(body, *, cancelled=None, max_texts=12):
             ),
             timeout=None,
             cancelled=cancelled,
-            env={
-                k: v
-                for k, v in os.environ.items()
-                if k != "STUDYDY_PODCAST_PROVIDER_TOKEN"
-            },
+            env=worker_environment(),
         )
         if result.returncode != 0 or not output.is_file():
             raise RuntimeError("SCENE_ALIGNMENT_FAILED")
@@ -243,19 +227,8 @@ class Handler(BaseHTTPRequestHandler):
         self.audio_queued_at = self.audio_started_at = None
         try:
             size = int(self.headers.get("Content-Length", "0"))
-            if (
-                not 0
-                < size
-                <= (
-                    140
-                    if self.path in {"/align", "/video"}
-                    else 66
-                    if self.path == "/media-transcribe"
-                    else 18
-                )
-                * 1024
-                * 1024
-            ):
+            limit = REQUEST_MIB.get(self.path, DEFAULT_REQUEST_MIB) * 1024 * 1024
+            if not 0 < size <= limit:
                 raise ValueError("REQUEST_INVALID")
             body = json.loads(self.rfile.read(size))
             if self.path == "/jobs/progress":
@@ -267,7 +240,12 @@ class Handler(BaseHTTPRequestHandler):
                     "application/json",
                 )
                 return
-            active_lock = VIDEO_LOCK if self.path == "/video" else LOCK if self.path in {"/audio", "/media-transcribe"} else ASR_LOCK
+            if self.path == "/video":
+                active_lock = VIDEO_LOCK
+            elif self.path in {"/audio", "/media-transcribe"}:
+                active_lock = LOCK
+            else:
+                active_lock = ASR_LOCK
             with podcast_process.job(body, required=self.path == "/video") as cancelled:
                 if self.path == "/audio":
                     self.audio_queued_at = time.monotonic()
@@ -320,7 +298,7 @@ class Handler(BaseHTTPRequestHandler):
                 "application/json",
             )
         else:
-            data, audio_metadata = audio(body, with_metadata=True, cancelled=cancelled)
+            data, audio_metadata = audio(body, cancelled=cancelled)
             media = "audio/wav"
         podcast_process.check(cancelled)
         self.respond(data, media, audio_metadata if self.path == "/audio" else None)

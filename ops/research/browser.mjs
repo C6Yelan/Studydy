@@ -2,6 +2,8 @@
 import { chromium } from '../../frontend/node_modules/playwright/index.mjs';
 import { readFile, writeFile } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
+const MAX_PAGE_BYTES = 8 * 1024 * 1024;
+const MAX_TEXT_LENGTH = 200000;
 const [input, output] = process.argv.slice(2);
 const { samples, pins, directory, proxy } = JSON.parse(await readFile(input, 'utf8'));
 const sha = value => createHash('sha256').update(value).digest('hex');
@@ -35,12 +37,12 @@ try {
     const page = await context.newPage();
     const cdp = await context.newCDPSession(page);
     await cdp.send('Network.enable');
-    cdp.on('Network.dataReceived', event => { wireBytes += event.dataLength; if (wireBytes > 8*1024*1024) stop('BYTE_LIMIT'); });
+    cdp.on('Network.dataReceived', event => { wireBytes += event.dataLength; if (wireBytes > MAX_PAGE_BYTES) stop('BYTE_LIMIT'); });
     page.on('popup', popup => void popup.close());
     page.on('response', response => {
       if (response.request().isNavigationRequest()) row.chain.push({url:response.url(),status:response.status(),content_type:response.headers()['content-type'] ?? ''});
       const length = Number(response.headers()['content-length'] ?? 0);
-      if (length > 8*1024*1024) stop('BYTE_LIMIT');
+      if (length > MAX_PAGE_BYTES) stop('BYTE_LIMIT');
     });
     try {
       const response = await page.goto(sample.url,{waitUntil:'domcontentloaded',timeout:20000});
@@ -53,12 +55,12 @@ try {
       if (/just a moment|access denied|verify.*human|captcha/i.test(row.title)) throw new Error('CHALLENGE_STOP');
       const body = await response.body();
       const dom = await page.content();
-      const extracted = await page.evaluate(selector => {
+      const extracted = await page.evaluate(({selector, textLimit}) => {
         const nodes = selector ? [...document.querySelectorAll(selector)] : [...document.querySelectorAll('main,[role="main"]')];
-        return (nodes.length ? nodes.map(n => n.innerText ?? n.textContent).join('\n') : (document.body?.innerText ?? document.documentElement.textContent)).slice(0,200001);
-      }, sample.selector ?? null);
-      if (extracted.length > 200000 || Buffer.byteLength(dom) > 8*1024*1024) throw new Error('TEXT_LIMIT');
-      if (body.length>8*1024*1024) throw new Error('BYTE_LIMIT');
+        return (nodes.length ? nodes.map(n => n.innerText ?? n.textContent).join('\n') : (document.body?.innerText ?? document.documentElement.textContent)).slice(0,textLimit + 1);
+      }, {selector:sample.selector ?? null, textLimit:MAX_TEXT_LENGTH});
+      if (extracted.length > MAX_TEXT_LENGTH || Buffer.byteLength(dom) > MAX_PAGE_BYTES) throw new Error('TEXT_LIMIT');
+      if (body.length > MAX_PAGE_BYTES) throw new Error('BYTE_LIMIT');
       row.content_length = body.length;
       row.body_sha256 = sha(body); row.dom_sha256 = sha(dom); row.text_sha256 = sha(extracted);
       row.text_length = extracted.length;
