@@ -107,6 +107,58 @@ export function UploadView({ apiClient, materialId }: { apiClient: StudydyApiCli
       : queue.some((item) => item.status === "failed")
         ? "重試未完成的上傳"
         : "上傳並確認來源";
+  const queueList = queue.length > 0 && (
+    <ul className="chosen-files" aria-label="待上傳教材">
+      {queue.map((item) => (
+        <li className={`chosen-file is-${item.status}`} aria-label={`已選擇 ${queuedName(item)}`} key={item.key}>
+          <span className="chosen-file-icon">
+            <Icon name={item.status === "uploaded" ? "check" : item.status === "failed" ? "warning" : "file"} />
+          </span>
+          <div className="chosen-file-body">
+            <strong title={queuedName(item)}>{queuedName(item)}</strong>
+            <small role="status">
+              {item.kind === "youtube" ? "YouTube 影片" : formatFileSize(queuedSize(item))} ·{" "}
+              {item.status === "uploading" && item.progress !== null
+                ? `上傳中 ${Math.floor(item.progress * 100)}%`
+                : {
+                    pending: "準備上傳",
+                    uploading: "上傳中",
+                    uploaded: "已上傳",
+                    failed: "上傳失敗，可重試",
+                  }[item.status]}
+            </small>
+            {item.kind === "images" && (
+              <QueuedImages
+                item={item}
+                disabled={busy || item.status === "uploaded"}
+                onChange={(next) =>
+                  setQueue((previous) => previous.map((value) => (value.key === item.key ? next : value)))
+                }
+              />
+            )}
+            {item.error && (
+              <p className="form-error" role="alert">
+                {item.error}
+              </p>
+            )}
+          </div>
+          <button
+            className="flow-icon-button"
+            type="button"
+            disabled={busy || item.status === "uploaded"}
+            aria-label={`移除 ${queuedName(item)}`}
+            title="移除"
+            onClick={() => {
+              setQueue((previous) => previous.filter((value) => value.key !== item.key));
+              setError(null);
+            }}
+          >
+            <Icon name="close" size={18} />
+          </button>
+        </li>
+      ))}
+    </ul>
+  );
   return (
     <section className="flow-page upload-page task-page" aria-labelledby="upload-title">
       {materialId && <Breadcrumb current="新增來源" parent={{ label: "原始檔案", ariaLabel: "返回原始檔案", onClick: () => writeRoute({ name: "material-sources", materialId }) }} />}
@@ -123,58 +175,7 @@ export function UploadView({ apiClient, materialId }: { apiClient: StudydyApiCli
             inputLabel={materialId ? "選擇新增教材" : "選擇教材檔案"} error={selectionError} errorId={materialId ? "source-selection-error" : "upload-selection-error"}
             onFiles={chooseFiles} onSelectionError={setSelectionError}
             onYoutube={url => {setQueue(previous => [...previous, {key:crypto.randomUUID(),kind:"youtube",status:"pending",error:null,progress:null,url}]);setError(null);}}>
-            {queue.length > 0 && (
-            <ul className="chosen-files" aria-label="待上傳教材">
-            {queue.map((item) => (
-              <li className={`chosen-file is-${item.status}`} aria-label={`已選擇 ${queuedName(item)}`} key={item.key}>
-                <span className="chosen-file-icon">
-                  <Icon name={item.status === "uploaded" ? "check" : item.status === "failed" ? "warning" : "file"} />
-                </span>
-                <div className="chosen-file-body">
-                  <strong title={queuedName(item)}>{queuedName(item)}</strong>
-                  <small role="status">
-                    {item.kind === "youtube" ? "YouTube 影片" : formatFileSize(queuedSize(item))} ·{" "}
-                    {item.status === "uploading" && item.progress !== null
-                      ? `上傳中 ${Math.floor(item.progress * 100)}%`
-                      : {
-                          pending: "準備上傳",
-                          uploading: "上傳中",
-                          uploaded: "已上傳",
-                          failed: "上傳失敗，可重試",
-                        }[item.status]}
-                  </small>
-                  {item.kind === "images" && (
-                    <QueuedImages
-                      item={item}
-                      disabled={busy || item.status === "uploaded"}
-                      onChange={(next) =>
-                        setQueue((previous) => previous.map((value) => (value.key === item.key ? next : value)))
-                      }
-                    />
-                  )}
-                  {item.error && (
-                    <p className="form-error" role="alert">
-                      {item.error}
-                    </p>
-                  )}
-                </div>
-                <button
-                  className="flow-icon-button"
-                  type="button"
-                  disabled={busy || item.status === "uploaded"}
-                  aria-label={`移除 ${queuedName(item)}`}
-                  title="移除"
-                  onClick={() => {
-                    setQueue((previous) => previous.filter((value) => value.key !== item.key));
-                    setError(null);
-                  }}
-                >
-                  <Icon name="close" size={18} />
-                </button>
-              </li>
-            ))}
-          </ul>
-            )}
+            {queueList}
           </SourceUploadPicker>
           {capabilityError && (
             <p className="flow-hint" role="status">

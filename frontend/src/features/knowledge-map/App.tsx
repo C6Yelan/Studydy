@@ -70,21 +70,23 @@ export default function KnowledgeMap({
         (material) => { if (!cancelled) rememberMaterial(apiClient, material); return { material, error: null }; },
         (error: unknown) => ({ material: null, error }),
       );
+      // 學習進度要等教材索引：網址不是目前版本時不讀（稍後會導向目前版本）。
+      const readProgress = async (result: Awaited<typeof materialTask>) => {
+        if (!result.material) throw result.error;
+        const { material } = result;
+        const head = findPublishedHead(material);
+        if (head && head.knowledge_structure_revision !== route.structureRevision) return null;
+        const saved = material.study_sessions.find(
+          (item) =>
+            item.run_id === route.runId &&
+            item.knowledge_structure_revision === route.structureRevision,
+        );
+        return saved
+          ? await apiClient.readMapProgress(saved.study_session_id, route.structureRevision)
+          : null;
+      };
       const progressTask = materialTask
-        .then(async (result) => {
-          if (!result.material) throw result.error;
-          const { material } = result;
-          const head = findPublishedHead(material);
-          if (head && head.knowledge_structure_revision !== route.structureRevision) return null;
-          const saved = material.study_sessions.find(
-            (item) =>
-              item.run_id === route.runId &&
-              item.knowledge_structure_revision === route.structureRevision,
-          );
-          return saved
-            ? await apiClient.readMapProgress(saved.study_session_id, route.structureRevision)
-            : null;
-        })
+        .then(readProgress)
         .then(
           (value) => ({ value, error: null }),
           (error: unknown) => ({ value: null, error }),

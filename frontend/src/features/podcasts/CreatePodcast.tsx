@@ -88,6 +88,15 @@ export function CreatePodcast({ apiClient, route }: {
   </div>;
   const previewState = previewRead.error ? <p role="alert">{previewRead.error}<button type="button" onClick={previewRead.retry}>重新讀取預覽</button></p> : previewId && !preview ? <p className="cards-preview-status" role="status">正在讀取概念重點…</p> : null;
   const previewClaims = preview && <div>{preview.claims.map(claim => <p className="podcast-claim-text" key={claim.claim_id}>{claimText(claim)}</p>)}</div>;
+  const settingsPanel = <section id="podcast-config-settings" className={`podcast-config-section podcast-settings${activePanel === "settings" ? " is-active" : ""}`} aria-label="講解方式">
+    <h3>講解方式</h3>
+    <fieldset className="podcast-delivery"><legend>講解形式</legend>
+      <label className={delivery === "dialogue" ? "is-selected" : undefined}><input type="radio" name="delivery" checked={delivery === "dialogue"} disabled={busy} onChange={() => setDelivery("dialogue")} /><span><strong>雙人對談</strong><small>兩位主持人用節目形式帶你走過重點。</small></span></label>
+      <label className={delivery === "solo" ? "is-selected" : undefined}><input type="radio" name="delivery" checked={delivery === "solo"} disabled={busy} onChange={() => setDelivery("solo")} /><span><strong>單人解說</strong><small>一個人用口語說明重點。</small></span></label>
+    </fieldset>
+    <label className={`podcast-video-option${video ? " is-selected" : ""}`}><input type="checkbox" checked={video} disabled={busy} onChange={e => setVideo(e.target.checked)} />
+      <span><strong>同時做教學影片</strong><small>比較佔儲存空間；不勾就只有聲音，逐字稿照常有。</small></span></label>
+  </section>;
   return <div className="pick-stage podcast-create">
     {saveError && <p className="form-error" role="alert">{saveError}</p>}
     <nav className="podcast-config-nav" aria-label="Podcast 設定區域">{([
@@ -109,15 +118,7 @@ export function CreatePodcast({ apiClient, route }: {
       </section>
       <div className="pick-panel podcast-side">
         <label className="creation-name">Podcast 名稱<input value={name} maxLength={40} disabled={busy} onChange={e => setName(e.target.value)} /></label>
-        <section id="podcast-config-settings" className={`podcast-config-section podcast-settings${activePanel === "settings" ? " is-active" : ""}`} aria-label="講解方式">
-          <h3>講解方式</h3>
-          <fieldset className="podcast-delivery"><legend>講解形式</legend>
-            <label className={delivery === "dialogue" ? "is-selected" : undefined}><input type="radio" name="delivery" checked={delivery === "dialogue"} disabled={busy} onChange={() => setDelivery("dialogue")} /><span><strong>雙人對談</strong><small>兩位主持人用節目形式帶你走過重點。</small></span></label>
-            <label className={delivery === "solo" ? "is-selected" : undefined}><input type="radio" name="delivery" checked={delivery === "solo"} disabled={busy} onChange={() => setDelivery("solo")} /><span><strong>單人解說</strong><small>一個人用口語說明重點。</small></span></label>
-          </fieldset>
-          <label className={`podcast-video-option${video ? " is-selected" : ""}`}><input type="checkbox" checked={video} disabled={busy} onChange={e => setVideo(e.target.checked)} />
-            <span><strong>同時做教學影片</strong><small>比較佔儲存空間；不勾就只有聲音，逐字稿照常有。</small></span></label>
-        </section>
+        {settingsPanel}
       </div>
     </div>
     <FlowFooter

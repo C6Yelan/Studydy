@@ -17,11 +17,37 @@ type SessionState =
 
 const onAccountPath = () => ["/login", "/register"].includes(window.location.pathname);
 
-export default function App() {
-  // 登入／註冊頁本身不是登入後要回去的頁面。
-  const startRoute = (): AppRoute =>
-    onAccountPath() ? { name: "home" } : readRoute(window.location.pathname).route;
+// 登入／註冊頁本身不是登入後要回去的頁面。
+const startRoute = (): AppRoute =>
+  onAccountPath() ? { name: "home" } : readRoute(window.location.pathname).route;
+
+/** 跟著網址（含上一頁／下一頁）更新目前頁面。 */
+function useAppRoute() {
   const [route, setRoute] = useState<AppRoute>(startRoute);
+  useEffect(() => {
+    const readLocation = () => {
+      if (onAccountPath()) {
+        setRoute({ name: "home" });
+        return;
+      }
+      const next = readRoute(window.location.pathname);
+      // 非正式寫法（例如結尾斜線）改寫成正式網址（writeRoute 會再觸發一次 popstate）；
+      // 對不到任何頁面時保留原網址並顯示「找不到」頁，不無聲導回首頁。
+      if (!next.isCanonical && next.route.name !== "not-found") {
+        writeRoute(next.route, true);
+        return;
+      }
+      notePath(window.location.pathname);
+      setRoute(next.route);
+    };
+    readLocation();
+    window.addEventListener("popstate", readLocation);
+    return () => window.removeEventListener("popstate", readLocation);
+  }, []);
+  return route;
+}
+
+export default function App() {
   const loginDestination = useRef<AppRoute>(startRoute());
   const [session, setSession] = useState<SessionState>({ status: "starting" });
   const currentClient = useRef<StudydyApiClient | null>(null);
@@ -116,27 +142,24 @@ export default function App() {
       window.removeEventListener("pageshow", restorePage);
     };
   }, [startSession, clearPrivateView]);
+  // 排在登入 effect 之後呼叫，維持兩個 effect 原本的執行順序。
+  const route = useAppRoute();
 
-  useEffect(() => {
-    const readLocation = () => {
-      if (onAccountPath()) {
-        setRoute({ name: "home" });
-        return;
-      }
-      const next = readRoute(window.location.pathname);
-      // 非正式寫法（例如結尾斜線）改寫成正式網址（writeRoute 會再觸發一次 popstate）；
-      // 對不到任何頁面時保留原網址並顯示「找不到」頁，不無聲導回首頁。
-      if (!next.isCanonical && next.route.name !== "not-found") {
-        writeRoute(next.route, true);
-        return;
-      }
-      notePath(window.location.pathname);
-      setRoute(next.route);
-    };
-    readLocation();
-    window.addEventListener("popstate", readLocation);
-    return () => window.removeEventListener("popstate", readLocation);
-  }, []);
+  const signIn = async (action: "login" | "register", email: string, password: string) => {
+    const api = newClient();
+    let identity: LearnerIdentity;
+    try {
+      identity = await api.authenticate(action, email, password);
+    } catch (error) {
+      if (currentClient.current !== api) return;
+      throw error;
+    }
+    if (currentClient.current !== api) return;
+    writeRoute(loginDestination.current, true);
+    channel.current?.postMessage("identity-changed");
+    saveSessionHint(identity);
+    setSession({ status: "ready", identity, api });
+  };
 
   if (session.status !== "ready") {
     const mode = window.location.pathname === "/register" ? "register" : "login";
@@ -158,21 +181,7 @@ export default function App() {
               </div>
             ) : undefined
           }
-          authenticate={async (action, email, password) => {
-            const api = newClient();
-            let identity: LearnerIdentity;
-            try {
-              identity = await api.authenticate(action, email, password);
-            } catch (error) {
-              if (currentClient.current !== api) return;
-              throw error;
-            }
-            if (currentClient.current !== api) return;
-            writeRoute(loginDestination.current, true);
-            channel.current?.postMessage("identity-changed");
-            saveSessionHint(identity);
-            setSession({ status: "ready", identity, api });
-          }}
+          authenticate={signIn}
         />
       );
     return (

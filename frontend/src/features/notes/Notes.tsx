@@ -70,6 +70,30 @@ function Outline({ entries, active, jump }: { entries: NoteSourceSection[]; acti
   </nav>;
 }
 
+/** 筆記正文：依章節排出段落。隱藏中的那一種筆記 sectionId 回傳 undefined，不輸出重複的 id。 */
+function NoteSections({ api, view, sectionId, jump }: { api: StudydyApiClient; view: MaterialNotesView; sectionId: (id: string) => string | undefined; jump: (id: string) => void }) {
+  const paragraph = (p: NoteParagraph, sourceLevel: 1 | 2 | 3) => <MarkupParagraph key={`${view.content_revision}:${view.content_generation}:${p.id}`} paragraph={p}><section id={sectionId(p.id)} data-note-target={p.id} tabIndex={-1}
+    className="note-paragraph note-source-paragraph" aria-label={mathPlainText(p.heading)}>
+    <ParagraphBody paragraph={p} sourceLevel={sourceLevel} sources={<span className="note-sources" aria-label="段落來源">{sourceLinks(p.evidence).map(e => <SourceButton key={e.evidence_id} apiClient={api} resolver={view.source_resolver} evidence={e} reference={{quote:e.quote}}/>)}</span>}/>
+  </section></MarkupParagraph>;
+  return <>
+    {view.sections.map(section => {
+      const Heading = section.level === 1 ? "h2" : section.level === 2 ? "h3" : "h4";
+      const target = { target_type: "section" as const, id: `section:${section.section_id}`, anchor: `section:${section.section_id}`, heading: section.heading, level: section.level };
+      return <section key={section.section_id} id={sectionId(section.section_id)} data-note-target={target.id} tabIndex={-1}
+        className={`note-source-section note-source-level-${section.level}`} aria-label={mathPlainText(section.heading)}>
+        <MarkupParagraph paragraph={target}><Heading><NoteText text={section.heading} path={["heading"]}/></Heading></MarkupParagraph>
+        {!!section.outline.length && <nav className="note-chapter-outline" aria-label={`${mathPlainText(section.heading)}章節大綱`}>
+          <p>章節大綱</p><ul>{section.outline.map(entry => <li key={entry.section_id} className={`note-outline-${entry.level}`}>
+            <button type="button" className="text-button" onClick={() => jump(entry.section_id)}><MathText text={entry.heading} notation={false}/></button>
+          </li>)}</ul>
+        </nav>}
+        {section.paragraph_ids.map(id => paragraph(view.paragraphs.find(p => p.id === id)!, section.level))}
+      </section>;
+    })}
+  </>;
+}
+
 const failureMessages: Record<string, string> = {
   NOTE_NO_SUPPORTED_CONTENT: "本次沒有可保留的筆記內容，已保留先前筆記。",
   NOTE_FORMAT_INVALID: "筆記回應格式不完整，尚未發布。可重試生成。",
@@ -179,13 +203,6 @@ function NoteKindPanel({ api, materialId, revision, kind, active, view, showView
         { knowledgeMap: { revision: contentRevision, concept, detail: concept } });
     } catch (e) { setError(errorMessage(e)); }
   };
-  const paragraph = (p: NoteParagraph, sourceLevel: 1 | 2 | 3) => {
-    if (!view) return null;
-    return <MarkupParagraph key={`${view.content_revision}:${view.content_generation}:${p.id}`} paragraph={p}><section id={sectionId(p.id)} data-note-target={p.id} tabIndex={-1}
-      className="note-paragraph note-source-paragraph" aria-label={mathPlainText(p.heading)}>
-      <ParagraphBody paragraph={p} sourceLevel={sourceLevel} sources={<span className="note-sources" aria-label="段落來源">{sourceLinks(p.evidence).map(e => <SourceButton key={e.evidence_id} apiClient={api} resolver={view.source_resolver} evidence={e} reference={{quote:e.quote}}/>)}</span>}/>
-    </section></MarkupParagraph>;
-  };
   return <div className="note-kind-panel" hidden={!active}>
     <div className={`note-reading-layout${outlineExpanded && outline.length ? " has-outline" : ""}`}>
       {outlineExpanded && !!outline.length && <aside className="note-outline-desktop"><Outline entries={outline} active={activeSection} jump={jump}/></aside>}
@@ -211,20 +228,7 @@ function NoteKindPanel({ api, materialId, revision, kind, active, view, showView
       </section>}
       {view.status === "failed" && view.progress && view.progress.completed_parts > 0 && <p>已完成部分已保存，重試時會從未完成部分接續。</p>}
       <NoteMarkup api={api} view={view} saved={update} openConcept={id => void openConcept(id)} renderPrevious={(paragraph, originalRevision) => "target_type" in paragraph ? <p>{paragraph.heading}</p> : <ParagraphBody paragraph={paragraph} sources={<span className="note-sources">{sourceLinks(paragraph.evidence).map(e => <SourceButton key={e.evidence_id} apiClient={api} evidence={e} reference={{ quote: e.quote }} resolver={`/v1/materials/${materialId}/knowledge-structures/${originalRevision}/evidence`}/>)}</span>}/> }>
-      {view.sections.map(section => {
-        const Heading = section.level === 1 ? "h2" : section.level === 2 ? "h3" : "h4";
-        const target = { target_type: "section" as const, id: `section:${section.section_id}`, anchor: `section:${section.section_id}`, heading: section.heading, level: section.level };
-        return <section key={section.section_id} id={sectionId(section.section_id)} data-note-target={target.id} tabIndex={-1}
-          className={`note-source-section note-source-level-${section.level}`} aria-label={mathPlainText(section.heading)}>
-          <MarkupParagraph paragraph={target}><Heading><NoteText text={section.heading} path={["heading"]}/></Heading></MarkupParagraph>
-          {!!section.outline.length && <nav className="note-chapter-outline" aria-label={`${mathPlainText(section.heading)}章節大綱`}>
-            <p>章節大綱</p><ul>{section.outline.map(entry => <li key={entry.section_id} className={`note-outline-${entry.level}`}>
-              <button type="button" className="text-button" onClick={() => jump(entry.section_id)}><MathText text={entry.heading} notation={false}/></button>
-            </li>)}</ul>
-          </nav>}
-          {section.paragraph_ids.map(id => paragraph(view.paragraphs.find(p => p.id === id)!, section.level))}
-        </section>;
-      })}
+      <NoteSections api={api} view={view} sectionId={sectionId} jump={jump}/>
       </NoteMarkup>
       {!!view.unorganized_concepts.length && <section className="note-unorganized" aria-labelledby={unorganizedTitle}>
         <h2 id={unorganizedTitle}>以下概念暫未整理</h2>

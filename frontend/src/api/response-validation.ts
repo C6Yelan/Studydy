@@ -1295,36 +1295,8 @@ function assessmentSetSummary(value: unknown): value is AssessmentSetSummary & J
   );
 }
 
-export function assessmentSet(value: unknown): value is AssessmentSetView {
-  if (!assessmentSetSummary(value)) return false;
-  const item = value;
-  const award = object(item.xp_award);
-  if (!(item.xp_award === null || (!!award && ["answers", "concepts", "cards", "podcast", "goals", "difficulties"]
-    .every(key => Number.isSafeInteger(award[key]) && Number(award[key]) >= 0)))) return false;
-  if (
-    item.schema !== "assessment-set/v2" ||
-    !isUuid(item.study_session_id) ||
-    !isUuid(item.material_id) ||
-    !revision(item.knowledge_structure_revision, "knowledge-structure") ||
-    item.selection_policy !==
-      (item.kind === "diagnostic"
-        ? "single-concept-grounded-points/v1"
-        : "needs-review-points/v1") ||
-    !["point_count", "excluded_count", "verified_count"].every(
-      (key) => Number.isSafeInteger(item[key]) && Number(item[key]) >= 0,
-    ) ||
-    !["can_retry", "can_publish_partial", "can_complete"].every(
-      (key) => typeof item[key] === "boolean",
-    ) ||
-    !Array.isArray(item.items) ||
-    item.items.length !== item.requested_count ||
-    Number(item.verified_count) > item.requested_count ||
-    Number(item.point_count) < item.requested_count + Number(item.excluded_count) ||
-    ["runtime_lock_document", "target_plan", "action_receipts"].some((key) =>
-      Object.hasOwn(item, key),
-    )
-  )
-    return false;
+// 題組所屬的重點循環：身分要對得上題組，各結果的計數要和逐點結果一致。
+function assessmentCycle(item: AssessmentSetSummary & Json): boolean {
   const cycle = item.cycle;
   if (
     !cycleSummary(cycle) ||
@@ -1367,6 +1339,40 @@ export function assessmentSet(value: unknown): value is AssessmentSetView {
     cycle.unavailable_count < count("unavailable")
   )
     return false;
+  return true;
+}
+
+export function assessmentSet(value: unknown): value is AssessmentSetView {
+  if (!assessmentSetSummary(value)) return false;
+  const item = value;
+  const award = object(item.xp_award);
+  if (!(item.xp_award === null || (!!award && ["answers", "concepts", "cards", "podcast", "goals", "difficulties"]
+    .every(key => Number.isSafeInteger(award[key]) && Number(award[key]) >= 0)))) return false;
+  if (
+    item.schema !== "assessment-set/v2" ||
+    !isUuid(item.study_session_id) ||
+    !isUuid(item.material_id) ||
+    !revision(item.knowledge_structure_revision, "knowledge-structure") ||
+    item.selection_policy !==
+      (item.kind === "diagnostic"
+        ? "single-concept-grounded-points/v1"
+        : "needs-review-points/v1") ||
+    !["point_count", "excluded_count", "verified_count"].every(
+      (key) => Number.isSafeInteger(item[key]) && Number(item[key]) >= 0,
+    ) ||
+    !["can_retry", "can_publish_partial", "can_complete"].every(
+      (key) => typeof item[key] === "boolean",
+    ) ||
+    !Array.isArray(item.items) ||
+    item.items.length !== item.requested_count ||
+    Number(item.verified_count) > item.requested_count ||
+    Number(item.point_count) < item.requested_count + Number(item.excluded_count) ||
+    ["runtime_lock_document", "target_plan", "action_receipts"].some((key) =>
+      Object.hasOwn(item, key),
+    )
+  )
+    return false;
+  if (!assessmentCycle(item)) return false;
   let published = 0,
     answered = 0,
     passed = 0,

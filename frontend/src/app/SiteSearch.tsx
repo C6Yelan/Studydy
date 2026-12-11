@@ -39,6 +39,27 @@ const searchCategories = [
   { id: "all", label: "全部" }, { id: "materials", label: "教材" }, { id: "concepts", label: "概念" },
   { id: "card_sets", label: "卡組" }, { id: "podcasts", label: "Podcast" },
 ] as const;
+const PAGE_SIZE = 30;
+const PREVIEW_COUNT = 3; // 「全部」分類每組只先列幾筆
+const TYPING_DELAY_MS = 200;
+
+function searchGroups(result: LibrarySearchView) {
+  return [
+    { id: "materials", label: "教材", icon: "book", items: result.materials.map(item => ({ key: item.material_id, title: item.display_name,
+      meta: item.run_id ? "開啟知識地圖" : "知識地圖尚未建立", onOpen: () => {
+        if (item.run_id) writeRoute({ name: "knowledge-map", materialId: item.material_id, runId: item.run_id, structureRevision: item.knowledge_structure_revision });
+        else writeRoute({ name: "materials" });
+      } })) },
+    { id: "concepts", label: "概念", icon: "map", items: result.concepts.map(item => ({ key: `${item.material_id}:${item.concept_id}`, title: item.label,
+      meta: `${item.claim_count} 個重點 · ${item.material_name}`, onOpen: () => openConcept(item) })) },
+    { id: "card_sets", label: "卡組", icon: "cards", items: result.card_sets.map(item => ({ key: item.card_set_id, title: item.name,
+      meta: `${item.card_count !== null ? `${item.card_count} 張卡片 · ` : ""}${item.material_name}`,
+      onOpen: () => writeRoute({ name: "card-set", cardSetId: item.card_set_id, materialId: item.material_id }) })) },
+    { id: "podcasts", label: "Podcast", icon: "headphones", items: result.podcasts.map(item => ({ key: item.podcast_id, title: item.name,
+      meta: `${item.episode_count} 集 · ${item.material_name}`,
+      onOpen: () => writeRoute({ name: "podcast", podcastId: item.podcast_id, materialId: item.material_id }) })) },
+  ] as const;
+}
 
 // 全站搜尋：左側欄的搜尋框是開啟器，結果在對話框裡；按「/」也能開啟（側欄看不到時不回應）。
 export function SiteSearch({ apiClient }: { apiClient: StudydyApiClient }) {
@@ -72,7 +93,7 @@ export function SiteSearch({ apiClient }: { apiClient: StudydyApiClient }) {
     if (!open || !query) return;
     let cancelled = false;
     const timer = window.setTimeout(() => {
-      void apiClient.searchLibrary(query, { category, offset, limit: 30 }).then(
+      void apiClient.searchLibrary(query, { category, offset, limit: PAGE_SIZE }).then(
         (page) => {
           if (cancelled) return;
           setState({ query, category, offset, result: page, error: null });
@@ -82,7 +103,7 @@ export function SiteSearch({ apiClient }: { apiClient: StudydyApiClient }) {
           setState({ query, category, offset, result: null, error: errorMessage(error) });
         },
       );
-    }, offset > 0 ? 0 : 200);
+    }, offset > 0 ? 0 : TYPING_DELAY_MS);
     return () => { cancelled = true; window.clearTimeout(timer); };
   }, [apiClient, open, query, category, offset, retry]);
   useEffect(() => {
@@ -101,52 +122,41 @@ export function SiteSearch({ apiClient }: { apiClient: StudydyApiClient }) {
   const current = state.query === query && state.category === category && state.offset === offset ? state : null;
   const result = current?.result;
   const needle = query.toLocaleLowerCase();
-  const groups = result ? [
-    { id: "materials", label: "教材", icon: "book", items: result.materials.map(item => ({ key: item.material_id, title: item.display_name,
-      meta: item.run_id ? "開啟知識地圖" : "知識地圖尚未建立", onOpen: () => {
-        if (item.run_id) writeRoute({ name: "knowledge-map", materialId: item.material_id, runId: item.run_id, structureRevision: item.knowledge_structure_revision });
-        else writeRoute({ name: "materials" });
-      } })) },
-    { id: "concepts", label: "概念", icon: "map", items: result.concepts.map(item => ({ key: `${item.material_id}:${item.concept_id}`, title: item.label,
-      meta: `${item.claim_count} 個重點 · ${item.material_name}`, onOpen: () => openConcept(item) })) },
-    { id: "card_sets", label: "卡組", icon: "cards", items: result.card_sets.map(item => ({ key: item.card_set_id, title: item.name,
-      meta: `${item.card_count !== null ? `${item.card_count} 張卡片 · ` : ""}${item.material_name}`,
-      onOpen: () => writeRoute({ name: "card-set", cardSetId: item.card_set_id, materialId: item.material_id }) })) },
-    { id: "podcasts", label: "Podcast", icon: "headphones", items: result.podcasts.map(item => ({ key: item.podcast_id, title: item.name,
-      meta: `${item.episode_count} 集 · ${item.material_name}`,
-      onOpen: () => writeRoute({ name: "podcast", podcastId: item.podcast_id, materialId: item.material_id }) })) },
-  ] as const : [];
+  const groups = result ? searchGroups(result) : [];
   const total = result ? Object.values(result.totals).reduce((sum, count) => sum + count, 0) : 0;
   const count = category === "all" ? total : result?.totals[category];
+  const turnPageByKey = (event: React.KeyboardEvent) => {
+    if (category === "all" || !result || (event.key !== "PageDown" && event.key !== "PageUp")) return;
+    event.preventDefault();
+    const next = event.key === "PageDown" ? offset + PAGE_SIZE : offset - PAGE_SIZE;
+    if (next >= 0 && next < result.totals[category]) changePage(next);
+  };
+  const switchCategoryByKey = (event: React.KeyboardEvent<HTMLDivElement>) => {
+    if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
+    event.preventDefault();
+    const index = searchCategories.findIndex(item => item.id === category);
+    const next = (index + (event.key === "ArrowRight" ? 1 : -1) + searchCategories.length) % searchCategories.length;
+    selectCategory(searchCategories[next].id);
+    event.currentTarget.querySelectorAll<HTMLButtonElement>("button")[next].focus();
+  };
+  const openFirstResult = (event: React.FormEvent) => {
+    event.preventDefault();
+    if (category === "all" && result?.concepts[0]) { close(); openConcept(result.concepts[0]); return; }
+    const first = groups.find(group => (category === "all" || category === group.id) && group.items.length)?.items[0];
+    if (first) { close(); first.onOpen(); }
+  };
   return <>
     <button ref={trigger} className="rail-search" type="button" aria-haspopup="dialog" aria-label="搜尋概念、教材、卡組或 Podcast" onClick={() => setOpen(true)}>
       <Icon name="search" size={16} /><span>搜尋全部內容</span><kbd aria-hidden="true">/</kbd>
     </button>
-    <Modal label="全站搜尋" open={open} onClose={close} className="search-dialog" onKeyDown={event => {
-      if (category === "all" || !result || (event.key !== "PageDown" && event.key !== "PageUp")) return;
-      event.preventDefault();
-      const next = event.key === "PageDown" ? offset + 30 : offset - 30;
-      if (next >= 0 && next < result.totals[category]) changePage(next);
-    }}>
-      <div className="search-categories" role="tablist" aria-label="搜尋分類" onKeyDown={event => {
-        if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
-        event.preventDefault();
-        const index = searchCategories.findIndex(item => item.id === category);
-        const next = (index + (event.key === "ArrowRight" ? 1 : -1) + searchCategories.length) % searchCategories.length;
-        selectCategory(searchCategories[next].id);
-        event.currentTarget.querySelectorAll<HTMLButtonElement>("button")[next].focus();
-      }}>
+    <Modal label="全站搜尋" open={open} onClose={close} className="search-dialog" onKeyDown={turnPageByKey}>
+      <div className="search-categories" role="tablist" aria-label="搜尋分類" onKeyDown={switchCategoryByKey}>
         {searchCategories.map(item => <button key={item.id} type="button" role="tab" id={`search-tab-${item.id}`} aria-selected={category === item.id}
           aria-controls="search-results" tabIndex={category === item.id ? 0 : -1} onClick={() => selectCategory(item.id)}>
           {item.label}{result && <span>{item.id === "all" ? total : result.totals[item.id]}</span>}
         </button>)}
       </div>
-      <form role="search" aria-label="搜尋全部內容" onSubmit={event => {
-        event.preventDefault();
-        if (category === "all" && result?.concepts[0]) { close(); openConcept(result.concepts[0]); return; }
-        const first = groups.find(group => (category === "all" || category === group.id) && group.items.length)?.items[0];
-        if (first) { close(); first.onOpen(); }
-      }}>
+      <form role="search" aria-label="搜尋全部內容" onSubmit={openFirstResult}>
         <Icon name="search" size={20} />
         <input ref={inputBox} autoFocus type="search" aria-label="搜尋概念、教材、卡組或 Podcast"
           placeholder="輸入概念、教材、卡組或 Podcast 名稱…" maxLength={200} value={text}
@@ -170,18 +180,18 @@ export function SiteSearch({ apiClient }: { apiClient: StudydyApiClient }) {
               {count === 0 && <p role="status">找不到「{query}」，試試其他關鍵字。</p>}
               {groups.filter(group => category === "all" || category === group.id).map(group => group.items.length > 0 && <section key={group.id} aria-label={group.label}>
                 <h3>{group.label}<span>{result.totals[group.id]}</span></h3>
-                <ul>{(category === "all" ? group.items.slice(0, 3) : group.items).map(item => <li key={item.key}>
+                <ul>{(category === "all" ? group.items.slice(0, PREVIEW_COUNT) : group.items).map(item => <li key={item.key}>
                   <button type="button" onClick={() => { close(); item.onOpen(); }}><Icon name={group.icon} size={18} />
                     <span><b><Highlight text={item.title} needle={needle} /></b><small>{item.meta}</small></span>
                   </button>
                 </li>)}
-                  {category === "all" && result.totals[group.id] > 3 && <li><button className="search-more" type="button" onClick={() => selectCategory(group.id)}>看全部 {result.totals[group.id]} 筆</button></li>}
+                  {category === "all" && result.totals[group.id] > PREVIEW_COUNT && <li><button className="search-more" type="button" onClick={() => selectCategory(group.id)}>看全部 {result.totals[group.id]} 筆</button></li>}
                 </ul>
               </section>)}
               {category !== "all" && <nav className="search-pagination" aria-label="搜尋結果分頁">
-                <button type="button" disabled={offset === 0} onClick={() => changePage(offset - 30)}>上一頁</button>
-                <span>第 {Math.floor(offset / 30) + 1}／{Math.max(1, Math.ceil(result.totals[category] / 30))} 頁</span>
-                <button type="button" disabled={offset + 30 >= result.totals[category]} onClick={() => changePage(offset + 30)}>下一頁</button>
+                <button type="button" disabled={offset === 0} onClick={() => changePage(offset - PAGE_SIZE)}>上一頁</button>
+                <span>第 {Math.floor(offset / PAGE_SIZE) + 1}／{Math.max(1, Math.ceil(result.totals[category] / PAGE_SIZE))} 頁</span>
+                <button type="button" disabled={offset + PAGE_SIZE >= result.totals[category]} onClick={() => changePage(offset + PAGE_SIZE)}>下一頁</button>
               </nav>}
             </>}
           </>}

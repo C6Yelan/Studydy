@@ -385,6 +385,11 @@ export function RunView({
     </div>
   </section>;
 
+  return renderCompletedRun(run, back, steps);
+}
+
+// 發布完成後的成果畫面。
+function renderCompletedRun(run: MaterialProcessingRunView, back: React.ReactNode, steps: string[] | null) {
   const binding = run.output_binding!;
   return (
     <section className="flow-page processing-page task-page is-complete">

@@ -16,13 +16,8 @@ import { QuickAccess, type QuickItem } from "./QuickAccess";
 import { headSession, islandState, openMaterial, statusText, useMaterialProgress } from "./islands";
 import "./styles.css";
 
-export function Dashboard({ apiClient }: { apiClient: StudydyApiClient }) {
-  const launch = useStudyStart(apiClient);
-  const [retry, setRetry] = useState(0);
-  const { materials, progress, error } = useMaterialProgress(apiClient, retry);
-  // 首頁一律重新計算，外殼的慶祝動畫共用同一份結果。
-  const activity = useLearningActivity(apiClient, { fresh: true });
-  const name = useProfile(apiClient)?.display_name;
+// 首頁的學習目標：回到這個分頁時重新讀取，讀取失敗可手動重讀。
+function useLearningGoals(apiClient: StudydyApiClient) {
   const [goals, setGoals] = useState<LearningGoalsView | null>(null);
   const [goalsError, setGoalsError] = useState<string | null>(null);
   const [goalsReload, setGoalsReload] = useState(0);
@@ -36,6 +31,17 @@ export function Dashboard({ apiClient }: { apiClient: StudydyApiClient }) {
     window.addEventListener("focus", read);
     return () => { cancelled = true; window.removeEventListener("focus", read); };
   }, [apiClient, goalsReload]);
+  return { goals, goalsError, reloadGoals: () => setGoalsReload(value => value + 1) };
+}
+
+export function Dashboard({ apiClient }: { apiClient: StudydyApiClient }) {
+  const launch = useStudyStart(apiClient);
+  const [retry, setRetry] = useState(0);
+  const { materials, progress, error } = useMaterialProgress(apiClient, retry);
+  // 首頁一律重新計算，外殼的慶祝動畫共用同一份結果。
+  const activity = useLearningActivity(apiClient, { fresh: true });
+  const name = useProfile(apiClient)?.display_name;
+  const { goals, goalsError, reloadGoals } = useLearningGoals(apiClient);
   const goalsByMaterial = useMemo(() => new Map(goals?.goals.map(goal => [goal.material_id, goal]) ?? []), [goals]);
   const openGoal = (goal: LearningGoalSummary) => writeRoute({ name: "material-progress", materialId: goal.material_id,
     runId: goal.run_id, structureRevision: goal.knowledge_structure_revision });
@@ -125,7 +131,7 @@ export function Dashboard({ apiClient }: { apiClient: StudydyApiClient }) {
           {activity === undefined && <div className="dashboard-skeleton-card surface" aria-hidden="true"><Bone className="is-line is-title" style={{ width: "35%" }} /><Bone className="is-row" /><Bone className="is-row" /></div>}
           {((activity?.quests.length ?? 0) > 0 || (goals?.goals.length ?? 0) > 0) && <DailyQuests quests={activity?.quests ?? []} goals={goals?.goals ?? []} onOpen={openQuest} onOpenGoal={openGoal}
             onContinue={focus && continueRoute && focusSession?.status !== "completed" ? startFocus : undefined} />}
-          {goalsError && <p role="alert" className="dashboard-goal-error">學習目標暫時無法讀取。{goalsError}<button className="text-button" onClick={() => setGoalsReload(value => value + 1)}>重新讀取目標</button></p>}
+          {goalsError && <p role="alert" className="dashboard-goal-error">學習目標暫時無法讀取。{goalsError}<button className="text-button" onClick={reloadGoals}>重新讀取目標</button></p>}
         </aside>
         {/* 手機上地圖較小，在右欄之後另列全部教材方便直接點選。 */}
         {materials && ordered.length > 1 && <ul className="archipelago-list" aria-label="全部教材島嶼">

@@ -62,6 +62,29 @@ function toolbarPosition(rect: DOMRect) {
   };
 }
 
+/** 把瀏覽器選取範圍換成筆記座標（位置以 code point 計）；同一文字區塊內相連的片段合併成一段，公式一律整條。 */
+function selectionRanges(root: HTMLElement, range: Range) {
+  const ranges: NoteSelection[] = [];
+  for (const span of root.querySelectorAll<HTMLElement>("[data-note-text]")) {
+    if (!range.intersectsNode(span) || !span.firstChild) continue;
+    const atomic = span.dataset.noteFormula === "true";
+    const text = atomic ? span.dataset.noteSource! : span.textContent ?? "";
+    const prefix = document.createRange(); prefix.setStart(span, 0);
+    let from = 0, to = text.length;
+    if (!atomic && span.contains(range.startContainer)) { prefix.setEnd(range.startContainer, range.startOffset); from = prefix.toString().length; }
+    if (!atomic && span.contains(range.endContainer)) { prefix.setEnd(range.endContainer, range.endOffset); to = prefix.toString().length; }
+    if (from >= to) continue;
+    const start = Number(span.dataset.start) + Array.from(text.slice(0, from)).length;
+    const end = Number(span.dataset.start) + Array.from(text.slice(0, to)).length;
+    const path = JSON.parse(span.dataset.path!);
+    const previous = ranges.at(-1);
+    const quote = text.slice(from, to);
+    if (previous && previous.paragraph_id === span.dataset.paragraph && JSON.stringify(previous.block_path) === span.dataset.path && previous.end === start) { previous.end = end; previous.quote += quote; }
+    else ranges.push({ paragraph_id: span.dataset.paragraph!, block_path: path, start, end, quote });
+  }
+  return ranges;
+}
+
 type Selected = { ranges: NoteSelection[]; quote: string; rect: DOMRect; formula?: HTMLElement };
 
 function CommentCard({ annotation, draft, active, busy, change, save, cancel, edit, remove, activate }: {
@@ -139,24 +162,7 @@ export function NoteMarkup({ api, view, saved, openConcept, renderPrevious, chil
     if (!selection || selection.isCollapsed || !selection.rangeCount) { setSelected(null); return; }
     const range = selection.getRangeAt(0);
     if (!root.current?.contains(range.commonAncestorContainer)) { setSelected(null); return; }
-    const ranges: NoteSelection[] = [];
-    for (const span of root.current.querySelectorAll<HTMLElement>("[data-note-text]")) {
-      if (!range.intersectsNode(span) || !span.firstChild) continue;
-      const atomic = span.dataset.noteFormula === "true";
-      const text = atomic ? span.dataset.noteSource! : span.textContent ?? "";
-      const prefix = document.createRange(); prefix.setStart(span, 0);
-      let from = 0, to = text.length;
-      if (!atomic && span.contains(range.startContainer)) { prefix.setEnd(range.startContainer, range.startOffset); from = prefix.toString().length; }
-      if (!atomic && span.contains(range.endContainer)) { prefix.setEnd(range.endContainer, range.endOffset); to = prefix.toString().length; }
-      if (from >= to) continue;
-      const start = Number(span.dataset.start) + Array.from(text.slice(0, from)).length;
-      const end = Number(span.dataset.start) + Array.from(text.slice(0, to)).length;
-      const path = JSON.parse(span.dataset.path!);
-      const previous = ranges.at(-1);
-      const quote = text.slice(from, to);
-      if (previous && previous.paragraph_id === span.dataset.paragraph && JSON.stringify(previous.block_path) === span.dataset.path && previous.end === start) { previous.end = end; previous.quote += quote; }
-      else ranges.push({ paragraph_id: span.dataset.paragraph!, block_path: path, start, end, quote });
-    }
+    const ranges = selectionRanges(root.current, range);
     setConceptMenu(false);
     setSelected(ranges.length ? { ranges, quote: ranges.map(r => r.quote).join("\n"), rect: range.getBoundingClientRect() } : null);
   };

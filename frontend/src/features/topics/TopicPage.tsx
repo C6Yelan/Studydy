@@ -158,15 +158,9 @@ export function TopicPage({api,topicId,embedded=false}:{api:StudydyApiClient;top
   return materialRun?'正在分析教材':'正在讀取處理狀態';
  };
  const buildDescription=completed?`使用你選擇的 ${work?.selection.length??0} 份來源，已完成這份教材。`:removing?'分析已停止，正在刪除 PDF 與處理紀錄。':cancelling?'已收到取消要求，會在目前進行中的步驟完成後安全停止。':cancelled?'這次分析已停止。若不再需要這份教材，可以刪除 PDF 與處理紀錄。':'取得的來源會保留，可離開頁面，稍後回來查看進度。';
- if(work?.run_id) return <section className={`flow-page processing-page task-page${analyzing?' is-processing':''}`}>
-  {completed
-   // 完成時島名是主角，寫在下方的完成卡裡，頁首只留返回列。
-   ?<div className="run-material-return"><BackLink label="回到我的群島" onClick={back}/><span>{view?.proposal?.title}</span></div>
-   :<FlowHeader back={<div className="run-material-return"><BackLink label="回到我的群島" onClick={back}/><span>{view?.proposal?.title}</span></div>}
-    title={buildTitle()} description={failed?undefined:buildDescription}/>}
-  <LearningSteps labels={topicSteps} current={completed?topicSteps.length:3}/>
-  {errorNotice}
-  <section aria-label="教材分析子流程">
+ if(work?.run_id){
+  // 教材分析子流程：進度、失敗、取消與完成都在同一張卡。
+  const analysis=<section aria-label="教材分析子流程">
    {runError&&<p className="form-error" role="alert">無法讀取處理狀態：{runError}<button className="text-button" onClick={()=>setRunReload(v=>v+1)}>重新讀取進度</button></p>}
    {!materialRun&&!runError&&<p role="status">正在讀取教材分析進度…</p>}
    {materialRun&&(removing?<section className="surface processing-card"><p role="status">正在停止處理並刪除這份教材，完成後會返回我的群島。</p></section>:<div className={`processing-grid${completed?' is-done':''}`}>
@@ -191,8 +185,18 @@ export function TopicPage({api,topicId,embedded=false}:{api:StudydyApiClient;top
     </section>}
     <ProcessingTimeline title="建島過程" stages={timelineStages} currentIndex={materialProgressStages.indexOf(materialRun.progress_stage)} activity={failed?'失敗':cancelled?'已停止':cancelling?'取消中':'進行中'}/>
    </div>)}
-  </section>
- </section>;
+  </section>;
+  return <section className={`flow-page processing-page task-page${analyzing?' is-processing':''}`}>
+  {completed
+   // 完成時島名是主角，寫在下方的完成卡裡，頁首只留返回列。
+   ?<div className="run-material-return"><BackLink label="回到我的群島" onClick={back}/><span>{view?.proposal?.title}</span></div>
+   :<FlowHeader back={<div className="run-material-return"><BackLink label="回到我的群島" onClick={back}/><span>{view?.proposal?.title}</span></div>}
+    title={buildTitle()} description={failed?undefined:buildDescription}/>}
+  <LearningSteps labels={topicSteps} current={completed?topicSteps.length:3}/>
+  {errorNotice}
+  {analysis}
+  </section>;
+ }
  return <section className={`flow-page topic-page${confirmingScope?" topic-scope-confirmation":searchingSources?" topic-search-page":""}`}>
  <FlowHeader className={confirmingScope?'topic-scope-page-header':searchingSources?'topic-search-page-header':undefined} back={embedded?undefined:<BackLink label={view?.material_id?'返回找更多資料':'回到我的群島'} onClick={back}/>} title={view?.status==='approved'?(view.proposal?.title??'搜尋教材來源'):view?.material_id?'確認找資料的範圍':'從主題建立教材'} description={view?.status==='approved'?'依已確認的學習範圍查看來源與處理進度。':'告訴我想學什麼，我會先列出觀念和細節讓你確認，再找論文和 Wikipedia。'}/>
  <LearningSteps labels={view?.material_id?[...topicSteps.slice(0,-1),'補充教材']:topicSteps} current={step}/>

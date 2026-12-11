@@ -183,29 +183,31 @@ export function CreateCardSet({ apiClient, route, embedded = false }: {
       <div className="flashcard-source-links">{sourceLinks(claim.evidence).map(evidence => <SourceButton key={evidence.evidence_id} apiClient={apiClient} resolver={view.source_resolver} evidence={evidence} />)}</div>
     </li>)}</ol></ClampedClaims></>}
   </section>;
+  const selectionPanel = <section className="pick-panel cards-selection" aria-label="選擇概念">
+    <ConceptPickTools searchLabel="搜尋概念" query={query} onQuery={(value) => { setQuery(value); setConceptPage(1); }} busy={busy}
+      onSelectAll={() => setSelected(new Set(view.concepts.map((item) => item.concept_id)))} onSelectNone={() => setSelected(new Set())}
+      filter={selectionFilter} onFilter={(value) => { setSelectionFilter(value); setConceptPage(1); }} total={view.concepts.length} selected={selected.size} />
+    <div className={`cards-concept-list card-picker-grid${groups ? " is-grouped" : ""}`} ref={conceptList}>
+      {groups ? <ChapterGroups groups={groups} visible={visible} selected={selected} busy={busy} itemsClassName="chapter-items"
+        onToggleChapter={(ids, on) => setSelected((previous) => { const next = new Set(previous); for (const id of ids) { if (on) next.add(id); else next.delete(id); } return next; })}
+        renderConcept={conceptRow} /> : pageConcepts.map(conceptRow)}
+      {visible.length === 0 && <p className="cards-no-results">找不到符合的概念。</p>}
+    </div>
+    {!groups && pageCount > 1 && <nav className="cards-concept-pagination" aria-label="概念清單分頁">
+      <button className="secondary-button" type="button" disabled={currentPage === 1} onClick={() => setConceptPage(currentPage - 1)}>上一頁</button>
+      <span aria-live="polite">第 {currentPage} / {pageCount} 頁</span>
+      <button className="secondary-button" type="button" disabled={currentPage === pageCount} onClick={() => setConceptPage(currentPage + 1)}>下一頁</button>
+    </nav>}
+  </section>;
+  const sidePanel = <div className="pick-panel cards-side">
+    <label className="creation-name">卡組名稱<input value={name} maxLength={40} disabled={busy} onChange={(event) => setName(event.target.value)} placeholder="例如：資料結構考前複習" /></label>
+    {!phone && previewSection}
+  </div>;
   const stage = <div className="pick-stage">
     {saveError && <p className="form-error" role="alert">{saveError}{conflict && <button className="text-button" type="button" onClick={() => setReload((n) => n + 1)}>重新讀取卡組</button>}</p>}
     <div className="cards-create-grid">
-      <section className="pick-panel cards-selection" aria-label="選擇概念">
-        <ConceptPickTools searchLabel="搜尋概念" query={query} onQuery={(value) => { setQuery(value); setConceptPage(1); }} busy={busy}
-          onSelectAll={() => setSelected(new Set(view.concepts.map((item) => item.concept_id)))} onSelectNone={() => setSelected(new Set())}
-          filter={selectionFilter} onFilter={(value) => { setSelectionFilter(value); setConceptPage(1); }} total={view.concepts.length} selected={selected.size} />
-        <div className={`cards-concept-list card-picker-grid${groups ? " is-grouped" : ""}`} ref={conceptList}>
-          {groups ? <ChapterGroups groups={groups} visible={visible} selected={selected} busy={busy} itemsClassName="chapter-items"
-            onToggleChapter={(ids, on) => setSelected((previous) => { const next = new Set(previous); for (const id of ids) { if (on) next.add(id); else next.delete(id); } return next; })}
-            renderConcept={conceptRow} /> : pageConcepts.map(conceptRow)}
-          {visible.length === 0 && <p className="cards-no-results">找不到符合的概念。</p>}
-        </div>
-        {!groups && pageCount > 1 && <nav className="cards-concept-pagination" aria-label="概念清單分頁">
-          <button className="secondary-button" type="button" disabled={currentPage === 1} onClick={() => setConceptPage(currentPage - 1)}>上一頁</button>
-          <span aria-live="polite">第 {currentPage} / {pageCount} 頁</span>
-          <button className="secondary-button" type="button" disabled={currentPage === pageCount} onClick={() => setConceptPage(currentPage + 1)}>下一頁</button>
-        </nav>}
-      </section>
-      <div className="pick-panel cards-side">
-        <label className="creation-name">卡組名稱<input value={name} maxLength={40} disabled={busy} onChange={(event) => setName(event.target.value)} placeholder="例如：資料結構考前複習" /></label>
-        {!phone && previewSection}
-      </div>
+      {selectionPanel}
+      {sidePanel}
     </div>
     <FlowFooter
       secondary={<div className="cards-create-summary"><strong>已選 {selected.size} 個概念</strong><span>每個概念會做成一張或多張卡，依重點內容安排。</span></div>}

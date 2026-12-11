@@ -37,6 +37,42 @@ function XpGain({ award }: { award: NonNullable<AssessmentSetView["xp_award"]> }
   </div>;
 }
 
+// 交卷後的成果區：本輪結果、經驗值，以及再練、繼續學習與回地圖的入口。
+function AssessmentResult({ group, conceptCompleted, busy, readError, continuation, onSetSelected, onRemediate, onPracticeAgain, onBackToMap }: {
+  group: ConceptAssessmentSetView; conceptCompleted: boolean; busy: boolean; readError: ReactNode; continuation?: { label: string; busy: boolean; onContinue: () => Promise<void> };
+  onSetSelected: (id: string) => void; onRemediate: () => void; onPracticeAgain: () => void; onBackToMap: () => void;
+}) {
+  const cycleFinished = ["passed", "incomplete"].includes(group.cycle.outcome);
+  const unavailable = group.requested_count - group.published_count + group.excluded_count;
+  const canPracticeAgain = (cycleFinished || conceptCompleted) && !group.cycle.active_set_id && !group.cycle.can_create_remediation;
+  return <section className="assessment-cycle assessment-cycle-summary result-hero" aria-label="本輪檢測與再練">
+    <img className="result-hero-bob" src="/assets/studydy/brand-welcome.png" alt="" />
+    <h2>{group.kind === "remediation" ? "本次再練結果" : "本輪檢測結果"}</h2>
+    <p className="result-hero-title" aria-hidden="true">答對 {group.passed_count} 題{group.passed_count > 0 ? "！" : ""}</p>
+    <p className="question-result-summary" aria-label="本輪檢測摘要">答對 {group.passed_count}／{group.published_count} 題 · {group.cycle.pending_count} 個重點要再練</p>
+    {group.xp_award && <XpGain award={group.xp_award} />}
+    {readError}
+    {(group.cycle.outcome !== "needs_review" || group.cycle.unanswered_count > 0 || unavailable > 0 || (group.cycle.pending_count > 0 && conceptCompleted)) && <small>
+      {group.cycle.outcome === "passed" ? "可檢測的重點皆已完成。"
+        : group.cycle.outcome === "incomplete" ? "本輪有未作答或未檢測的重點。"
+        : group.cycle.pending_count > 0 && conceptCompleted ? "本次練習有要再練的重點，先前的完成紀錄會保留。" : null}
+      {(group.cycle.unanswered_count > 0 || unavailable > 0) && ` 未作答 ${group.cycle.unanswered_count} 個重點 · 未檢測 ${group.cycle.unavailable_count} 個重點。`}
+    </small>}
+    {group.cycle.pending_count > 0 && <p className="result-again">有 {group.cycle.pending_count} 個重點要再練：連續答對 2 道不同的題目就過關，之前的進度都會保留。</p>}
+    <div className="assessment-set-actions">
+      {group.cycle.active_set_id && group.cycle.active_set_id !== group.set_id
+        ? <button className="primary-button" onClick={() => onSetSelected(group.cycle.active_set_id!)}>接續再練</button>
+        : group.cycle.can_create_remediation
+          ? <button className="primary-button" disabled={busy} onClick={onRemediate}>再練這 {group.cycle.pending_count} 個重點</button>
+          : (cycleFinished || conceptCompleted) && !group.cycle.active_set_id && continuation
+            ? <button className="primary-button assessment-continue" disabled={busy || continuation.busy} aria-busy={continuation.busy} onClick={() => void continuation.onContinue()}>{continuation.label}</button>
+            : null}
+      {canPracticeAgain && <button className="secondary-button" disabled={busy || !!continuation?.busy} onClick={onPracticeAgain}>再練一次</button>}
+      <button className="secondary-button" onClick={onBackToMap}>回地圖</button>
+    </div>
+  </section>;
+}
+
 export function AssessmentSetPanel({
   apiClient,
   studySessionId,
@@ -394,7 +430,6 @@ export function AssessmentSetPanel({
   const closed = group?.status === "completed";
   const prepared = !!group && group.published_count > 0;
   const isRemediation = group?.kind === "remediation";
-  const cycleFinished = !!group && ["passed", "incomplete"].includes(group.cycle.outcome);
   const questions: AssessmentRecordView[] =
     group?.items.flatMap((item) =>
       item.assessment && item.created_at
@@ -404,9 +439,6 @@ export function AssessmentSetPanel({
   const selectedCount = questions.filter(
     (record) => record.feedback || selections[record.assessment.assessment_revision],
   ).length;
-  const unavailable = group
-    ? group.requested_count - group.published_count + group.excluded_count
-    : 0;
   const readError = message && (
     <div className="assessment-error" role="alert">
       <span>{message}</span>
@@ -430,35 +462,8 @@ export function AssessmentSetPanel({
     {submissionError && <div className="assessment-error" role="alert"><span>{submissionError}</span>
       <button className="text-button" type="button" onClick={() => void afterAnswer()}>查回交卷結果</button></div>}
   </AssessmentPaper>;
-  const canPracticeAgain = !!group && (cycleFinished || conceptCompleted) && !group.cycle.active_set_id && !group.cycle.can_create_remediation;
-  const hero = group && closed && (
-    <section className="assessment-cycle assessment-cycle-summary result-hero" aria-label="本輪檢測與再練">
-        <img className="result-hero-bob" src="/assets/studydy/brand-welcome.png" alt="" />
-        <h2>{isRemediation ? "本次再練結果" : "本輪檢測結果"}</h2>
-        <p className="result-hero-title" aria-hidden="true">答對 {group.passed_count} 題{group.passed_count > 0 ? "！" : ""}</p>
-        <p className="question-result-summary" aria-label="本輪檢測摘要">答對 {group.passed_count}／{group.published_count} 題 · {group.cycle.pending_count} 個重點要再練</p>
-        {group.xp_award && <XpGain award={group.xp_award} />}
-        {readError}
-        {(group.cycle.outcome !== "needs_review" || group.cycle.unanswered_count > 0 || unavailable > 0 || (group.cycle.pending_count > 0 && conceptCompleted)) && <small>
-          {group.cycle.outcome === "passed" ? "可檢測的重點皆已完成。"
-            : group.cycle.outcome === "incomplete" ? "本輪有未作答或未檢測的重點。"
-            : group.cycle.pending_count > 0 && conceptCompleted ? "本次練習有要再練的重點，先前的完成紀錄會保留。" : null}
-          {(group.cycle.unanswered_count > 0 || unavailable > 0) && ` 未作答 ${group.cycle.unanswered_count} 個重點 · 未檢測 ${group.cycle.unavailable_count} 個重點。`}
-        </small>}
-        {group.cycle.pending_count > 0 && <p className="result-again">有 {group.cycle.pending_count} 個重點要再練：連續答對 2 道不同的題目就過關，之前的進度都會保留。</p>}
-        <div className="assessment-set-actions">
-          {group.cycle.active_set_id && group.cycle.active_set_id !== group.set_id
-            ? <button className="primary-button" onClick={() => onSetSelected(group.cycle.active_set_id!)}>接續再練</button>
-            : group.cycle.can_create_remediation
-              ? <button className="primary-button" disabled={busy} onClick={() => void startRemediation()}>再練這 {group.cycle.pending_count} 個重點</button>
-              : (cycleFinished || conceptCompleted) && !group.cycle.active_set_id && continuation
-                ? <button className="primary-button assessment-continue" disabled={busy || continuation.busy} aria-busy={continuation.busy} onClick={() => void continuation.onContinue()}>{continuation.label}</button>
-                : null}
-          {canPracticeAgain && <button className="secondary-button" disabled={busy || !!continuation?.busy} onClick={() => void startAgain()}>再練一次</button>}
-          <button className="secondary-button" onClick={onBackToMap}>回地圖</button>
-        </div>
-      </section>
-  );
+  const hero = group && closed && <AssessmentResult group={group} conceptCompleted={conceptCompleted} busy={busy} readError={readError} continuation={continuation}
+    onSetSelected={onSetSelected} onRemediate={() => void startRemediation()} onPracticeAgain={() => void startAgain()} onBackToMap={onBackToMap} />;
   return (
     <section className="assessment-set-panel" aria-label={`${concept.label}的重點題組`}>
       {answering && !paper && <div className="quiz-top"><QuizLeave onLeave={onLeave} /></div>}

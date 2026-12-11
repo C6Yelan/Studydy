@@ -86,6 +86,17 @@ export function ResearchDetail({ api, materialId, researchId, draft, onDraftChan
   const acquiredCount = view?.candidates.filter(candidate => view.selection.includes(candidate.id) && candidate.state === 'ready').length ?? 0;
   const selectedCount = submitted || ['acquiring', 'normalizing'].includes(view?.status ?? '') ? view?.selection.length ?? 0 : selected.length;
 
+  // 送出後的成果卡：分析進度、到地圖或教材分析頁，以及重試未完成的來源。
+  const renderSubmittedResult = (view: Research) => <div className={`tool-result${completed ? ' is-complete' : ''}`}>
+    <span className="tool-result-icon"><Icon name={completed ? 'check' : 'process'} size={24} /></span>
+    <div><h3>{view.run?.status === 'partial' ? '補充的島嶼已經長出來了' : completed ? '補充教材已建立' : view.run?.status === 'failed' ? '教材分析尚未完成' : view.run?.status === 'cancelled' ? '教材分析已取消' : '正在建立補充教材'}</h3>
+      <p>{view.run?.status === 'partial' ? '已產生補充內容，可以查看知識地圖與各項內容的原文來源。已送入教材分析，來源不可再修改。' : completed ? `已將 ${acquiredCount} 份來源加入教材，可查看更新後的知識地圖。` : '已選來源會保留。可到教材分析頁查看進度或接續處理。'}</p></div>
+    {view.run_id && <button className="primary-button" onClick={() => { writeRoute(publishedRevision
+      ? { name: 'knowledge-map', materialId, runId: view.run_id!, structureRevision: publishedRevision }
+      : { name: 'material-run', materialId, runId: view.run_id! }); }}>{publishedRevision ? '到地圖上看' : '查看教材分析'}<Icon name="chevron-right" size={16} /></button>}
+    {['succeeded','partial'].includes(view.run?.status ?? '') && view.candidates.some(c => view.selection.includes(c.id) && c.state === 'failed') && <button className="secondary-button" disabled={busy} onClick={() => void perform('retry')}>重試未完成來源</button>}
+  </div>;
+
   if (notFound) return <section className="cards-page supplementary-page research-detail">{backLink}
     <NotFoundView title="找不到這筆找資料紀錄" description="這筆查詢可能已被刪除，或不屬於這份教材。" back={null} /></section>;
   return <section className="cards-page supplementary-page research-detail">
@@ -109,15 +120,7 @@ export function ResearchDetail({ api, materialId, researchId, draft, onDraftChan
           <section id="research-stage-content" className="surface research-detail-body tool-stage" aria-label="查詢來源與進度">
       {view.error_code && <p className="tool-notice">{reasons[view.error_code] ?? '處理未完成，已保存取得的結果。'}</p>}
       {view.is_current_revision === false && !submitted && <p className="tool-notice">教材已更新，這次搜尋不能直接加入舊版本。請以目前教材重新搜尋。</p>}
-      {stage === 2 && submitted && <div className={`tool-result${completed ? ' is-complete' : ''}`}>
-        <span className="tool-result-icon"><Icon name={completed ? 'check' : 'process'} size={24} /></span>
-        <div><h3>{view.run?.status === 'partial' ? '補充的島嶼已經長出來了' : completed ? '補充教材已建立' : view.run?.status === 'failed' ? '教材分析尚未完成' : view.run?.status === 'cancelled' ? '教材分析已取消' : '正在建立補充教材'}</h3>
-          <p>{view.run?.status === 'partial' ? '已產生補充內容，可以查看知識地圖與各項內容的原文來源。已送入教材分析，來源不可再修改。' : completed ? `已將 ${acquiredCount} 份來源加入教材，可查看更新後的知識地圖。` : '已選來源會保留。可到教材分析頁查看進度或接續處理。'}</p></div>
-        {view.run_id && <button className="primary-button" onClick={() => { writeRoute(publishedRevision
-          ? { name: 'knowledge-map', materialId, runId: view.run_id!, structureRevision: publishedRevision }
-          : { name: 'material-run', materialId, runId: view.run_id! }); }}>{publishedRevision ? '到地圖上看' : '查看教材分析'}<Icon name="chevron-right" size={16} /></button>}
-        {['succeeded','partial'].includes(view.run?.status ?? '') && view.candidates.some(c => view.selection.includes(c.id) && c.state === 'failed') && <button className="secondary-button" disabled={busy} onClick={() => void perform('retry')}>重試未完成來源</button>}
-      </div>}
+      {stage === 2 && submitted && renderSubmittedResult(view)}
       {view.progress && stage !== 2 && <ResearchProgress progress={view.progress} running={view.status === 'searching'} candidates={view.candidates} />}
       {!view.progress && stage === 0 && view.status === 'searching' && <div className="tool-wait" role="status"><span className="loading-ring" /><p>正在尋找補充資料，搜尋結果會保存在這筆紀錄。</p></div>}
       {stage === 2 && canConfirm && <div className="tool-selection-heading"><h4>確認加入的來源 · {acquiredCount} 份</h4><button className="text-button" disabled={busy} onClick={() => navigate(1)}>調整來源</button></div>}

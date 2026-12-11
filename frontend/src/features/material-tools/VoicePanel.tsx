@@ -194,6 +194,32 @@ export function VoicePanel({api,materialId,revision,podcastContext,podcastMedia,
   else if(lastTurn)setBehind(true);
  },[id,lastTurn?.turn_id,lastTurn?.status,lastTurn?.answer?.text,lastTurn?.audio_url,lastTurn?.stage,lastTurn?.audio_sentences?.map(sentence=>sentence.status).join(','),showOutgoing]);
  const statusText=listening==='permission'?'等待麥克風權限…':listening==='loading'?'正在載入人聲辨識…':recording?'正在聆聽你的問題，說完稍停即可送出':busy?'正在送出…':working?(view?.turns.some(turn=>turn.status==='transcribing')?'正在辨識':'正在整理回答'):mode==='voice'?'正在聆聽':<span className="keyboard-hint">Enter 送出 · Shift+Enter 換行</span>;
+ const renderTurn=(turn:(typeof turns)[number])=>{
+  const answer=turn.answer;
+  const citations=answer?.citations.map(citation=>({...citation,evidence:answerSources({...answer,citations:[citation]}).sources}))??[];
+  if(turn.status==='cancelled'&&!turn.answer)return <article className="voice-turn voice-cancelled" key={turn.turn_id}><small>已取消這次提問</small></article>;
+  const waiting=pending.has(turn.status);
+  // 等待文案：優先用目前階段，其次用回合狀態。
+  const stageLabel=waiting?stageLabels[turn.stage??'']:undefined;
+  const waitingLabel=stageLabel??labels[turn.status]??'正在處理…';
+  return <article key={turn.turn_id} className="voice-turn">
+   <div className="voice-question" aria-label="你的提問">{turn.context&&<small>Podcast 第 {turn.context.episode_index+1} 集 · 所選段落</small>}<p>{turn.question||'語音提問'}</p>{turn.answer?.question_interpretation&&<small>依對話理解為：{turn.answer.question_interpretation.used}</small>}</div>
+   <div className="voice-reply"><img className="voice-avatar" src={mascot} alt=""/>
+    <div className="voice-response" aria-label="教材回答">
+     {turn.answer&&<>
+      {turn.answer.paragraphs.map((paragraph,index)=><p key={index} className="voice-answer"><span className="voice-answer-text"><MathText text={paragraph.text}/></span>{paragraph.citation_ids.map(id=>{const number=citations.findIndex(c=>c.passage_id===id)+1;const citation=citations[number-1];return citation?.evidence.map(evidence=><SourceButton key={`${id}:${evidence.evidence_id}`} apiClient={api} resolver={view!.source_resolver} evidence={evidence} reference={{number,quote:evidence.quote}}/>);})}</p>)}
+      <div className="voice-reference-sources" aria-label="回答來源"><strong>來源</strong><AnswerSourceList apiClient={api} resolver={view!.source_resolver} citations={turn.answer.citations}/>{!citations.length&&<small>教材沒有足夠依據。</small>}</div>
+      {(turn.audio_url||!!turn.audio_sentences?.length)&&<div className="voice-answer-actions"><VoiceAnswerAudio src={turn.audio_url} sentences={turn.audio_sentences} status={turn.status} activeAudio={activeAnswer} autoPlay={mode==='voice'&&autoPlayTurnId===turn.turn_id} onAutoPlayAttempt={()=>setAutoPlayTurnId(previous=>previous===turn.turn_id?null:previous)} register={element=>audios.current.add(element)} onPlay={element=>pauseMedia(element)}/></div>}
+     </>}
+     {waiting&&!turn.answer&&<p className="voice-typing"><span aria-hidden="true"><i/><i/><i/></span>{waitingLabel}</p>}
+    </div>
+   </div>
+   {turn.status!=='ready'&&<div className="voice-turn-status">{(!waiting||turn.answer)&&<small>{turn.status==='failed'&&turn.answer?'文字回答已完成':waitingLabel}</small>}
+    {waiting&&<button className="text-button" disabled={busy} onClick={()=>turnAction(turn,'cancel')}>取消這次提問</button>}
+   </div>}
+   {turn.status==='failed'&&<div className="voice-turn-status is-failed"><p className="voice-inline-note">{turn.answer?'語音製作未完成，文字與來源已保留。':turn.error_code==='VOICE_ANSWER_INVALID'?safeMessage(turn.error_code):'目前無法完成處理。'}{turn.error_code==='VOICE_TRANSCRIPT_INVALID'?'沒有辨識到清楚語音，請重新錄音。':turn.error_code==='VOICE_PODCAST_CONTEXT_INVALID'||turn.error_code==='RESOURCE_NOT_FOUND'?'原 Podcast 已不可用，請直接向小幫手提問。':''}</p>{turn.question&&<button className="text-button" disabled={busy||working} onClick={()=>turnAction(turn,'retry')}>重試{turn.answer?'語音':'回答'}</button>}</div>}
+  </article>;
+ };
  return <div className="voice-panel" onKeyDown={event=>{
   if(event.key==='Escape'&&historyOpen){event.stopPropagation();event.preventDefault();closeHistory(true);}
  }}>
@@ -214,32 +240,7 @@ export function VoicePanel({api,materialId,revision,podcastContext,podcastMedia,
      {mode==='text'&&suggestions.length>0&&<div className="voice-suggestions" role="group" aria-label="建議問題">{suggestions.map(text=><button type="button" className="voice-suggestion" key={text} onClick={()=>{setQuestion(text);input.current?.focus();}}>{text}</button>)}</div>}
     </div>}
     {id&&!view&&!showOutgoing&&<p className="voice-inline-note" role="status">正在讀取對話…</p>}
-    {turns.map(turn=>{
-     const answer=turn.answer;
-     const citations=answer?.citations.map(citation=>({...citation,evidence:answerSources({...answer,citations:[citation]}).sources}))??[];
-     if(turn.status==='cancelled'&&!turn.answer)return <article className="voice-turn voice-cancelled" key={turn.turn_id}><small>已取消這次提問</small></article>;
-     const waiting=pending.has(turn.status);
-     // 等待文案：優先用目前階段，其次用回合狀態。
-     const stageLabel=waiting?stageLabels[turn.stage??'']:undefined;
-     const waitingLabel=stageLabel??labels[turn.status]??'正在處理…';
-     return <article key={turn.turn_id} className="voice-turn">
-      <div className="voice-question" aria-label="你的提問">{turn.context&&<small>Podcast 第 {turn.context.episode_index+1} 集 · 所選段落</small>}<p>{turn.question||'語音提問'}</p>{turn.answer?.question_interpretation&&<small>依對話理解為：{turn.answer.question_interpretation.used}</small>}</div>
-      <div className="voice-reply"><img className="voice-avatar" src={mascot} alt=""/>
-       <div className="voice-response" aria-label="教材回答">
-        {turn.answer&&<>
-         {turn.answer.paragraphs.map((paragraph,index)=><p key={index} className="voice-answer"><span className="voice-answer-text"><MathText text={paragraph.text}/></span>{paragraph.citation_ids.map(id=>{const number=citations.findIndex(c=>c.passage_id===id)+1;const citation=citations[number-1];return citation?.evidence.map(evidence=><SourceButton key={`${id}:${evidence.evidence_id}`} apiClient={api} resolver={view!.source_resolver} evidence={evidence} reference={{number,quote:evidence.quote}}/>);})}</p>)}
-         <div className="voice-reference-sources" aria-label="回答來源"><strong>來源</strong><AnswerSourceList apiClient={api} resolver={view!.source_resolver} citations={turn.answer.citations}/>{!citations.length&&<small>教材沒有足夠依據。</small>}</div>
-         {(turn.audio_url||!!turn.audio_sentences?.length)&&<div className="voice-answer-actions"><VoiceAnswerAudio src={turn.audio_url} sentences={turn.audio_sentences} status={turn.status} activeAudio={activeAnswer} autoPlay={mode==='voice'&&autoPlayTurnId===turn.turn_id} onAutoPlayAttempt={()=>setAutoPlayTurnId(previous=>previous===turn.turn_id?null:previous)} register={element=>audios.current.add(element)} onPlay={element=>pauseMedia(element)}/></div>}
-        </>}
-        {waiting&&!turn.answer&&<p className="voice-typing"><span aria-hidden="true"><i/><i/><i/></span>{waitingLabel}</p>}
-       </div>
-      </div>
-      {turn.status!=='ready'&&<div className="voice-turn-status">{(!waiting||turn.answer)&&<small>{turn.status==='failed'&&turn.answer?'文字回答已完成':waitingLabel}</small>}
-       {waiting&&<button className="text-button" disabled={busy} onClick={()=>turnAction(turn,'cancel')}>取消這次提問</button>}
-      </div>}
-      {turn.status==='failed'&&<div className="voice-turn-status is-failed"><p className="voice-inline-note">{turn.answer?'語音製作未完成，文字與來源已保留。':turn.error_code==='VOICE_ANSWER_INVALID'?safeMessage(turn.error_code):'目前無法完成處理。'}{turn.error_code==='VOICE_TRANSCRIPT_INVALID'?'沒有辨識到清楚語音，請重新錄音。':turn.error_code==='VOICE_PODCAST_CONTEXT_INVALID'||turn.error_code==='RESOURCE_NOT_FOUND'?'原 Podcast 已不可用，請直接向小幫手提問。':''}</p>{turn.question&&<button className="text-button" disabled={busy||working} onClick={()=>turnAction(turn,'retry')}>重試{turn.answer?'語音':'回答'}</button>}</div>}
-     </article>;
-    })}
+    {turns.map(renderTurn)}
     {showOutgoing&&<article className="voice-turn is-sending"><div className="voice-question" aria-label="你的提問"><p>{outgoing?.text}</p></div><div className="voice-reply"><img className="voice-avatar" src={mascot} alt=""/><div className="voice-response"><p className="voice-typing"><span aria-hidden="true"><i/><i/><i/></span>正在送出問題…</p></div></div></article>}
    </div>
    {behind&&!historyOpen&&<button type="button" className="voice-latest" onClick={toLatest}><Icon name="chevron-right" size={14}/>最新訊息</button>}

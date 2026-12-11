@@ -2,7 +2,7 @@ import { ListBreadcrumb } from "../../ui/Breadcrumb";
 import { PodcastExports } from "../exports/PodcastExports";
 import { DeleteVideoControl, usePodcastVideo } from "./PodcastVideo";
 import { PodcastTranscript, usePodcastTimeline } from "./PodcastTranscript";
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
 import { errorMessage, isNotFound, type StudydyApiClient } from "../../api/client";
 import { NotFoundView } from "../../ui/NotFoundView";
 import type { PodcastProgressUpdate, PodcastProgressView, PodcastView } from "../../api/contracts";
@@ -13,6 +13,30 @@ import { PodcastProgress } from "./PodcastProgress";
 import { podcastPreviewReady } from "./PodcastLibrary";
 
 import { PodcastPlayer, savedPosition, formatTime as duration } from "./PodcastPlayer";
+
+/** 劇院模式時量出影片可用的高度，寫進 --podcast-video-height；layoutChanges 是會改變版面、需要重量的狀態。 */
+function useTheaterHeight(workspace: RefObject<HTMLDivElement | null>, theater: boolean, layoutChanges: unknown[]) {
+  useLayoutEffect(() => {
+    const layout = workspace.current;
+    const info = layout?.querySelector<HTMLElement>(".podcast-watch-info");
+    const player = layout?.querySelector<HTMLElement>(".media-player");
+    const controls = layout?.querySelector<HTMLElement>(".podcast-controls-bar");
+    const screen = layout?.querySelector<HTMLElement>(".media-viewport");
+    if (!layout || !info || !player || !screen || !theater) return;
+    const fit = () => {
+      // 劇院模式的影片高度以第一屏扣掉標題列與控制列後的剩餘高度為上限。
+      const available = Math.max(0, window.innerHeight - layout.getBoundingClientRect().top - window.scrollY
+        - info.getBoundingClientRect().height - (player.getBoundingClientRect().height - screen.getBoundingClientRect().height) - 16);
+      layout.style.setProperty("--podcast-video-height", `${available}px`);
+    };
+    const observer = new ResizeObserver(fit);
+    observer.observe(info);
+    if (controls) observer.observe(controls);
+    window.addEventListener("resize", fit);
+    fit();
+    return () => { observer.disconnect(); window.removeEventListener("resize", fit); };
+  }, [...layoutChanges, theater]);
+}
 
 export function PodcastPage({ apiClient, podcastId, learnerId, materialId }: {
   apiClient: StudydyApiClient; podcastId: string; learnerId: string; materialId?: string;
@@ -39,26 +63,7 @@ export function PodcastPage({ apiClient, podcastId, learnerId, materialId }: {
   const episodeList = useRef<HTMLElement>(null);
   const videoState = usePodcastVideo(apiClient,podcastId,index,view?.status === "ready" ? view.episodes[index]?.audio?.sha256 : undefined,view?.episodes[index]?.script_sha256??undefined);
   const timelineState = usePodcastTimeline(apiClient,view,index,videoState.state?.version??0,view?.status === "ready");
-  useLayoutEffect(() => {
-    const layout = workspace.current;
-    const info = layout?.querySelector<HTMLElement>(".podcast-watch-info");
-    const player = layout?.querySelector<HTMLElement>(".media-player");
-    const controls = layout?.querySelector<HTMLElement>(".podcast-controls-bar");
-    const screen = layout?.querySelector<HTMLElement>(".media-viewport");
-    if (!layout || !info || !player || !screen || !theater) return;
-    const fit = () => {
-      // 劇院模式的影片高度以第一屏扣掉標題列與控制列後的剩餘高度為上限。
-      const available = Math.max(0, window.innerHeight - layout.getBoundingClientRect().top - window.scrollY
-        - info.getBoundingClientRect().height - (player.getBoundingClientRect().height - screen.getBoundingClientRect().height) - 16);
-      layout.style.setProperty("--podcast-video-height", `${available}px`);
-    };
-    const observer = new ResizeObserver(fit);
-    observer.observe(info);
-    if (controls) observer.observe(controls);
-    window.addEventListener("resize", fit);
-    fit();
-    return () => { observer.disconnect(); window.removeEventListener("resize", fit); };
-  }, [view?.podcast_id, view?.status, videoState.state?.status, progress === undefined, index, theater]);
+  useTheaterHeight(workspace, theater, [view?.podcast_id, view?.status, videoState.state?.status, progress === undefined, index]);
   useEffect(() => { active.current = true; return () => { active.current = false; }; }, []);
   useEffect(() => {
     let cancelled = false;

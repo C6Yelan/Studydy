@@ -196,6 +196,18 @@ function schemaMismatch(message: string, details: { status?: number } = {}): Api
   });
 }
 
+// 只接受附件形式、帶 UTF-8 檔名且型別在允許清單內的下載回應；回傳解碼後的檔名。
+function attachmentFilename(headers: Headers): string {
+  const disposition = headers.get("Content-Disposition") ?? "";
+  const encoded = /filename\*=UTF-8''([^;]+)/i.exec(disposition)?.[1];
+  const mediaType = (headers.get("Content-Type") ?? "").split(";")[0].trim();
+  if (!/^attachment;/i.test(disposition) || !encoded || ![
+    "application/pdf", "application/zip", "application/octet-stream", "text/markdown",
+    "application/vnd.openxmlformats-officedocument.wordprocessingml.document", "image/png", "audio/mpeg", "video/mp4",
+  ].includes(mediaType)) throw schemaMismatch("下載回應格式無法辨識。");
+  try { return decodeURIComponent(encoded); } catch { throw schemaMismatch("下載檔名無法辨識。"); }
+}
+
 // 快取進行中的請求；超過容量時淘汰最舊的 key，失敗時只移除這一次放入的請求，讓下次可重讀。
 async function cachePromise<T>(cache: Map<string, Promise<T>>, key: string, task: Promise<T>, limit: number): Promise<T> {
   cache.set(key, task);
@@ -336,15 +348,7 @@ export class StudydyApiClient {
       }
       checkActive();
       if (download && response.ok && !response.redirected) {
-        const disposition = response.headers.get("Content-Disposition") ?? "";
-        const encoded = /filename\*=UTF-8''([^;]+)/i.exec(disposition)?.[1];
-        const mediaType = (response.headers.get("Content-Type") ?? "").split(";")[0].trim();
-        if (!/^attachment;/i.test(disposition) || !encoded || ![
-          "application/pdf", "application/zip", "application/octet-stream", "text/markdown",
-          "application/vnd.openxmlformats-officedocument.wordprocessingml.document", "image/png", "audio/mpeg", "video/mp4",
-        ].includes(mediaType)) throw schemaMismatch("下載回應格式無法辨識。");
-        let filename: string;
-        try { filename = decodeURIComponent(encoded); } catch { throw schemaMismatch("下載檔名無法辨識。"); }
+        const filename = attachmentFilename(response.headers);
         const blob = await response.blob();
         checkActive();
         return { status: response.status, value: { blob, filename } };

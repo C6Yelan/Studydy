@@ -154,6 +154,142 @@ export function MaterialLibrary({ apiClient }: { apiClient: StudydyApiClient }) 
         null,
     );
   };
+  const renderMaterialCard = (item: MaterialLibraryItem) => {
+    const latest = item.latest_attempt;
+    const topic = topics.find(topic => topic.research?.material_id === item.material_id);
+    const structure = headStructure(item);
+    const savedSession =
+      structure &&
+      item.study_sessions.find(
+        (state) =>
+          state.run_id === structure.run_id &&
+          state.knowledge_structure_revision === structure.knowledge_structure_revision,
+      );
+    const isProcessingRun = isProcessing(latest?.status);
+    const studyAction = savedSession ? (
+      <button
+        className="primary-button"
+        type="button"
+        disabled={launch.busy}
+        onClick={() => savedSession.status === "completed"
+          ? writeRoute({ name: "study-session", materialId: item.material_id, runId: savedSession.run_id, structureRevision: savedSession.knowledge_structure_revision, studySessionId: savedSession.study_session_id })
+          : void launch.start({ materialId: item.material_id, runId: savedSession.run_id, structureRevision: savedSession.knowledge_structure_revision })}
+      >
+        {savedSession.status === "completed" ? "查看學習成果" : "繼續學習"}
+      </button>
+    ) : (
+      structure?.base_revision &&
+      item.study_sessions.length > 0 && (
+        <button
+          className="primary-button"
+          disabled={launch.busy}
+          onClick={() => void startCurrentStudy(item, structure)}
+        >
+          {launch.busy ? "正在接續學習…" : "接續更新後的學習"}
+        </button>
+      )
+    );
+    const deleting = pendingRemovals.current.has(item.material_id);
+    // 刪除中的卡片：fieldset 停用不涵蓋連結，改顯示停用的按鈕。
+    const entry = (className: string, route: AppRoute, children: ReactNode, label?: string) => deleting
+      ? <button className={className} type="button" disabled aria-label={label}>{children}</button>
+      : <RouteLink className={className} route={route} aria-label={label}>{children}</RouteLink>;
+    const mapAction = structure && entry(
+      !studyAction ? "primary-button" : "library-tool is-map",
+      { name: "knowledge-map", materialId: item.material_id, runId: structure.run_id, structureRevision: structure.knowledge_structure_revision },
+      <><Icon name="map" size={18} />{studyAction ? "地圖" : "開啟知識地圖"}</>,
+      studyAction ? "開啟知識地圖" : undefined,
+    );
+    // 點島嶼或標題：有地圖開地圖，處理中看進度，其餘到來源頁建立地圖。
+    const openPrimary = () => {
+      if (structure) openStructure(item, structure);
+      else if (latest && (isProcessingRun || latest.status === "failed")) writeRoute({ name: "material-run", materialId: item.material_id, runId: latest.run_id });
+      else writeRoute(topic ? { name: "topic", topicId: topic.topic_id } : { name: "material-sources", materialId: item.material_id });
+    };
+    return (
+      <article
+        className={`surface library-item${deleting ? " is-deleting" : ""}`}
+        key={item.material_id}
+        aria-label={item.display_name}
+      >
+        <span className={`library-island${structure ? "" : " is-building"}${deleting ? "" : " is-clickable"}`} aria-hidden="true" onClick={deleting ? undefined : () => { if (!pointerStartedWithMenuOpen()) openPrimary(); }}>
+          <IslandArt palette={islandPalette(item.material_id)} seed={item.material_id} viewBox="-40 25 1120 560" landmarks={!!structure} />
+        </span>
+        <MaterialManagement
+          onOpen={openPrimary}
+          item={item}
+          apiClient={apiClient}
+          deleting={deleting}
+          onRenamed={handleRenamed}
+          onDeleted={(state) => {
+            mutationVersion.current++;
+            if (state === "removed") {
+              pendingRemovals.current.delete(item.material_id);
+              setItems(
+                (previous) =>
+                  previous?.filter((saved) => saved.material_id !== item.material_id) ?? null,
+              );
+              if (items.length === 1) heading.current?.focus({ preventScroll: true });
+              else restoreLibraryFocus();
+            } else pendingRemovals.current.add(item.material_id);
+            setReload((value) => value + 1);
+          }}
+        />
+        <p className="library-metadata">
+          {new Date(item.created_at).toLocaleDateString("zh-TW", { timeZone: "Asia/Taipei" })} ·{" "}
+          {(item.source_count ?? 1) > 1
+            ? `${item.source_count} 個檔案`
+            : formatFileSize(item.size_bytes)}
+        </p>
+        {item.source_totals && <p className="library-metadata">{sourceTotalsLabel(item.source_totals)}</p>}
+        {topic && !latest && <p className="library-state">{sourceStageLabels[topic.research!.status] ?? '準備中'}</p>}
+        {isProcessingRun ? (
+          <p className="library-state">正在建立知識地圖…</p>
+        ) : (
+          latest?.status === "failed" && (
+            <p className="library-state is-failed">知識地圖建立失敗</p>
+          )
+        )}
+        {progress.get(item.material_id) && <p className="library-lit">
+          <span>點亮 {progress.get(item.material_id)!.completed} / {progress.get(item.material_id)!.total}</span>
+          <span className="library-lit-bar" aria-hidden="true"><b style={{ width: `${progress.get(item.material_id)!.total ? progress.get(item.material_id)!.completed / progress.get(item.material_id)!.total * 100 : 0}%` }} /></span>
+        </p>}
+        <fieldset className={`state-actions library-actions${studyAction ? " has-study" : ""}`} disabled={deleting}>
+          {studyAction}
+          {mapAction}
+          {latest && (isProcessingRun || latest.status === "failed") ? (
+            <button
+              className={structure ? "text-button" : "primary-button"}
+              type="button"
+              onClick={() =>
+                writeRoute({
+                  name: "material-run",
+                  materialId: item.material_id,
+                  runId: latest.run_id,
+                })
+              }
+            >
+              {isProcessingRun ? "查看進度" : "查看問題"}
+            </button>
+          ) : (
+            !structure && (
+              <button
+                className="primary-button"
+                type="button"
+                onClick={() =>
+                  writeRoute(topic ? {name:"topic",topicId:topic.topic_id} : { name: "material-sources", materialId: item.material_id })
+                }
+              >
+                {topic ? "查看進度" : "建立知識地圖"}
+              </button>
+            )
+          )}
+          {structure && <>{entry("library-tool is-cards", { name: "material-content", materialId: item.material_id, kind: "concept-cards" }, <><Icon name="cards" size={18} />卡片</>, "概念卡片")}
+            {entry("library-tool is-podcast", { name: "material-content", materialId: item.material_id, kind: "podcasts" }, <><Icon name="headphones" size={18} />Podcast</>)}</>}
+        </fieldset>
+      </article>
+    );
+  };
   return (
     <section className={libraryClass}>
 
@@ -206,142 +342,7 @@ export function MaterialLibrary({ apiClient }: { apiClient: StudydyApiClient }) 
             {topic.status === 'ready' ? '確認範圍' : topic.status !== 'approved' ? '繼續規劃' : topic.research?.status === 'selecting' ? '選取來源' : '查看進度'}
           </button><button className="text-button" data-inline-confirm-trigger disabled={cancellingTopicId !== null} onClick={() => { setCancelError(null); setConfirmingTopicId(topic.topic_id); }}>取消建立</button></div>}
         </article>)}
-        {items.map((item) => {
-          const latest = item.latest_attempt;
-          const topic = topics.find(topic => topic.research?.material_id === item.material_id);
-          const structure = headStructure(item);
-          const savedSession =
-            structure &&
-            item.study_sessions.find(
-              (state) =>
-                state.run_id === structure.run_id &&
-                state.knowledge_structure_revision === structure.knowledge_structure_revision,
-            );
-          const isProcessingRun = isProcessing(latest?.status);
-          const studyAction = savedSession ? (
-            <button
-              className="primary-button"
-              type="button"
-              disabled={launch.busy}
-              onClick={() => savedSession.status === "completed"
-                ? writeRoute({ name: "study-session", materialId: item.material_id, runId: savedSession.run_id, structureRevision: savedSession.knowledge_structure_revision, studySessionId: savedSession.study_session_id })
-                : void launch.start({ materialId: item.material_id, runId: savedSession.run_id, structureRevision: savedSession.knowledge_structure_revision })}
-            >
-              {savedSession.status === "completed" ? "查看學習成果" : "繼續學習"}
-            </button>
-          ) : (
-            structure?.base_revision &&
-            item.study_sessions.length > 0 && (
-              <button
-                className="primary-button"
-                disabled={launch.busy}
-                onClick={() => void startCurrentStudy(item, structure)}
-              >
-                {launch.busy ? "正在接續學習…" : "接續更新後的學習"}
-              </button>
-            )
-          );
-          const deleting = pendingRemovals.current.has(item.material_id);
-          // 刪除中的卡片：fieldset 停用不涵蓋連結，改顯示停用的按鈕。
-          const entry = (className: string, route: AppRoute, children: ReactNode, label?: string) => deleting
-            ? <button className={className} type="button" disabled aria-label={label}>{children}</button>
-            : <RouteLink className={className} route={route} aria-label={label}>{children}</RouteLink>;
-          const mapAction = structure && entry(
-            !studyAction ? "primary-button" : "library-tool is-map",
-            { name: "knowledge-map", materialId: item.material_id, runId: structure.run_id, structureRevision: structure.knowledge_structure_revision },
-            <><Icon name="map" size={18} />{studyAction ? "地圖" : "開啟知識地圖"}</>,
-            studyAction ? "開啟知識地圖" : undefined,
-          );
-          // 點島嶼或標題：有地圖開地圖，處理中看進度，其餘到來源頁建立地圖。
-          const openPrimary = () => {
-            if (structure) openStructure(item, structure);
-            else if (latest && (isProcessingRun || latest.status === "failed")) writeRoute({ name: "material-run", materialId: item.material_id, runId: latest.run_id });
-            else writeRoute(topic ? { name: "topic", topicId: topic.topic_id } : { name: "material-sources", materialId: item.material_id });
-          };
-          return (
-            <article
-              className={`surface library-item${deleting ? " is-deleting" : ""}`}
-              key={item.material_id}
-              aria-label={item.display_name}
-            >
-              <span className={`library-island${structure ? "" : " is-building"}${deleting ? "" : " is-clickable"}`} aria-hidden="true" onClick={deleting ? undefined : () => { if (!pointerStartedWithMenuOpen()) openPrimary(); }}>
-                <IslandArt palette={islandPalette(item.material_id)} seed={item.material_id} viewBox="-40 25 1120 560" landmarks={!!structure} />
-              </span>
-              <MaterialManagement
-                onOpen={openPrimary}
-                item={item}
-                apiClient={apiClient}
-                deleting={deleting}
-                onRenamed={handleRenamed}
-                onDeleted={(state) => {
-                  mutationVersion.current++;
-                  if (state === "removed") {
-                    pendingRemovals.current.delete(item.material_id);
-                    setItems(
-                      (previous) =>
-                        previous?.filter((saved) => saved.material_id !== item.material_id) ?? null,
-                    );
-                    if (items.length === 1) heading.current?.focus({ preventScroll: true });
-                    else restoreLibraryFocus();
-                  } else pendingRemovals.current.add(item.material_id);
-                  setReload((value) => value + 1);
-                }}
-              />
-              <p className="library-metadata">
-                {new Date(item.created_at).toLocaleDateString("zh-TW", { timeZone: "Asia/Taipei" })} ·{" "}
-                {(item.source_count ?? 1) > 1
-                  ? `${item.source_count} 個檔案`
-                  : formatFileSize(item.size_bytes)}
-              </p>
-              {item.source_totals && <p className="library-metadata">{sourceTotalsLabel(item.source_totals)}</p>}
-              {topic && !latest && <p className="library-state">{sourceStageLabels[topic.research!.status] ?? '準備中'}</p>}
-              {isProcessingRun ? (
-                <p className="library-state">正在建立知識地圖…</p>
-              ) : (
-                latest?.status === "failed" && (
-                  <p className="library-state is-failed">知識地圖建立失敗</p>
-                )
-              )}
-              {progress.get(item.material_id) && <p className="library-lit">
-                <span>點亮 {progress.get(item.material_id)!.completed} / {progress.get(item.material_id)!.total}</span>
-                <span className="library-lit-bar" aria-hidden="true"><b style={{ width: `${progress.get(item.material_id)!.total ? progress.get(item.material_id)!.completed / progress.get(item.material_id)!.total * 100 : 0}%` }} /></span>
-              </p>}
-              <fieldset className={`state-actions library-actions${studyAction ? " has-study" : ""}`} disabled={deleting}>
-                {studyAction}
-                {mapAction}
-                {latest && (isProcessingRun || latest.status === "failed") ? (
-                  <button
-                    className={structure ? "text-button" : "primary-button"}
-                    type="button"
-                    onClick={() =>
-                      writeRoute({
-                        name: "material-run",
-                        materialId: item.material_id,
-                        runId: latest.run_id,
-                      })
-                    }
-                  >
-                    {isProcessingRun ? "查看進度" : "查看問題"}
-                  </button>
-                ) : (
-                  !structure && (
-                    <button
-                      className="primary-button"
-                      type="button"
-                      onClick={() =>
-                        writeRoute(topic ? {name:"topic",topicId:topic.topic_id} : { name: "material-sources", materialId: item.material_id })
-                      }
-                    >
-                      {topic ? "查看進度" : "建立知識地圖"}
-                    </button>
-                  )
-                )}
-                {structure && <>{entry("library-tool is-cards", { name: "material-content", materialId: item.material_id, kind: "concept-cards" }, <><Icon name="cards" size={18} />卡片</>, "概念卡片")}
-                  {entry("library-tool is-podcast", { name: "material-content", materialId: item.material_id, kind: "podcasts" }, <><Icon name="headphones" size={18} />Podcast</>)}</>}
-              </fieldset>
-            </article>
-          );
-        })}
+        {items.map(renderMaterialCard)}
         {total > 0 && <section className="library-new" aria-label="發現新島嶼">
           <i aria-hidden="true">＋</i>發現新島嶼<span>上傳檔案，或輸入想學的主題</span>
           <div className="library-new-actions">
