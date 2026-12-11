@@ -41,33 +41,22 @@ def test_explicit_test_postgres_dsn_is_redacted_and_keeps_test_database():
             ),
         },
         {"STUDYDY_TEST_POSTGRES_DSN": "not-a-dsn"},
+        {"STUDYDY_TEST_POSTGRES_DSN": "host=localhost hostaddr=127.0.0.1 dbname=studydy_test_control"},
+        {"STUDYDY_TEST_POSTGRES_DSN": "host=localhost service=unresolved dbname=studydy_test_control"},
+        {"STUDYDY_TEST_POSTGRES_DSN": "host=/tmp,remote.example dbname=studydy_test_control"},
     ],
 )
-def test_explicit_test_postgres_dsn_rejects_production_or_invalid_targets(
-    environment,
-):
+def test_explicit_test_postgres_dsn_rejects_production_or_invalid_targets(monkeypatch, environment):
+    monkeypatch.setattr(fixture_module.psycopg, "connect", lambda *_: pytest.fail("must not connect"))
     with pytest.raises(ValueError, match="TEST_POSTGRES_DSN_INVALID"):
         _test_postgres_dsn_from_environment(environment)
 
 
-@pytest.mark.parametrize("target", [
-    "host=localhost hostaddr=198.51.100.1",
-    "host=localhost hostaddr=127.0.0.1",
-    "host=localhost service=unresolved",
-    "host=/tmp,remote.example",
+@pytest.mark.parametrize(("explicit_dsn", "variable"), [
+    (False, "PGHOST"), (False, "PGHOSTADDR"), (False, "PGPORT"),
+    (False, "PGSERVICE"), (False, "PGSERVICEFILE"), (False, "PGSYSCONFDIR"),
+    (True, "PGHOST"),
 ])
-def test_libpq_destination_overrides_are_rejected_before_connecting(monkeypatch, target):
-    monkeypatch.setattr(fixture_module.psycopg, "connect", lambda *_: pytest.fail("must not connect"))
-    with pytest.raises(ValueError, match="TEST_POSTGRES_DSN_INVALID"):
-        _test_postgres_dsn_from_environment({
-            "STUDYDY_TEST_POSTGRES_DSN": target + " dbname=studydy_test_control"
-        })
-
-
-@pytest.mark.parametrize("variable", [
-    "PGHOST", "PGHOSTADDR", "PGPORT", "PGSERVICE", "PGSERVICEFILE", "PGSYSCONFDIR"
-])
-@pytest.mark.parametrize("explicit_dsn", [False, True])
 def test_inherited_libpq_routing_is_rejected_for_external_and_disposable_tests(variable, explicit_dsn):
     environment = {variable: "synthetic-routing-override"}
     if explicit_dsn:

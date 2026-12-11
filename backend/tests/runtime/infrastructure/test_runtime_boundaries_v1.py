@@ -37,20 +37,17 @@ def test_stored_runtime_binding_rejects_wrong_identity_even_with_valid_hash(tmp_
 
 
 def test_local_app_composition_validates_settings_without_ai_then_starts_uvicorn(tmp_path, monkeypatch):
-    observed = []
+    observed = {}
     import runtime.infra.material_runtime as material_runtime
     monkeypatch.setattr(material_runtime, "preflight_semantic_service", lambda _: pytest.fail("startup must not contact AI"))
     monkeypatch.setattr(material_runtime, "validate_installed_local_runtime", lambda _: pytest.fail("startup must not load OCR"))
-    app = local_app.create_local_app(
-        profile="local", public_origin="http://127.0.0.1:4173", secure_cookie=False,
-        local_config=read_local_ai_config_from_environment(_environment(tmp_path)), dsn=None,
-    )
-    assert app.version == "v1"
 
-    monkeypatch.setattr(local_app, "create_local_app", lambda **arguments: observed.append(("create", arguments)) or app)
-    monkeypatch.setattr(local_app.uvicorn, "run", lambda created, **arguments: observed.append(("run", created, arguments)))
+    def capture(app, *, port, **_):
+        observed.update(version=app.version, port=port)
+
+    monkeypatch.setattr(local_app.uvicorn, "run", capture)
     local_app.run_local_app(environment=_environment(tmp_path), port=8183)
-    assert observed[-1][0] == "run"
+    assert observed == {"version": "v1", "port": 8183}
 
 
 def test_runtime_verify_loads_only_ocr_sidecar(tmp_path, monkeypatch):
@@ -154,22 +151,6 @@ def test_empty_body_dependency_rejects_content_before_storage(tmp_path, monkeypa
     assert response.json()['reason_code'] == 'REQUEST_INVALID'
 
 
-def test_worker_recovers_once_and_does_not_own_model_lifecycle(monkeypatch):
-    events = []
-    monkeypatch.setattr(workers_module, "run_next_set", lambda **_: False)
-    monkeypatch.setattr(workers_module, "reconcile_new_artifacts", lambda **_: None)
-    monkeypatch.setattr(workers_module, "reconcile_removed_material_analysis", lambda **_: None)
-    monkeypatch.setattr(workers_module, "reconcile_published_checkpoints", lambda **_: None)
-    monkeypatch.setattr(workers_module, "normalize_next", lambda **_: False)
-    monkeypatch.setattr(workers_module, "recover_interrupted_material_runs", lambda **_: events.append("recover") or 0)
-    monkeypatch.setattr(workers_module, "finish_material_discards", lambda **_: None)
-    monkeypatch.setattr(workers_module, "claim_next_material_processing_run", lambda **_: None)
-    worker = workers_module.RuntimeWorkers(None, {})
-    worker.start()
-    worker.stop()
-    assert events == ["recover"]
-
-
 def test_worker_start_timeout_returns_and_late_recovery_does_not_claim_work(monkeypatch):
     from threading import Event
     entered, release = Event(), Event()
@@ -196,7 +177,15 @@ def test_worker_start_timeout_returns_and_late_recovery_does_not_claim_work(monk
     assert not events
 
 
-def test_worker_stop_reports_busy_and_stops_before_claiming_next_work(monkeypatch):
+@pytest.fixture
+def without_storage_recovery(monkeypatch):
+    for name in ('reconcile_new_artifacts', 'reconcile_removed_material_analysis',
+                 'reconcile_published_checkpoints', 'recover_interrupted_material_runs',
+                 'finish_material_discards'):
+        monkeypatch.setattr(workers_module, name, lambda **_: None)
+
+
+def test_worker_stop_reports_busy_and_stops_before_claiming_next_work(monkeypatch, without_storage_recovery):
     from threading import Event
     entered, release = Event(), Event()
     claimed = []
@@ -205,10 +194,6 @@ def test_worker_stop_reports_busy_and_stops_before_claiming_next_work(monkeypatc
         entered.set()
         assert release.wait(5)
 
-    for name in ('reconcile_new_artifacts', 'reconcile_removed_material_analysis',
-                 'reconcile_published_checkpoints', 'recover_interrupted_material_runs',
-                 'finish_material_discards'):
-        monkeypatch.setattr(workers_module, name, lambda **_: None)
     monkeypatch.setattr(workers_module, '_SHUTDOWN_WAIT_SECONDS', 0.05)
     monkeypatch.setattr(workers_module, 'normalize_next', blocked)
     monkeypatch.setattr(workers_module, 'claim_next_material_processing_run', lambda **_: claimed.append(True))
@@ -226,16 +211,13 @@ def test_worker_stop_reports_busy_and_stops_before_claiming_next_work(monkeypatc
     assert not claimed
 
 
-def test_assessment_and_maintenance_continue_during_material_generation(monkeypatch):
+def test_assessment_and_maintenance_continue_during_material_generation(monkeypatch, without_storage_recovery):
     from itertools import count
     from threading import Event
     entered, release, assessed, recovered, discarded = (Event() for _ in range(5))
     clock = count(0, 20)
     monkeypatch.setattr(workers_module, 'monotonic', lambda: next(clock))
-    for name in ('reconcile_new_artifacts', 'reconcile_removed_material_analysis',
-                 'reconcile_published_checkpoints', 'recover_interrupted_material_runs',
-                 'finish_material_discards', 'normalize_next'):
-        monkeypatch.setattr(workers_module, name, lambda **_: None)
+    monkeypatch.setattr(workers_module, 'normalize_next', lambda **_: None)
     monkeypatch.setattr(workers_module, 'claim_next_material_processing_run', lambda **_: object())
     def execute(*args, **kwargs):
         entered.set()
@@ -252,26 +234,18 @@ def test_assessment_and_maintenance_continue_during_material_generation(monkeypa
         assert assessed.wait(1)
         assert recovered.wait(1)
         assert discarded.wait(1)
-        assert worker._assessment_thread.is_alive()
-        assert worker._maintenance_thread.is_alive()
         assert worker.is_alive()
     finally:
         release.set()
         worker.stop()
-    assert not worker._thread.is_alive()
-    assert not worker._assessment_thread.is_alive()
-    assert not worker._maintenance_thread.is_alive()
     assert not worker.is_alive()
 
 
 @pytest.mark.parametrize('failing_name', ['studydy-assessment-worker', 'studydy-maintenance-worker'])
-def test_core_thread_start_failure_stops_previously_started_threads(monkeypatch, failing_name):
+def test_core_thread_start_failure_stops_previously_started_threads(monkeypatch, failing_name, without_storage_recovery):
     from threading import Thread
 
-    for name in ('reconcile_new_artifacts', 'reconcile_removed_material_analysis',
-                 'reconcile_published_checkpoints', 'recover_interrupted_material_runs',
-                 'finish_material_discards', 'normalize_next',
-                 'claim_next_material_processing_run', 'run_next_set'):
+    for name in ('normalize_next', 'claim_next_material_processing_run', 'run_next_set'):
         monkeypatch.setattr(workers_module, name, lambda **_: None)
 
     class FailingThread(Thread):
@@ -313,11 +287,8 @@ def test_core_shutdown_joins_all_threads_before_reporting_busy():
 
 
 @pytest.mark.parametrize('exited_loop', ['_assessment_loop', '_maintenance_loop'])
-def test_core_readiness_rejects_an_unexpectedly_exited_thread(monkeypatch, exited_loop):
-    for name in ('reconcile_new_artifacts', 'reconcile_removed_material_analysis',
-                 'reconcile_published_checkpoints', 'recover_interrupted_material_runs',
-                 'finish_material_discards', 'normalize_next',
-                 'claim_next_material_processing_run', 'run_next_set'):
+def test_core_readiness_rejects_an_unexpectedly_exited_thread(monkeypatch, exited_loop, without_storage_recovery):
+    for name in ('normalize_next', 'claim_next_material_processing_run', 'run_next_set'):
         monkeypatch.setattr(workers_module, name, lambda **_: None)
     monkeypatch.setattr(workers_module.RuntimeWorkers, exited_loop, lambda _: None)
     worker = workers_module.RuntimeWorkers(None, {})

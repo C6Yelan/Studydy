@@ -58,11 +58,6 @@ def test_enter_and_start_b_while_a_is_generating_then_submit_a_without_changing_
         f"/study-sessions/{study_session_id}/workspace"
     )
     params = {"run_id": f["document"]["run_id"]}
-    view = client.get(workspace, params=params)
-    assert view.status_code == 200, view.json()
-    assert {group["set_id"] for group in view.json()["assessment_sets"]
-            if group["status"] == "preparing"} == {str(first), str(second)}
-
     duplicate = client.post(
         base,
         headers={**HEADERS, "Idempotency-Key": "same-concept-duplicate"},

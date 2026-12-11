@@ -29,12 +29,12 @@ def test_presence_blocks_all_entries_and_submission_releases(closed_loop, tmp_pa
     headers = {'Origin': ORIGIN, 'Idempotency-Key': 'question', 'X-Studydy-Browser-Id': str(browser)}
     presence_url = f'/v1/materials/{material}/assessment-presence'
     body = {'schema': 'assessment-presence/v1', 'assessment_set_id': str(set_id), 'active': True}
-    for value in ('', 'invalid'):
-        bad = {**headers, 'X-Studydy-Browser-Id': value}
-        assert client.put(presence_url, headers=bad, json=body).status_code == 400
-        assert client.post(f'/v1/voice-conversations/{conversation}/turns', headers=bad, json={'question': '問題'}).status_code == 400
-        assert client.post(f'/v1/voice-conversations/{conversation}/recordings', headers=bad, content=b'audio').status_code == 400
-        assert client.post(f'/v1/voice-conversations/{conversation}/turns/{failed}/actions', headers=bad, json={'action': 'retry'}).status_code == 400
+    bad = {**headers, 'X-Studydy-Browser-Id': 'invalid'}
+    assert client.put(presence_url, headers=bad, json=body).status_code == 400
+    assert client.post(f'/v1/voice-conversations/{conversation}/turns', headers=bad, json={'question': '問題'}).status_code == 400
+    assert client.post(f'/v1/voice-conversations/{conversation}/recordings', headers=bad, content=b'audio').status_code == 400
+    assert client.post(f'/v1/voice-conversations/{conversation}/turns/{failed}/actions', headers=bad, json={'action': 'retry'}).status_code == 400
+    assert client.put(presence_url, headers={'Origin': ORIGIN}, json=body).status_code == 400
     response = client.put(presence_url, headers=headers, json=body)
     assert response.status_code == 200, response.text
     expires = datetime.fromisoformat(response.json()['expires_at'])

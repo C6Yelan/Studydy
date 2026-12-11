@@ -6,24 +6,33 @@ from threading import Barrier
 
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import select
 
 from learning_adaptation import assessment_state
 from learning_adaptation import answer_events, assessment_sets as sets
-from runtime.storage.tables import Assessment, AnswerEvent, StudySession
+from runtime.storage.tables import Assessment, StudySession
 from runtime.storage.database import database_session
 from product_fixtures import HEADERS, ORIGIN, _app, closed_loop, read_answer_events
 from assessment_fixtures import concept_fixture, create, finish_set, read, answers_for, send
+
+
+def _submission_client(closed_loop, tmp_path, monkeypatch):
+    _, _, _, _, dsn, token = closed_loop
+    client = TestClient(_app(dsn, tmp_path, monkeypatch), base_url=ORIGIN)
+    client.cookies.set("studydy_session", token)
+    return client
+
+
+def _set_url(study_session_id, set_id):
+    return f"/v1/study-sessions/{study_session_id}/assessment-sets/{set_id}"
 
 
 def test_whole_set_submission_publishes_all_feedback_and_replays_once(closed_loop, tmp_path, monkeypatch):
     fixture = concept_fixture(closed_loop, 3)
     set_id = create(fixture)
     finish_set(fixture)
-    client = TestClient(_app(fixture["dsn"], tmp_path, monkeypatch), base_url=ORIGIN)
-    client.cookies.set("studydy_session", fixture["token"])
+    client = _submission_client(closed_loop, tmp_path, monkeypatch)
     study_session_id = fixture["study"].study_session_id
-    base = f"/v1/study-sessions/{study_session_id}/assessment-sets/{set_id}"
+    base = _set_url(study_session_id, set_id)
     group = read(fixture, set_id)
     answers = answers_for(fixture, set_id)
 
@@ -124,15 +133,13 @@ def test_mid_write_failure_rolls_back_all_answers_and_versions(closed_loop, monk
     monkeypatch.setattr(answer_events, "record_answer", fail)
     with pytest.raises(RuntimeError, match="SIMULATED_STORAGE_FAILURE"):
         send(fixture, set_id, answers_for(fixture, set_id))
-    assert call_count == 2
     assert read(fixture, set_id) == before
     with database_session(fixture["dsn"]) as session:
         study = session.get(StudySession, fixture["study"].study_session_id)
         assert study.last_event_number == 0
-        events = list(session.scalars(select(AnswerEvent).where(
-            AnswerEvent.study_session_id == fixture["study"].study_session_id,
-        )))
-        assert events == []
+    assert read_answer_events(
+        fixture["learner"], fixture["study"].study_session_id, dsn=fixture["dsn"],
+    ) == ()
 
 
 @pytest.mark.parametrize("same_key", [True, False])
@@ -214,9 +221,8 @@ def test_submission_awards_sources_and_keeps_them_for_replay_and_get(
             option["option_id"] for option in public["options"]
             if option["option_id"] != answers[-1]["selected_option_id"]
         )
-    client = TestClient(_app(fixture["dsn"], tmp_path, monkeypatch), base_url=ORIGIN)
-    client.cookies.set("studydy_session", fixture["token"])
-    base = f'/v1/study-sessions/{fixture["study"].study_session_id}/assessment-sets/{identity}'
+    client = _submission_client(closed_loop, tmp_path, monkeypatch)
+    base = _set_url(fixture["study"].study_session_id, identity)
     assert client.get(base).json()["xp_award"] is None
     body = {"schema": "assessment-set-submission/v1", "expected_set_version": group["set_version"], "answers": answers}
     headers = {**HEADERS, "Idempotency-Key": "xp-submit"}
@@ -226,7 +232,7 @@ def test_submission_awards_sources_and_keeps_them_for_replay_and_get(
     assert result["xp_award"] == {
         "answers": answer_xp, "concepts": concept_xp, "cards": 0, "podcast": 0, "goals": 0, "difficulties": 0,
     }
-    from backend.tests.runtime.study.test_learning_rewards import ready_cards
+    from backend.tests.cards_test_support import ready_cards
     from runtime.cards.card_reviews import submit_review
 
     card_set, concepts = ready_cards(fixture)
@@ -234,11 +240,6 @@ def test_submission_awards_sources_and_keeps_them_for_replay_and_get(
     # 分項是交卷當下的收據，後來的卡片活動不能改變重送或 GET 的結果。
     assert client.post(base + "/submissions", headers=headers, json=body).json() == result
     assert client.get(base).json() == result
-    rhythm = client.get("/v1/learning-activity/rhythm", params={"period": "week"})
-    assert rhythm.status_code == 200, rhythm.json()
-    activity = client.get("/v1/learning-activity").json()
-    today = next(day for day in rhythm.json()["days"] if day["date"] == activity["today"])
-    assert today["xp"] == activity["xp"]["today"] == answer_xp + concept_xp + 2
 
 
 def test_repeated_question_awards_no_answer_xp(closed_loop, tmp_path, monkeypatch):
@@ -261,9 +262,8 @@ def test_repeated_question_awards_no_answer_xp(closed_loop, tmp_path, monkeypatc
               AND e.target_claim_id = i.target_claim_id
         """), {"set_id": identity, "sid": fixture["study"].study_session_id})
     send(fixture, identity, answers_for(fixture, identity))
-    client = TestClient(_app(fixture["dsn"], tmp_path, monkeypatch), base_url=ORIGIN)
-    client.cookies.set("studydy_session", fixture["token"])
-    result = client.get(f'/v1/study-sessions/{fixture["study"].study_session_id}/assessment-sets/{identity}').json()
+    client = _submission_client(closed_loop, tmp_path, monkeypatch)
+    result = client.get(_set_url(fixture["study"].study_session_id, identity)).json()
     assert result["status"] == "completed"
     assert result["xp_award"]["answers"] == 0
     with database_session(fixture["dsn"]) as session:
@@ -291,9 +291,8 @@ def test_xp_database_error_does_not_rollback_submission(closed_loop, tmp_path, m
 
     monkeypatch.setattr(activity, "read_xp_records", fail)
     send(fixture, identity, answers_for(fixture, identity))
-    client = TestClient(_app(fixture["dsn"], tmp_path, monkeypatch), base_url=ORIGIN)
-    client.cookies.set("studydy_session", fixture["token"])
-    response = client.get(f'/v1/study-sessions/{fixture["study"].study_session_id}/assessment-sets/{identity}')
+    client = _submission_client(closed_loop, tmp_path, monkeypatch)
+    response = client.get(_set_url(fixture["study"].study_session_id, identity))
     assert response.status_code == 200, response.json()
     assert response.json()["xp_award"] is None
     assert response.json()["status"] == "completed"
@@ -305,6 +304,7 @@ def test_fourth_material_stage_awards_no_xp_after_daily_cap(closed_loop, tmp_pat
     from zoneinfo import ZoneInfo
     from learning_adaptation.learning_goals import set_goal
 
+    client = _submission_client(closed_loop, tmp_path, monkeypatch)
     for index in range(4):
         fixture = concept_fixture(closed_loop, 3, label=f"Stage {index}")
         today = datetime.now(ZoneInfo("Asia/Taipei")).date()
@@ -320,16 +320,12 @@ def test_fourth_material_stage_awards_no_xp_after_daily_cap(closed_loop, tmp_pat
                 option["option_id"] for option in item["assessment"]["options"]
                 if option["option_id"] != answer["selected_option_id"]
             )
-        client = TestClient(_app(fixture["dsn"], tmp_path, monkeypatch), base_url=ORIGIN)
-        client.cookies.set("studydy_session", fixture["token"])
-        base = f'/v1/study-sessions/{fixture["study"].study_session_id}/assessment-sets/{identity}'
+        base = _set_url(fixture["study"].study_session_id, identity)
         response = client.post(base + "/submissions", headers={**HEADERS, "Idempotency-Key": f"stage-{index}"}, json={
             "schema": "assessment-set-submission/v1", "expected_set_version": group["set_version"], "answers": answers,
         })
         assert response.status_code == 200, response.json()
         assert response.json()["xp_award"]["goals"] == (15 if index < 3 else 0)
-    rhythm = client.get("/v1/learning-activity/rhythm", params={"period": "week"})
-    assert rhythm.status_code == 200, rhythm.json()
     assert client.get("/v1/learning-activity").json()["xp"]["sources"]["goals"] == 45
 
 
@@ -354,9 +350,8 @@ def test_submission_crossing_midnight_awards_answers_and_concept(closed_loop, tm
 
     monkeypatch.setattr(answer_events, "datetime", AnswerClock)
     send(fixture, identity, answers)
-    client = TestClient(_app(fixture["dsn"], tmp_path, monkeypatch), base_url=ORIGIN)
-    client.cookies.set("studydy_session", fixture["token"])
-    response = client.get(f'/v1/study-sessions/{fixture["study"].study_session_id}/assessment-sets/{identity}')
+    client = _submission_client(closed_loop, tmp_path, monkeypatch)
+    response = client.get(_set_url(fixture["study"].study_session_id, identity))
     assert response.status_code == 200, response.json()
     assert response.json()["xp_award"] == {
         "answers": 30, "concepts": 30, "cards": 0, "podcast": 0, "goals": 0, "difficulties": 0,

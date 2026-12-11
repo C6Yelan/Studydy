@@ -90,6 +90,7 @@ def test_named_draft_is_owned_and_idempotent(closed_loop,tmp_path,monkeypatch):
     assert client.post('/v1/materials',headers=headers,json=body).json()==created.json()
     item=client.get('/v1/materials/'+created.json()['material_id']).json()
     assert item['display_name']=='陣列.pdf' and item['latest_attempt'] is None
+    assert item['source_artifact_id'] is None and item['source_count'] == 0
     assert client.post('/v1/materials',headers=headers,json={**body,'display_name':'different.pdf'}).status_code==409
     for invalid in ['\x00.pdf','../private.pdf','x'*41]:
         assert client.post('/v1/materials',headers={**headers,'Idempotency-Key':'invalid'},json={**body,'display_name':invalid}).status_code==400

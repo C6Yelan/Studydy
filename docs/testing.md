@@ -60,7 +60,7 @@ Podcast、音訊或影片驗證通過，不會把原教材的 `partial`／`needs
 
 `runtime/study/test_study_start.py` 透過真 API 與隔離 DB 驗證指定概念優先於其他進行中題組、未指定時依地圖編號、擁有者邊界、開始意圖重送、補強／失敗題組接續及無可測重點的空收據重播。
 
-`runtime/infrastructure/test_learning_cleanup_upgrade.py` 從隔離的空 DB 分階段完成初始化，核對單概念題組的必填欄位及外鍵。前端涵蓋直接作答、深連結與原版本恢復，並核對完整 mock、global-layout／shell-layout 與受影響 API browser。
+前端涵蓋直接作答、深連結與原版本恢復，並核對完整 mock、global-layout／shell-layout 與受影響 API browser。
 
 `runtime/study/test_learning_insights.py` 使用隔離資料庫驗證教材即時診斷、補強累計／連對完成規則、真實統計與來源、版本授權，以及個人難點的 3 題／50% 門檻。`test_learning_insights_rules.py` 驗證完整重點與結構難度門檻、複習候選排序及最多 3 個的上限。
 

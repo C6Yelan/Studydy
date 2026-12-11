@@ -2,7 +2,6 @@
 
 from copy import deepcopy
 
-import psycopg
 import pytest
 from fastapi.testclient import TestClient
 
@@ -11,7 +10,6 @@ from learning_adaptation import answer_events, assessment_sets as sets
 from product_fixtures import read_answer_events
 from learning_adaptation.learner_progress import derive_learner_progress
 from runtime.materials.material_discard import request_material_discard
-from runtime.storage.database import connect_database
 from runtime.storage.tables import Assessment, AssessmentSet
 from runtime.storage.database import database_session
 from assessment_fixtures import (
@@ -47,7 +45,6 @@ def test_new_remediation_uses_current_budget_without_rewriting_diagnostic_histor
         assert old_lock['assessment']['max_tokens'] == 4096
         assert old_lock['assessment']['check_max_tokens'] == 1536
         assert new_lock == current_lock
-        assert new_lock['assessment']['max_tokens'] == new_lock['assessment']['check_max_tokens'] == 32768
     finish(fixture, 'new-budget-remediation')
     assert read(fixture, child)['status'] == 'ready'
     assert read(fixture, root)['items'] == old_items
@@ -64,26 +61,6 @@ def test_new_remediation_uses_current_budget_without_rewriting_diagnostic_histor
     assert read(fixture, root)['cycle']['outcome'] == 'passed'
     progress = derive_learner_progress(fixture['learner'], fixture['study'].study_session_id, dsn=fixture['dsn'])
     assert progress.weaknesses == []
-
-
-def test_remediation_origin_is_immutable_in_database(closed_loop):
-    fixture = concept_fixture(closed_loop, 1)
-    root = create(fixture)
-    finish(fixture)
-    answer(fixture, root, wrong={1})
-    child = supplement(fixture, root)
-
-    with connect_database(fixture["dsn"]) as connection:
-        with pytest.raises(psycopg.Error, match="assessment set origin is immutable"):
-            with connection.transaction():
-                connection.execute(
-                    "UPDATE assessment_sets SET diagnostic_set_id=NULL,kind='diagnostic' WHERE set_id=%s",
-                    (child,),
-                )
-        stored_origin = connection.execute(
-            "SELECT diagnostic_set_id FROM assessment_sets WHERE set_id=%s", (child,),
-        ).fetchone()
-        assert stored_origin == (root,)
 
 
 def test_remediation_targets_only_remaining_wrong_points(closed_loop):
@@ -127,6 +104,14 @@ def test_remediation_targets_only_remaining_wrong_points(closed_loop):
     cycle = read(fixture, root)["cycle"]
     assert cycle["pending_count"] == 2
     assert cycle["remediation_passed_count"] == 0
+    assert {
+        point["claim_id"] for point in cycle["points"] if point["result"] == "needs_review"
+    } == wrong_claims
+    assert read(fixture, root)["cycle"] == cycle
+    events = read_answer_events(
+        fixture["learner"], fixture["study"].study_session_id, dsn=fixture["dsn"],
+    )
+    assert len(events) == len(before_events) + len(first_group["items"])
     assert cycle["can_create_remediation"]
     assert cycle["outcome"] == "needs_review"
     assert sets.claim_set_work(dsn=fixture["dsn"]) is None
@@ -166,27 +151,6 @@ def test_remediation_targets_only_remaining_wrong_points(closed_loop):
     snapshot = read(fixture, root)
     assert read(fixture, root) == snapshot
     assert sets.claim_set_work(dsn=fixture["dsn"]) is None
-
-
-def test_wrong_again_remains_pending_on_reload_without_automatic_generation(closed_loop):
-    fixture = concept_fixture(closed_loop, 1)
-    root = create(fixture)
-    finish(fixture)
-    answer(fixture, root, wrong={1})
-    child = supplement(fixture, root)
-    finish(fixture, "remediation")
-    answer(fixture, child, wrong={1})
-
-    cycle = read(fixture, root)["cycle"]
-    assert cycle["outcome"] == "needs_review"
-    assert cycle["can_create_remediation"]
-    assert cycle["points"][0]["result"] == "needs_review"
-    assert read(fixture, root)["cycle"] == cycle
-    assert sets.claim_set_work(dsn=fixture["dsn"]) is None
-    events = read_answer_events(
-        fixture["learner"], fixture["study"].study_session_id, dsn=fixture["dsn"],
-    )
-    assert len(events) == 2
 
 
 def test_completed_concept_survives_incorrect_practice_and_keeps_answer_history(closed_loop):

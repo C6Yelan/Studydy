@@ -90,23 +90,18 @@ def test_refresh_never_revives_expired_or_revoked_tokens(clean_database_dsn):
     assert refresh_session("invalid-token", dsn=clean_database_dsn) is None
 
 
-# EmailStr 負責語法細節；此處驗證空值／非空錯誤轉成產品錯誤，且兩個入口都不碰儲存。
-@pytest.mark.parametrize("email", ["", "not-an-email"], ids=["empty", "invalid-syntax"])
-def test_invalid_email_is_rejected_before_storage(email, monkeypatch):
+@pytest.mark.parametrize(
+    "email,password",
+    [("", PASSWORD), ("not-an-email", PASSWORD),
+     ("learner@example.com", "short"), ("learner@example.com", "x" * 129)],
+    ids=["empty-email", "invalid-email", "short-password", "long-password"],
+)
+def test_invalid_credentials_are_rejected_before_storage(email, password, monkeypatch):
     import runtime.accounts.learner_session as sessions
-    monkeypatch.setattr(sessions, "database_session", lambda *_: pytest.fail("Invalid Email must not reach storage"))
+    monkeypatch.setattr(sessions, "database_session", lambda *_: pytest.fail("Invalid credentials must not reach storage"))
     for action in (register_account, login_account):
         with pytest.raises(SessionError, match="REQUEST_INVALID"):
-            action(email, PASSWORD)
-
-
-@pytest.mark.parametrize("password", ["short", "x" * 129])
-def test_password_constraints_remain_enforced(password, monkeypatch):
-    import runtime.accounts.learner_session as sessions
-    monkeypatch.setattr(sessions, "database_session", lambda *_: pytest.fail("Invalid password must not reach storage"))
-    for action in (register_account, login_account):
-        with pytest.raises(SessionError, match="REQUEST_INVALID"):
-            action("learner@example.com", password)
+            action(email, password)
 
 
 def test_email_normalization_and_syntax_validation_never_query_dns(clean_database_dsn, monkeypatch):

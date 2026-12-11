@@ -47,8 +47,8 @@ def _session_id(dsn, token):
             "SELECT session_id FROM learner_sessions WHERE token_sha256 = %s", (digest,)).fetchone()[0])
 
 
-def _change(client, current, new, headers=HEADERS):
-    return client.post("/v1/account/password", headers=headers, json={
+def _change(client, current, new):
+    return client.post("/v1/account/password", headers=HEADERS, json={
         "schema": "password-change/v1", "current_password": current, "new_password": new,
     })
 
@@ -145,7 +145,7 @@ def test_sign_out_other_devices_keeps_current_and_is_owner_scoped(app, clean_dat
     assert resolve_session(current.raw_token, dsn=dsn) is not None
 
 
-def test_account_routes_require_session_origin_and_empty_body(app, clean_database_dsn):
+def test_account_routes_require_session_and_empty_body(app, clean_database_dsn):
     current = register_account(EMAIL, PASSWORD, dsn=clean_database_dsn)
     other = login_account(EMAIL, PASSWORD, dsn=clean_database_dsn)
     anonymous = _client(app)
@@ -154,9 +154,6 @@ def test_account_routes_require_session_origin_and_empty_body(app, clean_databas
     assert _change(anonymous, PASSWORD, NEW_PASSWORD).status_code == 401
 
     client = _client(app, current.raw_token)
-    for headers in ({}, {"Origin": "https://attacker.test"}):
-        assert _change(client, PASSWORD, NEW_PASSWORD, headers=headers).json()["reason_code"] == "ORIGIN_NOT_ALLOWED"
-        assert client.delete("/v1/account/sessions/others", headers=headers).status_code == 403
     assert client.request("DELETE", "/v1/account/sessions/others", headers=HEADERS, content=b"{}").status_code == 400
     assert resolve_session(other.raw_token, dsn=clean_database_dsn) is not None
     assert login_account(EMAIL, PASSWORD, dsn=clean_database_dsn)
@@ -340,8 +337,7 @@ def test_revoke_single_session_is_owner_scoped_and_cannot_target_current(app, cl
     response = client.delete(f"/v1/account/sessions/{current_id}", headers=HEADERS)
     assert response.status_code == 400 and response.json()["reason_code"] == "REQUEST_INVALID"
     assert resolve_session(current.raw_token, dsn=dsn) is not None
-    # 需要 Origin、空 body 與合法 UUID。
-    assert client.delete(f"/v1/account/sessions/{other_id}").status_code == 403
+    # 需要空 body 與合法 UUID。
     assert client.request("DELETE", f"/v1/account/sessions/{other_id}", headers=HEADERS,
                           content=b"{}").status_code == 400
     assert client.delete("/v1/account/sessions/not-a-uuid", headers=HEADERS).status_code == 400

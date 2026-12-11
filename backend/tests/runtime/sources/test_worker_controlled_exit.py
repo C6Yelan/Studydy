@@ -12,7 +12,7 @@ import runtime.materials.material_processing as processing
 import runtime.workers as workers
 from runtime.storage.tables import Material, MaterialProcessingRun
 from runtime.storage.database import database_session
-from test_inference_controlled_exit import blocked_http
+from backend.tests.inference_test_support import blocked_http
 from test_source_revisions import revisions
 from product_fixtures import closed_loop
 

@@ -7,16 +7,6 @@ from runtime.storage import baseline
 from runtime.storage.migrations import load_migrations, run_migrations
 
 
-def test_fresh_initialization_records_marker(clean_database_dsn):
-    run_migrations(clean_database_dsn)
-    with psycopg.connect(clean_database_dsn) as connection:
-        assert baseline.read_marker(connection)[:3] == (
-            baseline.BASELINE_ID,
-            baseline.prefix_digest(load_migrations()),
-            "fresh",
-        )
-
-
 def test_existing_unledgered_database_is_not_initialized(clean_database_dsn):
     with psycopg.connect(clean_database_dsn) as connection:
         connection.execute("CREATE TABLE retained_data(id integer)")

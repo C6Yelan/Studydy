@@ -1,5 +1,7 @@
 """API 啟停失敗仍清理已啟動的背景工作；不連線 DB 或模型。"""
 
+from contextlib import nullcontext
+
 import pytest
 from fastapi.testclient import TestClient
 
@@ -67,47 +69,44 @@ def test_partial_startup_closes_every_started_worker(monkeypatch, failed):
     ]
 
 
-def test_normal_start_and_stop_orders_are_preserved(monkeypatch):
-    app, active, events = application(monkeypatch)
-    with TestClient(app) as client:
-        assert active == set(START_ORDER)
-        assert client.get("/v1/openapi.json").status_code == 200
-    assert active == set()
-    assert events == [
-        *(("start", name) for name in START_ORDER),
-        *(("stop", name) for name in STOP_ORDER),
-    ]
-
-
-@pytest.mark.parametrize("failed", STOP_ORDER)
-def test_stop_failure_does_not_leave_other_workers_running(monkeypatch, failed):
+@pytest.mark.parametrize("failed", [None, *STOP_ORDER], ids=["normal", *STOP_ORDER])
+def test_stop_order_is_preserved_even_when_a_worker_fails(monkeypatch, failed):
     app, active, events = application(monkeypatch, fail_stop=failed)
-    with pytest.raises(RuntimeError, match="synthetic shutdown failure"):
-        with TestClient(app):
-            pass
+    outcome = nullcontext() if failed is None else pytest.raises(RuntimeError, match="synthetic shutdown failure")
+    with outcome, TestClient(app) as client:
+        if failed is None:
+            assert active == set(START_ORDER)
+            assert client.get("/v1/openapi.json").status_code == 200
     assert active == set()
     assert [name for action, name in events if action == "stop"] == list(STOP_ORDER)
+    if failed is None:
+        assert events == [
+            *(("start", name) for name in START_ORDER),
+            *(("stop", name) for name in STOP_ORDER),
+        ]
 
 
 @pytest.mark.parametrize("failed", START_ORDER)
 def test_readiness_requires_started_workers_and_database_without_changing_api(monkeypatch, failed):
     app, active, _ = application(monkeypatch)
-    calls = []
-    monkeypatch.setattr(api, "database_ready", lambda _: calls.append("database") or True)
+    def unexpected_database_check(_):
+        pytest.fail("workers must be ready before checking the database")
+
+    monkeypatch.setattr(api, "database_ready", unexpected_database_check)
     client = TestClient(app)
     before = client.get("/v1/openapi.json").content
     assert client.get("/internal/ready").status_code == 503
-    assert not calls
     with client:
+        monkeypatch.setattr(api, "database_ready", lambda _: True)
         assert client.get("/internal/ready").json() == {"status": "ready"}
-        assert calls == ["database"]
         active.remove(failed)
+        monkeypatch.setattr(api, "database_ready", unexpected_database_check)
         response = client.get("/internal/ready")
         assert response.status_code == 503
         assert response.json() == {"status": "unavailable"}
-        assert calls == ["database"]
         active.add(failed)
         monkeypatch.setattr(api, "database_ready", lambda _: False)
         assert client.get("/internal/ready").status_code == 503
         assert client.get("/v1/openapi.json").content == before
+    monkeypatch.setattr(api, "database_ready", unexpected_database_check)
     assert client.get("/internal/ready").status_code == 503

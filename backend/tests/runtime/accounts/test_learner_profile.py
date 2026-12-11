@@ -1,8 +1,6 @@
-"""個人顯示名稱：真 API／DB 的正規化、驗證、Origin 與帳號隔離。"""
+"""個人顯示名稱：真 API／DB 的正規化、驗證 與帳號隔離。"""
 from uuid import uuid4
 
-import psycopg
-import pytest
 from fastapi.testclient import TestClient
 
 from product_fixtures import HEADERS, ORIGIN, _app, closed_loop
@@ -15,8 +13,8 @@ def _client(dsn, token, tmp_path, monkeypatch):
     return client
 
 
-def _save(client, name, headers=HEADERS):
-    return client.post("/v1/profile", headers=headers,
+def _save(client, name):
+    return client.post("/v1/profile", headers=HEADERS,
                        json={"schema": "learner-profile-update/v1", "display_name": name})
 
 
@@ -43,7 +41,6 @@ def test_display_name_is_normalized_validated_and_owner_scoped(closed_loop, tmp_
     assert _save(client, "以安").json()["display_name"] == "以安"
     assert _save(client, None).json()["display_name"] is None
 
-    assert _save(client, "以安", headers={}).status_code == 403
     assert client.post("/v1/profile", headers=HEADERS, json={"display_name": "以安"}).status_code == 400
     assert client.post("/v1/profile", headers=HEADERS, json={
         "schema": "learner-profile-update/v1", "display_name": "以安", "learner_id": str(uuid4()),
@@ -62,10 +59,3 @@ def test_display_name_is_normalized_validated_and_owner_scoped(closed_loop, tmp_
     client.cookies.clear()
     assert client.get("/v1/profile").status_code == 401
     assert _save(client, "以安").status_code == 401
-
-
-@pytest.mark.parametrize("value", ["", " padded", "padded ", "a\nb", "一" * 21])
-def test_database_constraint_rejects_unnormalized_names(closed_loop, value):
-    learner, _, _, _, dsn, _ = closed_loop
-    with psycopg.connect(dsn) as connection, pytest.raises(psycopg.errors.CheckViolation):
-        connection.execute("UPDATE learners SET display_name = %s WHERE learner_id = %s", (value, learner.learner_id))

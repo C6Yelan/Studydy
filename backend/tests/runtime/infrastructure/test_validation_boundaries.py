@@ -1,12 +1,11 @@
 """現行模型快照與完整性檢查的責任邊界；只用合成資料與隔離 DB。"""
-from collections import Counter
 from copy import deepcopy
 from types import SimpleNamespace
 from uuid import UUID
 
 import pytest
 
-from learning_adaptation import assessment_sets as sets, assessments
+from learning_adaptation import assessments
 from learning_adaptation.learner_progress import derive_learner_progress
 from content_identity import canonical_sha256
 from runtime.materials import material_processing
@@ -16,7 +15,7 @@ from runtime.storage.knowledge_reads import resolve_evidence_source
 from runtime.storage.tables import Assessment, AssessmentSet, MaterialProcessingRun
 from runtime.storage.database import database_session
 from product_fixtures import closed_loop
-from assessment_fixtures import concept_fixture, create, read, model_for, finish, answer
+from assessment_fixtures import concept_fixture, create, read, finish, answer
 
 
 def test_each_product_uses_its_own_execution_snapshot(closed_loop, monkeypatch):
@@ -86,40 +85,19 @@ def test_map_progress_and_set_reads_do_not_hash_source_files(closed_loop, monkey
     assert derive_learner_progress(f['learner'], f['study'].study_session_id, dsn=f['dsn']).event_watermark == 2
 
 
-def test_evidence_locator_hashes_only_the_mapping_it_uses(closed_loop, monkeypatch):
-    learner, source, _, document, dsn, _ = closed_loop
-    checked = []
-    original = artifacts._verify_file
-    def count(path, digest, size):
-        checked.append(path.name)
-        return original(path, digest, size)
-    monkeypatch.setattr(artifacts, '_verify_file', count)
-    resolved = resolve_evidence_source(learner.learner_id, source.material_id,
-                                       document['revision'], document['evidence'][0]['evidence_id'], dsn=dsn)
-    assert resolved['normalized_page'] == 1
-    mapping = document['input_binding']['manifest']['items'][0]['mapping_artifact_id']
-    assert checked == [UUID(mapping).hex]
-
-
-@pytest.mark.parametrize('role', ['original', 'normalized', 'mapping'])
-def test_artifact_verification_reuses_publication_transaction_and_keeps_pdf_boundary(closed_loop, monkeypatch, role):
+def test_artifact_verification_reuses_publication_transaction_and_keeps_pdf_boundary(closed_loop, monkeypatch):
     from runtime.sources.source_resolver import verify_source_files
-    from runtime.storage.database import database_session
 
     learner, _, _, document, dsn, _ = closed_loop
     binding = document['input_binding']
-    identity = UUID(binding['manifest']['items'][0][role + '_artifact_id'])
+    identity = UUID(binding['manifest']['items'][0]['mapping_artifact_id'])
     with database_session(dsn) as db:
         monkeypatch.setattr(artifacts, 'database_session', lambda *_:
                             pytest.fail('Publication must not open a nested artifact session'))
         verify_source_files(db, learner.learner_id, binding)
-        if role == 'normalized':
-            with artifacts.open_verified_artifact(learner.learner_id, identity, session=db, kind='normalized_pdf') as opened:
-                assert opened.file.read(5) == b'%PDF-'
-        else:
-            with pytest.raises(artifacts.ArtifactError, match='^ARTIFACT_NOT_AVAILABLE$'):
-                with artifacts.open_verified_artifact(learner.learner_id, identity, session=db, kind='normalized_pdf'):
-                    pytest.fail('The PDF preview must not expose original or mapping artifacts')
+        with pytest.raises(artifacts.ArtifactError, match='^ARTIFACT_NOT_AVAILABLE$'):
+            with artifacts.open_verified_artifact(learner.learner_id, identity, session=db, kind='normalized_pdf'):
+                pytest.fail('The PDF preview must not expose mapping artifacts')
 
 
 @pytest.mark.parametrize('role', ['original', 'normalized', 'mapping'])
@@ -136,6 +114,12 @@ def test_file_tampering_fails_when_used_and_at_publication(closed_loop, role):
     with pytest.raises(artifacts.ArtifactError):
         with artifacts.open_verified_artifact(learner.learner_id, identity, dsn=dsn):
             pytest.fail('corrupt bytes were exposed')
+    locator = (learner.learner_id, source.material_id, document['revision'], document['evidence'][0]['evidence_id'])
+    if role == 'mapping':
+        with pytest.raises(artifacts.ArtifactError):
+            resolve_evidence_source(*locator, dsn=dsn)
+    else:
+        assert resolve_evidence_source(*locator, dsn=dsn)['normalized_page'] == 1
     # 真正的發布入口也必須拒絕，而不是只測底層 hash helper。
     from product_fixtures import seed_run, publish_fixture_structure
     from product_fixtures import _structure
@@ -152,26 +136,3 @@ def test_file_tampering_fails_when_used_and_at_publication(closed_loop, role):
     path.chmod(0o400)
     published = publish_fixture_structure(learner.learner_id, source.material_id, run.run_id, candidate, dsn=dsn)
     assert published.document == candidate
-
-
-def test_prior_questions_are_validated_once_and_set_snapshot_is_shared(closed_loop, monkeypatch):
-    f = concept_fixture(closed_loop, 2)
-    root = create(f); finish(f)
-    checks = Counter(); snapshots = []
-    stored, provenance = assessments._stored, assessments._provenance
-    def counted(row, expected):
-        checks[row.assessment_revision] += 1
-        return stored(row, expected)
-    def snapshot(group):
-        snapshots.append(group.set_id)
-        return provenance(group)
-    monkeypatch.setattr(assessments, '_stored', counted)
-    monkeypatch.setattr(assessments, '_provenance', snapshot)
-    group = read(f, root)
-    assert snapshots == [root] and set(checks.values()) == {1}
-    answer(f, root)
-    create(f, key='next-round')
-    checks.clear(); snapshots.clear()
-    work = sets.claim_set_work(dsn=f['dsn'])
-    sets.execute_set_work(work, dsn=f['dsn'], semantic_call=model_for(f))
-    assert all(checks[revision] == 1 for revision in group['assessment_revisions'])

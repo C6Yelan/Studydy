@@ -39,16 +39,17 @@ def test_review_flag_keeps_safe_question_with_quality_issues_and_rejects_duplica
 def test_bounded_prior_context_still_rejects_exact_duplicate_outside_context(closed_loop):
     fixture = concept_fixture(closed_loop, 1)
     published_prompts = []
-    model_calls = []
 
     def publish(prompt):
         set_id = create(fixture, key=f"round-{len(published_prompts)}")
         base_model = model_for(fixture)
         original_prompt_by_generated_prompt = {}
+        prior_prompts = None
 
         def model(client, **kwargs):
-            model_calls.append(deepcopy(kwargs))
+            nonlocal prior_prompts
             if kwargs["task"] == "assessment":
+                prior_prompts = [question["prompt"] for question in kwargs["request"]["prior_questions"]]
                 response = base_model(client, **kwargs)
                 for candidate in response["candidates"]:
                     original_prompt_by_generated_prompt[prompt] = candidate["prompt"]
@@ -63,24 +64,21 @@ def test_bounded_prior_context_still_rejects_exact_duplicate_outside_context(clo
 
         while work := sets.claim_set_work(dsn=fixture["dsn"]):
             sets.execute_set_work(work, dsn=fixture["dsn"], semantic_call=model)
-        return set_id, read(fixture, set_id)
+        return set_id, read(fixture, set_id), prior_prompts
 
     for index in range(4):
         prompt = f"情境 {index}：" + "教材內容" * 500 + " Signal 0 uses which code?"
-        model_calls.clear()
-        set_id, group = publish(prompt)
+        set_id, group, prior_prompts = publish(prompt)
         assert group["status"] == "ready"
 
-        request = next(call["request"] for call in model_calls if call["task"] == "assessment")
-        assert len(request["prior_questions"]) <= 1
+        assert prior_prompts is not None and len(prior_prompts) <= 1
         if published_prompts:
-            assert request["prior_questions"][0]["prompt"] == published_prompts[-1]
+            assert prior_prompts == [published_prompts[-1]]
 
         published_prompts.append(prompt)
         answer(fixture, set_id)
 
-    model_calls.clear()
-    _, group = publish(published_prompts[0])
+    _, group, prior_prompts = publish(published_prompts[0])
     assert group["status"] == "failed"
     assert group["verified_count"] == 0
-    assert all(call["task"] == "assessment" for call in model_calls)
+    assert prior_prompts is not None and published_prompts[0] not in prior_prompts

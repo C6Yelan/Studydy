@@ -8,7 +8,8 @@ from sqlalchemy import text
 
 from product_fixtures import closed_loop, ORIGIN, _app
 from assessment_fixtures import concept_fixture, create, finish, answer
-from test_learning_rewards import activity, rhythm, ready_cards, ready_podcast, TAIPEI
+from backend.tests.cards_test_support import ready_cards
+from test_learning_rewards import activity, rhythm, ready_podcast, TAIPEI
 from runtime.cards import card_reviews, card_sets
 from runtime.podcast import podcasts, podcast_progress
 from runtime.materials.material_discard import request_material_discard

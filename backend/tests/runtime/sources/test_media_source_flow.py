@@ -486,6 +486,7 @@ def test_artifact_constraints_allow_larger_audio_originals_only(closed_loop):
         ("original", "application/pdf", 100 * 1024 * 1024 + 1, "artifacts_size_bytes_check"),
         ("podcast_audio", "audio/wav", 100 * 1024 * 1024 + 1, "artifacts_size_bytes_check"),
         ("original", "video/mp4", 1000, "artifact_role_media"),
+        ("source_pdf", "application/pdf", 1, "artifact_role_media"),
     ]:
         with pytest.raises(psycopg.errors.CheckViolation, match=constraint):
             insert(kind, media, size)

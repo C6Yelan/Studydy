@@ -7,17 +7,18 @@ from zoneinfo import ZoneInfo
 from fastapi.testclient import TestClient
 from sqlalchemy import text
 
+from backend.tests.cards_test_support import ready_cards
 from assessment_fixtures import answer, concept_fixture, create, finish
 from product_fixtures import ORIGIN, _app, closed_loop
 from learning_adaptation import answer_events, assessment_sets
 from learning_adaptation.learner_progress import derive_learner_progress
-from runtime.cards import card_reviews, card_sets
+from runtime.cards import card_reviews
 from runtime.podcast import podcast_progress, podcasts
 from runtime.learning import learning_activity as activity_service
 from runtime.accounts.learner_session import register_account
 from runtime.storage.database import database_session
 from runtime.learning.learning_activity import learning_activity, learning_rhythm, level_for
-from runtime.storage.tables import CardSet, Podcast
+from runtime.storage.tables import Podcast
 
 TAIPEI = ZoneInfo("Asia/Taipei")
 
@@ -30,17 +31,6 @@ def activity(fixture, now=None):
 def rhythm(fixture, period="week", now=None):
     with database_session(fixture["dsn"]) as db:
         return learning_rhythm(db, fixture["learner"].learner_id, period=period, now=now)
-
-
-def ready_cards(fixture):
-    ids = [c["concept_id"] for c in fixture["document"]["concepts"]]
-    saved = card_sets.create_card_set(
-        fixture["learner"].learner_id, fixture["source"].material_id, fixture["document"]["revision"],
-        "複習", ids, "cards", dsn=fixture["dsn"],
-    )
-    with database_session(fixture["dsn"]) as db:
-        db.get(CardSet, saved["card_set_id"]).status = "ready"
-    return saved["card_set_id"], ids
 
 
 def ready_podcast(fixture):

@@ -125,7 +125,7 @@ def test_regions_cover_every_concept_once_and_stay_owner_scoped(closed_loop, tmp
 def test_daily_rhythm_xp_matches_activity_for_answers_and_two_cards(closed_loop, tmp_path, monkeypatch):
     from datetime import timedelta
     from runtime.cards import card_reviews
-    from backend.tests.runtime.study.test_learning_rewards import ready_cards
+    from backend.tests.cards_test_support import ready_cards
 
     fixture = concept_fixture(closed_loop, 2)
     identity = create(fixture)

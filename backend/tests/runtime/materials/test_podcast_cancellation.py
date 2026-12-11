@@ -25,7 +25,7 @@ from runtime.infra.generation_jobs import cancellable_job
 def test_cancel_or_delete_running_text_job_unblocks_next(closed_loop, monkeypatch, action, stage):
     from runtime.podcast import podcast_worker
     from runtime.infra import semantic_service
-    from test_inference_controlled_exit import blocked_http
+    from backend.tests.inference_test_support import blocked_http
     owner, _, _, _, dsn, _ = closed_loop
     identity = create(closed_loop)['podcast_id']
     next_id = create(closed_loop, key='next-job')['podcast_id']
