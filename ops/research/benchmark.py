@@ -1,4 +1,12 @@
-"""公開來源開發比較；不寫入產品 DB，不作為 production 取得器。"""
+"""公開來源開發比較；不寫入產品 DB，不作為 production 取得器。
+
+主要內容：
+- 比較直接請求、官方 API 或文件路徑、Chromium 與只保留書目資料四種方法。
+- 核對來源身分、授權與正文，輸出比較結果及原始佐證。
+關係：由開發者執行，沿用後端研究來源的 HTTP 取得器，另搭配 `browser.mjs` 及 `egress.py`。
+流程位置：固定公開樣本 → 來源取得與核對（本腳本）→ 比較紀錄與檢查碼。
+用法：PYTHONPATH=backend/src python ops/research/benchmark.py --output <比較結果目錄>。
+"""
 
 import argparse
 import hashlib
@@ -229,6 +237,7 @@ def fetch_record(sample, method, url, directory):
 
 
 def qualify(results):
+    # 下載成功仍須核對來源身分、授權與正文，才能在比較報告計入可用全文。
     for row in results:
         row["qualified_full_text"] = (
             row["outcome"] == "retrieved"
@@ -250,6 +259,7 @@ def qualify(results):
 
 
 def compare_browser(directory):
+    # 先核對樣本主機的解析結果，再把選定的位址交給出口閘道，避免瀏覽時重新解析。
     pins = {}
     for host in sorted({urlsplit(s["url"]).hostname for s in SAMPLES}):
         addresses = socket.getaddrinfo(host, 443, type=socket.SOCK_STREAM)
@@ -361,6 +371,7 @@ def main():
         (directory / "direct.json").write_text(json.dumps(results, indent=2))
     results.extend(compare_browser(directory))
     qualify(results)
+    # 保存本次使用的樣本、取得器和比較腳本身分，方便追溯報告對應的執行版本。
     (directory / "run.json").write_text(
         json.dumps(
             dict(

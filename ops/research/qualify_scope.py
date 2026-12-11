@@ -1,4 +1,13 @@
-"""以真實公開來源／Gemma 驗證已確認需求的研究流程；不讀寫產品 DB。"""
+"""以真實公開來源／Gemma 驗證已確認需求的研究流程；不讀寫產品 DB。
+
+主要內容：
+- 使用已檢視的範圍推進正式研究流程。
+- 將進度、模型呼叫、來源請求與研究原文快照寫到本機供驗收。
+關係：由開發者驗收研究時執行，使用後端研究程式與已設定的模型服務。
+流程位置：研究需求與確認範圍 → 驗收執行（本腳本）→ 正文涵蓋結果與佐證。
+用法：PYTHONPATH=backend/src python ops/research/qualify_scope.py
+--request <研究需求> --scope <已確認範圍 JSON> --output <報告 JSON>。
+"""
 
 import argparse
 from copy import deepcopy
@@ -82,6 +91,7 @@ def write_report(args, scope, state, source_sha256, started, failure, calls, ste
         for c in state["candidates"]
         if c.get("_document_snapshot")
     }
+    # 跑到可選擇來源的階段，只表示流程走完。結論仍由正文涵蓋結果決定。
     result["qualification"] = (
         "failed"
         if failure
@@ -153,6 +163,7 @@ def main():
     documents.mkdir(mode=0o700, exist_ok=True)
 
     def read_document(receipt, digest):
+        # 用本機檔案模擬工作存放區，仍按收據核對讀回的內容，讓補讀沿用同一份來源。
         data = (documents / receipt["sha256"]).read_bytes()
         if (
             len(data) != receipt["size_bytes"]
@@ -213,6 +224,7 @@ def main():
         for step in range(400):
             stage = state["search_state"]["stage"]
             waiting = state["search_state"].get("waiting_until", 0) or 0
+            # 研究流程要求延後時提前結束驗收，保留原因與已取得結果。
             if waiting > time.time():
                 failure = "DEFERRED_UNTIL:" + str(waiting)
                 break

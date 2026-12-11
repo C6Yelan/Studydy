@@ -1,4 +1,11 @@
-"""Podcast 音訊接點與語速處理；依聲音特徵及發音量，不依特定講稿。"""
+"""Podcast 音訊接點與語速處理；依聲音特徵及發音量，不依特定講稿。
+
+主要內容：
+- 辨識句首孤立脈衝並平滑音訊兩端。
+- 以發音量估計句子語速，依講稿句界安排停頓。
+關係：由 `synthesize.py` 呼叫，使用 `spoken_input.py` 的發音字典與 FFmpeg。
+流程位置：逐句合成音訊 → 接點、語速與停頓處理（本模組）→ 全集響度正規化。
+"""
 
 import re
 import numpy as np
@@ -45,6 +52,7 @@ def clean_onset(samples, rate):
     pulse = samples[a:b].astype("float64")
     pulse -= pulse.mean()
     energy = float(np.dot(pulse, pulse))
+    # 以常見人聲基頻範圍內的週期性保護可被誤判成雜音的有聲句首。
     lags = range(max(1, round(rate / 400)), min(round(rate / 80), len(pulse) // 2) + 1)
     voiced = (
         max(
@@ -228,6 +236,7 @@ def assemble(items, rate):
         if index + 1 < len(rendered):
             current, following = cleaned[index : index + 2]
             pause = pause_seconds(current, following)
+            # 原音訊兩端已有的靜音也算在停頓內，避免接句時重複補足同一段空白。
             silent = max(
                 0,
                 round(pause * rate)

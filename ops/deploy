@@ -1,5 +1,12 @@
 #!/usr/bin/env python3
 """正式版輕量部署；從 main checkout 執行，系統／OCR 更新仍走人工流程。"""
+# 主要內容：
+# - 核對來源版本和工作佇列，保存資料庫備份。
+# - 建置並切換應用映像，驗證服務與登入，依 migration 帳本決定是否自動回復。
+# 關係：由維護者從正式版 checkout 操作，沿用正在執行的映像作為輕量建置底圖。
+# 流程位置：核准的 dev 版本 → 佇列與備份 → 輕量部署（本腳本）→ 正式站驗證。
+# 用法：ops/deploy --sha <完整 SHA> --storage-state <登入狀態檔>。預檢可用 --dry-run，
+# 仍會檢查佇列及建置映像。--no-queue-wait 可略過清空佇列，--help 列出其餘參數。
 import argparse
 from datetime import datetime, timezone
 import hashlib
@@ -77,6 +84,7 @@ def schema():
 
 
 def queues(timeout=30):
+    # 待處理狀態及有效租約都要納入。研究已取得來源但尚未建立教材時，工作仍未完成。
     queries = [f"SELECT '{table}', count(*) FROM {table} WHERE status IN "
                f"({','.join(repr(s) for s in states)}) OR lease_expires_at > clock_timestamp()"
                for table, states in JOBS.items()]

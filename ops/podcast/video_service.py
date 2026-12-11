@@ -1,4 +1,11 @@
-"""Podcast 影片 provider：先對齊切頁交後端生成分鏡，再串行渲染；工作檔離開即清除。"""
+"""Podcast 影片 provider：先對齊切頁交後端生成分鏡，再串行渲染；工作檔離開即清除。
+
+主要內容：
+- 核對原音訊，整理教學片段、時間及分頁範圍供後端生成分鏡。
+- 呼叫渲染子程序驗證版面，回傳影片、時間軸與編排資料。
+關係：由 `provider.py` 的 /video 呼叫，使用後端共用的講稿、對齊及渲染程式。
+流程位置：講稿與音訊 → 本模組對齊切頁 → 後端生成分鏡 → 本模組驗證並渲染。
+"""
 
 import base64
 from hashlib import sha256
@@ -34,6 +41,7 @@ def _process(args, env, cancelled):
 
 def _audio(body):
     raw = base64.b64decode(body["audio"], validate=True)
+    # 用分集記錄的檢查碼綁定音源，避免拿另一份音訊套用時間軸或渲染。
     if (
         not 0 < len(raw) <= 100 * 1024 * 1024
         or sha256(raw).hexdigest() != body["episode"]["audio"]["sha256"]
@@ -158,6 +166,7 @@ def render(body, *, cancelled):
                 else "VIDEO_LAYOUT_INVALID"
             )
             raise ValueError(code.split(":", 1)[0])
+        # 渲染只使用驗證階段已編譯的版面，沿用其換頁與字幕定位。
         plan = json.loads(result.read_text())["plan"]
         request.write_text(
             json.dumps(

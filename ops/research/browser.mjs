@@ -1,4 +1,11 @@
 // 僅用於開發比較；目標來自固定樣本，IP 由 Python 全數驗證並固定。
+//
+// 主要內容：
+// - 以 Chromium 逐一開啟樣本，在隔離的瀏覽器工作階段限制請求。
+// - 留存原始回應、渲染後的 HTML 及抽取文字，供來源比較。
+// 關係：由 benchmark.py 提供樣本與閘道設定，依賴 Playwright 和 egress.py。
+// 流程位置：固定樣本與已核對位址 → Chromium 取樣（本腳本）→ 比較報告。
+// 用法：由 benchmark.py 呼叫 node ops/research/browser.mjs <輸入 JSON> <結果 JSON>。
 import { chromium } from '../../frontend/node_modules/playwright/index.mjs';
 import { readFile, writeFile } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
@@ -22,6 +29,7 @@ try {
     const stop = reason => { budgetFailure = reason; void context.close(); };
     const timer = setTimeout(() => stop('TIME_LIMIT'), 30000);
     await context.routeWebSocket('**/*', socket => socket.close());
+    // 對每次請求與轉址重新套用樣本範圍，避免頁面載入時把抓取擴展到其他主機。
     await context.route('**/*', async route => {
       const request = route.request();
       const url = new URL(request.url());
@@ -37,6 +45,7 @@ try {
     const page = await context.newPage();
     const cdp = await context.newCDPSession(page);
     await cdp.send('Network.enable');
+    // 宣告大小可能缺漏，另外累計實際收到的資料，超出預算就關閉這個樣本的工作階段。
     cdp.on('Network.dataReceived', event => { wireBytes += event.dataLength; if (wireBytes > MAX_PAGE_BYTES) stop('BYTE_LIMIT'); });
     page.on('popup', popup => void popup.close());
     page.on('response', response => {

@@ -3,6 +3,13 @@
 
 以專用 token 保護，只在本機／Docker gateway 監聽。教材不寫一般 log；
 文字模型由後端直接呼叫 Gemma。
+
+主要內容：
+- 提供語音合成、語音與教材音訊辨識、講稿對齊及影片處理入口。
+- 依工作類型限制並行，提供進度與取消，記錄工作耗時及結果。
+關係：由 studydy-podcast.service 啟動，接收後端請求並派給各媒體子程序。
+流程位置：後端媒體請求 → 驗證及派工（本服務）→ 本機媒體程序 → 結果回傳後端。
+用法：由 studydy-podcast.service 以指定 Python 環境執行 provider.py，無位置參數。
 """
 
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -34,6 +41,7 @@ REQUEST_MIB = {"/align": 140, "/video": 140, "/media-transcribe": 66}
 
 
 def failure_code(error):
+    # 只回傳約定的錯誤碼，避免子程序的例外文字跟著回應或日誌流出。
     allowed = {
         "SCENE_ALIGNMENT_FAILED",
         "VOICE_TRANSCRIPT_INVALID",
@@ -240,6 +248,7 @@ class Handler(BaseHTTPRequestHandler):
                     "application/json",
                 )
                 return
+            # 合成與教材音訊辨識共用 GPU，使用同一把鎖。CPU 對齊及影片各有自己的並行限制。
             if self.path == "/video":
                 active_lock = VIDEO_LOCK
             elif self.path in {"/audio", "/media-transcribe"}:
@@ -260,6 +269,7 @@ class Handler(BaseHTTPRequestHandler):
             record_job(self.path, body, started, failure)
 
     def generate(self, body, cancelled):
+        # 工作識別碼與 token 已由派工層使用，交給媒體程式的資料只保留處理所需欄位。
         body = {
             key: value
             for key, value in body.items()

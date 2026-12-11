@@ -1,3 +1,13 @@
+"""從 Tabler 素材產生概念卡在瀏覽器離線使用的圖示資料。
+
+主要內容：
+- 篩選可用的 SVG 幾何並輸出圖示對照表。
+- 保存 Tabler 版本、來源檢查碼及授權。
+關係：由維護者更新素材時執行，產物寫入前端概念卡的圖示目錄與公開授權目錄。
+流程位置：Tabler 素材目錄 → 幾何篩選與匯出（本腳本）→ 概念卡圖示。
+用法：python ops/icons/build_catalog.py --tabler <Tabler 素材目錄>。
+"""
+
 from pathlib import Path
 import argparse, json, hashlib, xml.etree.ElementTree as ET
 
