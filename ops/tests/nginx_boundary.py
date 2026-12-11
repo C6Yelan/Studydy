@@ -1,4 +1,12 @@
-"""以隔離 echo upstream 驗證真正 Nginx；無產品資料或模型請求。"""
+"""以隔離 echo upstream 驗證真正 Nginx；無產品資料或模型請求。
+
+主要內容：
+- 驗證 `ops/docker/nginx.conf` 的 Host 檢查、前端深層連結、重新導向與 HTML 快取行為。
+- 以回傳所收標頭的測試後端，核對 Nginx 轉送哪些標頭，並驗證上傳大小上限。
+關係與環境：由 CI 的部署設定驗收執行，需要 Docker、前後端測試映像與本機 4183 埠，無需資料庫。
+用法：設定 `STUDYDY_TEST_FRONTEND_IMAGE` 和 `STUDYDY_TEST_BACKEND_IMAGE`，再執行 `python3 ops/tests/nginx_boundary.py`。
+流程位置：本機 HTTP 請求 → 測試映像中的 Nginx → 檢查回應及測試後端收到的標頭。
+"""
 
 import http.client
 import json

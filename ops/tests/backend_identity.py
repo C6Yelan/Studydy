@@ -2,6 +2,13 @@
 
 以正式 backend 相同的 UID、唯讀 rootfs 與 /tmp tmpfs 執行，子程序環境比照
 local_ai_process 只帶 HF 設定；不 build／pull、不掛載產品資料、不載入模型或 GPU。
+
+主要內容：
+- 核對 `ops/docker/backend.Dockerfile` 建出的後端映像能解析執行 UID，且家目錄為 `/tmp`。
+- 確認 OCR 的 Python 環境可匯入所需套件，Torch 快取與 Matplotlib 設定路徑位於 `/tmp`。
+關係與環境：需要 Docker 與已建好的後端映像，無需資料庫或網路。
+用法：`python3 -B ops/tests/backend_identity.py [映像]`，可用 `STUDYDY_BACKEND_UID` 指定 UID。
+流程位置：後端映像 → 以指定 UID 執行探測程式 → 回報身分、匯入與路徑檢查結果。
 """
 
 import os

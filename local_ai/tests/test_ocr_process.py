@@ -1,3 +1,12 @@
+"""驗證 `studydy_local_ai/ocr_process.py` 的 OCR 推論與結果解析。
+
+主要內容：
+- 解析辨識區塊的類型、文字與座標，拒絕格式或座標無效的輸出。
+- 核對傳給模型的推論參數，拒絕缺少結束標記的輸出，並還原模型原本的生成方法。
+關係與環境：由 pytest 執行，以替身提供模型與圖像函式，無需資料庫、模型檔或 GPU。
+流程位置：測試影像與模型回應 → 推論與解析 → 辨識區塊或協定錯誤。
+"""
+
 import os
 import sys
 from types import SimpleNamespace

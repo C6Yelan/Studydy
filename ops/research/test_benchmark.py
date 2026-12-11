@@ -1,3 +1,12 @@
+"""驗證 `ops/research/benchmark.py` 的全文判定與網頁正文擷取。
+
+主要內容：
+- 快照寫入失敗、身分未確認、授權不符或不支援的 XML 不計入合格全文。
+- 擷取網頁正文時略過導覽與腳本，保留程式字元、換行與表格儲存格的分隔。
+關係與環境：由 pytest 使用合成頁面、替身下載函式與暫存目錄，無需資料庫或網路。
+流程位置：來源頁面與評測紀錄 → 擷取、存檔及判定 → 正文與合格結果。
+"""
+
 from pathlib import Path
 from benchmark import fetch_record, qualify, sources, main_text
 

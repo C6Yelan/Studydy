@@ -248,7 +248,8 @@ class Handler(BaseHTTPRequestHandler):
                     "application/json",
                 )
                 return
-            # 合成與教材音訊辨識共用 GPU，使用同一把鎖。CPU 對齊及影片各有自己的並行限制。
+            # 語音合成與教材音訊辨識共用 GPU，因此使用 LOCK。
+            # /align、/transcribe 與影片準備階段的音訊對齊共用 ASR_LOCK，影片工作另受 VIDEO_LOCK 限制。
             if self.path == "/video":
                 active_lock = VIDEO_LOCK
             elif self.path in {"/audio", "/media-transcribe"}:
