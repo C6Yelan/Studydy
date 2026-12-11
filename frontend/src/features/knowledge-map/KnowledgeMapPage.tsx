@@ -2,7 +2,7 @@
  * 載入指定教材版本的知識地圖與使用者進度。
  *
  * 主要內容：大綱、分區和焦點資料讀取、版本更新及載入狀態。
- * 關係：由 MaterialContent 載入，讀取 API 後提供給 KnowledgeMapWorkspace。
+ * 關係：由 MaterialFlow 延遲載入並掛載，讀取 API 後提供給 KnowledgeMapWorkspace。
  * 流程位置：教材版本 → 地圖資料 → 互動工作區。
  */
 

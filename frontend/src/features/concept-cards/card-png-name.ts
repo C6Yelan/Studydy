@@ -2,7 +2,7 @@
  * 為卡面 PNG 匯出決定檔名。
  *
  * 主要內容：定位卡片概念名稱、清理檔名並加入卡面資訊。
- * 關係：由 CardExports 使用，依 CardStudyView 的導覽清單取得概念名稱。
+ * 關係：CardSetPage 和 CardReviewPage 下載單張卡面時使用，依 CardStudyView 的導覽清單取得概念名稱。
  * 流程位置：卡組及概念 ID → 檔名整理 → PNG 下載。
  */
 

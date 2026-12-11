@@ -1305,7 +1305,7 @@ function assessmentSetSummary(value: unknown): value is AssessmentSetSummary & J
   );
 }
 
-// 題組所屬的重點循環：身分要對得上題組，各結果的計數要和逐點結果一致。
+// 題組所屬的重點循環須對應題組。unavailable_count 只檢查下限，允許摘要多於列出的未檢測重點。
 function assessmentCycle(item: AssessmentSetSummary & Json): boolean {
   const cycle = item.cycle;
   if (

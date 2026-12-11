@@ -2,7 +2,7 @@
  * 在處理前確認來源並管理教材來源。
  *
  * 主要內容：來源清單與對照、正規化狀態和重試、逐字稿及建立選項。
- * 關係：由 MaterialFlow 掛載，透過 API 讀取教材和來源，交由分析啟動控制送出。
+ * 關係：由 MaterialFlow 掛載，透過 API 讀取教材和來源，並在本頁呼叫 createRevision 啟動分析。
  * 流程位置：教材草稿或既有教材 → 確認來源與設定 → 啟動或更新分析。
  */
 
@@ -44,36 +44,6 @@ const sourceFailures: Record<string, string> = {
   YOUTUBE_LIVE: "影片目前是直播或尚未播出。",
 };
 
-// 音訊／影片來源的逐字稿視窗：開啟時讀取逐字稿。
-function TranscriptDialog({ apiClient, materialId, source, onClose }: {
-  apiClient: StudydyApiClient; materialId: string; source: SourceItem; onClose: () => void;
-}) {
-  const [text, setText] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const dialog = useRef<HTMLDialogElement>(null);
-  useEffect(() => {
-    dialog.current?.showModal();
-    let cancelled = false;
-    setText(null); setError(null);
-    void apiClient.studyTools<{ text: string }>(`/v1/materials/${materialId}/sources/${source.normalization_id}/transcript`).then(
-      value => { if (!cancelled) setText(value.text); },
-      failure => { if (!cancelled) setError(errorMessage(failure)); },
-    );
-    return () => { cancelled = true; };
-  }, [apiClient, materialId, source]);
-  return <dialog ref={dialog} className="source-transcript-panel" aria-labelledby="source-transcript-title" onClose={onClose}>
-    <div className="source-transcript-heading">
-      <h2 id="source-transcript-title">{source.display_name ?? source.original_name}</h2>
-      <button type="button" className="text-button" autoFocus onClick={() => dialog.current?.close()}>關閉逐字稿</button>
-    </div>
-    <p>逐字稿來源：{source.transcript_display_name ?? "未記錄"}</p>
-    {error ? <p className="form-error" role="alert">{error}</p>
-      : text === null ? <p role="status">正在讀取來源…</p>
-      : text.trim() ? <div className="source-transcript-text">{text}</div>
-      : <p role="status">這段沒有辨識到語音</p>}
-  </dialog>;
-}
-
 export function SourceView({
   apiClient,
   materialId,
@@ -90,7 +60,21 @@ export function SourceView({
   const settingsLoaded = useRef(false);
   const [materialName,setMaterialName]=useState<string|null>(null);
   const [transcript, setTranscript] = useState<SourceItem | null>(null);
+  const [transcriptText, setTranscriptText] = useState<string | null>(null);
+  const [transcriptError, setTranscriptError] = useState<string | null>(null);
+  const transcriptDialog = useRef<HTMLDialogElement>(null);
   const transcriptOpener = useRef<HTMLButtonElement | null>(null);
+  useEffect(() => {
+    if (!transcript) return;
+    transcriptDialog.current?.showModal();
+    let cancelled = false;
+    setTranscriptText(null); setTranscriptError(null);
+    void apiClient.studyTools<{ text: string }>(`/v1/materials/${materialId}/sources/${transcript.normalization_id}/transcript`).then(
+      value => { if (!cancelled) setTranscriptText(value.text); },
+      failure => { if (!cancelled) setTranscriptError(errorMessage(failure)); },
+    );
+    return () => { cancelled = true; };
+  }, [apiClient, materialId, transcript]);
   useEffect(()=>{setMaterialName(null);},[materialId]);
   const [sourceQuery,setSourceQuery]=useState('');
   const [expandedGroups, setExpandedGroups] = useState<string[]>([]);
@@ -278,8 +262,18 @@ export function SourceView({
   const sourcePicker = <button type="button" className={`${currentStructure ? "primary-button" : "secondary-button"} source-add-button`} disabled={busy}
     onClick={() => writeRoute({ name: "material-source-upload", materialId })}><Icon name="plus" size={16}/>新增來源</button>;
   const totalsLabel = sourceTotalsLabel(sourceTotals(displayedSources));
-  const transcriptPanel = transcript && <TranscriptDialog apiClient={apiClient} materialId={materialId} source={transcript}
-    onClose={() => { setTranscript(null); transcriptOpener.current?.focus(); }} />;
+  const transcriptPanel = transcript && <dialog ref={transcriptDialog} className="source-transcript-panel" aria-labelledby="source-transcript-title"
+    onClose={() => { setTranscript(null); transcriptOpener.current?.focus(); }}>
+    <div className="source-transcript-heading">
+      <h2 id="source-transcript-title">{transcript.display_name ?? transcript.original_name}</h2>
+      <button type="button" className="text-button" autoFocus onClick={() => transcriptDialog.current?.close()}>關閉逐字稿</button>
+    </div>
+    <p>逐字稿來源：{transcript.transcript_display_name ?? "未記錄"}</p>
+    {transcriptError ? <p className="form-error" role="alert">{transcriptError}</p>
+      : transcriptText === null ? <p role="status">正在讀取來源…</p>
+      : transcriptText.trim() ? <div className="source-transcript-text">{transcriptText}</div>
+      : <p role="status">這段沒有辨識到語音</p>}
+  </dialog>;
   const allReady = displayedSources.length > 0 && displayedSources.every((source) => source.status === "ready");
   const groups = (currentStructure ? ["upload", "research"] as const : ["all"] as const).filter(group =>
     // 只有一種來源時不顯示空的另一組；兩組都空時保留「使用者上傳」說明。

@@ -29,7 +29,7 @@ export function usePodcastVideo(api: StudydyApiClient, podcastId: string, index:
     if(!audioSha)return;
     const read=async()=>{
       try {
-        // 同一集的音訊或講稿可能換版，影片就緒時須核對兩者身分後才能交給播放器。
+        // 同一集的音訊或講稿可能換版。影片就緒時核對音訊雜湊，有提供 scriptSha 才核對講稿雜湊。
         const value=await api.studyTools<VideoView>(path);
         if(value.schema!=='podcast-video/v1'||value.podcast_id!==podcastId||value.episode_index!==index
           ||(value.status==='ready'&&(!value.video||value.video.audio_sha256!==audioSha||(scriptSha&&value.video.script_sha256!==scriptSha))))throw Error('影片與本集來源不一致。');
