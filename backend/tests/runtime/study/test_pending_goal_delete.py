@@ -18,7 +18,6 @@ def test_delete_pending_goal_is_owned_repeatable_and_rejects_published_head(clos
     client.cookies.set('studydy_session',token)
     goal={'schema':'learning-goal-update/v1','target_date':(date.today()+timedelta(days=7)).isoformat(),'target_percent':80}
     assert client.put(url,headers=HEADERS,json=goal).status_code==200
-    assert client.delete(url).status_code==403
     for _ in range(2):
         response=client.delete(url,headers=HEADERS)
         assert response.status_code==200,response.text

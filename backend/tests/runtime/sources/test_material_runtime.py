@@ -15,28 +15,24 @@ from product_fixtures import _settings, closed_loop
 from backend.tests.source_revision_test_support import revisions
 
 
-def test_only_material_dependencies_and_actual_model_define_resume_compatibility(tmp_path):
+@pytest.mark.parametrize("change", ["assessment", "material_prompt", "http_model"])
+def test_material_dependencies_and_actual_model_define_resume_compatibility(tmp_path, change):
     config = _settings(tmp_path)
     first = runtime_binding(config)
     changed = deepcopy(config)
-    changed['runtime_lock']['schema'] = 'studydy-runtime-lock/v1'
-    changed['runtime_lock']['assessment'] = {'prompt': 'new assessment contract is irrelevant to material processing'}
+    lock = changed["runtime_lock"]
+    if change in ("assessment", "material_prompt"):
+        lock["schema"] = "studydy-runtime-lock/v1"
+        lock["assessment"] = {"prompt": "new assessment contract is irrelevant to material processing"}
+    if change == "material_prompt":
+        lock["material_semantics"]["prompt"] += " Different material instructions."
+    elif change == "http_model":
+        lock["semantic_service"].update(model_id="example/second-model", revision="a" * 40)
     second = runtime_binding(changed)
-    assert first != second
-    assert same_material_runtime(config['runtime_lock'], first, changed['runtime_lock'], second)
-    assert not lock_matches_binding(changed['runtime_lock'], first)
-    changed['runtime_lock']['material_semantics']['prompt'] += ' Different material instructions.'
-    third = runtime_binding(changed)
-    assert not same_material_runtime(config['runtime_lock'], first, changed['runtime_lock'], third)
-
-
-def test_http_model_change_is_not_an_assessment_only_update(tmp_path):
-    config = _settings(tmp_path)
-    first = runtime_binding(config)
-    changed = deepcopy(config)
-    changed['runtime_lock']['semantic_service'].update(model_id='example/second-model', revision='a' * 40)
-    second = runtime_binding(changed)
-    assert not same_material_runtime(config['runtime_lock'], first, changed['runtime_lock'], second)
+    if change == "assessment":
+        assert first != second
+        assert not lock_matches_binding(lock, first)
+    assert same_material_runtime(config["runtime_lock"], first, lock, second) is (change == "assessment")
 
 
 def test_pending_run_uses_its_frozen_settings_after_assessment_update(revisions):

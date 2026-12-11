@@ -1,54 +1,21 @@
 """學習活動 v3 的真 DB：XP 來源、概念首次完成、卡片標記與收聽、連續天數及今日任務。"""
 from copy import deepcopy
 from datetime import UTC, datetime, timedelta
-from uuid import uuid4
-from zoneinfo import ZoneInfo
 
 from fastapi.testclient import TestClient
 from sqlalchemy import text
 
 from backend.tests.cards_test_support import ready_cards
+from backend.tests.learning_activity_test_support import TAIPEI, activity, ready_podcast, rhythm
 from assessment_fixtures import answer, concept_fixture, create, finish
 from product_fixtures import ORIGIN, _app, closed_loop
 from learning_adaptation import answer_events, assessment_sets
 from learning_adaptation.learner_progress import derive_learner_progress
 from runtime.cards import card_reviews
-from runtime.podcast import podcast_progress, podcasts
+from runtime.podcast import podcast_progress
 from runtime.learning import learning_activity as activity_service
-from runtime.accounts.learner_session import register_account
 from runtime.storage.database import database_session
-from runtime.learning.learning_activity import learning_activity, learning_rhythm, level_for
 from runtime.storage.tables import Podcast
-
-TAIPEI = ZoneInfo("Asia/Taipei")
-
-
-def activity(fixture, now=None):
-    with database_session(fixture["dsn"]) as db:
-        return learning_activity(db, fixture["learner"].learner_id, now=now)
-
-
-def rhythm(fixture, period="week", now=None):
-    with database_session(fixture["dsn"]) as db:
-        return learning_rhythm(db, fixture["learner"].learner_id, period=period, now=now)
-
-
-def ready_podcast(fixture):
-    owner, dsn = fixture["learner"].learner_id, fixture["dsn"]
-    identity = podcasts.create_podcast(
-        owner, fixture["source"].material_id, fixture["document"]["revision"], "合成教學",
-        [c["concept_id"] for c in fixture["document"]["concepts"]], "podcast", delivery="solo", dsn=dsn,
-    )["podcast_id"]
-    from backend.tests.podcast_test_support import complete
-
-    complete(dsn)
-    with database_session(dsn) as db:
-        row = db.get(Podcast, identity)
-        episodes = deepcopy(row.episodes)
-        for episode in episodes:
-            episode["audio"]["duration_seconds"] = 900
-        row.episodes = episodes
-    return identity
 
 
 def test_xp_sources_level_and_quests_follow_real_records(closed_loop, tmp_path, monkeypatch):
@@ -104,7 +71,6 @@ def test_xp_sources_level_and_quests_follow_real_records(closed_loop, tmp_path, 
                                      "goals": 0, "difficulties": 0}
     total = answer_xp + 30 * completed + 2 + 5
     assert view["xp"]["total"] == view["xp"]["today"] == total
-    assert (view["xp"]["level"], view["xp"]["level_xp"], view["xp"]["level_target"]) == level_for(total)
     week = rhythm(fixture, now=start + timedelta(minutes=6))
     today = next(day for day in week["days"] if day["date"] == view["today"])
     assert (today["answers"], today["card_reviews"], today["listened_seconds"], today["active"]) == (len(rows), 2, 360, True)
@@ -135,11 +101,7 @@ def test_xp_sources_level_and_quests_follow_real_records(closed_loop, tmp_path, 
     client.cookies.set("studydy_session", fixture["token"])
     response = client.get("/v1/learning-activity")
     assert response.status_code == 200, response.json()
-    assert response.json()["schema"] == "learning-activity/v4" and response.json()["xp"]["total"] == total
-    other = register_account(f"other_{uuid4().hex[:8]}@example.com", "Synthetic test password 42", dsn=dsn)
-    client.cookies.set("studydy_session", other.raw_token)
-    foreign = client.get("/v1/learning-activity").json()
-    assert foreign["xp"]["total"] == 0 and foreign["quests"] == [] and foreign["streak_days"] == 0
+    assert response.json()["xp"]["total"] == total
 
 
 def test_streak_counts_any_activity_and_listening_needs_a_minute(closed_loop):

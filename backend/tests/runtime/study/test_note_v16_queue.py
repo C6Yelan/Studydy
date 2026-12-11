@@ -1,6 +1,8 @@
 """真實隔離 DB：發布快照、速覽與完整筆記缺漏交集、空稿保護。"""
 from copy import deepcopy
 
+import pytest
+
 from assessment_fixtures import concept_fixture
 from product_fixtures import closed_loop
 from runtime.notes import material_notes as notes
@@ -29,9 +31,15 @@ def model(request, *, supported=True):
         for concept in request['concepts'] for claim in concept['claims']]}
 
 
-def test_published_source_metadata_survives_empty_regeneration(closed_loop):
+@pytest.fixture
+def summary_fixture(closed_loop):
     fixture = concept_fixture(closed_loop, 2)
     key = (fixture['learner'].learner_id, fixture['source'].material_id, fixture['document']['revision'], 'summary')
+    return fixture, key
+
+
+def test_published_source_metadata_survives_empty_regeneration(summary_fixture):
+    fixture, key = summary_fixture
     while notes.step(dsn=fixture['dsn'], call=model):
         pass
     first = notes.read(*key, dsn=fixture['dsn'])
@@ -54,9 +62,8 @@ def test_published_source_metadata_survives_empty_regeneration(closed_loop):
         assert db.get(MaterialNotes, key).published_metadata == saved
 
 
-def test_summary_hides_missing_until_full_notes_are_published(closed_loop):
-    fixture = concept_fixture(closed_loop, 2)
-    key = (fixture['learner'].learner_id, fixture['source'].material_id, fixture['document']['revision'], 'summary')
+def test_summary_hides_missing_until_full_notes_are_published(summary_fixture):
+    fixture, key = summary_fixture
     while notes.step(dsn=fixture['dsn'], call=lambda request: model(request, supported=False)):
         pass
     result = notes.read(*key, dsn=fixture['dsn'])
@@ -81,10 +88,9 @@ def test_summary_hides_missing_until_full_notes_are_published(closed_loop):
     assert notes.read(*key, dsn=fixture['dsn'])['unorganized_concepts'] == missing[:1]
 
 
-def test_summary_coverage_uses_displayed_revision_not_requested_revision(closed_loop):
-    from test_version_moves import new_revision
-    fixture = concept_fixture(closed_loop, 2)
-    key = (fixture['learner'].learner_id, fixture['source'].material_id, fixture['document']['revision'], 'summary')
+def test_summary_coverage_uses_displayed_revision_not_requested_revision(summary_fixture):
+    from backend.tests.version_move_test_support import new_revision
+    fixture, key = summary_fixture
     notes.generate(*key[:3], 'full', 0, dsn=fixture['dsn'])
     while notes.step(dsn=fixture['dsn'], call=lambda request: model(request, supported=False)):
         pass

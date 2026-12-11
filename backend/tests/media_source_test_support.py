@@ -5,7 +5,12 @@ import pymupdf
 from fastapi.testclient import TestClient
 
 import runtime.api.app as api
+from product_fixtures import publish_fixture_structure
+from runtime.materials.material_processing import claim_next_material_processing_run, _record_progress
 from runtime.sources import media_sources
+from runtime.sources.source_revisions import create_revision
+from runtime.sources.source_resolver import _input, bind_structure_input
+from runtime.storage.artifacts import open_verified_artifact
 
 
 HEADERS = {"Origin": "http://127.0.0.1:4173"}
@@ -103,3 +108,44 @@ def _add_youtube(client, material, url, key="youtube"):
         json={"schema": "youtube-source-create/v1", "url": url},
         headers={**HEADERS, "Idempotency-Key": key},
     )
+
+
+def _publish(closed_loop, material_id, normalization_id, key, monkeypatch, tmp_path):
+    """沿正式來源綁定與分析流程發布，語意模型以替身回傳第一個 Evidence。"""
+    from pdf_evidence import material_pipeline
+
+    learner, _, settings, _, dsn, _ = closed_loop
+    owner = learner.learner_id
+    run = create_revision(owner, material_id, [normalization_id], key, settings, dsn=dsn)
+    claim = claim_next_material_processing_run(dsn=dsn)
+    assert claim.run.run_id == run.run_id
+    for stage in ("evidence", "semantics", "publishing"):
+        _record_progress(run.run_id, stage, 1, 1, dsn=dsn)
+    monkeypatch.setattr(material_pipeline, "material_request_fits", lambda *_, **__: True)
+    with open_verified_artifact(owner, run.source_artifact_id, dsn=dsn) as pdf:
+        source_path = tmp_path / f"{key}.pdf"
+        source_path.write_bytes(pdf.file.read())
+        source_sha = pdf.sha256
+
+    def semantics(_client, **request):
+        payload = request["request"]
+        rows = [item for section in payload["sections"] for item in section["evidence"]]
+        pages = {item["page"]: item["source_id"] for item in payload.get("source_pages", [])}
+        handles = [
+            {"e": item[0], "q": item[3]} if pages.get(item[1]) in payload.get("spoken_sources", {}) else item[0]
+            for item in rows
+        ]
+        return {
+            "concepts": [{"l": "資料結構", "a": [], "c": [{"m": "堆疊與佇列", "s": handles}]}],
+            "relations": [],
+        }
+
+    document = material_pipeline.analyze_material(
+        [{"media_type": "application/pdf", "source_path": str(source_path), "expected_source_sha256": source_sha}],
+        _input(owner, run.run_id, dsn=dsn),
+        settings,
+        run_id=str(run.run_id),
+        semantic_call=semantics,
+    )
+    document = bind_structure_input(owner, run.run_id, document, dsn=dsn)
+    return document, publish_fixture_structure(owner, material_id, run.run_id, document, dsn=dsn)

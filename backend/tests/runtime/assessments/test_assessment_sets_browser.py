@@ -4,11 +4,11 @@ import json
 from threading import Event
 from uuid import UUID
 
-import httpx
 import pytest
 from sqlalchemy import select
 
 from backend.tests.assessment_browser_support import assessment_browser_app, assessment_browser_worker
+from backend.tests.browser_test_support import block_model_http
 from runtime.storage.tables import AssessmentSet, AnswerEvent
 from runtime.storage.database import database_session
 from browser_e2e_runner import local_api, main as run_browser
@@ -47,10 +47,7 @@ def test_whole_set_browser_submits_once_and_restores_all_answers(closed_loop, mo
         release.set()
         return {"released": True}
 
-    def no_model_http(*args, **kwargs):
-        raise AssertionError("MODEL_HTTP_NOT_ALLOWED")
-
-    monkeypatch.setattr(httpx.HTTPTransport, "handle_request", no_model_http)
+    block_model_http(monkeypatch)
     monkeypatch.setenv("STUDYDY_E2E_ASSESSMENT_SET", "true")
     monkeypatch.setenv("STUDYDY_E2E_SET_DATA", json.dumps({
         "material": str(fixture["source"].material_id),

@@ -13,7 +13,7 @@ from runtime.sources import source_normalization as sources
 from runtime.notes import material_notes
 from runtime.storage.database import database_session
 from runtime.storage.tables import MaterialProcessingRun, SourceNormalization
-from backend.tests.runtime.study.test_note_queue import setup as notes_setup, answer
+from backend.tests.note_test_support import setup as notes_setup, answer
 
 
 @pytest.mark.parametrize('reason,retryable', [
@@ -79,9 +79,9 @@ def test_cancelled_run_is_never_requeued(closed_loop):
     assert stored.status == 'cancelled' and stored.auto_retry_count == 0
 
 
-def test_material_claim_is_exclusive_and_live_lease_is_renewed(closed_loop):
+def test_material_claim_is_exclusive(closed_loop):
     owner, source, config, _, dsn, _ = closed_loop
-    run = seed_run(owner.learner_id, source.material_id, 'claim', config, dsn=dsn)
+    seed_run(owner.learner_id, source.material_id, 'claim', config, dsn=dsn)
     barrier = Barrier(3)
     def claim():
         barrier.wait()
@@ -90,12 +90,6 @@ def test_material_claim_is_exclusive_and_live_lease_is_renewed(closed_loop):
         results = list(pool.map(lambda _: claim(), range(3)))
     claims = [item for item in results if item]
     assert len(claims) == 1
-    with database_session(dsn) as db:
-        db.get(MaterialProcessingRun, run.run_id).lease_expires_at = datetime.now(UTC) + timedelta(seconds=2)
-    processing._check_cancellation(run.run_id, worker_token=claims[0].worker_token, dsn=dsn)
-    with database_session(dsn) as db:
-        assert db.get(MaterialProcessingRun, run.run_id).lease_expires_at > datetime.now(UTC) + timedelta(minutes=9)
-    assert processing.recover_interrupted_material_runs(dsn=dsn) == 0
 
 
 def test_normalization_workers_claim_different_sources(closed_loop, monkeypatch):

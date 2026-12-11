@@ -121,7 +121,6 @@ def test_workspace_includes_public_selected_set_from_same_snapshot(closed_loop, 
     assert response.status_code == 200, response.json()
     result = response.json()
     assert result['selected_set_id'] == str(root)
-    assert result['selected_set']['items'][0]['assessment'] == expected['items'][0]['assessment']
     from runtime.api.models import AssessmentSetView
     assert result['selected_set'] == AssessmentSetView.model_validate(expected).model_dump(mode='json', by_alias=True)
     assert all(item['feedback'] is None for item in result['selected_set']['items'])

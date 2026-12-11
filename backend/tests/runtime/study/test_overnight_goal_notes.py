@@ -12,13 +12,13 @@ from runtime.sources.source_normalization import create_draft, upload_source, no
 from runtime.storage.database import database_session
 from runtime.storage.tables import Material, LearningGoal
 from learning_adaptation import learning_goals
-from test_note_queue import setup, drain
-from test_version_moves import new_revision
+from backend.tests.note_test_support import setup, drain
+from backend.tests.version_move_test_support import new_revision
 
 
 def test_goal_is_kept_before_first_publication(closed_loop, monkeypatch, tmp_path):
     from backend.tests.source_revision_test_support import pdf
-    from test_media_source_flow import _publish
+    from backend.tests.media_source_test_support import _publish
     owner, _, _, _, dsn, _ = closed_loop
     material = create_draft(owner.learner_id, 'pending goal', 'pending-goal', dsn=dsn)
     target = date.today() + timedelta(days=7)

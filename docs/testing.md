@@ -50,7 +50,7 @@ Podcast、音訊或影片驗證通過，不會把原教材的 `partial`／`needs
 
 `test_material_notes.py` 另覆蓋同檔同頁核對上下文、獨立規範詞漏引、異檔／異頁排除、未知／重複／與支持判定矛盾的來源 ref 拒絕，以及容量不足時仍保留獨立規範詞。明示的條列標籤或表頭若只存在於未引用的同欄上方原文，程式仍會拒絕對應內容，即使模型回覆支持也直接移除不符位置。回歸保護最近的匹配表頭、無關來源排除與其餘正文保留；不再補引用後重核或局部重寫。
 
-`test_notes_browser.py`／`e2e/api/notes.spec.ts` 使用隔離 DB 與受控模型走真 UI：選句註記、重載、查來源、按需生成完整筆記及筆記更新後依 quote 重新對應註記。`runtime/study/test_note_highlights.py` 驗證標記 CRUD、owner／Origin、錯誤範圍與格式回 400、公式整條範圍（行內公式不得部分保存）、Unicode code point、重生唯一／重複／缺失對應、整段註記以及三種匯出樣式與被註記原句。`e2e/mock/notes.spec.ts` 涵蓋進度頁（批次數、步驟、完成後返回筆記、?view=progress）、知識地圖「在筆記中查看」跳段落、原教材三級章節與章節大綱、複習速覽分頁、末尾未整理概念的地圖連結，以及章節／段落標題、表頭、caption、空章節註記、整條公式的鍵盤選取與重載保存、含行內公式的單區塊選取、選取工具列、標記保存與移除、跨區塊標記及註記限制、BOT 預填不送出、Word 式旁註卡片、手機與鍵盤、失配快照、舊稿寫入、大綱跳轉、巢狀條列、多表格、KaTeX 公式與醒目區塊。修改共用 client 或共用教材側欄時另跑完整 mock，含 global-layout／shell-layout。部署後用專用測試帳號在正式站 1536／1440 實際選取、保存、重載、開啟 BOT 草稿與註記，並檢查 PDF／Word 匯出。這些介面與合成案例不代表模型內容品質。
+`test_notes_browser.py`／`e2e/api/notes.spec.ts` 使用隔離 DB 與受控模型走真 UI：選句註記、重載、查來源、按需生成完整筆記及筆記更新後依 quote 重新對應註記。`runtime/study/test_note_highlights.py` 驗證標記 CRUD、owner、錯誤範圍與格式回 400、公式整條範圍（行內公式不得部分保存）、Unicode code point、重生唯一／重複／缺失對應、整段註記以及三種匯出樣式與被註記原句。`e2e/mock/notes.spec.ts` 涵蓋進度頁（批次數、步驟、完成後返回筆記、?view=progress）、知識地圖「在筆記中查看」跳段落、原教材三級章節與章節大綱、複習速覽分頁、末尾未整理概念的地圖連結，以及章節／段落標題、表頭、caption、空章節註記、整條公式的鍵盤選取與重載保存、含行內公式的單區塊選取、選取工具列、標記保存與移除、跨區塊標記及註記限制、BOT 預填不送出、Word 式旁註卡片、手機與鍵盤、失配快照、舊稿寫入、大綱跳轉、巢狀條列、多表格、KaTeX 公式與醒目區塊。修改共用 client 或共用教材側欄時另跑完整 mock，含 global-layout／shell-layout。部署後用專用測試帳號在正式站 1536／1440 實際選取、保存、重載、開啟 BOT 草稿與註記，並檢查 PDF／Word 匯出。這些介面與合成案例不代表模型內容品質。
 
 ## 選擇範圍
 
@@ -128,7 +128,7 @@ env -u STUDYDY_TEST_POSTGRES_DSN -u STUDYDY_DATABASE_DSN \
   backend/.venv/bin/python -m pytest -q backend/tests --durations=10
 ~~~
 
-跨目錄的測試 helper 使用完整模組名稱（例如 `backend.tests.runtime.study.test_note_queue`），避免依賴 pytest 收集順序。
+跨目錄的測試 helper 使用完整模組名稱（例如 `backend.tests.note_test_support`），避免依賴 pytest 收集順序。
 
 這個命令會收集 Office 案例；主機 LibreOffice 版本不同時，這些案例失敗是預期的環境不符，不能放寬版本檢查或改成 skip。依下節容器指令完成十二項 Office 驗證，分別保留主機整套與 Office 容器的摘要；其他失敗仍須調查。主機命令有失敗時仍回傳非零，不應記成整套通過。
 
@@ -332,7 +332,7 @@ jerry 直接存取私有產物應被拒絕，改以 API／服務 UID 的受控�
 
 筆記與地圖大綱匯出顯示教材真名、教材及版本的 8 碼識別；地圖大綱包含完整重點與原文頁碼、每章 Mermaid。筆記 Markdown 將同檔同頁來源合併為一行，仍列出全部引用區塊。公式由可整列換頁的無框表格承載，避免 PDF 在頁尾縮小；`test_exports.py` 逐張核對跨頁公式與 DOCX 尺寸，並驗證教材標示、註記舊版本短碼及來源合併的頁碼／區塊保存。
 
-`test_exports.py` 檢查筆記三種格式的表格、公式、來源、註記快照與中文字型粗體、原章節大綱、巢狀條列（Word 的 List Bullet 層級）、相鄰表格不合併、公式（Markdown `$$`、PDF／Word 圖片與 Word 替代文字）及醒目區塊，長複習速覽依內容自然分頁到多頁 A4、不縮字且全部段落保留、標題為中文粗體，摘要／完整筆記的章節標題與正文開頭同頁、長正文跨頁仍逐行完整且不重複，診斷摘要的頁數與省略數量、MP3 實際解碼、逐字稿名字／時間，以及 Anki 資料庫與全部 PNG；也核對影音來源的「段」標示、DOCX 控制字元／作者及空診斷文案。`runtime/study/test_export_routes.py` 在一次性 DB 驗證 owner、固定版本、Origin、私人快取、未發布筆記、缺少影片／時間軸與偽造地圖選取。
+`test_exports.py` 檢查筆記三種格式的表格、公式、來源、註記快照與中文字型粗體、原章節大綱、巢狀條列（Word 的 List Bullet 層級）、相鄰表格不合併、公式（Markdown `$$`、PDF／Word 圖片與 Word 替代文字）及醒目區塊，長複習速覽依內容自然分頁到多頁 A4、不縮字且全部段落保留、標題為中文粗體，摘要／完整筆記的章節標題與正文開頭同頁、長正文跨頁仍逐行完整且不重複，診斷摘要的頁數與省略數量、MP3 實際解碼、逐字稿名字／時間，以及 Anki 資料庫與全部 PNG；也核對影音來源的「段」標示、DOCX 控制字元／作者及空診斷文案。`runtime/study/test_export_routes.py` 在一次性 DB 驗證 owner、固定版本、私人快取、未發布筆記、缺少影片／時間軸與偽造地圖選取。
 
 受影響的 notes、concept-cards、knowledge-map-viewport、learning-diagnosis、podcasts mock specs 驗證下載格式、整組分批、地圖渲染、失敗訊息與原介面；notes 真 API browser 同時驗證筆記三種下載。共用 client 的二進位下載沿用帳號失效／請求取消，因此仍需完整 mock 套件與 global-layout／shell-layout。這些驗證不宣稱重新驗收生成內容；匯出本身不呼叫模型。
 

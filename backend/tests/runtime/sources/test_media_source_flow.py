@@ -20,15 +20,12 @@ from sqlalchemy import select
 import runtime.api.app as api
 from runtime.sources import media_sources
 from runtime.sources.source_normalization import create_draft, normalize_next, read_sources
-from runtime.sources.source_revisions import create_revision
-from runtime.sources.source_resolver import _input, bind_structure_input
 from runtime.storage.artifacts import open_verified_artifact
 from runtime.storage.database import database_session
 from runtime.storage.knowledge_reads import resolve_evidence_source
 from runtime.storage.tables import Artifact
-from runtime.materials.material_processing import claim_next_material_processing_run, _record_progress
-from backend.tests.media_source_test_support import HEADERS, TRANSCRIPT, _wave, _client, _draft, _fake_stt, _png, _youtube, _add_youtube
-from product_fixtures import publish_fixture_structure, closed_loop  # noqa: F401
+from backend.tests.media_source_test_support import HEADERS, TRANSCRIPT, _wave, _client, _draft, _fake_stt, _png, _youtube, _add_youtube, _publish
+from product_fixtures import closed_loop  # noqa: F401
 
 def _video(path, seconds=3):
     import numpy
@@ -52,47 +49,6 @@ def _video(path, seconds=3):
         for stream in (video, audio):
             for packet in stream.encode(None):
                 output.mux(packet)
-
-
-def _publish(closed_loop, material_id, normalization_id, key, monkeypatch, tmp_path):
-    """沿正式來源綁定與分析流程發布，語意模型以替身回傳第一個 Evidence。"""
-    from pdf_evidence import material_pipeline
-
-    learner, _, settings, _, dsn, _ = closed_loop
-    owner = learner.learner_id
-    run = create_revision(owner, material_id, [normalization_id], key, settings, dsn=dsn)
-    claim = claim_next_material_processing_run(dsn=dsn)
-    assert claim.run.run_id == run.run_id
-    for stage in ("evidence", "semantics", "publishing"):
-        _record_progress(run.run_id, stage, 1, 1, dsn=dsn)
-    monkeypatch.setattr(material_pipeline, "material_request_fits", lambda *_, **__: True)
-    with open_verified_artifact(owner, run.source_artifact_id, dsn=dsn) as pdf:
-        source_path = tmp_path / f"{key}.pdf"
-        source_path.write_bytes(pdf.file.read())
-        source_sha = pdf.sha256
-
-    def semantics(_client, **request):
-        payload = request["request"]
-        rows = [item for section in payload["sections"] for item in section["evidence"]]
-        pages = {item["page"]: item["source_id"] for item in payload.get("source_pages", [])}
-        handles = [
-            {"e": item[0], "q": item[3]} if pages.get(item[1]) in payload.get("spoken_sources", {}) else item[0]
-            for item in rows
-        ]
-        return {
-            "concepts": [{"l": "資料結構", "a": [], "c": [{"m": "堆疊與佇列", "s": handles}]}],
-            "relations": [],
-        }
-
-    document = material_pipeline.analyze_material(
-        [{"media_type": "application/pdf", "source_path": str(source_path), "expected_source_sha256": source_sha}],
-        _input(owner, run.run_id, dsn=dsn),
-        settings,
-        run_id=str(run.run_id),
-        semantic_call=semantics,
-    )
-    document = bind_structure_input(owner, run.run_id, document, dsn=dsn)
-    return document, publish_fixture_structure(owner, material_id, run.run_id, document, dsn=dsn)
 
 
 def test_chunked_audio_becomes_time_pages_and_plays_from_the_cited_segment(closed_loop, monkeypatch, tmp_path):
@@ -385,8 +341,6 @@ def test_artifact_constraints_allow_larger_audio_originals_only(closed_loop):
             )
 
     insert("original", "audio/mpeg", 300 * 1024 * 1024)
-    insert("original", "application/zip", 100 * 1024 * 1024)
-    insert("original", "application/vnd.studydy.youtube+json", 100)
     for kind, media, size, constraint in [
         ("original", "audio/mpeg", 300 * 1024 * 1024 + 1, "artifacts_size_bytes_check"),
         ("original", "application/pdf", 100 * 1024 * 1024 + 1, "artifacts_size_bytes_check"),

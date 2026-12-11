@@ -93,6 +93,7 @@ def test_learning_activity_counts_answers_by_taipei_day_for_the_owner_only(close
     other = register_account(f"other_{uuid4().hex[:8]}@example.com", "Synthetic test password 42", dsn=fixture["dsn"])
     foreign = _client(fixture, tmp_path, monkeypatch, token=other.raw_token).get("/v1/learning-activity").json()
     assert (foreign["total_answers"], foreign["streak_days"]) == (0, 0)
+    assert foreign["xp"]["total"] == 0 and foreign["quests"] == []
     foreign_rhythm = _client(fixture, tmp_path, monkeypatch, token=other.raw_token).get(
         "/v1/learning-activity/rhythm", params={"period": "year"}).json()
     assert foreign_rhythm["first_day"] is None and all(day["answers"] == 0 for day in foreign_rhythm["days"])

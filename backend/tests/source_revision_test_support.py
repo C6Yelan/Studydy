@@ -17,6 +17,27 @@ def pdf(text):
         return document.tobytes()
 
 
+def keep_response(request):
+    return {
+        "assignments": {
+            str(concept["h"]): {
+                "concept_source": concept["evidence"][0],
+                "decision": {
+                "action": "keep",
+                "target": None,
+                "issue": "none",
+                "reason": "保留來源中的獨立觀念。",
+                "evidence": concept["evidence"][1:],
+                },
+            }
+            for concept in request["concepts"]
+        },
+        "alias_edits": [],
+        "claim_edits": [],
+        "relation_edits": [],
+    }
+
+
 @pytest.fixture
 def revisions(closed_loop, monkeypatch):
     learner, _, settings, _, dsn, _ = closed_loop
@@ -26,7 +47,6 @@ def revisions(closed_loop, monkeypatch):
     monkeypatch.setattr(processing, "runtime_preflight", lambda config: runtime_binding(config))
     monkeypatch.setattr(material_pipeline, "material_request_fits", lambda *_, **kwargs: True)
     actual = material_pipeline.analyze_material
-    from backend.tests.runtime.sources.test_material_review_flow import keep_response
     from test_material_consolidation import keep_consolidation_response
 
     monkeypatch.setattr('runtime.review.material_review.request_semantics',

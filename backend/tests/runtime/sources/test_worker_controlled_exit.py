@@ -22,7 +22,7 @@ from product_fixtures import closed_loop
 @pytest.mark.parametrize('intent', ['cancel', 'shutdown', 'lost-token'])
 def test_material_worker_exits_blocking_inference_and_fences_publication(revisions, monkeypatch, inference, intent, worker_count):
     monkeypatch.setenv("STUDYDY_MATERIAL_WORKERS", str(worker_count))
-    from test_note_queue import answer
+    from backend.tests.note_test_support import answer
     note_step = workers.material_notes.step
     # 此 HTTP 替身只阻塞教材推論；已排入的筆記仍走真 worker 與受控回答，不能卡住下一份教材。
     monkeypatch.setattr(workers.material_notes, "step", lambda **kwargs: note_step(call=answer, **kwargs))

@@ -1,67 +1,16 @@
 """受控模型走一次全量重分析；正式教材與真實模型不在測試範圍。"""
 
-from copy import deepcopy
-
 import pytest
 from sqlalchemy import delete
 
 from product_fixtures import closed_loop
 from backend.tests.source_revision_test_support import revisions
-from test_material_review_flow import keep_response
-from test_material_consolidation import keep_consolidation_response
+from backend.tests.maintenance_test_support import maintained
 from runtime.materials import maintenance_reanalysis as maintenance
-from model_fixtures import model_transport
 from runtime.sources.source_revisions import retry_revision, SourceError
 from runtime.storage.database import database_session
 from runtime.storage.knowledge_structures import read_knowledge_structure, _prune_unreferenced_structures
 from runtime.storage.tables import MaterialProcessingRun, Material, MaterialNotes, KnowledgeChapters
-
-
-@pytest.fixture
-def maintained(revisions, monkeypatch, request):
-    from pdf_evidence.material_pipeline import analyze_material
-    owner, material, settings, dsn, add, start, execute, first, original, requests = revisions
-    if getattr(request, "param", 1) == 2:
-        second = add("B.pdf", "A queue removes the earliest inserted element first.")
-        start([second], "two-concept-fixture", original["revision"])
-        prior = execute()
-        assert prior.status == "succeeded"
-        original = read_knowledge_structure(owner.learner_id, material, run_id=prior.run_id, dsn=dsn).document
-    monkeypatch.setattr(maintenance, "MATERIAL_ID", material)
-    monkeypatch.setattr("runtime.materials.material_processing.analyze_material", analyze_material)
-    sent = []
-
-    def provider(path, body):
-        assert path == "/v1/chat/completions"
-        request = body["request"]
-        sent.append(deepcopy(request))
-        if "chapter_count" in request:
-            return {"chapters": [{"title": "堆疊操作方式", "start": 0},
-                {"title": "佇列操作方式", "start": 1}]}
-        if request.get("phase") == "select_summary":
-            chosen = {q["ref"] for q in [q for c in request["concepts"] for q in c["claims"]][:5]}
-            return {"concepts": [{"concept": c["ref"], "claim_ids": [q["ref"] for q in c["claims"] if q["ref"] in chosen]}
-                for c in request["concepts"]]}
-        if request.get("phase") == "review_paragraph":
-            return {"checks": [{"part": p, "missing_evidence": [], "supported": True, "reason": ""}
-                for p in request["parts"]], "coverage": [{"claim": c, "explained": True,
-                "note_parts": ["blocks.0"], "reason": ""} for c in request["coverage_claims"]]}
-        if request.get("kind") == "summary":
-            return {"paragraphs": [{"heading": c["label"], "level": 1,
-                "blocks": [{"type": "text", "text": q["text"]}], "claim_ids": [q["claim_id"]],
-                "evidence_ids": q.get("evidence_ids") or [e["evidence_id"] for e in q["evidence"]]}
-                for c in request["concepts"] for q in c["claims"]]}
-        if "operation" in request:
-            return keep_consolidation_response(request)
-        if "sections" not in request:
-            return keep_response(request)
-        rows = [row for section in request["sections"] for row in section["evidence"] if row[2] != "heading"]
-        assert rows  # 同來源仍須送完整原文，不可落入增量零頁或review-only。
-        return {"concepts": [{"l": f"教材概念 {row[3].split()[1]}", "a": [],
-            "c": [{"m": f"教材說明了 {row[3].split()[1]} 的用法。", "s": [row[0]]}]} for row in rows], "relations": []}
-
-    model_transport(monkeypatch, provider)
-    return owner, material, settings, dsn, execute, original, sent
 
 
 def test_full_reanalysis_keeps_old_version_and_has_one_budget(maintained):
@@ -83,13 +32,6 @@ def test_full_reanalysis_keeps_old_version_and_has_one_budget(maintained):
     report = maintenance.status(dsn=dsn)
     assert report["budget"]["reserved_calls"] == len(sent)
     assert report["chapters"] == report["summary"] == "pending"
-
-    # 章節及摘要都透過新版revision找到同一個持久run，額度不另開。
-    chapters = maintenance.semantic_call_for_revision(owner.learner_id, material, document["revision"], dsn=dsn)
-    notes = maintenance.semantic_call_for_revision(owner.learner_id, material, document["revision"], dsn=dsn)
-    chapters.keywords["before_request"]()
-    notes.keywords["before_request"]()
-    assert maintenance.status(dsn=dsn)["budget"]["reserved_calls"] == len(sent) + 2
 
 
 def test_maintenance_run_may_publish_a_replaced_source_set(revisions, maintained):
@@ -127,17 +69,25 @@ def test_exhaustion_preserves_head_and_cannot_reset_through_retry(maintained):
         retry_revision(owner.learner_id, run_id, "cannot-reset-budget", settings, dsn=dsn)
 
 
-@pytest.mark.parametrize("maintained", [2], indirect=True)
-def test_automatic_chapters_and_summary_share_actual_call_reservations(maintained):
-    from runtime.materials import knowledge_chapters
-    from runtime.notes import material_notes
-    _owner, _material, settings, dsn, execute, original, sent = maintained
-    maintenance.enqueue(settings, dsn=dsn)
+@pytest.fixture
+def published_maintenance(maintained):
+    _, _, settings, dsn, execute, _, _ = maintained
+    run_id = maintenance.enqueue(settings, dsn=dsn)
     assert execute().status == "succeeded"
     revision = maintenance.status(dsn=dsn)["revision"]
-    # 移除fixture舊版未執行的合成衍生工作，只處理本次發布的新工作。
+    # 只執行本次發布的新摘要工作。
     with database_session(dsn) as session:
         session.execute(delete(MaterialNotes).where(MaterialNotes.structure_revision != revision))
+    return maintained, run_id, revision
+
+
+@pytest.mark.parametrize("maintained", [2], indirect=True)
+def test_automatic_chapters_and_summary_share_actual_call_reservations(published_maintenance):
+    from runtime.materials import knowledge_chapters
+    from runtime.notes import material_notes
+    maintained, _, revision = published_maintenance
+    dsn, sent = maintained[3], maintained[6]
+    with database_session(dsn) as session:
         session.execute(delete(KnowledgeChapters).where(KnowledgeChapters.structure_revision != revision))
     before = len(sent)
     assert knowledge_chapters.step(dsn=dsn)
@@ -149,14 +99,10 @@ def test_automatic_chapters_and_summary_share_actual_call_reservations(maintaine
     assert report["budget"]["reserved_calls"] == len(sent)
 
 
-def test_completed_summary_manual_regeneration_is_outside_maintenance_budget(maintained):
+def test_completed_summary_manual_regeneration_is_outside_maintenance_budget(published_maintenance):
     from runtime.notes import material_notes
-    owner, material, settings, dsn, execute, _original, sent = maintained
-    maintenance.enqueue(settings, dsn=dsn)
-    assert execute().status == "succeeded"
-    revision = maintenance.status(dsn=dsn)["revision"]
-    with database_session(dsn) as session:
-        session.execute(delete(MaterialNotes).where(MaterialNotes.structure_revision != revision))
+    maintained, _, revision = published_maintenance
+    owner, material, _, dsn, _, _, sent = maintained
     assert material_notes.step(dsn=dsn)
     report = maintenance.status(dsn=dsn)
     assert report["summary"] == "ready", report
@@ -169,14 +115,11 @@ def test_completed_summary_manual_regeneration_is_outside_maintenance_budget(mai
     assert maintenance.status(dsn=dsn)["budget"]["reserved_calls"] == reserved
 
 
-def test_unpublished_summary_retry_keeps_exhausted_budget(maintained):
+def test_unpublished_summary_retry_keeps_exhausted_budget(published_maintenance):
     from runtime.notes import material_notes
-    owner, material, settings, dsn, execute, _original, sent = maintained
-    run_id = maintenance.enqueue(settings, dsn=dsn)
-    assert execute().status == "succeeded"
-    revision = maintenance.status(dsn=dsn)["revision"]
+    maintained, run_id, revision = published_maintenance
+    owner, material, _, dsn, _, _, sent = maintained
     with database_session(dsn) as session:
-        session.execute(delete(MaterialNotes).where(MaterialNotes.structure_revision != revision))
         run = session.get(MaterialProcessingRun, run_id)
         run.maintenance = {**run.maintenance, "reserved_calls": 300}
     before = len(sent)

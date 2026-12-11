@@ -9,8 +9,8 @@ from sqlalchemy import func, select
 import assessment_fixtures
 from assessment_fixtures import answer, concept_fixture, create, finish
 from product_fixtures import HEADERS, ORIGIN, _app, closed_loop
-import test_passed_check_carryover as carryover
-from test_version_moves import new_revision
+from backend.tests.passed_check_test_support import append_revision, passed_fixture
+from backend.tests.version_move_test_support import new_revision
 from learning_adaptation.goal_metrics import read_goal_metrics
 from learning_adaptation.learner_progress import derive_learner_progress
 from runtime.storage.database import database_session
@@ -19,14 +19,13 @@ from runtime.accounts.learner_session import register_account
 from runtime.materials.version_moves import execute_version_move, preview_version_move
 
 
-def test_goal_counts_exact_inherited_points_without_creating_a_study(closed_loop, monkeypatch):
-    old, _ = carryover.passed_fixture(closed_loop, count=2)
+def test_goal_counts_exact_inherited_points_without_creating_a_study(closed_loop):
+    old, _ = passed_fixture(closed_loop, count=2)
     with database_session(old["dsn"]) as db:
         before = db.scalar(select(func.count()).select_from(StudySession))
         first_answer = db.scalar(select(func.min(AnswerEvent.created_at)).where(
             AnswerEvent.study_session_id == old["study"].study_session_id))
-    monkeypatch.setattr(carryover, "seed_study_session", lambda *args, **kwargs: None)
-    current = carryover.append_revision(old)
+    current = append_revision(old, create_session=False)
     assert current["study"] is None
     with database_session(old["dsn"]) as db:
         metrics = read_goal_metrics(db, old["learner"], old["source"].material_id, current["document"]["revision"])
@@ -40,7 +39,7 @@ def test_goal_counts_exact_inherited_points_without_creating_a_study(closed_loop
 
 
 def test_carried_concept_completion_does_not_invent_goal_point_evidence(closed_loop):
-    old, _ = carryover.passed_fixture(closed_loop, count=2)
+    old, _ = passed_fixture(closed_loop, count=2)
     document = new_revision(old, "rewrite")
     material = old["source"].material_id
     preview = preview_version_move(old["learner"], material, dsn=old["dsn"])
@@ -129,7 +128,7 @@ def test_new_revision_replans_goal_and_acknowledgement_does_not_reset_it(closed_
     _save_goal(client, fixture, deadline, 80)
     with database_session(fixture["dsn"]) as db:
         assert db.get(LearningGoal, fixture["source"].material_id).baseline_at == original_baseline
-    current = carryover.append_revision(fixture)
+    current = append_revision(fixture)
     updated = client.get(_path(fixture))
     assert updated.status_code == 200, updated.json()
     goal = updated.json()["goal"]
@@ -231,7 +230,7 @@ def test_revision_update_preserves_today_earnings_before_publication(closed_loop
     group = create(fixture)
     finish(fixture)
     answer(fixture, group)
-    current = carryover.append_revision(fixture)
+    current = append_revision(fixture)
     response = client.get(_path(fixture))
     assert response.status_code == 200, response.json()
     assert response.json()["knowledge_structure_revision"] == current["document"]["revision"]

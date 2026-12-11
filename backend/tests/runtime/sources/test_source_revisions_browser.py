@@ -1,11 +1,11 @@
 """以真 API、DB、轉檔及 worker 驗證來源流程，語意回應使用受控 fixture。"""
 
+from contextlib import contextmanager
 import httpx
 import psycopg
 from uuid import uuid4
 
-import runtime.api.app as api
-from browser_e2e_runner import PORT, local_api, main as run_browser
+from browser_e2e_runner import browser_app, local_api, main as run_browser
 from runtime.workers import RuntimeWorkers
 from product_fixtures import closed_loop
 from backend.tests.source_revision_test_support import pdf, revisions
@@ -13,6 +13,18 @@ from runtime.materials import material_processing as processing
 from runtime.sources.source_normalization import create_draft, upload_source, normalize_next, read_sources
 from runtime.sources.source_revisions import create_revision
 from runtime.infra.material_runtime import MaterialAnalysisError
+
+
+@contextmanager
+def source_browser_api(settings, dsn):
+    app = browser_app(settings, dsn)
+    worker = RuntimeWorkers(dsn, settings)
+    worker.start()
+    try:
+        with local_api(app):
+            yield
+    finally:
+        worker.stop()
 
 
 def test_failed_initial_source_can_be_replaced_in_browser(revisions, monkeypatch, tmp_path):
@@ -37,15 +49,8 @@ def test_failed_initial_source_can_be_replaced_in_browser(revisions, monkeypatch
         raise AssertionError('MODEL_NOT_ALLOWED')
 
     monkeypatch.setattr(httpx.HTTPTransport, 'handle_request', reject)
-    app = api.create_app(api.ApiSettings(profile='local', public_origin=f'http://127.0.0.1:{PORT}',
-                                        secure_cookie=False, local_config=settings, dsn=dsn))
-    worker = RuntimeWorkers(dsn, settings)
-    worker.start()
-    try:
-        with local_api(app):
-            assert run_browser('e2e/api/failed-source-removal.spec.ts') == 0
-    finally:
-        worker.stop()
+    with source_browser_api(settings, dsn):
+        assert run_browser('e2e/api/failed-source-removal.spec.ts') == 0
 
 
 def test_real_initial_multiple_sources_browser(revisions, monkeypatch, tmp_path):
@@ -67,20 +72,8 @@ def test_real_initial_multiple_sources_browser(revisions, monkeypatch, tmp_path)
     monkeypatch.setenv("STUDYDY_E2E_INITIAL_REAL", "true")
     monkeypatch.setenv("STUDYDY_E2E_INITIAL_PDF", str(source))
     before = len(requests)
-    app = api.create_app(api.ApiSettings(
-        profile="local",
-        public_origin=f"http://127.0.0.1:{PORT}",
-        secure_cookie=False,
-        local_config=settings,
-        dsn=dsn,
-    ))
-    worker = RuntimeWorkers(dsn, settings)
-    worker.start()
-    try:
-        with local_api(app):
-            assert run_browser("e2e/api/initial-sources.spec.ts") == 0
-    finally:
-        worker.stop()
+    with source_browser_api(settings, dsn):
+        assert run_browser("e2e/api/initial-sources.spec.ts") == 0
     assert attempts == []
     evidence_pages = {
         row[1]

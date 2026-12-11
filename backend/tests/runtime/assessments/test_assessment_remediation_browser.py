@@ -4,10 +4,10 @@ from copy import deepcopy
 import json
 from threading import Event
 
-import httpx
 from sqlalchemy import select
 
 from backend.tests.assessment_browser_support import assessment_browser_app, assessment_browser_worker
+from backend.tests.browser_test_support import block_model_http
 from runtime.storage.tables import AssessmentSet, AssessmentSetItem, AnswerEvent
 from runtime.storage.database import database_session
 from browser_e2e_runner import local_api, main as run_browser
@@ -52,10 +52,7 @@ def test_direct_remediation_resumes_after_lost_create_response_without_duplicate
 
         return model
 
-    def no_http(*args, **kwargs):
-        raise AssertionError("MODEL_HTTP_NOT_ALLOWED")
-
-    monkeypatch.setattr(httpx.HTTPTransport, "handle_request", no_http)
+    block_model_http(monkeypatch)
     monkeypatch.setenv("STUDYDY_E2E_REMEDIATION", "true")
     monkeypatch.setenv("STUDYDY_E2E_REMEDIATION_DATA", json.dumps({
         "material": str(fixture["source"].material_id),

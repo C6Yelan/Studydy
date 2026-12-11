@@ -67,9 +67,7 @@ def test_material_diagnosis_tracks_cumulative_and_consecutive_remediation(closed
     second = _diagnosis(client, fixture)
     assert second["strengths"][0]["points"]
     assert second["weaknesses"] == []
-    material = _diagnosis(client, fixture)
-    assert material["weaknesses"] == []
-    point = material["strengths"][0]["points"][0]
+    point = second["strengths"][0]["points"][0]
     assert point["answer_count"] == 3 and point["correct_count"] == 2
     assert point["consecutive_correct_count"] == 2 and point["completed"]
 

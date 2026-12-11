@@ -10,7 +10,7 @@ from knowledge_map.structure import validate_knowledge_structure
 from runtime.sources.source_revisions import SourceError, create_revision, retry_revision
 from runtime.storage.knowledge_structures import read_knowledge_structure
 from product_fixtures import closed_loop
-from backend.tests.source_revision_test_support import revisions
+from backend.tests.source_revision_test_support import keep_response, revisions
 
 
 def test_consolidation_review_only_preserves_source_locations_and_old_revision(revisions, monkeypatch):
@@ -88,27 +88,6 @@ def test_failed_consolidation_reuses_rejected_draft_only_as_repair_input(revisio
     assert operations == ['consolidation_rewrite', 'consolidation_check']
     updated = read_knowledge_structure(owner.learner_id, material, run_id=completed.run_id, dsn=dsn).document
     assert updated['concepts'] == original['concepts'] and updated['evidence'] == original['evidence']
-
-
-def keep_response(request):
-    return {
-        "assignments": {
-            str(concept["h"]): {
-                "concept_source": concept["evidence"][0],
-                "decision": {
-                "action": "keep",
-                "target": None,
-                "issue": "none",
-                "reason": "保留來源中的獨立觀念。",
-                "evidence": concept["evidence"][1:],
-                },
-            }
-            for concept in request["concepts"]
-        },
-        "alias_edits": [],
-        "claim_edits": [],
-        "relation_edits": [],
-    }
 
 
 def test_incremental_review_only_sends_changed_concepts_and_keeps_old_sources(revisions, monkeypatch):

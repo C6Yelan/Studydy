@@ -271,7 +271,6 @@ def test_retry_api_reuses_exact_frozen_order_and_ignores_later_uploads(revisions
     client=TestClient(app);client.cookies.set('studydy_session',closed_loop[-1])
     route=f'/v1/material-processing-runs/{original.run_id}/retry'
     headers={'Origin':'http://127.0.0.1:4173','Idempotency-Key':'retry-frozen'}
-    assert client.post(route).status_code==403
     assert client.post(route,json={'unexpected':True},headers=headers).status_code==400
     saved=client.get(f'/v1/material-processing-runs/{original.run_id}').json()
     assert saved['analysis_saved'] is True

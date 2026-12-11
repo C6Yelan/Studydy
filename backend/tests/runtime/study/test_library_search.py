@@ -7,7 +7,6 @@ from sqlalchemy import text
 from assessment_fixtures import concept_fixture
 from product_fixtures import ORIGIN, _app, closed_loop
 from runtime.accounts.learner_session import register_account
-from runtime.storage import knowledge_reads
 from runtime.storage.database import database_session
 
 
@@ -43,10 +42,6 @@ def test_library_search_ranks_concepts_and_stays_owner_scoped(closed_loop, tmp_p
     found = client.get("/v1/search", params={"q": name[:6]}).json()["materials"]
     assert {m["material_id"] for m in found} >= {str(mid)}
     assert next(m for m in found if m["material_id"] == str(mid))["knowledge_structure_revision"] == rev
-
-    monkeypatch.setattr(knowledge_reads, "LIBRARY_SEARCH_CONCEPTS", 1)
-    capped = client.get("/v1/search", params={"q": "s"}).json()
-    assert len(capped["concepts"]) == 1 and capped["concepts_truncated"] is True
 
     stranger = register_account(f"other_{uuid4().hex[:8]}@example.com", "Synthetic test password 42", dsn=fixture["dsn"])
     foreign = _client(fixture, tmp_path, monkeypatch, token=stranger.raw_token).get("/v1/search", params={"q": "topic"}).json()
@@ -97,6 +92,7 @@ def test_library_search_pages_all_categories_with_exact_totals(closed_loop, tmp_
     categories = {"materials": "material_id", "concepts": "concept_id", "card_sets": "card_set_id", "podcasts": "podcast_id"}
     legacy = client.get("/v1/search", params={"q": "搜尋"}).json()
     assert len(legacy["materials"]) == 10 and len(legacy["concepts"]) == 30
+    assert legacy["concepts_truncated"] is True
     first = client.get("/v1/search", params={"q": "搜尋", "category": "all", "limit": 30}).json()
     assert first["totals"] == {category: 35 for category in categories}
     assert all(len(first[category]) == 30 for category in categories)

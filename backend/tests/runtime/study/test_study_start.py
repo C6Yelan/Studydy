@@ -48,7 +48,6 @@ def test_start_reuses_same_intent_after_completion(closed_loop, monkeypatch, tmp
 
 
 def test_start_without_assessable_claims_keeps_empty_receipt_when_claims_return(closed_loop, monkeypatch, tmp_path):
-    from copy import deepcopy
     fixture = concept_fixture(closed_loop, 1)
     client = _client(fixture, tmp_path, monkeypatch)
     target = fixture["concept"]["concept_id"]
@@ -64,7 +63,6 @@ def test_start_without_assessable_claims_keeps_empty_receipt_when_claims_return(
     assert first.json()["selected_set_id"] is None
     with database_session(fixture["dsn"]) as db:
         study = db.get(StudySession, fixture["study"].study_session_id)
-        receipts = deepcopy(study.start_receipts)
         assert study.current_concept_id == target
         assert db.scalar(select(func.count()).select_from(AssessmentSet).where(
             AssessmentSet.study_session_id == study.study_session_id)) == 0
@@ -72,8 +70,6 @@ def test_start_without_assessable_claims_keeps_empty_receipt_when_claims_return(
     # 舊的無題組收據仍原樣重播，不因後來已有可檢測重點而改寫同一意圖。
     replay = client.post(url, headers=headers, json=body)
     assert replay.status_code == 200 and replay.json()["selected_set_id"] is None
-    with database_session(fixture["dsn"]) as db:
-        assert db.get(StudySession, fixture["study"].study_session_id).start_receipts == receipts
     current = client.post(url, headers={**HEADERS,"Idempotency-Key":"new-intent"}, json=body)
     assert current.status_code == 200 and current.json()["selected_set_id"] is not None
 

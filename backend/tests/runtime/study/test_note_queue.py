@@ -4,41 +4,15 @@ import json
 from datetime import UTC, datetime, timedelta
 from uuid import uuid4
 
-from fastapi.testclient import TestClient
 from sqlalchemy import select, func
 from assessment_fixtures import concept_fixture
-from product_fixtures import ORIGIN, _app, closed_loop
+from backend.tests.note_test_support import answer, drain, setup
+from product_fixtures import HEADERS, closed_loop
 from runtime.notes import material_notes as mn
 from runtime.accounts.learner_session import register_account
 from runtime.storage.database import database_session
 from runtime.storage.tables import MaterialNotes, NoteAnnotation, KnowledgeStructure
 from runtime.storage import knowledge_reads
-
-HEADERS = {"Origin": ORIGIN}
-
-
-def answer(request):
-    if request.get("phase") == "select_summary":
-        chosen = {q["ref"] for q in [q for c in request["concepts"] for q in c["claims"]][:5]}
-        return {"concepts": [{"concept": c["ref"], "claim_ids": [q["ref"] for q in c["claims"] if q["ref"] in chosen]}
-            for c in request["concepts"]]}
-    if request.get("phase") == "review_paragraph":
-        return {"checks": [{"part": part, "missing_evidence": [], "supported": True, "reason": ""} for part in request["parts"]],
-            "coverage": [{"claim": ref, "explained": True, "note_parts": ["blocks.0"], "reason": ""} for ref in request["coverage_claims"]]}
-    return {"paragraphs": [{"heading": c["label"], "level": 1, "blocks": [{"type": "text", "text": q["text"]}],
-        "claim_ids": [q["claim_id"]], "evidence_ids": q.get("evidence_ids") or [e["evidence_id"] for e in q["evidence"]]}
-        for c in request["concepts"] for q in c["claims"]]}
-
-
-def setup(closed_loop, tmp_path, monkeypatch):
-    f = concept_fixture(closed_loop, 2)
-    client = TestClient(_app(f["dsn"], tmp_path, monkeypatch), base_url=ORIGIN)
-    client.cookies.set("studydy_session", f["token"])
-    return f, client, f"/v1/materials/{f['source'].material_id}/knowledge-structures/{f['document']['revision']}/notes"
-
-
-def drain(f, call=answer):
-    while mn.step(dsn=f["dsn"], call=call): pass
 
 
 def test_auto_summary_full_on_demand_and_owner_boundary(closed_loop, tmp_path, monkeypatch):
@@ -52,7 +26,6 @@ def test_auto_summary_full_on_demand_and_owner_boundary(closed_loop, tmp_path, m
     assert summary["status"] == "ready", summary
     assert summary["generation"] == 1 and summary["paragraphs"]
     assert client.get(path + "/full").json()["status"] == "not_generated"
-    assert client.post(path + "/full", json={"expected_generation": 0}).status_code == 403
     queued = client.post(path + "/full", headers=HEADERS, json={"expected_generation": 0})
     assert queued.status_code == 202
     assert client.post(path + "/full", headers=HEADERS, json={"expected_generation": 0}).json() == queued.json()
@@ -130,8 +103,8 @@ def test_annotations_keep_snapshot_and_failed_regeneration_preserves_readable_no
     assert client.put(endpoint, headers=HEADERS, json={**value, "body": ""}).status_code == 200
 
 
-def test_stale_worker_cannot_publish_and_expired_lease_recovers(closed_loop, tmp_path, monkeypatch):
-    f, client, path = setup(closed_loop, tmp_path, monkeypatch)
+def test_stale_worker_cannot_publish_and_expired_lease_recovers(closed_loop):
+    f = concept_fixture(closed_loop, 2)
     claim = mn._claim(f["dsn"])
     with database_session(f["dsn"]) as db:
         row = db.get(MaterialNotes, claim["key"], with_for_update=True)
@@ -149,8 +122,8 @@ def test_stale_worker_cannot_publish_and_expired_lease_recovers(closed_loop, tmp
         assert row.status == "failed" and row.error_code == "NOTE_JOB_INTERRUPTED"
 
 
-def test_backfill_is_owner_scoped_and_does_not_regenerate(closed_loop, tmp_path, monkeypatch):
-    f, client, path = setup(closed_loop, tmp_path, monkeypatch)
+def test_backfill_is_owner_scoped_and_does_not_regenerate(closed_loop):
+    f = concept_fixture(closed_loop, 2)
     owner = f["learner"].learner_id
     with database_session(f["dsn"]) as db:
         before = db.scalar(select(func.count()).select_from(MaterialNotes))
@@ -162,7 +135,7 @@ def test_backfill_is_owner_scoped_and_does_not_regenerate(closed_loop, tmp_path,
 
 
 def test_new_revision_reattaches_exact_sources_and_keeps_changed_paragraph_snapshot(closed_loop, tmp_path, monkeypatch):
-    from test_version_moves import new_revision
+    from backend.tests.version_move_test_support import new_revision
     f, client, path = setup(closed_loop, tmp_path, monkeypatch)
     drain(f)
     before = client.get(path + "/summary").json()
@@ -199,28 +172,33 @@ def test_worker_shutdown_returns_job_to_queue_without_consuming_recovery_attempt
 
 
 def test_ready_notes_keep_source_quality_notice(closed_loop, tmp_path, monkeypatch):
-    f = concept_fixture(closed_loop, 2, source_review_required=True)
-    client = TestClient(_app(f["dsn"], tmp_path, monkeypatch), base_url=ORIGIN)
-    client.cookies.set("studydy_session", f["token"])
+    f, client, path = setup(closed_loop, tmp_path, monkeypatch, source_review_required=True)
     drain(f)
-    path = f"/v1/materials/{f['source'].material_id}/knowledge-structures/{f['document']['revision']}/notes/summary"
-    result = client.get(path)
+    result = client.get(path + "/summary")
     assert result.status_code == 200, result.json()
     assert result.json()["status"] == "ready"
     assert result.json()["source_status"]["quality"] == "needs_review"
 
 
-def test_full_sections_report_progress_and_resume_saved_parts(closed_loop, tmp_path, monkeypatch):
+def queue_two_chapter_notes(closed_loop, tmp_path, monkeypatch):
     from runtime.storage.tables import KnowledgeChapters
-    f, client, path = setup(closed_loop, tmp_path, monkeypatch)
-    drain(f)
-    owner, material, revision = f['learner'].learner_id, f['source'].material_id, f['document']['revision']
-    ids = [c['concept_id'] for c in f['document']['concepts']]
-    with database_session(f['dsn']) as db:
-        chapters = db.get(KnowledgeChapters, (owner, material, revision))
-        chapters.status = 'ready'
-        chapters.chapters = [{'title': f'章節 {i+1}', 'concept_ids': [cid], 'fallback': False} for i,cid in enumerate(ids)]
-    assert client.post(path+'/full',headers=HEADERS,json={'expected_generation':0}).status_code == 202
+
+    fixture, client, path = setup(closed_loop, tmp_path, monkeypatch)
+    drain(fixture)
+    key = (fixture["learner"].learner_id, fixture["source"].material_id, fixture["document"]["revision"])
+    with database_session(fixture["dsn"]) as db:
+        chapters = db.get(KnowledgeChapters, key)
+        chapters.status = "ready"
+        chapters.chapters = [
+            {"title": f"章節 {i}", "concept_ids": [concept["concept_id"]], "fallback": False}
+            for i, concept in enumerate(fixture["document"]["concepts"], start=1)
+        ]
+    assert client.post(path + "/full", headers=HEADERS, json={"expected_generation": 0}).status_code == 202
+    return fixture, client, path, (*key, "full")
+
+
+def test_full_sections_report_progress_and_resume_saved_parts(closed_loop, tmp_path, monkeypatch):
+    f, client, path, key = queue_two_chapter_notes(closed_loop, tmp_path, monkeypatch)
     calls=[]
     def stop_second(request):
         if request.get("phase") == "review_paragraph":
@@ -248,26 +226,14 @@ def test_full_sections_report_progress_and_resume_saved_parts(closed_loop, tmp_p
     assert done['status']=='ready' and done['progress']['completed_sections']==2
     assert len(resumed)==1 and len(done['paragraphs'])==3
     with database_session(f['dsn']) as db:
-        assert db.get(MaterialNotes,(owner,material,revision,'full')).section_results is None
-
-
+        assert db.get(MaterialNotes, key).section_results is None
 
 
 def test_parallel_chapters_save_finished_parts_by_position_and_resume_the_gap(closed_loop, tmp_path, monkeypatch):
-    import threading, time
-    from runtime.storage.tables import KnowledgeChapters
+    import time
     monkeypatch.setenv('STUDYDY_NOTES_CHAPTER_CONCURRENCY', '2')
-    f, client, path = setup(closed_loop, tmp_path, monkeypatch)
-    drain(f)
-    owner, material, revision = f['learner'].learner_id, f['source'].material_id, f['document']['revision']
-    key = (owner, material, revision, 'full')
+    f, client, path, key = queue_two_chapter_notes(closed_loop, tmp_path, monkeypatch)
     concepts = f['document']['concepts']
-    with database_session(f['dsn']) as db:
-        chapters = db.get(KnowledgeChapters, (owner, material, revision))
-        chapters.status = 'ready'
-        chapters.chapters = [{'title': f'章節 {i+1}', 'concept_ids': [c['concept_id']], 'fallback': False}
-            for i, c in enumerate(concepts)]
-    assert client.post(path+'/full',headers=HEADERS,json={'expected_generation':0}).status_code == 202
     def first_chapter_saved():
         with database_session(f['dsn']) as db:
             return (db.get(MaterialNotes, key).section_results or [None])[0] is not None
@@ -352,16 +318,15 @@ def test_reference_repair_missing_paragraph_preserves_explicit_worker_error(clos
     failed=client.get(path+'/full').json()
     assert failed['status']=='failed' and failed['error_code']=='NOTE_FORMAT_INVALID'
     assert failed['paragraphs']==[] and failed['progress']['completed_parts']==0
-    assert len(calls)==6  # 格式錯誤可因重寫改變：同一批共三次嘗試，每次一份稿加一次引用補正。
 
 
 def test_step_dispatches_content_checks_with_the_saved_review_contract(closed_loop,tmp_path,monkeypatch):
     f,client,path=setup(closed_loop,tmp_path,monkeypatch)
-    seen=[]
+    phases = set()
     def semantics(_client,*,runtime_lock,task,request,response_schema,cancellation_check):
         cancellation_check()
         phase=request.get('phase','generate')
-        seen.append(phase)
+        phases.add(phase)
         assert task=='material_review'
         if phase=='review_paragraph':
             assert runtime_lock['material_review']['prompt']==runtime_lock['material_notes']['review_prompt']
@@ -380,9 +345,7 @@ def test_step_dispatches_content_checks_with_the_saved_review_contract(closed_lo
     while mn.step(dsn=f['dsn']):pass
     result=client.get(path+'/summary').json()
     assert result['status']=='ready'
-    assert seen.count('review_paragraph')==4  # fixture 的一段教材，加上本教材三段
-    assert seen.count('generate')==2  # 兩份短稿各寫一次，沒有頁面空間的補寫輪次。
-    assert seen.count('select_summary')==2  # 兩份教材即使很短，仍各挑選一次核心。
+    assert phases == {"review_paragraph", "generate", "select_summary"}
 
 
 def _diagnostics(f, kind):

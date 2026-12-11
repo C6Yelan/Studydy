@@ -1,25 +1,23 @@
 """OCR 執行次數包含局部重辨識，發布後仍須原值讀回。"""
 
-from copy import deepcopy
 from io import BytesIO
 from uuid import UUID
 
-import pytest
 from fastapi.testclient import TestClient
 
 from product_fixtures import (
     ORIGIN, _app, closed_loop, publish_fixture_structure, seed_pdf, seed_run,
 )
 from runtime.materials import material_processing as processing
-from runtime.storage.database import database_session
-from runtime.storage.tables import MaterialProcessingRun
 from test_ocr_recovery import Archive, fixture_data
 from test_material_pipeline_v1 import Client, _request, _settings
 from pdf_evidence import material_pipeline as pipeline, ocr_recovery
 
 
 def test_single_page_recovery_survives_publication_and_run_api(closed_loop, tmp_path, monkeypatch):
-    learner, _, _, _, dsn, token = closed_loop
+    learner, _, _, native_document, dsn, token = closed_loop
+    native_run = processing.read_material_processing_run(learner.learner_id, UUID(native_document["run_id"]), dsn=dsn)
+    assert native_run.output_binding["ocr_calls"] == 0
     source, saved, binding = fixture_data(tmp_path)
     settings = _settings(tmp_path)
     original = seed_pdf(learner.learner_id, BytesIO(source.read_bytes()), "ocr-recovery", dsn=dsn)
@@ -62,13 +60,3 @@ def test_single_page_recovery_survives_publication_and_run_api(closed_loop, tmp_
     assert response.status_code == 200, response.json()
     assert response.json()["output_binding"]["page_count"] == 1
     assert response.json()["status"] == published.document["status"]["processing"]
-
-
-@pytest.mark.parametrize("count", [0, 2])
-def test_completed_run_preserves_ocr_call_count(closed_loop, count):
-    learner, _, _, document, dsn, _ = closed_loop
-    with database_session(dsn) as db:
-        row = db.get(MaterialProcessingRun, UUID(document["run_id"]))
-        row.output_binding = {**deepcopy(row.output_binding), "ocr_calls": count}
-        assert processing._row(row).output_binding["ocr_calls"] == count
-        db.rollback()

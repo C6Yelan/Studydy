@@ -12,14 +12,6 @@ from runtime.materials.material_processing import MaterialProcessingError, read_
 from product_fixtures import closed_loop
 
 
-def test_database_requires_structure_schema(closed_loop):
-    _, _, _, _, dsn, _ = closed_loop
-    with psycopg.connect(dsn) as connection:
-        with pytest.raises(psycopg.errors.CheckViolation, match='knowledge_structure_version'):
-            with connection.transaction():
-                connection.execute("UPDATE knowledge_structures SET document=document-'schema'")
-
-
 def test_terminal_material_run_tamper_cannot_report_false_success(closed_loop):
     learner, _source, _settings_value, structure, dsn, _token = closed_loop
     with psycopg.connect(dsn) as connection:

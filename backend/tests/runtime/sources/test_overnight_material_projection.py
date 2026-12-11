@@ -37,8 +37,7 @@ def test_run_additions_and_published_counts_survive_old_structure_cleanup(revisi
 
 
 def test_existing_spoken_review_is_projected_without_rewriting_structure(closed_loop, monkeypatch, tmp_path):
-    from backend.tests.media_source_test_support import _client, _draft, _youtube, _add_youtube, TRANSCRIPT
-    from test_media_source_flow import _publish
+    from backend.tests.media_source_test_support import _client, _draft, _youtube, _add_youtube, _publish, TRANSCRIPT
     from runtime.sources import media_sources
     from runtime.sources.source_normalization import normalize_next, read_sources
     from runtime.review.review_flags import uncertain_concepts

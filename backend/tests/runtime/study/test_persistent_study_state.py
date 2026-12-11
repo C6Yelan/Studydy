@@ -32,18 +32,17 @@ def test_ensure_initial_idempotency_completed_and_focus_api(closed_loop, tmp_pat
     assert operation["responses"]["200"]["content"]["application/json"]["schema"]["$ref"].endswith("StudySessionView")
     path = f"/v1/study-sessions/{first.study_session_id}/focus"
     body = {"schema": "study-session-focus/v1", "current_concept_id": concept}
-    for _ in range(2):
-        response = client.post(path, headers=HEADERS, json=body)
-        assert response.status_code == 200
-        assert response.json()["study_session_id"] == str(first.study_session_id)
+    response = client.post(path, headers=HEADERS, json=body)
+    assert response.status_code == 200
+    assert response.json()["study_session_id"] == str(first.study_session_id)
     assert client.post(path, headers=HEADERS, json={**body, "current_concept_id": "unknown"}).status_code >= 400
     with database_session(dsn) as db:
         # guidance 完成流程另有測試；這裡只建立 completed 狀態來驗證 ensure。
         stored = db.get(StudySession, first.study_session_id)
         stored.status = "completed"
         stored.completed_at = datetime.now(UTC)
-    assert ensure("after-complete").status == "completed"
-    assert ensure("after-complete").study_session_id == first.study_session_id
+    completed = ensure("after-complete")
+    assert (completed.status, completed.study_session_id) == ("completed", first.study_session_id)
     assert client.post(path, headers=HEADERS, json=body).json()["status"] == "completed"
     client.cookies.clear()
     assert client.post(path, headers=HEADERS, json=body).status_code == 401
@@ -106,10 +105,7 @@ def test_resume_reads_current_sets_without_single_question_projection(learning_r
         "set_id": str(fixture["set_id"]),
     })
     assert response.status_code == 200
-    view = response.json()
-    assert view["schema"] == "study-workspace/v2"
-    assert view["selected_set_id"] == str(fixture["set_id"])
-    assert not {"assessments", "selected_assessment_revision"} & view.keys()
+    assert "selected_assessment_revision" not in response.json()
     assert product_snapshot(fixture["dsn"]) == before
 
     retired = client.get(path, params={

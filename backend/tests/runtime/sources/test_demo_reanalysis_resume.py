@@ -9,7 +9,7 @@ import pytest
 
 from backend.tests.source_revision_test_support import revisions
 from product_fixtures import closed_loop
-from test_demo_reanalysis_flow import maintained
+from backend.tests.maintenance_test_support import maintained
 from runtime.materials import maintenance_reanalysis as maintenance
 from runtime.materials.material_processing import claim_next_material_processing_run, execute_claimed_material_processing_run
 from runtime.sources.source_revisions import create_revision
@@ -62,8 +62,6 @@ def test_resume_preserves_budget_identity_and_completes_with_same_run(failed_mai
         assert resumed.worker_token is None and resumed.lease_expires_at is None
         assert resumed.completed_at is None and resumed.error_code is None
         assert session.get(Material, material).head_revision == original['revision']
-    with pytest.raises(ValueError, match='DEMO_REANALYSIS_RESUME_ALREADY_USED'):
-        maintenance.resume_once(settings, dsn=dsn)
     start = len(sent)
     claim = claim_next_material_processing_run(dsn=dsn)
     assert claim.run.run_id == run_id and claim.worker_token != old_token

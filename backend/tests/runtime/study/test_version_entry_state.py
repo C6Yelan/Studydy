@@ -7,7 +7,7 @@ from sqlalchemy import select
 
 from product_fixtures import closed_loop, ORIGIN, HEADERS, _app
 from assessment_fixtures import create_other
-from study.test_version_moves import learned, new_revision, activity, snapshot, finish_cards
+from backend.tests.version_move_test_support import learned, new_revision, activity, snapshot, finish_cards
 from runtime.materials import version_moves
 from runtime.cards import card_reviews
 from runtime.accounts.learner_session import TrustedLearner

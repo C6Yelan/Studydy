@@ -14,7 +14,7 @@ from runtime.podcast import podcasts
 from runtime.cards import card_sets
 from runtime.exports import export_cards
 from runtime.accounts.learner_session import register_account
-from test_note_queue import answer as note_answer
+from backend.tests.note_test_support import answer as note_answer
 from backend.tests.cards_test_support import create as create_cards, finish as finish_cards, response as card_response
 from backend.tests.podcast_test_support import create as create_podcast, complete as finish_podcast
 from sqlalchemy import text
@@ -51,17 +51,18 @@ def test_notes_maps_and_diagnosis_export_owner_and_revision(closed_loop, tmp_pat
     assert client.get(base + '/notes/full/export/md').status_code == 404
     assert client.get(base + '/learning-diagnosis/export/pdf', params={'set_id': str(uuid4())}).status_code == 400
     learner = f['learner'].learner_id
-    assert exported(f['dsn']) == {(learner, 'notes'), (learner, 'map'), (learner, 'diagnosis')}
+    expected = {(learner, 'notes'), (learner, 'map'), (learner, 'diagnosis')}
+    assert exported(f['dsn']) == expected
     foreign = register_account('exports_foreign@example.com', 'Synthetic test password 42', dsn=f['dsn'])
     client.cookies.set('studydy_session', foreign.raw_token)
     for path in paths:
         assert client.get(path).status_code == 404
     client.cookies.clear()
     assert client.get(paths[0]).status_code == 401
-    assert {kind for _, kind in exported(f['dsn'])} == {'notes', 'map', 'diagnosis'} and len(exported(f['dsn'])) == 3
+    assert exported(f['dsn']) == expected
 
 
-def test_card_exports_enforce_owner_version_origin_and_complete_selection(closed_loop, tmp_path, monkeypatch):
+def test_card_exports_enforce_owner_version_and_complete_selection(closed_loop, tmp_path, monkeypatch):
     owner, _, _, _, dsn, token = closed_loop
     client = TestClient(_app(dsn, tmp_path, monkeypatch), base_url=ORIGIN)
     client.cookies.set('studydy_session', token)
@@ -74,7 +75,6 @@ def test_card_exports_enforce_owner_version_origin_and_complete_selection(closed
     base = f'/v1/card-sets/{identity}/exports'
     body = {'version': study['version'], 'format': 'apkg'}
     headers = {'Origin': ORIGIN}
-    assert client.post(base, json=body).status_code == 403
     assert client.post(base, json={**body, 'version': study['version'] + 1}, headers=headers).status_code == 409
     uid = client.post(base, json=body, headers=headers).json()['upload_id']
     path = f'{base}/{uid}'

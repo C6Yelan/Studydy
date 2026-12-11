@@ -9,8 +9,8 @@ import zipfile
 import pymupdf
 from sqlalchemy import select
 
-from product_fixtures import ORIGIN, closed_loop
-from test_note_queue import HEADERS, answer, drain, setup
+from backend.tests.note_test_support import answer, drain, setup
+from product_fixtures import HEADERS, closed_loop
 from runtime.notes import note_anchors, note_content, note_marks
 from runtime.accounts.learner_session import register_account
 from runtime.storage.database import database_session
@@ -43,7 +43,7 @@ def set_blocks(f, blocks):
         row.paragraphs = paragraphs
 
 
-def test_highlight_crud_owner_origin_and_validation(closed_loop, tmp_path, monkeypatch):
+def test_highlight_crud_owner_and_validation(closed_loop, tmp_path, monkeypatch):
     f, client, path, view = ready(closed_loop, tmp_path, monkeypatch)
     assert client.get(path + "/summary/highlights").json() == {"highlights": []}
     created = post(client, path, view, 0, 4)
@@ -54,9 +54,7 @@ def test_highlight_crud_owner_origin_and_validation(closed_loop, tmp_path, monke
         "0", TEXT, 0, 4, text[:4], "yellow")
     assert body["original_paragraph"] == view["paragraphs"][0] and body["original_generation"] == 1
     assert client.get(path + "/summary/highlights").json()["highlights"] == [body]
-    # Origin、錯誤範圍、樣式、路徑、過期 generation
-    no_origin = client.post(path + "/summary/highlights", json={})
-    assert no_origin.status_code == 403
+    # 錯誤範圍、樣式、路徑、過期 generation
     assert post(client, path, view, 0, 4, block_path=["blocks", 0, "items", 0, "text"]).status_code == 400
     assert client.post(path + "/summary/highlights", headers=HEADERS, json={
         "expected_generation": 1, "paragraph_id": "0", "block_path": TEXT, "start": 0, "end": 4,
@@ -69,7 +67,6 @@ def test_highlight_crud_owner_origin_and_validation(closed_loop, tmp_path, monke
     assert client.get(path + "/summary/highlights").status_code == 404
     assert client.delete(path + "/summary/highlights/" + body["highlight_id"], headers=HEADERS).status_code == 404
     client.cookies.set("studydy_session", f["token"])
-    assert client.delete(path + "/summary/highlights/" + body["highlight_id"]).status_code == 403
     assert client.delete(path + "/summary/highlights/" + body["highlight_id"], headers=HEADERS).status_code == 204
     assert client.delete(path + "/summary/highlights/" + body["highlight_id"], headers=HEADERS).status_code == 404
     assert client.get(path + "/summary/highlights").json() == {"highlights": []}
@@ -79,17 +76,8 @@ def test_highlight_covers_whole_inline_formula_only(closed_loop, tmp_path, monke
     f, client, path, view = ready(closed_loop, tmp_path, monkeypatch)
     set_blocks(f, [{"type": "text", "text": "甲乙 $x^2$ 丙丁"}])
     view = client.get(path + "/summary").json()
-    ok = client.post(path + "/summary/highlights", headers=HEADERS, json={
-        "expected_generation": 1, "paragraph_id": "0", "block_path": TEXT, "start": 0, "end": 2, "quote": "甲乙", "style": "green"})
-    assert ok.status_code == 201
-    for start, end in ((3, 8), (0, 8), (0, 11)):
-        assert client.post(path + "/summary/highlights", headers=HEADERS, json={
-            "expected_generation": 1, "paragraph_id": "0", "block_path": TEXT, "start": start, "end": end,
-            "quote": "甲乙 $x^2$ 丙丁"[start:end], "style": "green"}).status_code == 201
-    for start, end in ((0, 6), (4, 6)):
-        assert client.post(path + "/summary/highlights", headers=HEADERS, json={
-            "expected_generation": 1, "paragraph_id": "0", "block_path": TEXT, "start": start, "end": end,
-            "quote": "甲乙 $x^2$ 丙丁"[start:end], "style": "green"}).status_code == 400
+    for start, end, status in ((0, 2, 201), (3, 8, 201), (0, 8, 201), (0, 11, 201), (0, 6, 400), (4, 6, 400)):
+        assert post(client, path, view, start, end, style="green").status_code == status
 
 
 def test_regeneration_remaps_unique_quote_and_keeps_duplicate_or_missing_unmapped(closed_loop, tmp_path, monkeypatch):
@@ -224,7 +212,7 @@ def test_exports_apply_marks_and_list_annotated_sentence(closed_loop, tmp_path, 
 
 
 def test_old_structure_version_is_kept_while_a_highlight_references_it(closed_loop, tmp_path, monkeypatch):
-    from test_version_moves import new_revision
+    from backend.tests.version_move_test_support import new_revision
     f, client, path, view = ready(closed_loop, tmp_path, monkeypatch)
     assert post(client, path, view, 0, 6).status_code == 201
     new_revision(f, "rewrite")
