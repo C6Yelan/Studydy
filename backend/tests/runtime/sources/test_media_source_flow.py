@@ -531,6 +531,57 @@ def test_stale_cleanup_continues_past_invalid_upload_entries(tmp_path, monkeypat
     assert (folder / "active.part").read_bytes() == b"new"
 
 
+def test_orphan_cleanup_allows_same_key_restart_to_resume(closed_loop, monkeypatch):
+    from concurrent.futures import ThreadPoolExecutor
+    import fcntl
+    from pathlib import Path
+    from threading import Event
+
+    learner, _, _, _, dsn, _ = closed_loop
+    owner = learner.learner_id
+    material = create_draft(owner, "restart", "restart-draft", dsn=dsn)
+    part, _ = media_sources._upload_paths(owner, material, "restart")
+    part.write_bytes(b"old")
+    old = time.time() - 2 * 24 * 3600
+    os.utime(part, (old, old))
+
+    def send(offset, chunk):
+        return media_sources.receive_chunk(
+            owner, material, "restart", "lecture.wav", "audio/wav", 3, offset, chunk, dsn=dsn
+        )
+
+    deleting, resume = Event(), Event()
+    unlink, flock = Path.unlink, fcntl.flock
+
+    def pause_before_delete(path, *args, **kwargs):
+        if path == part and not deleting.is_set():
+            deleting.set()
+            assert resume.wait(10)
+        return unlink(path, *args, **kwargs)
+
+    def signal_blocked_restart(fd, operation):
+        if operation == fcntl.LOCK_SH:
+            try:
+                return flock(fd, operation | fcntl.LOCK_NB)
+            except BlockingIOError:
+                resume.set()
+        return flock(fd, operation)
+
+    with ThreadPoolExecutor(max_workers=1) as pool, monkeypatch.context() as patch:
+        patch.setattr(Path, "unlink", pause_before_delete)
+        patch.setattr(fcntl, "flock", signal_blocked_restart)
+        cleanup = pool.submit(media_sources.cleanup_stale_uploads)
+        try:
+            # 維護已比對舊檔，等首段被鎖擋住或已獲接受才繼續刪除。
+            assert deleting.wait(10)
+            assert send(0, b"a")["received_bytes"] == 1
+        finally:
+            resume.set()
+        cleanup.result(timeout=10)
+    assert send(1, b"b")["received_bytes"] == 2
+    assert part.read_bytes() == b"ab"
+
+
 def test_stale_uploads_and_interrupted_conversion_files_are_removed(closed_loop):
     root = media_sources.work_root()
     folder = root / "uploads"

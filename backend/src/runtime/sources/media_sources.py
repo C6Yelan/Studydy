@@ -108,21 +108,35 @@ def _upload_paths(owner, material_id, key):
 @contextmanager
 def _locked_upload(meta, *, maintenance=False):
     flags = os.O_RDWR | os.O_NOFOLLOW
-    if not maintenance:
-        flags |= os.O_CREAT
     while True:
         try:
             if maintenance and not stat.S_ISREG(meta.lstat().st_mode):
                 descriptor = None
             else:
-                descriptor = os.open(meta, flags, 0o600)
+                descriptor = os.open(meta, flags)
         except OSError as error:
-            if not maintenance or error.errno not in (errno.ENOENT, errno.ELOOP, errno.EISDIR):
+            if error.errno != errno.ENOENT and not (
+                maintenance and error.errno in (errno.ELOOP, errno.EISDIR)
+            ):
                 raise
             descriptor = None
         if descriptor is None:
-            yield None
-            return
+            # 沒有進度檔可鎖時，用目錄鎖讓建立進度檔與刪除孤立內容檔互斥。
+            folder = os.open(meta.parent, os.O_RDONLY | os.O_DIRECTORY)
+            try:
+                if maintenance:
+                    fcntl.flock(folder, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                    try:
+                        if stat.S_ISREG(meta.lstat().st_mode):
+                            continue
+                    except FileNotFoundError:
+                        pass
+                    yield None
+                    return
+                fcntl.flock(folder, fcntl.LOCK_SH)
+                descriptor = os.open(meta, flags | os.O_CREAT, 0o600)
+            finally:
+                os.close(folder)
         try:
             fcntl.flock(descriptor, fcntl.LOCK_EX | (fcntl.LOCK_NB if maintenance else 0))
             # 等鎖時前一個請求可能已刪除或替換進度檔，舊鎖保護不了現在的暫存。
