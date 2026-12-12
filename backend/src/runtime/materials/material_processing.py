@@ -42,7 +42,6 @@ from ..infra.material_runtime import (
     runtime_binding,
     runtime_preflight,
     same_material_runtime,
-    runtime_binding_is_valid,
 )
 from ..review.material_review import review_structure
 from knowledge_map.material_review import ReviewError
@@ -99,8 +98,6 @@ class ClaimedMaterialProcessingRun:
 
 def _row(row: RunRow) -> MaterialProcessingRun:
     runtime = row.runtime_binding
-    if not runtime_binding_is_valid(runtime):
-        raise MaterialProcessingError("MATERIAL_RUN_INVALID")
     output = row.output_binding
     if row.status in {"pending", "running"}:
         valid_lifecycle = (
