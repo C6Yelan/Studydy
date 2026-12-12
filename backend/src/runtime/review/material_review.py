@@ -829,8 +829,17 @@ def review_structure(
     from .material_consolidation import consolidate_structure
 
     view, units = _prepare_structure_review(document, base_structure, archive)
+    start, end = 0, 50 if units else 100
+    percentage = 0
+
+    def review_progress(stage, completed, total):
+        nonlocal percentage
+        # 檢核與整併都可能拆批，分母變大時維持已回報的進度。
+        current = start + (end - start) * completed // total if total else end
+        percentage = max(percentage, current)
+        progress(stage, percentage, 100)
+
     if not units:
-        progress("review", 0, 0)
         archive.save_review(
             "result",
             {
@@ -848,14 +857,14 @@ def review_structure(
             lock,
             archive,
             check_cancel,
-            progress,
+            review_progress,
             wait_cancellation_check=wait_cancellation_check,
             **({"semantic_call": semantic_call} if semantic_call else {}),
         )
     started = time.monotonic()
     skipped = []
     reviews, calls = _review_units(
-        view, units, lock, archive, check_cancel, progress, wait_cancellation_check,
+        view, units, lock, archive, check_cancel, review_progress, wait_cancellation_check,
         skipped=skipped,
         **({"semantic_call": semantic_call} if semantic_call else {}),
     )
@@ -929,16 +938,13 @@ def review_structure(
         },
     )
 
-    # 同一持久 review 階段接續去重，不把已完成批次的進度倒退成零。
-    def consolidation_progress(stage, completed, total):
-        progress(stage, len(reviews) + completed, len(reviews) + total)
-
+    start, end = 50, 100
     return consolidate_structure(
         result,
         lock,
         archive,
         check_cancel,
-        consolidation_progress,
+        review_progress,
         wait_cancellation_check=wait_cancellation_check,
         **({"semantic_call": semantic_call} if semantic_call else {}),
         # ASR 疑義維持原 Claim；後續去重不可把待人工核對的字詞再改寫。

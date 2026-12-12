@@ -298,7 +298,14 @@ def test_local_translation_issue_preserves_original_without_blocking_other_revie
         },
         "semantic_service": {"api_protocol": "openai-chat-completions/v1"},
     }
-    result = review_structure(doc, lock, archive, lambda: None, lambda *args: None)
+    percentages = []
+
+    def progress(stage, completed, total):
+        percentages.append(int(completed / total * 100))
+
+    result = review_structure(doc, lock, archive, lambda: None, progress)
+    assert percentages == sorted(percentages)
+    assert percentages[-1] == 100
     assert len(calls) == 1
     assert validate_knowledge_structure(result)
     assert [q["text"] for c in result["concepts"] for q in c["claims"]] == [

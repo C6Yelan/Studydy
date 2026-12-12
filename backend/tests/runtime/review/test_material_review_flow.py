@@ -316,7 +316,8 @@ def test_new_analysis_runs_review_and_failed_review_keeps_head(
     assert failed.status == "failed" and failed.error_code == "REVIEW_RESPONSE_INVALID"
     assert len(calls) == 3 and "review_correction" in calls[2]
     assert failed.progress_stage == "review"
-    assert failed.completed_units == 1 and failed.total_units == 2
+    # 檢核占第四階段的一半，第二批失敗時保留第一批完成的進度。
+    assert int(failed.completed_units / failed.total_units * 100) == 25
     assert (
         read_knowledge_structure(
             owner.learner_id, material, revision=original["revision"], dsn=dsn
@@ -608,10 +609,13 @@ def test_review_capacity_splits_concepts_without_truncating_sources(
             ).read_text()
         )["data"]
         assert receipt["model_calls"] == receipt["units"] == len(model_calls)
-        review_progress = [row[1:] for row in observed if row[0] == "review"]
-        assert review_progress[0] == (0, 1)
-        assert (len(model_calls), len(model_calls)) in review_progress
-        assert any(done == 0 and total > 1 for done, total in review_progress)
+        percentages = [
+            int(done / total * 100)
+            for stage, done, total in observed
+            if stage == "review"
+        ]
+        assert percentages == sorted(percentages)
+        assert percentages[-1] == 100
         assert observed[-1] == ("publishing", None, None)
         source = json.loads(
             (
