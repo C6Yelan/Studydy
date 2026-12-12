@@ -139,6 +139,7 @@ def provider_error_code(error):
 def provider(path, body, *, timings=None):
     """文字任務使用 Gemma；語音與媒體交本機 provider。"""
     if path == "/semantics":
+        # 此分派回到教材分析共用的文字入口，連線沿用 semantic_service 的設定。
         from .semantic_service import generate
 
         return generate(body["prompt"], body["schema"], request=body["request"])

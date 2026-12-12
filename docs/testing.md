@@ -2,9 +2,21 @@
 
 [文件入口](../README.md) · [安裝與啟動](getting-started.md) · [限制](limitations.md)
 
+## 交件驗收證據
+
+先用 `git rev-parse HEAD` 記下驗收 SHA。從上到下選用符合設備的入口，記錄指令、輸入、預期與實際結果。下表的測試入口已靜態核對，交件版的執行結果待登錄。
+
+| 環境與入口 | 合成輸入與應觀察的結果 | 目前證據 |
+| --- | --- | --- |
+| 無 GPU 或模型金鑰。[其他測試入口](#其他測試入口)中的 `npm --prefix frontend test` 與 OCR adapter 測試。 | 前端回歸提供受控 API 回應。OCR adapter 測試使用測試程序與資料，核對下載及辨識通訊契約。 | 可驗程式契約。實際權重下載與辨識另看真機流程。 |
+| 模擬瀏覽器。不需模型，沿用[其他測試入口](#其他測試入口)的 runner，可選 `e2e/mock/material-flow/upload.spec.ts`。 | 用模擬 PDF 與文字來源，看到上傳確認、來源清單及啟動分析後的頁面跳轉。 | 可核對畫面與 API 契約。 |
+| 真 API 與隔離 PostgreSQL。不需模型，依[完整後端套件與瀏覽器](#完整後端套件與瀏覽器)準備環境，pytest 只選 `backend/tests/runtime/sources/test_source_revisions_browser.py`。 | 驅動程式建立合成 PDF，瀏覽器上傳多個來源並發布知識結構。測試核對來源證據頁碼及未發出對外模型請求。 | 可核對瀏覽器、API、worker 與 DB 的整合。模型回應由測試控制。 |
+| 真機。[乾淨環境試用](getting-started.md#乾淨環境試用)的 Compose、模型檢查及手動操作。 | 記錄 GPU、驅動、模型檢查輸出。以合成 DOCX 與 PNG 依序觀察來源預覽、知識地圖回查、練習與重開後的作答紀錄。 | **待步 14 實測。** |
+| 語音與影片。[Podcast 工程驗證](#podcast-現行驗證範圍)及[主機 provider](getting-started.md#本機-podcast-provider)。 | 以合成內容觀察播放、字幕、匯出。真人發音、台灣口音、分鏡和播放品質各自記錄。 | 工程測試可核對格式與流程。真人聽評與 Gemma 分鏡尚待驗收，詳見[限制](limitations.md#podcast)。 |
+
 ## 環境與執行入口
 
-以下命令均從 checkout 根目錄執行。先備妥 `backend/.venv` 與 `frontend/node_modules`；新建的隔離測試環境以 `uv sync --project backend --locked --extra test` 安裝 Python 依賴，不重建其他 checkout 共用的環境。`test` extra 包含 CPU 音訊、字詞切分與影片繪製依賴，不安裝 GPU／模型環境。
+以下命令均從 checkout 根目錄執行。新建的隔離測試環境以 `uv sync --project backend --locked --extra test` 和 `npm --prefix frontend ci` 安裝鎖定依賴。需要瀏覽器時執行 `npm --prefix frontend run e2e:install`。`test` extra 包含 CPU 音訊、字詞切分與影片繪製依賴，不安裝 GPU／模型環境。
 
 | 範圍 | 必要環境 |
 | --- | --- |

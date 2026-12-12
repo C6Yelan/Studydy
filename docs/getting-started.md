@@ -2,7 +2,18 @@
 
 [文件入口](../README.md) · [測試](testing.md) · [限制](limitations.md)
 
-Docker 映像提供應用、Python、Node、LibreOffice、字型與 Bubblewrap；命令在本 repository 根目錄執行。本機依序完成[主機需求](#主機需求)、[設定](#設定)及[建置與服務管理](#建置與服務管理)。
+Docker 映像提供應用、Python、Node、LibreOffice、字型與 Bubblewrap。第一次安裝請依[乾淨環境試用](#乾淨環境試用)操作。除語意服務指令外，命令在本 repository 根目錄執行。
+
+## 乾淨環境試用
+
+1. 用一份全新 checkout 依[主機需求](#主機需求)備妥 Docker、Compose、NVIDIA 驅動與 CDI。在主機執行 `nvidia-smi` 和 `nvidia-ctk cdi list`，確認 GPU 型號、驅動版本及 Compose 使用的 `nvidia.com/gpu=all` 裝置。**待步 14 實測。**
+2. 在語意模型主機依[啟動語意模型](#啟動語意模型)啟動固定版本的 Gemma。可走私有網路直連或依[選用 SSH 連線](#選用-ssh-連線)配置。**待步 14 實測。**
+3. 在試用 checkout 依[設定](#設定)建立新設定。選唯一的 Compose 專案名稱、未被占用的 loopback 埠、對應 origin、全新資料目錄及新 DB 密碼。讓主機資料管理者建立資料根，見[後端專用 UID](#後端專用-uid)。直連時留空 `COMPOSE_PROFILES`，填模型 origin 及服務要求的 token。SSH 時由遠端 shell 提供 token。
+4. 依[建置與服務管理](#建置與服務管理)建置映像、初始化目錄、下載 OCR 權重並啟動，再依[驗證與排錯](#驗證與排錯)執行模型檢查。切換 GPU 或驅動後，記下實際型號、版本及檢查輸出。**待步 14 實測。**
+5. 開啟設定的網址，註冊試用帳號。在「新增教材」選擇[合成 sample.docx](../backend/tests/fixtures/sample.docx)，按「上傳並確認來源」。確認能開 PDF 預覽與看到來源頁碼，再按「開始分析教材」。完成後開知識地圖，點概念並從來源頁碼回到原文。按「開始挑戰」，送出一組答案，離開並重開教材，確認作答紀錄可讀。若分析只發布部分結果或顯示需複核，照畫面記錄。**待步 14 實測。**
+6. 另將合成教材預覽的一小段清晰文字截成 PNG 上傳，確認圖片來源可轉換、分析並從概念回查圖片所在頁。語音與媒體功能依[主機 provider](#本機-podcast-provider)另外配置，試播後記下音訊、字幕與可選影片各自的結果。**待步 14 實測。**
+
+沒有 GPU 時，base Compose 仍要求 CDI 裝置，可改跑[隔離測試](testing.md#交件驗收證據)。有 GPU 但未接可用的語意服務時，可核對登入、來源上傳、轉檔與既有資料的讀取。新分析與出題需要語意服務。直連服務允許無認證時可留空 `VLLM_API_KEY`。沒有研究服務的選用金鑰仍可試用合成文件流程。
 
 ## 主機需求
 
@@ -43,19 +54,48 @@ chmod 600 .env
 
 容器的 127.0.0.1 指向自己。模型在主機時可使用 host.docker.internal，但服務須監聽容器可達介面；其他容器或遠端服務使用其可達 origin。
 
+## 啟動語意模型
+
+在有足夠 GPU 記憶體的模型主機執行，服務映像、模型名稱、revision 與容量參數對照 [runtime-lock.json](../local_ai/runtime-lock.json)。模型下載如需存取授權，先在模型發行端取得權限，並在該主機私下匯出 `HF_TOKEN`。需要 Bearer 認證時也先私下匯出 `VLLM_API_KEY`。
+
+以下範例讓 SSH 通道從模型主機的 loopback 連入。私有網路直連時，將發布位址換成後端能到達的主機私網位址，並在後端填入相應 origin。固定映像拉取、Gemma 權重下載、GPU 載入及連線均**待步 14 實測**。
+
+~~~bash
+docker run --rm --device nvidia.com/gpu=all --shm-size=8g \
+  -p 127.0.0.1:18000:18000 -e HF_TOKEN -e VLLM_API_KEY \
+  -v studydy-gemma-cache:/root/.cache/huggingface \
+  vllm/vllm-openai:v0.28.0 \
+  google/gemma-4-31B-it-qat-w4a16-ct \
+  --revision 52f3f65bc7a02d555763bc923bd1d9094898219d \
+  --host 0.0.0.0 --port 18000 --gpu-memory-utilization 0.90 \
+  --max-model-len 65536 --max-num-seqs 1 --reasoning-parser gemma4 \
+  --default-chat-template-kwargs '{"enable_thinking":true}' \
+  --structured-outputs-config '{"backend":"xgrammar","disable_any_whitespace":true}'
+~~~
+
+從乾淨環境驗收時用一個新的模型快取 volume 名稱。完整 Gemma 真機驗收需 64 GiB 級的 GPU 環境。驗收主機若無足夠容量，記錄已驗證的 Compose、OCR 與隔離測試結果，Gemma 分析及出題留待補驗。容量和回應以[模型檢查](#驗證與排錯)為準。
+
 ## 建置與服務管理
 
 已上線的 studydy.net 請依 [canonical 部署流程](deployment.md)從本 checkout rebuild／redeploy，
 保留 `compose.yaml`＋`compose.tunnel.yaml`。以下 base-only 命令供初次本機安裝使用。
 
+建置、初始化及 OCR 權重下載**待步 14 實測**。先完成 init，讓它建立下載工具和後端使用的掛載目錄。
+
 ~~~bash
 docker compose build
-docker compose run --rm download-ocr
+docker compose run --rm init
+docker compose run --rm --no-deps download-ocr
+~~~
+
+download-ocr 下載 runtime lock 指定的 Unlimited-OCR snapshot，不載入模型或覆寫未知目錄。權重保存在資料根的 `models/unlimited-ocr`。啟動前依[後端專用 UID](#後端專用-uid)補後端的穿越與讀取 ACL，例如由模型檔擁有者執行 `setfacl -R -m u:20001:rX "$STUDYDY_DATA_DIR/models/unlimited-ocr"`，其中 shell 變數須指向實際的資料根，UID 須與設定一致。ACL 與唯讀掛載**待步 14 實測**。
+
+啟動及查看 Compose 狀態**待步 14 實測**。預期 init 正常退出，PostgreSQL 與 backend 通過健康檢查，frontend 持續運行。
+
+~~~bash
 docker compose up -d --wait
 docker compose ps
 ~~~
-
-download-ocr 下載 runtime lock 指定的 Unlimited-OCR snapshot，不載入模型或覆寫未知目錄。權重保存於 data/models/unlimited-ocr，供後端唯讀掛載；已有核對過的相同 snapshot 可直接沿用。
 
 網站：http://127.0.0.1:4173。Nginx 代理同源 /v1 API；[OpenAPI](http://127.0.0.1:4173/v1/openapi.json)提供實際契約。模型、套件與請求設定以 [runtime-lock.json](../local_ai/runtime-lock.json) 為準。
 
@@ -131,7 +171,7 @@ Evidence 的無損 JSONB codec 僅在遇到 U+0000 時使用可逆字串編碼�
 
 ## 驗證與排錯
 
-不需模型的驗證見 [測試](testing.md)。模型能力檢查會實際載入 OCR 並連線服務，只在已授權時執行：
+不需模型的驗證見[測試](testing.md)。以下檢查會從後端查詢語意服務的健康、版本、模型與 tokenizer 容量，再載入容器內的 OCR。預期輸出含 `"status": "succeeded"`。**待步 14 實測。**
 
 ~~~bash
 docker compose exec backend /app/backend/.venv/bin/python -m runtime.infra.local_runtime verify
