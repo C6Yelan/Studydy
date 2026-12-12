@@ -437,7 +437,6 @@ def _request_semantics_once(
     cancellation_check: Callable[[], None] | None = None,
     usage: dict[str, int] | None = None,
     before_request: Callable[[], None] | None = None,
-    tags: dict | None = None,
     max_tokens_cap: int | None = None,
     diagnostics: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:

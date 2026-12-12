@@ -262,6 +262,10 @@ def _linked_license(tree, base):
     return {"license_attempts": attempts}
 
 
+def page_identity(url: str, title: str) -> str:
+    return sha256((url + "\n" + title).encode("utf-8")).hexdigest()
+
+
 def html_document(data, final, media):
     if "html" not in media.lower():
         raise SourceError("RESEARCH_FORMAT_UNSUPPORTED")
@@ -360,7 +364,7 @@ def html_document(data, final, media):
         "access_method": "html",
         "paper_body": _paper_body(tree, text),
         **policy,
-        "page_identity": sha256((final + "\n" + title).encode()).hexdigest(),
+        "page_identity": page_identity(final, title),
     }
 
 

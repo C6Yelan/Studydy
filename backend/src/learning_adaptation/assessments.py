@@ -22,7 +22,6 @@ from uuid import UUID
 from sqlalchemy import case, or_, select
 
 from content_identity import canonical_sha256
-from runtime.infra import model_calls
 from runtime.infra.material_runtime import ASSESSMENT_POLICY
 from runtime.infra.semantic_service import request_semantics, semantic_client
 from runtime.storage.tables import (
@@ -580,7 +579,6 @@ def _checked_candidate(client, runtime_lock, claim, candidates, prior, semantic_
         client,
         runtime_lock=runtime_lock,
         task="assessment_check",
-        tags=model_calls.tags(feature="assessment_check"),
         request={
             "schema": "assessment-check-request/v1",
             "claim": claim.text,

@@ -19,7 +19,7 @@ from urllib.parse import urljoin, urlsplit
 
 from lxml import etree
 from . import research_sources as sources
-from .research_web import canonical_url, html_document
+from .research_web import canonical_url, html_document, page_identity
 from ..errors import SourceError
 
 
@@ -118,7 +118,7 @@ def _pdf_document(data, url):
         "license_text": "",
         "original_sha256": sha256(data).hexdigest(),
         "license_snapshot_sha256": None,
-        "page_identity": sha256((url + "\n" + title).encode()).hexdigest(),
+        "page_identity": page_identity(url, title),
         "access_url": url,
         "access_method": "pdf",
     }
