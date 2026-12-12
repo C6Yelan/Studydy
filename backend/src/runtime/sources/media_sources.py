@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import base64
 from contextlib import contextmanager
+import errno
 import fcntl
 import hashlib
 import html
@@ -105,11 +106,25 @@ def _upload_paths(owner, material_id, key):
 
 
 @contextmanager
-def _locked_upload(meta, *, blocking=True):
+def _locked_upload(meta, *, maintenance=False):
+    flags = os.O_RDWR | os.O_NOFOLLOW
+    if not maintenance:
+        flags |= os.O_CREAT
     while True:
-        descriptor = os.open(meta, os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW, 0o600)
         try:
-            fcntl.flock(descriptor, fcntl.LOCK_EX | (0 if blocking else fcntl.LOCK_NB))
+            if maintenance and not stat.S_ISREG(meta.lstat().st_mode):
+                descriptor = None
+            else:
+                descriptor = os.open(meta, flags, 0o600)
+        except OSError as error:
+            if not maintenance or error.errno not in (errno.ENOENT, errno.ELOOP, errno.EISDIR):
+                raise
+            descriptor = None
+        if descriptor is None:
+            yield None
+            return
+        try:
+            fcntl.flock(descriptor, fcntl.LOCK_EX | (fcntl.LOCK_NB if maintenance else 0))
             # 等鎖時前一個請求可能已刪除或替換進度檔，舊鎖保護不了現在的暫存。
             try:
                 current = meta.stat(follow_symlinks=False)
@@ -251,16 +266,32 @@ def cleanup_stale_uploads(*, now=None):
             details = path.stat(follow_symlinks=False)
             if details.st_mtime >= limit:
                 continue
-            if path.parent == uploads and path.suffix in {".part", ".json"}:
-                meta, part = path.with_suffix(".json"), path.with_suffix(".part")
-                with _locked_upload(meta, blocking=False):
-                    # 掃描後可能已重開或續傳，續段只更新內容檔的時間。
-                    latest = part if part.exists() else meta
-                    if latest.stat().st_mtime < limit:
-                        part.unlink(missing_ok=True)
-                        meta.unlink()
-            elif stat.S_ISDIR(details.st_mode):
+            if stat.S_ISDIR(details.st_mode):
                 shutil.rmtree(path)
+            elif (
+                path.parent == uploads
+                and path.suffix in {".part", ".json"}
+                and stat.S_ISREG(details.st_mode)
+            ):
+                meta, part = path.with_suffix(".json"), path.with_suffix(".part")
+                with _locked_upload(meta, maintenance=True) as descriptor:
+                    if descriptor is None:
+                        # 進度檔不存在或異常時，只清掉掃描時留下的孤立內容檔。
+                        if path == part and os.path.samestat(details, part.lstat()):
+                            part.unlink()
+                        continue
+                    # 掃描後可能已重開或續傳，續段只更新內容檔的時間。
+                    try:
+                        content = part.lstat()
+                    except FileNotFoundError:
+                        content = None
+                    if content and stat.S_ISREG(content.st_mode):
+                        if content.st_mtime >= limit:
+                            continue
+                        part.unlink()
+                        meta.unlink()
+                    elif os.fstat(descriptor).st_mtime < limit:
+                        meta.unlink()
             else:
                 path.unlink()
         except (FileNotFoundError, BlockingIOError):

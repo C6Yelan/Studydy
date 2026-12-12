@@ -509,6 +509,28 @@ def test_stale_cleanup_preserves_upload_being_resumed(tmp_path, monkeypatch):
     assert json.loads(meta.read_bytes()) == {"total_bytes": 3}
 
 
+def test_stale_cleanup_continues_past_invalid_upload_entries(tmp_path, monkeypatch):
+    monkeypatch.setenv("STUDYDY_ARTIFACT_ROOT", str(tmp_path / "artifacts"))
+    folder = media_sources.work_root() / "uploads"
+    folder.mkdir()
+    target = tmp_path / "target"
+    target.write_bytes(b"keep")
+    (folder / "link.json").symlink_to(target)
+    (folder / "directory.json").mkdir()
+    for name in ("link.part", "orphan.part", "stale.json", "stale.part", "active.json"):
+        (folder / name).write_bytes(b"{}")
+    old = time.time() - 2 * 24 * 3600
+    for path in folder.iterdir():
+        os.utime(path, (old, old), follow_symlinks=False)
+    (folder / "active.part").write_bytes(b"new")
+
+    media_sources.cleanup_stale_uploads()
+
+    assert target.read_bytes() == b"keep"
+    assert {path.name for path in folder.iterdir()} == {"active.json", "active.part"}
+    assert (folder / "active.part").read_bytes() == b"new"
+
+
 def test_stale_uploads_and_interrupted_conversion_files_are_removed(closed_loop):
     root = media_sources.work_root()
     folder = root / "uploads"
