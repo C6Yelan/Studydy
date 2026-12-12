@@ -42,6 +42,8 @@ ops/semantic-target pc       # 切到自有電腦
 ops/semantic-target runpod   # 切回 RunPod
 ~~~
 
+這組指令固定操作 Compose 專案 `studydy`，僅適用於使用該專案名稱的部署。
+
 兩邊的值存在 data/semantic-target/pc.env 與 runpod.env（權限 0600，不進版控），內容是上述五個鍵的 .env 行，例如：
 
 ~~~dotenv
@@ -184,13 +186,13 @@ docker inspect --format '{{.Name}} {{.Image}}' studydy-frontend-1 studydy-backen
 
 `STUDYDY_BACKEND_UID` 預設20001，GID沿用1000；它只控制 backend（含OCR）及其 runtime tmpfs，image 的 backend／OCR／test 預設身分也一致。完整建置時 Compose 以同名建置參數在 backend 階段建立 `studydy-backend` passwd 項目（HOME=/tmp tmpfs）；torch／transformers 以 `getpass`、`~` 決定身分與 cache，缺少此項目時 OCR 子程序會 CHILD_EXITED。改 UID 須完整重建 backend 映像，輕量更新沿用 runtime 映像內的項目。init 仍由0執行，bridge、cloudflared、download-ocr與主機Podcast維持原1000管理身分。SSH key與tunnel token不隨後端UID搬移或放寬權限。
 
-artifacts 維持0700目錄及0600／0400檔案契約。不得遞迴chown整個data；data根、data/podcast、PostgreSQL、模型內容及jerry分析資料保持原狀。模型維持原 owner、內容與唯讀掛載，僅授後端 UID 必要的穿越及讀取 ACL。重下載後重查 ACL。已有 artifact 子樹依核定部署步驟另行遷移 owner。主機管理者經 API 或受控的後端身分命令存取，GID 1000 不授予檔案讀寫。
+artifacts 維持0700目錄及0600／0400檔案契約。不得遞迴chown整個data；data根、data/podcast、PostgreSQL、模型內容及既有使用者的分析資料保持原狀。模型維持原 owner、內容與唯讀掛載，僅授後端 UID 必要的穿越及讀取 ACL。重下載後重查 ACL。已有 artifact 子樹依核定部署步驟另行遷移 owner。主機管理者經 API 或受控的後端身分命令存取，GID 1000 不授予檔案讀寫。
 
 ## Podcast 與 Studydy 小幫手的語音流程
 
-正式 provider 沿用主機既有的獨立 Python／CosyVoice／STT／影片渲染環境。正式 Compose 的 `STUDYDY_PODCAST_PROVIDER_URL` 指向 `http://host.docker.internal:18010`。主機 provider 只在 Docker gateway `172.17.0.1` 監聽，token 與後端相同，該埠不對外發布或經 Cloudflare 轉送。
+正式 provider 沿用主機既有的獨立 Python／CosyVoice／STT／影片渲染環境。維護時從正式 checkout 的 Compose 設定核對 `STUDYDY_PODCAST_PROVIDER_URL`，並從 `provider.env` 核對監聽位址與埠。主機 provider 只在既有 Docker gateway 監聽，token 與後端相同，該埠不對外發布或經 Cloudflare 轉送。
 
-以[服務範本](../ops/podcast/studydy-podcast.service)更新 `~/.config/systemd/user/studydy-podcast.service` 時，先換入正式 checkout 絕對路徑，保留既有 drop-in 與部署 bundle 的 `ExecStart`。執行 `systemctl --user daemon-reload`，待工作清空且取得部署放行後再執行 `systemctl --user restart studydy-podcast.service`，用 `systemctl --user status studydy-podcast.service` 查看狀態。repo 內的範本不會直接套用到服務。
+正式站的 `~/.config/systemd/user/studydy-podcast.service` 是指向 main checkout [服務單元](../ops/podcast/studydy-podcast.service)的符號連結。systemd 重新載入時會讀取 checkout 內的檔案。維護時保留既有 drop-in 與部署 bundle 的 `ExecStart`。執行 `systemctl --user daemon-reload`，待工作清空且取得部署放行後再執行 `systemctl --user restart studydy-podcast.service`，用 `systemctl --user status studydy-podcast.service` 查看狀態。
 
 Podcast 與小幫手共用部署 bundle 的 [synthesize.py](../ops/podcast/synthesize.py)。更新語音腳本時建立新 bundle，再切換 provider。現行聲線、停頓與講稿核對見 [Podcast 技術說明](podcast.md)。
 

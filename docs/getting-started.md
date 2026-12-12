@@ -9,7 +9,7 @@ Docker 映像提供應用、Python、Node、LibreOffice、字型與 Bubblewrap�
 1. 用全新 checkout 依[主機需求](#主機需求)備妥 Docker、Compose、NVIDIA 驅動與 CDI。執行 `nvidia-smi` 和 `nvidia-ctk cdi list`，記錄 GPU 型號、驅動版本並確認 Compose 使用的 `nvidia.com/gpu=all`。**待步 14 實測。**
 2. 依[設定](#設定)選唯一的 Compose 專案名稱、未被占用的 loopback 埠、對應 origin、全新資料根及新 DB 密碼。由主機資料管理者建立資料根，見[後端專用 UID](#後端專用-uid)。
 3. 依[建置與服務管理](#建置與服務管理)建置映像、初始化、下載 OCR 權重並啟動，再執行[獨立 OCR 載入檢查](#驗證與排錯)。**待步 14 實測。**
-4. 開啟設定的網址並登入。在「新增教材」上傳[合成 sample.docx](../backend/tests/fixtures/sample.docx)，按「上傳並確認來源」，檢查 PDF 預覽及來源頁碼。也可把合成教材的一段清晰文字截成 PNG，上傳檢查預覽。這兩項操作驗證來源轉換。**待步 14 實測。**
+4. 開啟設定的網址，在網址後加上 `/register` 建立試用帳號，註冊成功後會自動登入。在「新增教材」上傳[合成 sample.docx](../backend/tests/fixtures/sample.docx)，按「上傳並確認來源」，檢查 PDF 預覽及來源頁碼。也可把合成教材的一段清晰文字截成 PNG，上傳檢查預覽。這兩項操作驗證來源轉換。**待步 14 實測。**
 5. 依[主機 provider](#本機-podcast-provider)安裝媒體服務，用合成講稿單獨測試配音。**待步 14 實測。**
 6. 設備足夠時依[啟動語意模型](#啟動語意模型)接上 Gemma 並執行整合模型檢查。按「開始分析教材」，從地圖概念回查原文或圖片頁，送出一組練習答案並重開教材核對紀錄。若有部分結果或需複核，照畫面記錄。建立純音訊與含影片的 Podcast，分別檢查播放、逐字稿與影片字幕。**待 64 GiB 級環境補驗。**
 
@@ -239,7 +239,7 @@ STUDYDY_VIDEO_WORK_DIR=<PODCAST_ROOT>/video-work
 STUDYDY_VIDEO_WORKERS=1
 ~~~
 
-`STUDYDY_VIDEO_WORKERS` 與 Compose 設相同值。影片暫存目錄可用 `STUDYDY_VIDEO_MIN_FREE_BYTES` 設定最低可用容量，也可加上 `STUDYDY_VIDEO_HOST_FREE_PATH` 檢查宿主磁碟。影片預設以 `libx264` 編碼。可選 `STUDYDY_VIDEO_ENCODER=h264_nvenc`，並以 `STUDYDY_VIDEO_FFMPEG` 指向支援 NVENC 的 FFmpeg。WSL 用 NVENC 時將 `/usr/lib/wsl/lib` 加入 `LD_LIBRARY_PATH`。服務和子程序共用範本中的 `TMPDIR`，請使用磁碟上的 checkout。
+`STUDYDY_VIDEO_WORKERS` 與 Compose 設相同值。影片暫存目錄可用 `STUDYDY_VIDEO_MIN_FREE_BYTES` 設定最低可用容量，也可加上 `STUDYDY_VIDEO_HOST_FREE_PATH` 檢查宿主磁碟。影片預設以 `libx264` 編碼。可選 `STUDYDY_VIDEO_ENCODER=h264_nvenc`，並以 `STUDYDY_VIDEO_FFMPEG` 指向支援 NVENC 的 FFmpeg。WSL 用 NVENC 時將 `/usr/lib/wsl/lib` 加入 `LD_LIBRARY_PATH`。服務和子程序共用下方 unit 的 `TMPDIR`，請使用磁碟上的 checkout。
 
 在試用 checkout 的 Compose 設定填下列兩項。若 `host-gateway` 解析到 provider 監聽的位址，`<PROVIDER_HOST>` 可填 `host.docker.internal`，也可填容器確實可達的主機私有位址。兩處 token 必須相同，至少 32 字元。
 
@@ -248,12 +248,41 @@ STUDYDY_PODCAST_PROVIDER_URL=http://<PROVIDER_HOST>:<PROVIDER_PORT>
 STUDYDY_PODCAST_PROVIDER_TOKEN=<TOKEN>
 ~~~
 
-從 [studydy-podcast.service](../ops/podcast/studydy-podcast.service) 安裝 user unit，並在變更 Compose 設定後重新建立試用的 backend 容器。啟動與容器連線**待步 14 實測**。
+先建立使用者的 systemd 設定目錄。
 
 ~~~bash
 mkdir -p "$HOME/.config/systemd/user"
-sed "s|@STUDYDY_REPO_ROOT@|$REPO_ROOT|g" ops/podcast/studydy-podcast.service \
-  > "$HOME/.config/systemd/user/studydy-podcast.service"
+~~~
+
+將下方內容存成自己的 `~/.config/systemd/user/studydy-podcast.service`。把每個 `/absolute/path/to/Studydy` 手動換成自己的 checkout 絕對路徑（上面的 `REPO_ROOT` 值）。保留 `Environment`、`ExecStartPre` 和 `ExecStart` 的雙引號。`WorkingDirectory` 和 `EnvironmentFile` 各自讀取整行路徑，直接填入即可。
+
+~~~ini
+[Unit]
+Description=Studydy local Podcast provider
+After=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=/absolute/path/to/Studydy
+EnvironmentFile=/absolute/path/to/Studydy/data/podcast/provider.env
+Environment="TMPDIR=/absolute/path/to/Studydy/data/podcast/tmp"
+ExecStartPre=/usr/bin/mkdir -p "/absolute/path/to/Studydy/data/podcast/tmp"
+ExecStart="/absolute/path/to/Studydy/data/podcast/runtime/bin/python" "/absolute/path/to/Studydy/ops/podcast/provider.py"
+Restart=on-failure
+RestartSec=5
+KillMode=control-group
+TimeoutStopSec=10
+UMask=0077
+StandardOutput=null
+StandardError=null
+
+[Install]
+WantedBy=default.target
+~~~
+
+啟動 user unit，再用更新後的 Compose 設定重新建立試用的 backend 容器。啟動與容器連線**待步 14 實測**。
+
+~~~bash
 systemctl --user daemon-reload
 systemctl --user enable --now studydy-podcast.service
 systemctl --user status studydy-podcast.service

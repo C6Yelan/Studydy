@@ -229,7 +229,7 @@ Podcast 與補充搜尋的唯讀操作使用教材共用鎖，追加、取消及
 
 - `STUDYDY_OPENALEX_API_KEY`：以 Authorization header 傳送，提高免費額度；跨主機重新導向不轉送金鑰。
 - `STUDYDY_SEMANTIC_SCHOLAR_API_KEY`：有 key 才加入 Semantic Scholar 搜尋，單程序請求間隔至少 1.1 秒；仍需明確全文授權。
-- `STUDYDY_UNPAYWALL_EMAIL`：有聯絡 email 且已選論文下載失敗時，才向 Unpaywall 查詢同 DOI 的其他全文位置；email 會隨請求送出。未設定時不啟用。
+- `STUDYDY_UNPAYWALL_EMAIL`：讀取候選論文時，若從已知的同版本公開位置取得不到正文，且論文有有效 DOI、已設定此 email，就會向 Unpaywall 送出 DOI 和 email，查詢其他全文位置。沒有可嘗試的同版本位置時也可進入這個備援流程。
 
 SearXNG 由 Compose 的 `research-search` 提供，只在 application 網路內可達，不公開 port、不使用付費搜尋 API。後端只透過它搜尋英文 Wikipedia 條目（查詢加上 `site:en.wikipedia.org`，結果只收條目頁）；論文由 OpenAlex 等論文索引取得，不使用一般網站搜尋。單一搜尋服務失敗時保留其他管道的結果及部分失敗狀態。`ops/search/settings.yml` 目前啟用 Yahoo、Wikipedia 與 Wikibooks 引擎。
 
