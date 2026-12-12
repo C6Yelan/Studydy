@@ -1,3 +1,11 @@
+/**
+ * 取得教材學習目標並呈現關卡操作。
+ *
+ * 主要內容：讀取與儲存目標、今日概念及目標摘要、編輯入口。
+ * 關係：由知識地圖與學習流程使用，以 GoalEditor 編輯並透過 API 寫入。
+ * 流程位置：教材目標與關卡 → 摘要或編輯 → 更新後目標。
+ */
+
 import { Progress } from "../../ui/Progress";
 import { useEffect, useRef, useState } from "react";
 import { errorMessage, type StudydyApiClient } from "../../api/client";
@@ -50,7 +58,7 @@ export function useLearningGoal(api: StudydyApiClient, materialId: string) {
   return { view, goal: view?.goal ?? null, error, adjusting, adjustError, editing, setEditing, launch, save, adjust, begin,
     retry: () => setReload(value => value + 1) };
 }
-export type LearningGoalState = ReturnType<typeof useLearningGoal>;
+type LearningGoalState = ReturnType<typeof useLearningGoal>;
 
 export function TodayConceptsBlock({ state }: { state: LearningGoalState }) {
   const { goal, view, launch, begin } = state;

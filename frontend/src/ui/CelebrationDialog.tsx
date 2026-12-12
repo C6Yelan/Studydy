@@ -1,3 +1,11 @@
+/**
+ * 顯示會播放音效的成就慶祝對話框。
+ *
+ * 主要內容：對話框焦點管理、關閉操作、慶祝音效。
+ * 關係：由 LearningProgress 等慶祝畫面使用，音效來自 feedback-sound.ts。
+ * 流程位置：慶祝事件 → 彈窗與音效 → 關閉並還原焦點。
+ */
+
 import { useEffect, useRef, type ReactNode } from "react";
 import { playCue, type Cue } from "./feedback-sound";
 

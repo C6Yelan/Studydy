@@ -1,4 +1,9 @@
 /* 個人檔案的儲存空間卡與展開的用量明細。 */
+/*
+ * 主要內容：已用空間進度、分類與用量明細。
+ * 關係：由 ProfileStorage 載入，配置在 ProfilePage 的空間區。
+ * 流程位置：使用量與明細 → 空間卡樣式 → 個人檔案頁。
+ */
 .profile-storage { grid-area: storage; display: grid; gap: 10px; min-width: 0; }
 .profile-storage > header { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .profile-storage > header .text-button { min-height: 44px; }
@@ -11,12 +16,9 @@
 .storage-breakdown-bar > span { flex:none; }
 .storage-breakdown-legend { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:.75rem 1rem; margin:0; }
 .storage-breakdown-legend > div { display:flex; flex-wrap:wrap; align-items:center; gap:.25rem .5rem; }
-.storage-breakdown-legend dt { position:relative; display:flex; align-items:center; gap:.35rem; font-size:.75rem; }
+.storage-breakdown-legend dt { display:flex; align-items:center; gap:.35rem; font-size:.75rem; }
 .storage-breakdown-legend dt > span:first-child { flex:none; width:.5rem; height:.5rem; border-radius:50%; }
 .storage-breakdown-legend dd { flex:none; margin:0; font-variant-numeric:tabular-nums; }
-.storage-reservation-info button { display:grid; place-items:center; border:0; padding:0; min-width:1.5rem; min-height:1.5rem; background:none; color:var(--text-secondary); }
-.storage-reservation-info [role="tooltip"] { display:none; position:absolute; top:100%; left:0; z-index:1; width:min(20rem, 70vw); padding:.75rem; border:1px solid var(--border); border-radius:.75rem; background:var(--surface); box-shadow:var(--shadow); font-weight:400; }
-.storage-reservation-info:hover [role="tooltip"], .storage-reservation-info:focus-within [role="tooltip"] { display:block; }
 .storage-largest h3 { margin:0 0 .5rem; color:var(--text-primary); font-size:.9375rem; }
 .storage-largest ol { display:grid; gap:.25rem; margin:0; padding:0; list-style:none; }
 .storage-largest li { display:flex; align-items:center; gap:.75rem; }

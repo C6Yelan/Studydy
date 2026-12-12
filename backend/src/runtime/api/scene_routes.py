@@ -1,15 +1,22 @@
+"""提供 Podcast 逐字稿時間軸與字幕。
+
+- 依分集來源決定沿用影片的時間軸，或從獨立的對齊結果建立時間軸。
+- 回傳供逐字稿使用的資料及播放器讀取的 WebVTT 字幕。
+關係：由 app.py 註冊，與匯出路由共用時間軸讀取，並向節目、影片及對齊服務取資料。
+流程位置：分集講稿與對齊結果 → 核對來源及時間 → 逐字稿、字幕與匯出。
+"""
+
 from . import request_context
-from typing import Literal
 from uuid import UUID
 from fastapi import HTTPException, Request, Response
-from pydantic import BaseModel, ConfigDict, Field
-from .. import podcast_scenes
-from .. import podcasts
-from .. import podcast_videos
-from ..podcast_timeline import build_timeline, webvtt, with_source_ranges
+from ..podcast import podcast_scenes
+from ..podcast import podcasts
+from ..podcast import podcast_videos
+from ..podcast.podcast_timeline import build_timeline, webvtt, with_source_ranges
 
 
 def load_timeline(learner, identity, index, *, dsn=None):
+    # 刪除影片檔時仍會保留時間軸，讀取後須再和目前這集的來源核對。
     video = podcast_videos.timeline_manifest(
         learner, identity, index, dsn=dsn
     )
@@ -29,7 +36,7 @@ def load_timeline(learner, identity, index, *, dsn=None):
         # 音訊完成後仍要等場景對齊寫入；這段期間是可重試的處理中狀態。
         raise request_context.ApiFailure("PODCAST_TIMELINE_NOT_READY")
     if scene["status"] != "ready":
-        # failed／cancelled／unprepared（含舊版講稿不建對齊工作）不會自行完成。
+        # failed／cancelled／unprepared不會自行完成。
         raise request_context.ApiFailure("PODCAST_TIMELINE_UNAVAILABLE")
     try:
         episode = podcast["episodes"][index]
@@ -40,23 +47,9 @@ def load_timeline(learner, identity, index, *, dsn=None):
         raise request_context.ApiFailure("PODCAST_TIMELINE_SOURCE_MISMATCH") from None
 
 
-class Prepare(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
-
-class Action(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-    action: Literal["retry", "cancel"]
-    expected_version: int = Field(ge=1)
-
-
 def install(app, settings):
-    def owner(request):
-        request_context.require_query(request, set())
-        return request_context.trusted_learner(request, settings).learner_id
-
     def timeline(request, identity, index):
-        return load_timeline(owner(request), identity, index, dsn=settings.dsn)
+        return load_timeline(request_context.owner_id(request, settings), identity, index, dsn=settings.dsn)
 
     @app.get("/v1/podcasts/{identity}/episodes/{index}/timeline")
     def read_timeline(request: Request, identity: UUID, index: int):
@@ -66,23 +59,4 @@ def install(app, settings):
     def subtitles(request: Request, identity: UUID, index: int):
         return Response(
             webvtt(timeline(request, identity, index)), media_type="text/vtt"
-        )
-
-    @app.get("/v1/podcasts/{identity}/scenes")
-    def read(request: Request, identity: UUID):
-        return podcast_scenes.read(owner(request), identity, dsn=settings.dsn)
-
-    @app.post("/v1/podcasts/{identity}/scenes", status_code=202)
-    def prepare(request: Request, identity: UUID, body: Prepare):
-        return podcast_scenes.prepare(owner(request), identity, dsn=settings.dsn)
-
-    @app.post("/v1/podcasts/{identity}/scenes/{index}/actions")
-    def action(request: Request, identity: UUID, index: int, body: Action):
-        return podcast_scenes.action(
-            owner(request),
-            identity,
-            index,
-            body.action,
-            body.expected_version,
-            dsn=settings.dsn,
         )

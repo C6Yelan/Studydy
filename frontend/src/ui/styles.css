@@ -1,3 +1,10 @@
+/*
+ * 定義多個小型共用元件的外觀。
+ *
+ * 主要內容：共用操作列和提示、麵包屑、頁面狀態。
+ * 關係：由 StateView 和 Breadcrumb 載入，各功能頁共用相關類別。
+ * 流程位置：共用元件結構 → 基礎元件樣式 → 各功能頁。
+ */
 .state-view {
   display: flex;
   width: min(880px, 100%);
@@ -48,6 +55,8 @@
 
 .state-view__actions {
   display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
   gap: var(--space-3);
   margin-top: var(--space-6);
 }
@@ -124,11 +133,6 @@
   margin-top: 16px;
   padding-top: 12px;
   border-top: 1px solid var(--border);
-}
-
-.state-view__actions {
-  flex-wrap: wrap;
-  justify-content: center;
 }
 
 /* 音訊／影片來源：從該時間段開頭播放。 */

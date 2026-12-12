@@ -1,5 +1,12 @@
 #!/usr/bin/env python3
 """正式版輕量部署；從 main checkout 執行，系統／OCR 更新仍走人工流程。"""
+# 主要內容：
+# - 核對來源版本和工作佇列，保存資料庫備份。
+# - 建置並切換應用映像，驗證服務與登入，依 migration 帳本決定是否自動回復。
+# 關係：由維護者從正式版 checkout 操作，沿用正在執行的映像作為輕量建置底圖。
+# 流程位置：核准的 dev 版本 → 佇列與備份 → 輕量部署（本腳本）→ 正式站驗證。
+# 用法：ops/deploy --sha <完整 SHA> --storage-state <登入狀態檔>。預檢可用 --dry-run，
+# 仍會檢查佇列及建置映像。--no-queue-wait 可略過清空佇列，--help 列出其餘參數。
 import argparse
 from datetime import datetime, timezone
 import hashlib
@@ -77,6 +84,7 @@ def schema():
 
 
 def queues(timeout=30):
+    # 待處理狀態及有效租約都要納入。研究已取得來源但尚未建立教材時，工作仍未完成。
     queries = [f"SELECT '{table}', count(*) FROM {table} WHERE status IN "
                f"({','.join(repr(s) for s in states)}) OR lease_expires_at > clock_timestamp()"
                for table, states in JOBS.items()]
@@ -212,6 +220,36 @@ def recover(record, stopped, compose, storage_state):
         record['status'] = 'failed_before_switch'
 
 
+def build_images(bases, images, sha, min_free_gib, record):
+    # 5：全程輕量建置；靜態目錄／檔案明確設 0755／0644，再以 Nginx 身分驗證。
+    print('建置後端與前端輕量映像', flush=True)
+    build_bases = {service: flatten(base) for service, base in bases.items()}
+    run(['docker', 'build', '--build-arg', 'RUNTIME_IMAGE='+build_bases['backend'], '--label',
+         'org.opencontainers.image.revision='+sha, '-f', 'ops/docker/backend-app.Dockerfile', '-t', images['backend'], '.'])
+    with tempfile.TemporaryDirectory(prefix='studydy-deploy-') as temporary:
+        context = Path(temporary)
+        run(['npm', '--prefix', 'frontend', 'run', 'build', '--', '--outDir', str(context/'site')])
+        shutil.copyfile('ops/docker/nginx.conf', context/'nginx.conf')
+        shutil.copyfile('ops/docker/frontend-static.Dockerfile', context/'Dockerfile')
+        for path in [context, *context.rglob('*')]:
+            path.chmod(0o755 if path.is_dir() else 0o644)
+        run(['docker', 'build', '--build-arg', 'RUNTIME_IMAGE='+build_bases['frontend'], '--label',
+             'org.opencontainers.image.revision='+sha, '-t', images['frontend'], str(context)])
+    run(['docker', 'run', '--rm', '--network', 'none', '--entrypoint', PYTHON, images['backend'],
+         '-c', 'import pwd; assert pwd.getpwuid(20001).pw_name'])
+    run(['docker', 'run', '--rm', '--network', 'none', '--user', '101:101', '--entrypoint', 'sh', images['frontend'],
+         '-c', 'test -r /usr/share/nginx/html/index.html && test -r /etc/nginx/studydy.conf.template && '
+         'test -z "$(find /usr/share/nginx/html -type f ! -perm 0644 -o -type d ! -perm 0755)"'])
+    built = {}
+    for service, tag in images.items():
+        built[service] = run(['docker', 'image', 'inspect', '-f', '{{.Id}}', tag])
+        record[service+'_image'], record[service+'_image_id'] = tag, built[service]
+        record[service+'_image_digests'] = json.loads(run(['docker', 'image', 'inspect', '-f', '{{json .RepoDigests}}', tag]))
+    record['runtime_lock_file_sha256'] = hashlib.sha256(Path('local_ai/runtime-lock.json').read_bytes()).hexdigest()
+    record['preflight'].update(uid=20001, frontend_readable=True, disk_after_build=disk(min_free_gib))
+    return built
+
+
 def deploy(args):
     # 1：只接受正式 checkout 的乾淨 dev 與明確 SHA；鎖沿用既有部署程序位置。
     if run(['git', 'status', '--porcelain']):
@@ -278,32 +316,7 @@ def deploy(args):
                 subprocess.run(['docker', 'exec', '-i', 'studydy-postgres-1', 'pg_restore', '--list'],
                                stdin=source, stdout=subprocess.DEVNULL, check=True)
             record.update(db_backup_bytes=backup.stat().st_size, backup_validation='pg_restore --list passed')
-        # 5：全程輕量建置；靜態目錄／檔案明確設 0755／0644，再以 Nginx 身分驗證。
-        print('建置後端與前端輕量映像', flush=True)
-        build_bases = {service: flatten(base) for service, base in bases.items()}
-        run(['docker', 'build', '--build-arg', 'RUNTIME_IMAGE='+build_bases['backend'], '--label',
-             'org.opencontainers.image.revision='+args.sha, '-f', 'ops/docker/backend-app.Dockerfile', '-t', images['backend'], '.'])
-        with tempfile.TemporaryDirectory(prefix='studydy-deploy-') as temporary:
-            context = Path(temporary)
-            run(['npm', '--prefix', 'frontend', 'run', 'build', '--', '--outDir', str(context/'site')])
-            shutil.copyfile('ops/docker/nginx.conf', context/'nginx.conf')
-            shutil.copyfile('ops/docker/frontend-static.Dockerfile', context/'Dockerfile')
-            for path in [context, *context.rglob('*')]:
-                path.chmod(0o755 if path.is_dir() else 0o644)
-            run(['docker', 'build', '--build-arg', 'RUNTIME_IMAGE='+build_bases['frontend'], '--label',
-                 'org.opencontainers.image.revision='+args.sha, '-t', images['frontend'], str(context)])
-        run(['docker', 'run', '--rm', '--network', 'none', '--entrypoint', PYTHON, images['backend'],
-             '-c', 'import pwd; assert pwd.getpwuid(20001).pw_name'])
-        run(['docker', 'run', '--rm', '--network', 'none', '--user', '101:101', '--entrypoint', 'sh', images['frontend'],
-             '-c', 'test -r /usr/share/nginx/html/index.html && test -r /etc/nginx/studydy.conf.template && '
-             'test -z "$(find /usr/share/nginx/html -type f ! -perm 0644 -o -type d ! -perm 0755)"'])
-        built = {}
-        for service, tag in images.items():
-            built[service] = run(['docker', 'image', 'inspect', '-f', '{{.Id}}', tag])
-            record[service+'_image'], record[service+'_image_id'] = tag, built[service]
-            record[service+'_image_digests'] = json.loads(run(['docker', 'image', 'inspect', '-f', '{{json .RepoDigests}}', tag]))
-        record['runtime_lock_file_sha256'] = hashlib.sha256(Path('local_ai/runtime-lock.json').read_bytes()).hexdigest()
-        record['preflight'].update(uid=20001, frontend_readable=True, disk_after_build=disk(args.min_free_gib))
+        built = build_images(bases, images, args.sha, args.min_free_gib, record)
         if args.dry_run:
             record['status'] = 'dry_run_passed'
         else:

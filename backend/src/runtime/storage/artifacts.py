@@ -1,3 +1,13 @@
+"""保存及讀取教材、轉檔結果與媒體檔案。
+
+- 寫入檔案與資料庫紀錄，核對擁有者、用途及實際內容後提供讀取。
+- 清理未提交的新檔，或依資料庫結果還原及清除隔離的檔案。
+關係：由教材來源處理、發布及私人檔案路由呼叫，背景工作會接續清理。
+流程位置：上傳或產檔 → 檔案與資料庫紀錄 → 讀取、串流或清理。
+修改時要注意：檔案大小上限與 migration 0016 的約束同值。磁碟故障或主機維運可能改動檔案，
+因此讀取仍需核對實際內容與保存的雜湊。
+"""
+
 from __future__ import annotations
 
 from collections import OrderedDict
@@ -14,6 +24,8 @@ from uuid import UUID, uuid4
 
 from sqlalchemy import select, text
 from sqlalchemy.orm import Session
+
+from document_normalization.converter import MAX_AUDIO_BYTES, MAX_FILE_BYTES
 
 from .tables import Artifact
 from .database import database_session
@@ -131,6 +143,7 @@ def quarantine_artifact(session: Session, artifact_id: UUID) -> None:
         source = _object_path(root, artifact_id)
         if not stat.S_ISREG(source.stat(follow_symlinks=False).st_mode):
             raise OSError
+        # 先移入隔離目錄，讓回滾後仍能依資料庫紀錄把檔案還原。
         os.rename(source, root / ".trash" / artifact_id.hex)
         _sync_directory(source.parent)
         _sync_directory(root / ".trash")
@@ -228,10 +241,11 @@ def write_blob(
     session, learner_id, material_id, data: bytes, kind: str, media_type: str
 ):
     # 只有音訊原檔（含影片抽出的音軌）可到 300 MiB，其餘維持 100 MiB。
+    # Migration 0016 的資料庫約束使用相同上限。
     limit = (
-        300 * 1024 * 1024
+        MAX_AUDIO_BYTES
         if kind == "original" and media_type.startswith("audio/")
-        else 100 * 1024 * 1024
+        else MAX_FILE_BYTES
     )
     if not data or len(data) > limit:
         raise ArtifactError("ARTIFACT_TOO_LARGE")
@@ -239,6 +253,7 @@ def write_blob(
     artifact_id = uuid4()
     root = _root()
     _lock_artifact_discard(session, artifact_id)
+    # 檔案先於資料庫提交寫入，用暫存標記讓清理程序找得到未提交的新檔。
     marker = root / ".staging" / f"{artifact_id.hex}.pending"
     marker.touch(mode=0o600, exist_ok=False)
     destination = _object_path(root, artifact_id)

@@ -1,3 +1,14 @@
+"""後端所有背景工作的啟動、輪詢與關閉；各功能只提供單步的 step，不自己開執行緒。
+
+主要內容：
+- BackgroundWorker：一條執行緒反覆呼叫一個 step；卡組與研究持續推進到沒有工作，其餘每秒輪詢。
+- run_workers：依環境變數決定研究、卡組、影片的執行緒數與 Podcast 的並行數，依序啟動，結束時反向關閉。
+- RuntimeWorkers：教材分析、評量出題與維護迴圈；第一條教材迴圈先完成資料復原，才算啟動成功。
+關係：api/app.py 在服務啟動時進入 run_workers；實際工作由 materials、notes、cards、podcast、research、voice 等子套件的 step 執行。
+流程位置：API 啟動 → 復原中斷的工作與檔案 → 各 worker 領取並推進工作 → API 關閉時停止全部 worker。
+修改時要注意：新增 worker 要同時加進啟動清單與關閉順序；單次 step 拋錯只記 log，不能讓執行緒結束。
+"""
+
 from __future__ import annotations
 
 from copy import deepcopy
@@ -9,19 +20,21 @@ import os
 from threading import Event, Thread
 from time import monotonic
 
-from .material_processing import (
+from .materials.material_processing import (
     claim_next_material_processing_run,
     execute_claimed_material_processing_run,
     recover_interrupted_material_runs,
 )
-from . import knowledge_chapters, model_calls
-from .material_discard import finish_material_discards
-from .media_sources import cleanup_stale_uploads
-from .storage_usage import release_stale_upload_reservations
-from .export_cards import cleanup_stale_uploads as cleanup_exports
+from .materials import knowledge_chapters
+from .infra import model_calls
+from .materials.material_discard import finish_material_discards
+from .sources.media_sources import cleanup_stale_uploads
+from .exports.export_cards import cleanup_stale_uploads as cleanup_exports
 
-from . import material_notes, material_review, version_moves
-from .source_normalization import normalize_next
+from .notes import material_notes
+from .review import material_review
+from .materials import version_moves
+from .sources.source_normalization import normalize_next
 from .storage.artifacts import reconcile_new_artifacts
 from .storage.analysis_archive import (
     reconcile_removed_material_analysis,
@@ -73,8 +86,11 @@ class BackgroundWorker:
 @contextmanager
 def run_workers(dsn, local_config):
     """集中管理啟停順序；部分啟動或關閉失敗仍須清理其他工作。"""
-    from . import card_generation, podcast_scenes, podcast_videos, podcast_worker
-    from . import knowledge_chapters, research, topics, voice
+    from .cards import card_generation
+    from .podcast import podcast_scenes, podcast_videos, podcast_worker
+    from .materials import knowledge_chapters
+    from .research import research, topics
+    from .voice import voice
 
     counts = {}
     for key in ("research", "card", "podcast", "video"):
@@ -134,6 +150,8 @@ def run_workers(dsn, local_config):
 
 @dataclass
 class RuntimeWorkers:
+    """教材分析、評量與維護迴圈；第一條教材迴圈完成資料復原後，其餘迴圈才啟動。"""
+
     dsn: str | None = field(repr=False)
     local_config: dict = field(repr=False)
     _stop: Event = field(default_factory=Event, init=False, repr=False)
@@ -245,7 +263,6 @@ class RuntimeWorkers:
                     try:
                         # 暫存清理失敗不能擋住其他維護工作。
                         cleanup_stale_uploads()
-                        release_stale_upload_reservations(dsn=self.dsn)
                         cleanup_exports()
                     except Exception as error:
                         logging.getLogger(__name__).warning(

@@ -1,4 +1,11 @@
-"""Podcast 音訊組裝政策；不改文字、不移動已發布媒體的時間軸。"""
+"""Podcast 音訊組裝政策；不改文字、不移動已發布媒體的時間軸。
+
+主要內容：
+- 修剪合成片段兩端的靜音，或量測剩餘靜音供安排停頓。
+- 透過 FFmpeg 正規化全集響度並量測成品。
+關係：由 `synthesize.py` 與 `dialogue_audio_repair.py` 使用，依賴 FFmpeg。
+流程位置：合成片段 → 靜音處理與全集響度正規化（本模組）→ WAV 與量測結果。
+"""
 
 import json
 import math
@@ -106,8 +113,11 @@ def _run(source, filters, output=None):
 
 
 def master(source, output):
-    measured = _run(source, "loudnorm=I=-19:TP=-2:LRA=11:print_format=json")
-    second = "loudnorm=I=-19:TP=-2:LRA=11:linear=true:print_format=json"
+    loudnorm = "loudnorm=I=-19:TP=-2:LRA=11"
+    measurement = f"{loudnorm}:print_format=json"
+    # 先量整段音訊，再把量測值交給第二輪濾鏡，讓響度調整以整集為準。
+    measured = _run(source, measurement)
+    second = f"{loudnorm}:linear=true:print_format=json"
     for key, param in [
         ("input_i", "measured_I"),
         ("input_tp", "measured_TP"),
@@ -117,7 +127,7 @@ def master(source, output):
         second += f":{param}={float(measured[key])}"
     second += f":offset={float(measured['target_offset'])}"
     _run(source, second, output)
-    final = _run(output, "loudnorm=I=-19:TP=-2:LRA=11:print_format=json")
+    final = _run(output, measurement)
     # 量測最後 24kHz PCM；不可用第一輪估計冒充成品結果。
     # 正規化照常執行；量測值供觀察，不因小幅偏離目標丟棄可用音訊。
     return {

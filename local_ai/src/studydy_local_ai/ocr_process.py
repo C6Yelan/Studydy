@@ -1,4 +1,13 @@
-"""以固定離線 Unlimited-OCR 處理頁面 NDJSON request。"""
+"""以固定離線 Unlimited-OCR 處理頁面 NDJSON request。
+
+主要內容：
+- 從本機權重載入模型，在記憶體中辨識頁面圖片。
+- 核對請求中的圖片檢查碼，嚴格解析模型產出的文字與座標。
+關係：由後端 `pdf_evidence.local_ai_process` 啟動，透過 `protocol.py` 收發逐行 JSON。
+流程位置：後端頁面渲染 → OCR 子程序（本模組）→ 後端以辨識區塊建立 Evidence。
+用法：python -m studydy_local_ai.ocr_process <本機權重目錄>，從標準輸入逐行讀取請求。
+修改時要注意：OCR_PROMPT 與 local_ai/runtime-lock.json 的 ocr.prompt 必須同步。
+"""
 
 from __future__ import annotations
 
@@ -25,6 +34,7 @@ from .protocol import (
 )
 
 
+# 修改提示時，同步更新 local_ai/runtime-lock.json 的 ocr.prompt。
 OCR_PROMPT = "<image>document parsing."
 DET_BLOCK = re.compile(
     r"<\|det\|>\s*([A-Za-z_][\w-]*)\s*(\[[^\]]+\])\s*<\|/det\|>(.*?)(?=<\|det\|>|\Z)",
@@ -59,12 +69,15 @@ def parse_det_blocks(model_text: str) -> list[dict[str, Any]]:
                 type(number) not in {int, float} or not math.isfinite(number)
                 for number in bbox
             )
-            or not (0 <= bbox[0] < bbox[2] <= 1000 and 0 <= bbox[1] < bbox[3] <= 1000)
         ):
+            raise ProtocolError("OCR_OUTPUT_INVALID")
+        x0, y0, x1, y1 = bbox
+        if not (0 <= x0 < x1 <= 1000 and 0 <= y0 < y1 <= 1000):
             raise ProtocolError("OCR_OUTPUT_INVALID")
         text = match.group(3)
         blocks.append({"type": match.group(1), "bbox": bbox, "text": text})
         cursor = match.end()
+    # 比對開頭與結尾標記數量，避免接受只解析出部分區塊的模型輸出。
     if (
         not blocks
         or normalized[cursor:].strip()
@@ -118,6 +131,7 @@ def run_ocr(model: Any, tokenizer: Any, png_bytes: bytes) -> str:
             raise ProtocolError("OCR_OUTPUT_INVALID")
         return output
 
+    # 模型入口要求圖片與輸出路徑。只在本次推論替換載圖和建目錄行為，結束即還原。
     try:
         model.generate = checked_generate
         model_module.load_pil_images = lambda _: [image.copy()]
@@ -151,6 +165,7 @@ def serve(model: Any, tokenizer: Any) -> None:
         if request is None:
             return
         validated = validate_ocr_request(request)
+        # 確認收到的圖片就是後端指定的渲染結果，才能把辨識文字對回來源頁面。
         if (
             hashlib.sha256(validated["png_bytes"]).hexdigest()
             != validated["render_sha256"]
@@ -187,7 +202,7 @@ def main() -> int:
         model, tokenizer = load_ocr_model(Path(sys.argv[1]))
         serve(model, tokenizer)
         return 0
-    except (ProtocolError, OSError, RuntimeError, ValueError):
+    except (OSError, RuntimeError, ValueError):
         return 1
     finally:
         del model

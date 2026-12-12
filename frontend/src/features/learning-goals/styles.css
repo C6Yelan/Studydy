@@ -1,3 +1,10 @@
+/*
+ * 定義教材學習目標和每日進度的介面樣式。
+ *
+ * 主要內容：目標編輯器、日期與比例選項、學習目標及日進度。
+ * 關係：由 GoalEditor、LearningGoalPanel 和 DailyGoalProgress 載入。
+ * 流程位置：目標和關卡元件 → 共用樣式 → 編輯或進度畫面。
+ */
 .goal-editor { width: min(520px, calc(100vw - 32px)); max-height: calc(100dvh - 32px); overflow: auto; border: 1px solid var(--border); border-radius: var(--radius-panel); padding: 24px; color: var(--text-primary); }
 .goal-editor::backdrop { background: rgb(29 39 66 / 45%); }
 .goal-editor h2 { margin: 0 0 12px; }

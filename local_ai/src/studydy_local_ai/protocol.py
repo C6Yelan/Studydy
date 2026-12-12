@@ -1,4 +1,11 @@
-"""本機 AI child 使用的 bounded NDJSON contract。"""
+"""本機 AI child 使用的 bounded NDJSON contract。
+
+主要內容：
+- 每行收發一筆有大小上限的 JSON 物件。
+- 核對 OCR 請求格式、圖片欄位與請求識別碼，失敗時只提供固定錯誤碼。
+關係：供 `ocr_process.py` 使用，後端以相同的訊息版本與 OCR 子程序通訊。
+流程位置：後端送出頁面請求 → 訊息解碼與核對（本模組）→ OCR 辨識 → 回應編碼。
+"""
 
 from __future__ import annotations
 
@@ -34,38 +41,39 @@ def _reject_constant(_: str) -> None:
     raise ProtocolError("CHILD_REQUEST_INVALID")
 
 
-def _depth(value: Any, current: int = 0) -> int:
+def _check_depth(value: Any, current: int = 0) -> None:
     if current > 32:
         raise ProtocolError("PROTOCOL_LIMIT_EXCEEDED")
     if isinstance(value, dict):
-        return max(
-            (_depth(item, current + 1) for item in value.values()), default=current
-        )
-    if isinstance(value, list):
-        return max((_depth(item, current + 1) for item in value), default=current)
-    return current
+        children = value.values()
+    elif isinstance(value, list):
+        children = value
+    else:
+        return
+    for item in children:
+        _check_depth(item, current + 1)
 
 
 def decode_json_object(encoded: bytes, max_bytes: int) -> dict[str, Any]:
     if not encoded or len(encoded) > max_bytes:
         raise ProtocolError("PROTOCOL_LIMIT_EXCEEDED")
+    # 拒絕重複鍵與非標準數值，避免同一份訊息在不同讀取端有不同解讀。
     try:
         value = json.loads(
             encoded.decode("utf-8"),
             object_pairs_hook=_object_without_duplicates,
             parse_constant=_reject_constant,
         )
-    except ProtocolError:
-        raise
-    except (RecursionError, UnicodeDecodeError, ValueError) as error:
+    except (RecursionError, ValueError) as error:
         raise ProtocolError("CHILD_REQUEST_INVALID") from error
     if not isinstance(value, dict):
         raise ProtocolError("CHILD_REQUEST_INVALID")
-    _depth(value)
+    _check_depth(value)
     return value
 
 
 def read_ndjson(stream: BinaryIO, max_bytes: int) -> dict[str, Any] | None:
+    # 多讀換行與一個額外位元組，便可辨識超限訊息而無須把整行讀進記憶體。
     encoded = stream.readline(max_bytes + 2)
     if not encoded:
         return None
@@ -115,6 +123,7 @@ def validate_ocr_request(request: Any) -> dict[str, Any]:
     }:
         raise ProtocolError("CHILD_REQUEST_INVALID")
     width, height = render["width"], render["height"]
+    # 尺寸欄位先限制像素量，解碼後另以實際位元組長度限制傳給 OCR 的負載。
     if (
         type(width) is not int
         or type(height) is not int
@@ -139,7 +148,5 @@ def validate_ocr_request(request: Any) -> dict[str, Any]:
     return {
         "request_id": _request_id(request["request_id"]),
         "render_sha256": render["sha256"],
-        "width": width,
-        "height": height,
         "png_bytes": png_bytes,
     }

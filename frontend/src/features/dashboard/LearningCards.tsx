@@ -1,3 +1,11 @@
+/**
+ * 把今日任務與教材目標整理成首頁學習入口。
+ *
+ * 主要內容：今日任務計數、任務清單、學習目標操作。
+ * 關係：由 Dashboard 使用，資料來自學習活動及各教材目標。
+ * 流程位置：任務與目標 → 今日摘要 → 對應的學習入口。
+ */
+
 import type { LearningGoalSummary, LearningQuest } from "../../api/contracts";
 import { Icon, type IconName } from "../../ui/Icon";
 import { Progress } from "../../ui/Progress";

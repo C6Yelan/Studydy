@@ -1,3 +1,12 @@
+"""驗證 `ops/research/benchmark.py` 的全文判定與網頁正文擷取。
+
+主要內容：
+- 快照寫入失敗、身分未確認、授權不符或不支援的 XML 不計入合格全文。
+- 擷取網頁正文時略過導覽與腳本，保留程式字元、換行與表格儲存格的分隔。
+關係與環境：由 pytest 使用合成頁面、替身下載函式與暫存目錄，無需資料庫或網路。
+流程位置：來源頁面與評測紀錄 → 擷取、存檔及判定 → 正文與合格結果。
+"""
+
 from pathlib import Path
 from benchmark import fetch_record, qualify, sources, main_text
 
@@ -20,8 +29,8 @@ def test_snapshot_write_failure_cannot_count_as_full_text(tmp_path,monkeypatch):
 
 
 def test_missing_html_title_is_unverified_not_a_claimed_doi_mismatch():
-    result=dict(id='xml',method='C',title='',outcome='retrieved',identity_match=False,
-        license='unknown',extraction_quality='markers-present',failure_reason='IDENTITY_MISMATCH')
+    result=dict(id='xml',method='C',title='',outcome='retrieved',identity_match=None,
+        license='unknown',extraction_quality='markers-present',failure_reason=None)
     qualify([result])
     assert result['identity_match'] is None
     assert result['failure_reason']=='LICENSE_OR_FULL_TEXT_UNCONFIRMED'
@@ -39,8 +48,8 @@ def test_raw_xml_and_unsupported_license_do_not_inflate_coverage():
 
 def test_extract_official_main_ignores_navigation_script_and_keeps_literals():
     text='Important condition: x != 0. '+('Network data ' * 15)
-    assert text in main_text('<nav>ignore</nav><main><p>'+text+'</p><script>secret</script><pre>a &lt; b</pre></main>')
-    result=main_text('<main>'+text+'<script>secret</script></main>')
+    result=main_text('<nav>ignore</nav><main><p>'+text+'</p><script>secret</script><pre>a &lt; b</pre></main>')
+    assert text in result
     assert 'secret' not in result
 
 

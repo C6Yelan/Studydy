@@ -1,0 +1,116 @@
+"""同一學習 snapshot 的讀取用例；HTTP 型別與序列化留在 API 邊界。
+
+主要內容：
+- 核對指定教材、地圖版本與分析工作皆對應這次學習。
+- 選取並展開題組，再依題組、目前概念與建議下一步讀取焦點內容。
+- 組合導覽、進度與作答資料，供使用者恢復學習。
+關係：api/study_routes.py 呼叫 read_workspace，供 StudySessionPage 恢復學習。
+進度與題組由 learning_adaptation 讀取，概念內容由 storage/knowledge_reads.py 提供。
+流程位置：學習頁恢復請求 → 組合進度與焦點資料 → API 只投影公開欄位。
+"""
+
+from uuid import UUID
+
+from learning_adaptation import assessment_state
+from learning_adaptation.learner_progress import progress_snapshot
+from ..errors import SourceError
+from ..materials.material_processing import read_material_processing_run
+from ..storage import knowledge_reads
+
+
+def _check_scope(study, plan, material_id, revision, run_id):
+    if (
+        study.material_id != material_id
+        or study.knowledge_structure_revision != revision
+        or plan["run_id"] != str(run_id)
+    ):
+        raise SourceError("RESOURCE_NOT_FOUND")
+
+
+def _selection(rounds, concept_id, set_id):
+    if set_id is None:
+        # 預設只在目前概念挑選，優先恢復 assessment_state.ACTIVE 中的題組，否則取該概念的第一筆。
+        active = next((group for group in rounds if group["status"] in assessment_state.ACTIVE
+                       and group["target_concept_id"] == concept_id), None)
+        selected = active or next((group for group in rounds if group["target_concept_id"] == concept_id), None)
+        return (selected["set_id"], selected) if selected else (None, None)
+    selected_id = str(set_id)
+    selected = next((group for group in rounds if group["set_id"] == selected_id), None)
+    if selected is None:
+        raise SourceError("RESOURCE_NOT_FOUND")
+    return selected_id, selected
+
+
+def read_workspace(
+    learner, material_id, revision, study_session_id, run_id, set_id=None, *, dsn=None
+):
+    with progress_snapshot(learner, study_session_id, dsn=dsn) as (
+        db,
+        study,
+        plan,
+        progress,
+    ):
+        _check_scope(study, plan, material_id, revision, run_id)
+        meta = knowledge_reads.metadata(db, learner.learner_id, material_id, revision)
+        # 分析工作另以帳號和工作 ID 讀取，這裡只取它的來源檔案識別碼。
+        run = read_material_processing_run(learner.learner_id, run_id, dsn=dsn)
+        rounds = assessment_state._list_sets(db, study)
+        selected_id, selected = _selection(rounds, study.current_concept_id, set_id)
+        selected_set = assessment_state._read_set(db, study, UUID(selected_id)) if selected_id else None
+        member_concepts = [item["target_concept_id"] for item in selected_set["items"]] if selected_set else []
+        identities = list(
+            dict.fromkeys(
+                identity
+                for identity in (
+                    *member_concepts,
+                    selected["target_concept_id"] if selected else None,
+                    study.current_concept_id,
+                    progress.next_action.target_concept_id,
+                )
+                if identity is not None
+            )
+        )
+        # 詳細內容只讀焦點，導覽另保留能回到其他題組、補強週期及先備概念的項目。
+        navigation_ids = set(identities) | {
+            group["target_concept_id"] for group in rounds
+        }
+        navigation_ids.update(
+            cycle["concept_id"] for cycle in progress.assessment_cycles
+        )
+        navigation_ids.update(progress.next_action.prerequisite_concept_ids)
+        navigation = {
+            "schema": "study-navigation/v1",
+            "material_id": str(material_id),
+            "knowledge_structure_revision": revision,
+            "run_id": str(run_id),
+            "source_resolver": meta["source_resolver"],
+            "status": meta["status"],
+            "concept_count": len(plan["concepts"]),
+            "concepts": [
+                {"concept_id": c["concept_id"], "label": c["label"]}
+                for c in plan["concepts"]
+                if c["concept_id"] in navigation_ids
+            ],
+            "initial_learning_path": [
+                step
+                for step in plan["path_steps"]
+                if step["concept_id"] in navigation_ids
+            ],
+        }
+        return {
+            "schema": "study-workspace/v2",
+            "session": study,
+            "run_id": run_id,
+            "source_artifact_id": run.source_artifact_id,
+            "outline": navigation,
+            "context": knowledge_reads.concept_context(
+                db, learner.learner_id, material_id, revision, identities
+            )
+            if identities
+            else None,
+            "progress": progress,
+            "focus_concept_ids": identities,
+            "assessment_sets": rounds,
+            "selected_set_id": selected_id,
+            "selected_set": selected_set,
+        }

@@ -1,10 +1,18 @@
-"""有界並行子圖：各批獨立生成，單一協調者合併，保存亂序完成範圍。"""
+"""有界並行子圖：各批獨立生成，單一協調者合併，保存亂序完成範圍。
+
+- 依來源內容與模型容量規劃批次，沿用已保存的批次回應。
+- 並行生成、核對與修正每批子圖，按已完成範圍更新進度。
+關係：由 material_pipeline.py 呼叫，使用知識地圖的子圖投影與合併規則。
+流程位置：教材 Evidence → 獨立子圖批次 → 合併結果與保存進度。
+修改時要注意：續跑依批次簽章匹配先前回應。調整併行上限可能改變分批邊界，
+只有請求、回應 schema 和納入簽章的策略欄位相同時，才能沿用原批次。
+"""
 
 from contextvars import copy_context
 from concurrent.futures import ThreadPoolExecutor, wait, FIRST_COMPLETED
 from threading import Event, Lock
 
-from knowledge_map.semantic_projection import SemanticState, build_semantic_bundles, spoken_handles
+from knowledge_map.semantic_projection import build_semantic_bundles, spoken_handles
 from knowledge_map.independent_blocks import (
     block_request,
     block_schema,
@@ -12,9 +20,8 @@ from knowledge_map.independent_blocks import (
     merge_block,
     repair_excerpt_quotes,
 )
-from knowledge_map.localization import localize_block, POLICY as LOCALIZATION_POLICY
-from runtime import model_calls
-from runtime.semantic_service import semantic_client, SemanticServiceError
+from knowledge_map.localization import localize_block
+from runtime.infra.semantic_service import semantic_client, SemanticServiceError
 from content_identity import canonical_sha256
 
 
@@ -35,20 +42,7 @@ def analyze_blocks(
     """progress 的 cursor 是連續前綴；ranges 保存已合併但前面仍有缺口的範圍。"""
     size = len(context["evidence"])
     cursor = progress["cursor"]
-    if type(cursor) is not int or not 0 <= cursor <= size:
-        raise ValueError("ANALYSIS_CHECKPOINT_INVALID")
-    ranges = {start: end for start, end in progress.get("ranges", [])}
-    if len(ranges) != len(progress.get("ranges", [])):
-        raise ValueError("ANALYSIS_CHECKPOINT_INVALID")
-    previous = cursor
-    for start, end in sorted(ranges.items()):
-        if (
-            type(start) is not int
-            or type(end) is not int
-            or not previous <= start < end <= size
-        ):
-            raise ValueError("ANALYSIS_CHECKPOINT_INVALID")
-        previous = end
+    ranges = dict(progress.get("ranges", []))
     task = lock["material_semantics"]
     handles = {e["evidence_id"]: i for i, e in enumerate(context["evidence"])}
     excluded = set(context.get("non_content_evidence_ids", []))
@@ -58,12 +52,11 @@ def analyze_blocks(
         if e["evidence_id"] not in excluded and e["page"] >= minimum_page
     )
     # 小教材整份放得進少數幾批時只剩幾條並行線；每批最多分到 1/max_concurrency 的區塊。
-    # 以全部內容區塊計算（不看 cursor），續跑時重新規劃的批次邊界與原本相同。
+    # 以全部內容區塊計算，讓同一份內容與設定在續跑時沿用相同的批次大小上限。
     share = -(-content // task["max_concurrency"])
     stream = iter(
         build_semantic_bundles(
             context,
-            state=SemanticState(),
             fits=lambda request: sum(len(s["evidence"]) for s in request["sections"])
             <= share
             and fits(request),
@@ -96,7 +89,6 @@ def analyze_blocks(
                     client,
                     runtime_lock=lock,
                     task="material_semantics",
-                    tags=model_calls.tags(feature="material_analysis", stage="analysis"),
                     request=request,
                     response_schema=schema,
                     cancellation_check=check,
@@ -109,34 +101,29 @@ def analyze_blocks(
                 try:
                     response, number = invoke(job["request"], job["schema"])
                     block = project_block(context, job["bundle"], job["id"], response)
-                    if task.get("spoken_policy") == "source-excerpts/v1" and block.rejected_claims:
-                        def repair_quotes(request, schema):
-                            nonlocal number
-                            corrected, number = invoke(request, schema)
-                            return corrected
 
+                    def revise(request, schema):
+                        nonlocal number
+                        revised, number = invoke(request, schema)
+                        return revised
+
+                    if block.rejected_claims:
                         response = repair_excerpt_quotes(
-                            response, context, job["bundle"], repair_quotes
+                            response, context, job["bundle"], revise
                         )
                         block = project_block(context, job["bundle"], job["id"], response)
-                    if task.get("localization_policy") in {"traditional-chinese-literals/v1", LOCALIZATION_POLICY}:
 
-                        def translate(request, schema):
-                            nonlocal number
-                            translated, number = invoke(request, schema)
-                            return translated
-
-                        # 修正兩輪仍不合格的重點／關係只移除該項並計入拒絕數，
-                        # 教材狀態因此標為部分內容，不讓單一項目使整份分析失敗。
-                        dropped = {}
-                        response = localize_block(
-                            response, context, job["bundle"], translate, dropped
-                        )
-                        block = project_block(
-                            context, job["bundle"], job["id"], response
-                        )
-                        block.rejected_claims += dropped.get("claims", 0)
-                        block.rejected_relations += dropped.get("relations", 0)
+                    # 修正兩輪仍不合格的重點／關係只移除該項並計入拒絕數，
+                    # 教材狀態因此標為部分內容，不讓單一項目使整份分析失敗。
+                    dropped = {}
+                    response = localize_block(
+                        response, context, job["bundle"], revise, dropped
+                    )
+                    block = project_block(
+                        context, job["bundle"], job["id"], response
+                    )
+                    block.rejected_claims += dropped.get("claims", 0)
+                    block.rejected_relations += dropped.get("relations", 0)
                     if archive is not None:
                         archive.complete_block(
                             job["id"], job["digest"], number, response
@@ -149,6 +136,7 @@ def analyze_blocks(
 
     def saved():
         nonlocal cursor
+        # 只有補齊連續前段時才推進 cursor，前方仍有缺口的完成區間保留在快照裡。
         while cursor in ranges:
             cursor = ranges.pop(cursor)
         progress.update(
@@ -171,6 +159,7 @@ def analyze_blocks(
 
     pending, exhausted, plan_error, failure = {}, False, None, None
     plan_cursor = cursor
+    excerpt_handles = spoken_handles(context)
     pool = ThreadPoolExecutor(
         max_workers=task["max_concurrency"], thread_name_prefix="material-block"
     )
@@ -205,9 +194,9 @@ def analyze_blocks(
                 request = block_request(context, bundle)
                 schema = block_schema(
                     [row[0] for s in request["sections"] for row in s["evidence"]],
-                    excerpt_handles=spoken_handles(context),
+                    excerpt_handles=excerpt_handles,
                 )
-                # 不把併行數放入輸入身分，調低併行上限不會作廢已完成批次。
+                # 併行上限會影響分批。只要請求、回應格式及納入簽章的設定相同，該批回應就可沿用。
                 signature = canonical_sha256(
                     {
                         "request": request,
@@ -262,7 +251,6 @@ def analyze_blocks(
             raise ValueError("ANALYSIS_CHECKPOINT_INVALID")
         progress["cursor"] = size  # 結尾純非內容區塊也已完成分類。
         progress["semantic_calls"] = calls
-        return True
     finally:
         stopped.set()
         pool.shutdown(wait=True, cancel_futures=True)

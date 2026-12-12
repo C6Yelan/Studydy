@@ -1,3 +1,11 @@
+/**
+ * 共用各類下載格式的匯出控制。
+ *
+ * 主要內容：格式清單、開關與失焦行為、執行中和錯誤提示。
+ * 關係：由概念卡、知識地圖和 Podcast 匯出元件提供各自的下載選項。
+ * 流程位置：匯出格式 → 操作選單 → 呼叫端下載或錯誤提示。
+ */
+
 import { useEffect, useId, useRef, useState } from "react";
 import { errorMessage } from "../../api/client";
 import { Icon, type IconName } from "../../ui/Icon";

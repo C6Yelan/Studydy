@@ -1,3 +1,11 @@
+/**
+ * 在首頁提供繼續學習與收聽的捷徑。
+ *
+ * 主要內容：接續學習大卡、最近未聽完的節目摘要、續聽入口。
+ * 關係：由 Dashboard 掛載，使用首頁提供的下一步及 Podcast 收聽資料。
+ * 流程位置：現有學習紀錄 → 捷徑摘要 → 各功能頁。
+ */
+
 import { useEffect, useState } from "react";
 import type { StudydyApiClient } from "../../api/client";
 import type { PodcastSummary } from "../../api/contracts";
@@ -6,24 +14,20 @@ import { IslandArt, islandPalette } from "../../ui/art/Island";
 import { Icon, type IconName } from "../../ui/Icon";
 import { Progress } from "../../ui/Progress";
 import { formatTime } from "../podcasts/PodcastPlayer";
+import { unfinishedPodcastProgress } from "../podcasts/podcast-progress";
 
 type LastPodcast = { podcast: PodcastSummary; episode: number; position: number; completed: boolean };
 
 // 最近收聽、還沒聽完的 Podcast：依伺服器收聽進度的更新時間挑最新一筆；每集都聽完的略過。
-// （completed_episodes 是已生成的集數，不是聽完的集數，所以要讀收聽進度才知道。）
 function useLastPodcast(apiClient: StudydyApiClient): LastPodcast | null {
   const [last, setLast] = useState<LastPodcast | null>(null);
   useEffect(() => {
     let cancelled = false;
     void apiClient.listPodcasts().then(async ({ podcasts }) => {
-      const ready = podcasts.filter((item) => item.status === "ready");
-      const read = await Promise.all(ready.map((podcast) => apiClient.getPodcastProgress(podcast.podcast_id).then(
-        (progress) => ({ podcast, progress }), () => null)));
       let found: LastPodcast | null = null, at = "";
-      for (const item of read) {
-        const current = item?.progress.current;
-        if (!item || !current || current.updated_at <= at) continue;
-        if (item.progress.episodes.filter((episode) => episode.completed).length >= item.podcast.episode_count) continue;
+      for (const item of await unfinishedPodcastProgress(apiClient, podcasts)) {
+        const { current } = item;
+        if (current.updated_at <= at) continue;
         at = current.updated_at;
         found = { podcast: item.podcast, episode: current.episode_index, position: current.position_seconds,
           completed: Boolean(item.progress.episodes.find((episode) => episode.episode_index === current.episode_index)?.completed) };

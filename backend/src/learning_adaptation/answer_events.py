@@ -1,3 +1,13 @@
+"""保存逐題作答，並核對題組回饋與進度使用的事件。
+
+主要內容：
+- 在交卷的交易中算出正誤並保存逐題事件。
+- 讀回時核對事件順序、會話範圍，以及所屬題目和選項。
+- 根據保存的答案提供作答回饋。
+關係：由 assessment_sets 寫入，assessment_state、learner_progress 及 goal_metrics 讀取；以 assessments 核對題目文件。
+流程位置：整組交卷 → 逐題保存及驗證（本模組） → 題組回饋、進度與目標計量。
+"""
+
 from __future__ import annotations
 
 from dataclasses import dataclass, field
@@ -19,6 +29,7 @@ from .assessments import (
     _provenance,
     _provenance_for_row,
 )
+from .idempotency import key_digest
 
 
 class AnswerSubmissionError(RuntimeError):
@@ -64,16 +75,8 @@ class StoredAnswerEvent:
     assisted: bool = False
 
 
-@dataclass(frozen=True)
-class AnswerSubmission:
-    event: StoredAnswerEvent
-    feedback: AnswerFeedback
-
-
 def _key(value: str) -> bytes:
-    if not isinstance(value, str) or not 1 <= len(value.encode()) <= 256:
-        raise AnswerSubmissionError("ANSWER_SUBMISSION_INVALID")
-    return sha256(value.encode()).digest()
+    return key_digest(value, AnswerSubmissionError, "ANSWER_SUBMISSION_INVALID")
 
 
 def _fingerprint(
@@ -102,11 +105,7 @@ def _assessment(session, study, revision: str, provenance_by_set) -> Assessment:
             Assessment.assessment_revision == revision,
         )
     )
-    if (
-        row is None
-        or not isinstance(row.public_document, dict)
-        or not isinstance(row.private_answer_document, dict)
-    ):
+    if row is None:
         raise AnswerSubmissionError("ANSWER_ASSESSMENT_UNAVAILABLE")
     try:
         validate_stored_assessment(
@@ -115,20 +114,6 @@ def _assessment(session, study, revision: str, provenance_by_set) -> Assessment:
     except AssessmentError:
         raise AnswerSubmissionError("ANSWER_ASSESSMENT_UNAVAILABLE")
     return row
-
-
-def _assisted_revisions(session, sid):
-    return set(
-        session.scalars(
-            select(AssessmentSetItem.assessment_revision)
-            .join(AssessmentSet, AssessmentSet.set_id == AssessmentSetItem.set_id)
-            .where(
-                AssessmentSet.study_session_id == sid,
-                AssessmentSet.kind == "remediation",
-                AssessmentSetItem.assessment_revision.is_not(None),
-            )
-        )
-    )
 
 
 def _event(
@@ -146,24 +131,7 @@ def _event(
         or row.semantic_identity != assessment.semantic_identity
         or row.target_concept_id != assessment.target_concept_id
         or row.target_claim_id != assessment.target_claim_id
-        or row.mastery_qualified != assessment.mastery_qualified
         or row.selected_option_id not in option_ids
-        or row.is_correct
-        != (
-            row.selected_option_id
-            == assessment.private_answer_document["correct_option_id"]
-        )
-        or type(row.event_number) is not int
-        or row.event_number < 1
-        or len(bytes(row.idempotency_key_sha256)) != 32
-        or len(bytes(row.request_fingerprint)) != 32
-        or bytes(row.request_fingerprint)
-        != _fingerprint(
-            row.study_session_id,
-            row.assessment_revision,
-            row.question_id,
-            row.selected_option_id,
-        )
     ):
         raise AnswerSubmissionError("ANSWER_EVENT_UNAVAILABLE")
     return StoredAnswerEvent(
@@ -199,9 +167,7 @@ def _feedback(event: StoredAnswerEvent, assessment: Assessment, *, include_answe
             "selected_option_id": event.selected_option_id,
             **({"correct_option_id": assessment.private_answer_document["correct_option_id"]} if include_answer_key else {}),
             "is_correct": event.is_correct,
-            "rationale": assessment.private_answer_document["rationale"]
-            if assessment.generation_provenance["policy"] in {"source-span-single-choice/v2", "source-span-single-choice/v3"}
-            else "",
+            "rationale": assessment.private_answer_document["rationale"],
             "source_evidence_ids": assessment.public_document["source_evidence_ids"],
             "event_number": event.event_number,
             "created_at": event.created_at,
@@ -223,6 +189,7 @@ def record_answer(session, study, assessment, selected_option_id, idempotency_ke
         study_session_id, assessment_revision, question_id, selected_option_id
     )
     from .learning_goals import freeze_goal_day
+    # 先固定日初基準，讓即將寫入的答案算進今天的成果。
     freeze_goal_day(session, study.learner_id, study.material_id)
     study.last_event_number += 1
     record_set_answer(session, assessment)
@@ -247,13 +214,6 @@ def record_answer(session, study, assessment, selected_option_id, idempotency_ke
     )
     session.add(created)
     session.flush()
-    event = _event(
-        created,
-        assessment,
-        study,
-        assisted=assessment_revision in _assisted_revisions(session, study_session_id),
-    )
-    return AnswerSubmission(event, _feedback(event, assessment))
 
 
 def _read_events(session, study):

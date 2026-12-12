@@ -5,6 +5,12 @@
 切換時 model-bridge 會中斷，正在處理的語意請求會失敗，需要重新送出。
 指令不負責啟動遠端的 vLLM：切到某一邊之前，那邊的 vLLM 要先啟動，否則只會顯示「模型未回應」。
 """
+# 主要內容：
+# - 保存及切換 pc／runpod 的連線設定。
+# - 顯示橋接服務狀態，從 backend 探測 runtime lock 指定的模型。
+# 關係：由維護者操作，依賴正式版 Compose 的 model-bridge 與 data/semantic-target 的設定檔。
+# 流程位置：維護者指定主機 → 切換橋接設定（本腳本）→ model-bridge → 遠端模型。
+# 用法：ops/semantic-target <pc|runpod|status>。
 import argparse
 import json
 import os
@@ -71,7 +77,7 @@ def apply(text, values):
 def load(name):
     path = TARGETS / f'{name}.env'
     if not path.is_file():
-        raise SystemExit(f'缺少 {path.relative_to(ROOT)}，格式見 docs/getting-started.md 的「切換語意模型主機」')
+        raise SystemExit(f'缺少 {path.relative_to(ROOT)}，格式見 docs/deployment.md 的「切換語意模型主機」')
     return managed(path.read_text(newline=''))
 
 
@@ -83,6 +89,7 @@ def save(name, values):
 
 
 def write_env(text):
+    # 在同一目錄寫好再替換，避免 Compose 讀到半份設定，並保留原檔權限。
     with tempfile.NamedTemporaryFile('w', dir=ROOT, prefix='.env.', newline='', delete=False) as handle:
         handle.write(text)
     os.chmod(handle.name, ENV.stat().st_mode & 0o777)
@@ -141,6 +148,7 @@ def switch(target):
     updated = apply(text, values)
     if updated != text:
         write_env(updated)
+    # 先記錄已寫入的目標，再檢查橋接是否就緒，讓切換失敗後的 status 仍可顯示目前設定。
     (TARGETS / 'current').write_text(f'{target}\n')
     subprocess.run([*COMPOSE, 'up', '-d', 'model-bridge'], check=True, env=COMPOSE_ENV)
     deadline = time.monotonic() + 90

@@ -1,3 +1,12 @@
+"""驗證 `ops/research/egress.py` 的研究工具連線限制。
+
+主要內容：
+- 拒絕不符規則的連線請求，允許的站點只使用已核准的 IP，避免再次查詢 DNS。
+- 代理拒絕未核准的 CONNECT 請求，並確認未建立上游連線。
+關係與環境：由 pytest 執行，其中一項需開本機 TCP 連線。無需外部網路或資料庫。
+流程位置：代理收到請求 → 檢查目標與核准 IP → 回傳拒絕結果或選定連線位址。
+"""
+
 import importlib.util
 from pathlib import Path
 import pytest

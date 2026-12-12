@@ -1,3 +1,10 @@
+/*
+ * 定義全站共用的進度條與進度環外觀。
+ *
+ * 主要內容：條形進度及色調、圓環及圓心配置。
+ * 關係：由 Progress 與 ProgressRing 載入。
+ * 流程位置：進度元件的值與類別 → 共用樣式 → 學習和工作進度。
+ */
 .studydy-progress, .progress-ring {
   --progress-track: var(--page-cool-2);
   --progress-color: var(--studydy-blue);

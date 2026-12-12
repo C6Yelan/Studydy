@@ -1,4 +1,12 @@
-"""教材目標與當日計量基準；所有排期讀取皆不寫入。"""
+"""教材目標與當日計量基準；所有排期讀取皆不寫入。
+
+主要內容：
+- 建立、更新並在教材發布時重排目標。
+- 固定當日計量基準，提供排程及調整建議。
+- 在交卷後記錄完成關卡或準時達標。
+關係：由學習路由、教材發布及題組提交呼叫；使用 goal_metrics 計量、goal_planning 排程。
+流程位置：目標設定、教材發版與作答 → 基準、排程及里程碑（本模組） → 目標頁、今日任務與成就。
+"""
 from __future__ import annotations
 
 from datetime import UTC, date, datetime, time, timedelta
@@ -6,11 +14,11 @@ from zoneinfo import ZoneInfo
 from sqlalchemy import select, text
 
 from runtime.errors import SourceError
-from runtime.learner_session import TrustedLearner
+from runtime.accounts.learner_session import TrustedLearner
 from runtime.storage.database import database_session
 from runtime.storage.tables import LearningGoal, Material, KnowledgeStructure
 from .goal_metrics import load_goal_evidence, measure_targets, read_goal_metrics
-from .goal_planning import daily_quota, build_plan, _target
+from .goal_planning import DAILY_LIMIT, daily_quota, build_plan, _target
 
 TIMEZONE = ZoneInfo("Asia/Taipei")
 
@@ -75,6 +83,7 @@ def freeze_goal_day(db, owner, material_id):
     """在會改變可測範圍／答案的寫入前凍結今天；呼叫者已持有 Material 鎖。"""
     now = _now()
     today = now.astimezone(TIMEZONE).date()
+    # 一次交卷可能多次經過這裡，同一交易只檢查同一份教材的當日基準一次。
     checked = db.info.setdefault("goal_frozen_days", set())
     key = (owner, material_id, today)
     if key in checked:
@@ -93,6 +102,27 @@ def freeze_goal_day(db, owner, material_id):
     goal.daily_quota_points = daily_quota(before["assessable_points"], before["completed_points"],
         goal.target_percent, _days_remaining(today, goal.target_date))
     checked.add(key)
+
+
+def _over_limit_suggestions(goal, today, before, estimate_daily_points):
+    """先找最早可行的延期日期，再依比例由高到低列出可行的較低目標。"""
+    suggestions = []
+    remaining = max(0, _target(before['assessable_points'], goal.target_percent) - before['completed_points'])
+    minimum_days = (remaining + DAILY_LIMIT - 1) // DAILY_LIMIT
+    for days in range(max(1, _days_remaining(today, goal.target_date) + 1, minimum_days), remaining + 1):
+        target = today + timedelta(days=days-1)
+        daily = estimate_daily_points(target, goal.target_percent)
+        if daily <= DAILY_LIMIT:
+            suggestions.append({'kind':'extend_date', 'target_date':target,
+                'target_percent':goal.target_percent, 'daily_points':daily})
+            break
+    for percent in (80, 60):
+        if percent < goal.target_percent:
+            daily = estimate_daily_points(goal.target_date, percent)
+            if daily <= DAILY_LIMIT:
+                suggestions.append({'kind':'lower_target', 'target_date':goal.target_date,
+                    'target_percent':percent, 'daily_points':daily})
+    return suggestions
 
 
 def _project(db, material, goal, now, *, preview_offset=0, preview_days=7):
@@ -126,6 +156,8 @@ def _project(db, material, goal, now, *, preview_offset=0, preview_days=7):
         completed_at_start = all_before["completed_points"]
         quota = daily_quota(before["assessable_points"], before["completed_points"], goal.target_percent,
                             _days_remaining(today, goal.target_date))
+    # 今日配額沿用日初範圍，今日實績也計入後來恢復可出題且已完成的重點。
+    # 計算落後量時仍使用原排期的範圍，避免因可出題範圍變動而改變比較基準。
     day_now = measure_targets(scope.plan, scope.events, daily_mask)
     all_now = measure_targets(scope.plan, scope.events)
     baseline_now = measure_targets(scope.plan, scope.events, goal.baseline_unavailable_claim_ids)
@@ -150,7 +182,7 @@ def _project(db, material, goal, now, *, preview_offset=0, preview_days=7):
         "previous_points": goal.notice_points, "current_points": current["assessable_points"]}
         if goal.notice_revision != revision else None)
     value['suggestions'] = []
-    if value['quota_over_limit'] or value['scheduled_over_limit']:
+    if preview_days != 0 and (value['quota_over_limit'] or value['scheduled_over_limit']):
         before = read_goal_metrics(db, TrustedLearner(material.learner_id), material.material_id,
                                    revision, through=_day_before(today))
         def candidate(target_date, percent):
@@ -165,20 +197,7 @@ def _project(db, material, goal, now, *, preview_offset=0, preview_days=7):
             return max([plan['today_stage']['quota_points'], plan['today_stage']['scheduled_points'],
                         *(stage['scheduled_points'] for stage in plan['future_stages']),
                         *(stage['quota_points'] for stage in plan['future_stages'])])
-        remaining = max(0, _target(before['assessable_points'], goal.target_percent) - before['completed_points'])
-        for days in range(max(1, _days_remaining(today, goal.target_date) + 1, (remaining + 19) // 20), remaining + 1):
-            target = today + timedelta(days=days-1)
-            daily = candidate(target, goal.target_percent)
-            if daily <= 20:
-                value['suggestions'].append({'kind':'extend_date', 'target_date':target,
-                    'target_percent':goal.target_percent, 'daily_points':daily})
-                break
-        for percent in (80, 60):
-            if percent < goal.target_percent:
-                daily = candidate(goal.target_date, percent)
-                if daily <= 20:
-                    value['suggestions'].append({'kind':'lower_target', 'target_date':goal.target_date,
-                        'target_percent':percent, 'daily_points':daily})
+        value['suggestions'] = _over_limit_suggestions(goal, today, before, candidate)
     result["goal"] = value
     return result
 

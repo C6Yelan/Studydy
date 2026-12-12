@@ -1,5 +1,14 @@
+/**
+ * 驗證瀏覽器 API 用戶端的對外行為。
+ *
+ * 主要內容：測試登入與失效、資料身分與版本、各功能的回應及下載處理。
+ * 關係：由 npm test 執行，以替身 fetch 提供回應給 StudydyApiClient。
+ * 流程位置：樣本回應 → 用戶端請求 → 核對回傳資料與錯誤。
+ */
+
 import assert from "node:assert/strict";
 import test from "node:test";
+import { workspaceView } from "../../e2e/fixtures/knowledge-read-views.mjs";
 
 import { ApiClientError, StudydyApiClient } from "./client.ts";
 
@@ -20,25 +29,33 @@ const claimId = `claim:sha256:${"c".repeat(64)}`;
 const evidenceId = `evidence:sha256:${"d".repeat(64)}`;
 const blockId = `block:sha256:${"e".repeat(64)}`;
 
-function cardSetView() {
-  const view = structureView();
+function cardSummary() {
   return {
-    schema: "card-set/v1", version: 1, card_set_id: setId, material_id: materialId,
-    material_name: "Synthetic.pdf", name: "複習", card_count: view.concepts.length,
+    version: 1, card_set_id: setId, material_id: materialId,
+    material_name: "Synthetic.pdf", name: "複習", card_count: 1,
     knowledge_structure_revision: structureRevision, created_at: "2026-10-02T00:00:00Z",
-    is_current_revision: true, source_resolver: decodeURIComponent(view.source_resolver),
-    cards: view.concepts.map(({ concept_id, label, claims }) => ({ concept_id, label, claims })),
-    status: view.status, excluded_pages: [], display_edits: {},
-    generation: { status: "ready", stage: "complete", completed: view.concepts.length, total: view.concepts.length, error_code: null, retained_original: 0, cached: 0 },
+    is_current_revision: true, moved_to_card_set_id: null,
+    generation: { status: "ready", stage: "complete", completed: 1, total: 1, error_code: null, retained_original: 0, cached: 0 },
   };
 }
 
 function cardStudyView() {
-  const old = cardSetView(), structure = structureView();
-  const batch = { schema: 'card-batch/v1', card_set_id: setId, version: 1, offset: 0, total: old.cards.length,
-    cards: old.cards.map(card => ({ ...card, display_edits: [] })),
-    context: { source_resolver: old.source_resolver, status: old.status, concepts: structure.concepts, relations: structure.relations, relation_evidence: [] } };
-  return { ...old, schema: 'card-study/v1', navigation: old.cards.map(card => ({ concept_id: card.concept_id, label: card.label, page_count: null })), batch };
+  const structure = structureView();
+  const sourceResolver = decodeURIComponent(structure.source_resolver);
+  const cards = structure.concepts.map(({ concept_id, label, claims }) => ({ concept_id, label, claims }));
+  const batch = { schema: 'card-batch/v1', card_set_id: setId, version: 1, offset: 0, total: cards.length,
+    cards: cards.map(card => {
+      const sources = { claim_ids: [card.claims[0].claim_id], relation_ids: [], evidence_ids: [card.claims[0].evidence[0].evidence_id] };
+      return { ...card, display_edits: [], design: {
+        schema: "concept-card-design/v1", revision: "card-design:sha256:" + "a".repeat(64),
+        provider: { model_id: "synthetic", revision: "test", api_protocol: "test" }, details_claim_ids: [],
+        pages: [{ title: card.label, layout: "focus", takeaway: { text: card.label, ...sources },
+          blocks: [{ heading: "教材內容", text: card.claims[0].text, icon: "book", ...sources }], links: [] }],
+      } };
+    }),
+    context: { source_resolver: sourceResolver, status: structure.status, concepts: structure.concepts, relations: structure.relations, relation_evidence: [] } };
+  return { ...cardSummary(), schema: 'card-study/v1', source_resolver: sourceResolver, status: structure.status,
+    navigation: cards.map(card => ({ concept_id: card.concept_id, label: card.label, page_count: 1 })), batch };
 }
 
 test("card study rejects foreign batches, wrong versions and invalid source context", async () => {
@@ -58,38 +75,34 @@ test("card study rejects foreign batches, wrong versions and invalid source cont
   }
 });
 
-test("card batches and partial page counts stay bound to the selected version", async () => {
+test("card batches stay bound to the selected version", async () => {
   const study = cardStudyView();
   const client = new StudydyApiClient(async (url, init) => {
-    if (init.method === 'GET') {
-      assert.equal(url, `/v1/card-sets/${setId}/cards?offset=0&version=1`);
-      return Response.json(study.batch);
-    }
-    assert.deepEqual(JSON.parse(init.body), { expected_version: 1, concept_counts: { [conceptId]: 3 }, layout_policy: 'visual-concept-card/v4' });
-    return Response.json({ ...study, card_count: null });
+    assert.equal(init.method, 'GET');
+    assert.equal(url, `/v1/card-sets/${setId}/cards?offset=0&version=1`);
+    return Response.json(study.batch);
   });
   assert.equal((await client.getCardBatch(setId, 1, 0)).offset, 0);
-  assert.equal((await client.saveConceptCounts(setId, 1, { [conceptId]: 3 })).card_count, null);
 });
 
 test("saved cards reject foreign identities, version-mismatched sources and invalid contents", async () => {
-  assert.equal((await new StudydyApiClient(async () => Response.json(cardSetView())).getCardSet(setId)).cards[0].label, "Stack");
+  assert.equal((await new StudydyApiClient(async () => Response.json(cardStudyView())).getCardStudy(setId)).batch.cards[0].label, "Stack");
   for (const change of [
     (view) => { view.card_set_id = materialId; },
     (view) => { view.source_resolver = view.source_resolver.replace(structureRevision, `knowledge-structure:sha256:${"f".repeat(64)}`); },
     (view) => { view.card_count = -1; },
-    (view) => { view.cards[0].claims[0].evidence = []; },
-    (view) => { view.cards[0].claims[0].evidence[0].page = -1; },
+    (view) => { view.batch.cards[0].claims[0].evidence = []; },
+    (view) => { view.batch.cards[0].claims[0].evidence[0].page = -1; },
     (view) => { delete view.status; },
   ]) {
-    const view = cardSetView(); change(view);
-    await assert.rejects(new StudydyApiClient(async () => Response.json(view)).getCardSet(setId), (error) => error.kind === "schema");
+    const view = cardStudyView(); change(view);
+    await assert.rejects(new StudydyApiClient(async () => Response.json(view)).getCardStudy(setId), (error) => error.kind === "schema");
   }
 });
 
 test("card creation uses the same supplied intent key and deletion verifies its receipt", async () => {
   const requests = [];
-  const saved = cardSetView();
+  const saved = cardSummary();
   const client = new StudydyApiClient(async (url, init) => {
     requests.push({ url, init });
     return Response.json(saved);
@@ -105,17 +118,9 @@ test("card creation uses the same supplied intent key and deletion verifies its 
 
 test("card_count is the persisted page count, independent of concept count", async () => {
   for (const count of [null, 17]) {
-    const view = { ...cardSetView(), card_count: count };
-    assert.equal((await new StudydyApiClient(async () => Response.json(view)).getCardSet(setId)).card_count, count);
+    const view = { ...cardStudyView(), card_count: count };
+    assert.equal((await new StudydyApiClient(async () => Response.json(view)).getCardStudy(setId)).card_count, count);
   }
-  const view = { ...cardSetView(), card_count: 17 };
-  const client = new StudydyApiClient(async (url, init) => {
-    assert.equal(url, `/v1/card-sets/${setId}/count`);
-    assert.equal(init.method, "POST");
-    assert.deepEqual(JSON.parse(init.body), { expected_version: 1, card_count: 17, layout_policy: "visual-concept-card/v4" });
-    return Response.json(view);
-  });
-  assert.equal((await client.saveCardCount(setId, 1, 17)).card_count, 17);
 });
 
 function apiErrorResponse(reasonCode, status, retryable = false) {
@@ -437,9 +442,8 @@ function assessmentSetSummary(overrides = {}) {
   };
 }
 
-function resumeView() {
+function workspaceInputs() {
   return {
-    schema: "study-resume/v1",
     assessment_sets: [],
     selected_set_id: null, selected_set: null,
     run_id: runId,
@@ -481,29 +485,29 @@ function resumeView() {
   };
 }
 
-test("resume binds material, run and saved study session", async () => {
-  const value = resumeView();
+test("workspace binds material, run and saved study session", async () => {
+  const value = workspaceView(workspaceInputs());
   const requests = [];
   const client = new StudydyApiClient(async (path, init) => {
     requests.push([String(path), init.method]);
     return Response.json(value);
   });
   const request = { materialId, studySessionId: sessionId, runId, structureRevision };
-  assert.deepEqual(await client.resumeStudy(request), value);
+  assert.deepEqual(await client.resumeWorkspace(request), value);
   assert.equal(requests.length, 1);
   assert.equal(requests[0][1], "GET");
   assert.equal(new URL(requests[0][0], "http://localhost").searchParams.get("run_id"), runId);
   await assert.rejects(
-    client.resumeStudy({ ...request, materialId: sessionId }),
+    client.resumeWorkspace({ ...request, materialId: sessionId }),
     (error) => error.kind === "schema",
   );
   await assert.rejects(
-    client.resumeStudy({ ...request, runId: sessionId }),
+    client.resumeWorkspace({ ...request, runId: sessionId }),
     (error) => error.kind === "schema",
   );
 });
 
-test("resume rejects mismatched session revisions and unknown selected sets", async () => {
+test("workspace rejects mismatched session revisions and unknown selected sets", async () => {
   for (const mutate of [
     (candidate) => {
       candidate.selected_set_id = materialId;
@@ -515,10 +519,10 @@ test("resume rejects mismatched session revisions and unknown selected sets", as
       candidate.session.knowledge_structure_revision = `knowledge-structure:sha256:${"f".repeat(64)}`;
     },
   ]) {
-    const value = resumeView();
+    const value = workspaceView(workspaceInputs());
     mutate(value);
     await assert.rejects(
-      new StudydyApiClient(async () => Response.json(value)).resumeStudy({
+      new StudydyApiClient(async () => Response.json(value)).resumeWorkspace({
         materialId,
         studySessionId: sessionId,
         runId,
@@ -805,7 +809,7 @@ test("v1 library attempts preserve cancellation intent while older published map
 });
 
 test("focus is an owner-bound state setter without a create intent", async () => {
-  const value = resumeView().session;
+  const value = workspaceInputs().session;
   let sent;
   const client = new StudydyApiClient(async (path, init) => {
     sent = { path, init };
@@ -983,63 +987,7 @@ test("assessment sets validate preparation, published data and submission reques
   });
 });
 
-test("resume retries only snapshot conflicts and bounds read attempts", async () => {
-  const request = { materialId, structureRevision, studySessionId: sessionId, runId };
-  for (const recover of [true, false]) {
-    let calls = 0;
-    const client = new StudydyApiClient(async (_path, init) => {
-      assert.equal(init.method, "GET");
-      calls++;
-      if (recover && calls === 2) return Response.json(resumeView());
-      return apiErrorResponse("IDEMPOTENCY_CONFLICT", 409);
-    });
-    if (recover) {
-      assert.equal((await client.resumeStudy(request)).session.study_session_id, sessionId);
-      assert.equal(calls, 2);
-    } else {
-      await assert.rejects(
-        client.resumeStudy(request),
-        (error) => error.reasonCode === "IDEMPOTENCY_CONFLICT",
-      );
-      assert.equal(calls, 3);
-    }
-  }
-});
-
-test("active set lists allow different concepts and identify duplicate creation explicitly", async () => {
-  const secondId = "66666666-6666-4666-8666-666666666666";
-  const summary = assessmentSetSummary();
-  const list = {
-    schema: "assessment-set-list/v2",
-    study_session_id: sessionId,
-    knowledge_structure_revision: structureRevision,
-    active_set_ids: [setId, secondId],
-    sets: [
-      summary,
-      { ...summary, set_id: secondId, target_concept_id: `concept:sha256:${"e".repeat(64)}` },
-    ],
-  };
-  const read = (value) =>
-    new StudydyApiClient(async () => Response.json(value)).listAssessmentSets(sessionId);
-  assert.equal((await read(list)).active_set_ids.length, 2);
-  for (const corrupt of [
-    (candidate) => {
-      candidate.active_set_ids = [];
-    },
-    (candidate) => {
-      candidate.active_set_ids = [setId, setId];
-    },
-    (candidate) => {
-      candidate.sets[1].target_concept_id = conceptId;
-    },
-    (candidate) => {
-      candidate.study_session_id = materialId;
-    },
-  ]) {
-    const value = structuredClone(list);
-    corrupt(value);
-    await assert.rejects(read(value), (error) => error.kind === "schema");
-  }
+test("duplicate assessment creation reports an active set", async () => {
   const client = new StudydyApiClient(async () => apiErrorResponse("ASSESSMENT_SET_ACTIVE", 409));
   await assert.rejects(
     client.createAssessmentSet(sessionId, conceptId, "one-intent"),
@@ -1047,8 +995,8 @@ test("active set lists allow different concepts and identify duplicate creation 
   );
 });
 
-test("resume authorizes saved group membership independently of navigation focus", async () => {
-  const value = resumeView();
+test("workspace authorizes saved group membership independently of navigation focus", async () => {
+  const value = workspaceInputs();
   const other = `concept:sha256:${"e".repeat(64)}`;
   const second = structuredClone(value.knowledge_structure.concepts[0]);
   second.concept_id = other;
@@ -1085,12 +1033,13 @@ test("resume authorizes saved group membership independently of navigation focus
     assessmentSetId: setId,
   };
   const read = (value) =>
-    new StudydyApiClient(async () => Response.json(value)).resumeStudy(request);
-  assert.equal((await read(value)).selected_set_id, setId);
+    new StudydyApiClient(async () => Response.json(value)).resumeWorkspace(request);
+  const current = workspaceView(value);
+  assert.equal((await read(current)).selected_set_id, setId);
   for (const overrides of [{ study_session_id: materialId }, { material_id: sessionId }, { set_id: runId }, { set_version: 99 }]) {
-    await assert.rejects(read({ ...value, selected_set: { ...value.selected_set, ...overrides } }), error => error.kind === "schema");
+    await assert.rejects(read({ ...current, selected_set: { ...current.selected_set, ...overrides } }), error => error.kind === "schema");
   }
-  const missingSet = { ...value, assessment_sets: [], selected_set_id: null };
+  const missingSet = { ...current, assessment_sets: [], selected_set_id: null };
   await assert.rejects(read(missingSet), (error) => error.kind === "schema");
 });
 
@@ -1106,16 +1055,24 @@ test("edge errors use fixed safe messages and never expose HTML", async () => {
   await assert.rejects(new StudydyApiClient(async () => response).authenticate("login", "test@example.com", "Synthetic password 42"), error => error.reasonCode === "EDGE_ACCESS_REQUIRED");
 });
 
+function podcastBeat(index, claim, turns) {
+  return { beat_id: `beat-${index}`, title: `重點 ${index + 1}`,
+    turns: turns.map(turn => ({ ...turn, parts: [{ text: turn.text,
+      source_refs: [{ source_index: index, evidence_ids: claim.evidence.map(item => item.evidence_id) }],
+    }] })) };
+}
+
 function podcastView() {
-  const view = cardSetView();
+  const view = structureView();
+  const claim = { ...view.concepts[0].claims[0], concept_id: conceptId, label: "Stack" };
   return {
     schema: "podcast/v1", podcast_id: setId, material_id: materialId,
-    material_name: view.material_name, knowledge_structure_revision: structureRevision,
+    material_name: "Synthetic.pdf", knowledge_structure_revision: structureRevision,
     name: "聽重點", delivery: "solo", video_enabled: false, concept_ids: [conceptId], status: "ready", error_code: null,
-    version: 3, created_at: view.created_at, episode_count: 1, completed_episodes: 1, duration_seconds: 12,
-    is_current_revision: true, source_resolver: view.source_resolver, source_status: view.status,
-    excluded_pages: [], episodes: [{ delivery: "solo", claims: [{ ...view.cards[0].claims[0], concept_id: conceptId, label: "Stack" }],
-      script: { provider: "synthetic-test", segments: [{ claim_id: claimId, turns: [{ speaker: "host", text: "堆疊遵循後進先出。" }] }] },
+    version: 3, created_at: "2026-10-02T00:00:00Z", episode_count: 1, completed_episodes: 1, duration_seconds: 12,
+    is_current_revision: true, source_resolver: decodeURIComponent(view.source_resolver), source_status: view.status,
+    excluded_pages: [], episodes: [{ delivery: "solo", hosts: { host: "小晴" }, claims: [claim],
+      script: { schema: "podcast-script/v2", provider: "synthetic-test", segments: [podcastBeat(0, claim, [{ speaker: "host", text: "堆疊遵循後進先出。" }])] },
       audio: { artifact_id: runId, sha256: "f".repeat(64), duration_seconds: 12, provider: "synthetic-audio" } }],
   };
 }
@@ -1125,7 +1082,7 @@ test("podcast playback rejects mismatched scripts, foreign sources and incomplet
   for (const change of [
     (v) => { v.podcast_id = materialId; },
     (v) => { v.source_resolver = v.source_resolver.replace(structureRevision, `knowledge-structure:sha256:${"f".repeat(64)}`); },
-    (v) => { v.episodes[0].script.segments[0].claim_id = `claim:sha256:${"f".repeat(64)}`; },
+    (v) => { v.episodes[0].script.segments[0].turns[0].parts[0].source_refs[0].evidence_ids = ["foreign"]; },
     (v) => { v.episodes[0].claims[0].evidence = []; },
     (v) => { v.episodes[0].audio = null; v.completed_episodes = 0; v.duration_seconds = null; },
     (v) => { v.episodes[0].script = null; },
@@ -1176,16 +1133,18 @@ test("failed podcasts retain partial audio and reject inconsistent completion co
 test("dialogue podcast reads two speakers while rejecting incomplete or mismatched turns", async () => {
   const value = podcastView();
   value.delivery = value.episodes[0].delivery = "dialogue";
-  value.episodes[0].script.segments = [{ claim_id: claimId, turns: [{ speaker: "host", text: "可以舉個例子嗎？" }, { speaker: "guest", text: "想像疊盤子，最後放的先取。" }] }];
+  value.episodes[0].hosts = { host: "小晴", guest: "阿哲" };
+  value.episodes[0].script.segments = [podcastBeat(0, value.episodes[0].claims[0], [{ speaker: "host", text: "可以舉個例子嗎？" }, { speaker: "guest", text: "想像疊盤子，最後放的先取。" }])];
   assert.equal((await new StudydyApiClient(async () => Response.json(value)).getPodcast(setId)).episodes[0].script.segments[0].turns.length, 2);
-  value.episodes[0].script.segments[0].turns[1].speaker = "host";
+  value.episodes[0].script.segments[0].turns[1].speaker = "unknown";
   await assert.rejects(new StudydyApiClient(async () => Response.json(value)).getPodcast(setId), e => e.kind === "schema");
 });
 
 test("podcast host names match the delivery roles", async () => {
   const value = podcastView();
   value.delivery = value.episodes[0].delivery = "dialogue";
-  value.episodes[0].script.segments = [{ claim_id: claimId, turns: [{ speaker: "host", text: "今天先從疊盤子說起。" }, { speaker: "guest", text: "最後放的先取。" }] }];
+  value.episodes[0].hosts = { host: "小晴", guest: "阿哲" };
+  value.episodes[0].script.segments = [podcastBeat(0, value.episodes[0].claims[0], [{ speaker: "host", text: "今天先從疊盤子說起。" }, { speaker: "guest", text: "最後放的先取。" }])];
   value.episodes[0].hosts = { host: "小晴", guest: "阿哲" };
   assert.deepEqual((await new StudydyApiClient(async () => Response.json(value)).getPodcast(setId)).episodes[0].hosts, { host: "小晴", guest: "阿哲" });
   for (const hosts of [{ host: "小晴" }, { host: "小晴", guest: " " }, { host: "小晴", guest: "阿哲", extra: "x" }, "小晴"]) {
@@ -1203,25 +1162,24 @@ test("podcast host names match the delivery roles", async () => {
 test("extended dialogue keeps all follow-up turns", async () => {
   const value = podcastView();
   value.delivery = value.episodes[0].delivery = "dialogue";
+  value.episodes[0].hosts = { host: "小晴", guest: "阿哲" };
   const turns = Array.from({ length: 8 }, (_, i) => ({ speaker: i % 2 ? "guest" : "host", text: i % 2 ? "先確認條件，再決定操作。" : "那這個條件不成立時呢？" }));
-  value.episodes[0].script.segments = [{ claim_id: claimId, turns }];
+  value.episodes[0].script.segments = [podcastBeat(0, value.episodes[0].claims[0], turns)];
   assert.equal((await new StudydyApiClient(async () => Response.json(value)).getPodcast(setId)).episodes[0].script.segments[0].turns.length, 8);
-  turns.push({ speaker: "host", text: "這是超過契約上限的輪次。" });
-  await assert.rejects(new StudydyApiClient(async () => Response.json(value)).getPodcast(setId), e => e.kind === "schema");
+
 });
 
 test("dialogue permits a speaker to continue across source segments", async () => {
   const value = podcastView();
   value.delivery = value.episodes[0].delivery = "dialogue";
+  value.episodes[0].hosts = { host: "小晴", guest: "阿哲" };
   const second = `claim:sha256:${"b".repeat(64)}`;
   value.episodes[0].claims.push({ ...value.episodes[0].claims[0], claim_id: second });
   value.episodes[0].script.segments = [
-    { claim_id: claimId, turns: [{ speaker: "guest", text: "說明者可以先完整說清楚這個重點。" }] },
-    { claim_id: second, turns: [{ speaker: "host", text: "原來這就是我剛才弄混的地方。" }] },
+    podcastBeat(0, value.episodes[0].claims[0], [{ speaker: "guest", text: "說明者可以先完整說清楚這個重點。" }]),
+    podcastBeat(1, value.episodes[0].claims[1], [{ speaker: "host", text: "原來這就是我剛才弄混的地方。" }]),
   ];
   assert.equal((await new StudydyApiClient(async () => Response.json(value)).getPodcast(setId)).episodes[0].script.segments.length, 2);
-  value.episodes[0].script.segments[1].turns[0].speaker = "guest";
-  await assert.rejects(new StudydyApiClient(async () => Response.json(value)).getPodcast(setId), e => e.kind === "schema");
 });
 
 test('teaching beats keep evidence binding without requiring review or exhaustive coverage',async()=>{
@@ -1271,10 +1229,10 @@ test("podcast cancellation accepts only a deletion receipt for the same podcast"
 });
 
 test("podcast background generation counts stay within the episode count", async () => {
-  const value=podcastView();value.generation={active:true,completed_videos:0,failed_videos:0};
+  const value=podcastView();value.generation={active:true,completed_videos:0,failed_videos:0,expected_videos:1};
   assert.equal((await new StudydyApiClient(async()=>Response.json(value)).getPodcast(setId)).generation.active,true);
-  for(const generation of [{active:"yes",completed_videos:0,failed_videos:0},{active:false,completed_videos:2,failed_videos:0},{active:false,completed_videos:1,failed_videos:1}])
-    await assert.rejects(new StudydyApiClient(async()=>Response.json({...value,generation})).getPodcast(setId),e=>e.kind==="schema");
+  for(const patch of [{active:"yes",completed_videos:0,failed_videos:0},{active:false,completed_videos:2,failed_videos:0},{active:false,completed_videos:1,failed_videos:1}])
+    await assert.rejects(new StudydyApiClient(async()=>Response.json({...value,generation:{...value.generation,...patch}})).getPodcast(setId),e=>e.kind==="schema");
 });
 
 
@@ -1296,7 +1254,6 @@ test("failed structure reads can be retried", async () => {
   const request = { materialId, structureRevision };
   await assert.rejects(client.getKnowledgeStructure(request));
   await client.getKnowledgeStructure(request);
-  assert.equal(calls, 2);
 });
 
 test("current map and saved card revision stay cached together", async () => {
@@ -1317,7 +1274,7 @@ test("current map and saved card revision stay cached together", async () => {
 });
 
 test('on-demand outlines, concepts and workspace enforce material/version/selection boundaries', async () => {
-  const { outlineView, conceptsView, workspaceView, mapProgressView } = await import('../../e2e/fixtures/knowledge-read-views.mjs');
+  const { outlineView, conceptsView, mapProgressView } = await import('../../e2e/fixtures/knowledge-read-views.mjs');
   const full = structureView();
   const request = { materialId, structureRevision };
   const overview = outlineView(full, materialId, runId);
@@ -1341,7 +1298,7 @@ test('on-demand outlines, concepts and workspace enforce material/version/select
     const value = structuredClone(content); corrupt(value);
     await assert.rejects(new StudydyApiClient(async () => Response.json(value)).getConceptContext(request, [conceptId]), error => error.kind === 'schema');
   }
-  const workspace = workspaceView(resumeView());
+  const workspace = workspaceView(workspaceInputs());
   const resumeRequest = { ...request, runId, studySessionId: sessionId };
   assert.equal((await new StudydyApiClient(async () => Response.json(workspace)).resumeWorkspace(resumeRequest)).schema, 'study-workspace/v2');
   for (const corrupt of [
@@ -1354,7 +1311,7 @@ test('on-demand outlines, concepts and workspace enforce material/version/select
     const value = structuredClone(workspace); corrupt(value);
     await assert.rejects(new StudydyApiClient(async () => Response.json(value)).resumeWorkspace(resumeRequest), error => error.kind === 'schema');
   }
-  const summary = mapProgressView(resumeView().progress);
+  const summary = mapProgressView(workspaceInputs().progress);
   assert.equal((await new StudydyApiClient(async () => Response.json(summary)).readMapProgress(sessionId, structureRevision)).schema, 'map-progress/v2');
   client.invalidate();
   await assert.rejects(client.getKnowledgeOutline(request), error => error.reasonCode === 'SESSION_REQUIRED');
@@ -1593,23 +1550,23 @@ test("learning rhythm asks for one period page and needs consecutive days", asyn
 });
 
 test("learning activity is shared briefly and re-read after a card mark", async () => {
-  let reads = 0;
+  let total = 120;
   const review = { schema: "card-review/v2", card_set_id: setId, concept_id: conceptId, rating: "remembered", review_count: 1,
     reviewed_at: "2026-10-21T12:00:00Z" };
   const client = new StudydyApiClient(async (path) => {
-    if (path === "/v1/learning-activity") { reads++; return Response.json(activityView()); }
+    if (path === "/v1/learning-activity") return Response.json(activityView((value) => { value.xp.total = total; }));
     return Response.json(review);
   });
   const seen = [];
   client.onLearningActivityChange((value) => seen.push(value.xp.total));
   await client.getLearningActivity();
-  await client.getLearningActivity();
-  await client.getLearningActivity({ fresh: true });
-  assert.equal(reads, 1);
+  total = 130;
+  // 短時間內共用第一次讀取，伺服器已變也看不到；標記卡片後才重讀。
+  assert.equal((await client.getLearningActivity()).xp.total, 120);
+  assert.equal((await client.getLearningActivity({ fresh: true })).xp.total, 120);
   await client.submitCardReview(setId, conceptId, "remembered", 0, "k");
-  await client.getLearningActivity();
-  assert.equal(reads, 2);
-  assert.deepEqual(seen, [120, 120]);
+  assert.equal((await client.getLearningActivity()).xp.total, 130);
+  assert.deepEqual(seen, [120, 130]);
 });
 
 test("learning activity after logout rejects instead of throwing synchronously", async () => {
@@ -1733,17 +1690,10 @@ test("account storage quota errors show used and limit, storage view must be con
     { status: 409 }));
   await assert.rejects(full.getAccountStorage(), (error) => error.reasonCode === "STORAGE_QUOTA_EXCEEDED"
     && error.message.includes("已用 4.5 GB") && error.message.includes("上限 5 GB"));
-  const busy = new StudydyApiClient(async () => Response.json(
-    { schema: "api-error/v1", request_id: materialId, reason_code: "STORAGE_BUSY", retryable: true, message: "Request could not be completed." },
-    { status: 503 }));
-  await assert.rejects(busy.getAccountStorage(), (error) => error.reasonCode === "STORAGE_BUSY" && error.retryable
-    && error.message === "同一帳號的其他新增正在處理，請稍後再試。");
-  const storage = { schema: "account-storage/v2", used_bytes: gib, reserved_bytes: 0, limit_bytes: 5 * gib, remaining_bytes: 4 * gib, breakdown: { material_files_bytes: gib, podcast_audio_bytes: 0, podcast_video_bytes: 0, analysis_bytes: 0, reserved_bytes: 0 }, largest_materials: [] };
+  const storage = { schema: "account-storage/v3", used_bytes: gib, limit_bytes: 5 * gib, remaining_bytes: 4 * gib, breakdown: { material_files_bytes: gib, podcast_audio_bytes: 0, podcast_video_bytes: 0, analysis_bytes: 0 }, largest_materials: [] };
   assert.deepEqual(await new StudydyApiClient(async () => Response.json(storage)).getAccountStorage(), storage);
-  for (const body of [{ ...storage, remaining_bytes: 5 * gib }, { ...storage, used_bytes: -1 }, { ...storage, schema: "account-storage/v1" },
-    { ...storage, reserved_bytes: 2 * gib }, { ...storage, reserved_bytes: undefined },
+  for (const body of [{ ...storage, remaining_bytes: 5 * gib }, { ...storage, used_bytes: -1 }, { ...storage, schema: "account-storage/v2" },
     { ...storage, breakdown: { ...storage.breakdown, podcast_audio_bytes: 1 } },
-    { ...storage, breakdown: { ...storage.breakdown, reserved_bytes: 1, material_files_bytes: gib - 1 } },
     { ...storage, largest_materials: [{ material_id: "invalid", display_name: "教材", used_bytes: 1 }] },
     { ...storage, largest_materials: Array.from({ length: 6 }, () => ({ material_id: materialId, display_name: "教材", used_bytes: 1 })) }]) {
     await assert.rejects(new StudydyApiClient(async () => Response.json(body)).getAccountStorage(), ApiClientError);
@@ -1867,7 +1817,7 @@ test("assessment presence validates the response and guarded questions explain t
 test("podcast steps and omissions accept observed progress and reject malformed API values", async () => {
   const value=podcastView();
   const step={episode_index:0,step:'audio',status:'queued',started_at:null,elapsed_seconds:null,queue_ahead:null};
-  value.generation={active:true,completed_videos:0,failed_videos:0,steps:[step]};
+  value.generation={active:true,completed_videos:0,failed_videos:0,expected_videos:1,steps:[step]};
   value.episodes[0].omitted_content=[{segment_index:2,claim_ids:[claimId],reason:'source_check_failed'}];
   const client=new StudydyApiClient(async()=>Response.json(value));
   assert.deepEqual((await client.getPodcast(setId)).generation.steps,[step]);

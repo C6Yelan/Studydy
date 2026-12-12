@@ -1,8 +1,16 @@
-"""題組的授權範圍、公開投影與完成狀態；讀取不依賴生成工作。"""
+"""題組的授權範圍、公開投影與完成狀態；讀取不依賴生成工作。
+
+主要內容：
+- 核對題組所屬的使用者、學習紀錄和教材版本。
+- 整理題組清單、作答回饋及可進行的操作。
+- 合併初篩及其補強結果，提供已完成與暫時無法出題的範圍。
+關係：供學習路由、題組服務、工作區及進度計算使用；依賴保存的題組和作答事件。
+流程位置：題組與作答紀錄 → 授權及狀態投影（本模組） → 學習頁、導覽和目標計量。
+"""
 
 from sqlalchemy import select, text
 
-from runtime.learner_session import TrustedLearner
+from runtime.accounts.learner_session import TrustedLearner
 from runtime.storage.knowledge_structures import _read_verified_document
 from runtime.storage.tables import (
     Assessment,
@@ -138,37 +146,141 @@ def has_active_set(session, study_session_id, concept_id=None):
     return session.scalar(query.limit(1)) is not None
 
 
-def read_plan(learner, sid, concept_id, *, dsn=None):
-    with database_session(dsn) as session:
-        session.execute(
-            text("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
+def _has_other_active_set(session, group):
+    return session.scalar(
+        select(AssessmentSet.set_id)
+        .where(
+            AssessmentSet.study_session_id == group.study_session_id,
+            AssessmentSet.set_id != group.set_id,
+            AssessmentSet.status.in_(ACTIVE),
+            AssessmentSet.target_concept_id == group.target_concept_id,
         )
-        study, indexed = _read_scope(session, learner, sid)
-        concept = next(
-            (c for c in indexed["concepts"] if c["concept_id"] == concept_id), None
+        .limit(1)
+    ) is not None
+
+
+def _retryable_item(item):
+    return item.state == "failed" and item.attempts < MAX_ATTEMPTS
+
+
+def _can_retry(study, group, items, other_active):
+    return (
+        not other_active
+        and study.status in ("active", "no_safe")
+        and group.status in ("partial_ready", "failed")
+        and any(_retryable_item(item) for item in items)
+    )
+
+
+def _can_publish_partial(group, items):
+    return group.status == "partial_ready" and any(item.state == "verified" for item in items)
+
+
+def _prior_cycle_events(session, study, root):
+    prior_events = list(
+        session.scalars(
+            select(AnswerEvent)
+            .where(
+                AnswerEvent.study_session_id == study.study_session_id,
+                AnswerEvent.target_concept_id == root.target_concept_id,
+                AnswerEvent.created_at < root.created_at,
+            )
+            .order_by(AnswerEvent.event_number)
         )
-        if concept is None:
-            raise AssessmentSetError("ASSESSMENT_SET_TARGET_INVALID")
-        covered = {
-            identity
-            for target in concept["targets"]
-            for identity in target["covered_claim_ids"]
-        }
-        return {
-            "schema": "assessment-plan/v1",
-            "study_session_id": str(sid),
-            "knowledge_structure_revision": study.knowledge_structure_revision,
-            "policy": "single-concept-grounded-points/v1",
-            "concept_id": concept_id,
-            "point_count": len(concept["claim_ids"]),
-            "targets": concept["targets"],
-            "excluded": [
-                {"claim_id": identity, "reason": "no_content_evidence"}
-                for identity in concept["claim_ids"]
-                if identity not in covered
-            ],
-            "requested_count": len(concept["targets"]),
-        }
+    )
+    # 新版本沿用未變重點的錯題歷史，不能因 revision 改變退回首答規則。
+    if session.scalar(
+        select(StudySession.study_session_id)
+        .where(
+            StudySession.learner_id == study.learner_id,
+            StudySession.material_id == study.material_id,
+            StudySession.started_at < study.started_at,
+        )
+        .limit(1)
+    ):
+        from .inherited_progress import inherited_progress
+        from runtime.storage.knowledge_reads import learning
+
+        plan = learning(
+            session,
+            study.learner_id,
+            study.material_id,
+            study.knowledge_structure_revision,
+        )
+        inherited, _ = inherited_progress(
+            session,
+            TrustedLearner(learner_id=study.learner_id),
+            study.material_id,
+            study.knowledge_structure_revision,
+            plan,
+            include_cycles=False,
+        )
+        prior_events = sorted(
+            [event for event in inherited if event.created_at < root.created_at]
+            + prior_events,
+            key=lambda event: (event.created_at, str(event.answer_event_id)),
+        )
+    return prior_events
+
+
+def _cycle_point_result(item, initial_answer, completion_history, latest_item, group):
+    unavailable = not latest_item.assessment_revision and (
+        latest_item.failure_reason == "NO_SAFE_ASSESSMENT"
+        or group.sealed_at is not None
+    )
+    if unavailable:
+        result = "unavailable"
+    elif initial_answer is None:
+        result = "unanswered" if item.assessment_revision else "unavailable"
+    elif claim_completion(completion_history)[0]:
+        result = "diagnostic_pass" if initial_answer.is_correct else "remediation_pass"
+    else:
+        result = "needs_review"
+    return result
+
+
+def _cycle_summary(study, root, points, active, other_active):
+    counts = {
+        name: sum(point["result"] == name for point in points)
+        for name in (
+            "diagnostic_pass",
+            "remediation_pass",
+            "needs_review",
+            "unanswered",
+            "unavailable",
+        )
+    }
+    pending = counts["needs_review"]
+    unavailable = counts["unavailable"] + len(root.target_plan["excluded"])
+    passed = counts["diagnostic_pass"] + counts["remediation_pass"]
+    if active:
+        outcome = "in_progress"
+    elif pending:
+        outcome = "needs_review"
+    elif passed > 0 and passed == len(points) - counts["unavailable"]:
+        outcome = "passed"
+    else:
+        outcome = "incomplete"
+    can_act = (
+        study.status in ("active", "no_safe")
+        and root.status == "completed"
+        and not active
+        and not other_active
+    )
+    return {
+        "diagnostic_set_id": str(root.set_id),
+        "concept_id": root.target_concept_id,
+        "set_version": root.set_version,
+        "outcome": outcome,
+        "active_set_id": str(active.set_id) if active else None,
+        "passed_count": passed,
+        "remediation_passed_count": counts["remediation_pass"],
+        "pending_count": pending,
+        "unanswered_count": counts["unanswered"],
+        "unavailable_count": unavailable,
+        "can_create_remediation": can_act and pending > 0,
+        "points": points,
+    }
 
 
 def _cycle(session, study, root):
@@ -214,57 +326,17 @@ def _cycle(session, study, root):
     by_claim = {}
     for event in events:
         by_claim.setdefault(event.target_claim_id, []).append(event)
-    prior_events = list(
-        session.scalars(
-            select(AnswerEvent)
-            .where(
-                AnswerEvent.study_session_id == study.study_session_id,
-                AnswerEvent.target_concept_id == root.target_concept_id,
-                AnswerEvent.created_at < root.created_at,
-            )
-            .order_by(AnswerEvent.event_number)
-        )
-    )
-    # 新版本沿用未變重點的錯題歷史，不能因 revision 改變退回首答規則。
-    if session.scalar(
-        select(StudySession.study_session_id)
-        .where(
-            StudySession.learner_id == study.learner_id,
-            StudySession.material_id == study.material_id,
-            StudySession.started_at < study.started_at,
-        )
-        .limit(1)
-    ):
-        from .inherited_progress import inherited_progress
-        from runtime.storage.knowledge_reads import learning
-
-        plan = learning(
-            session,
-            study.learner_id,
-            study.material_id,
-            study.knowledge_structure_revision,
-        )
-        inherited, _ = inherited_progress(
-            session,
-            TrustedLearner(learner_id=study.learner_id),
-            study.material_id,
-            study.knowledge_structure_revision,
-            plan,
-            include_cycles=False,
-        )
-        prior_events = sorted(
-            [event for event in inherited if event.created_at < root.created_at]
-            + prior_events,
-            key=lambda event: (event.created_at, str(event.answer_event_id)),
-        )
+    prior_events = _prior_cycle_events(session, study, root)
     initial = {
         item.target_claim_id: item for item in items if item.set_id == root.set_id
     }
+    items_by_set = {}
+    for item in items:
+        items_by_set.setdefault(item.set_id, []).append(item)
     latest_items = {}
     for group in family:
-        for candidate in items:
-            if candidate.set_id == group.set_id:
-                latest_items[candidate.target_claim_id] = candidate
+        for candidate in items_by_set.get(group.set_id, ()):
+            latest_items[candidate.target_claim_id] = candidate
     active = next((group for group in family if group.status in ACTIVE), None)
     other_active = (
         session.scalar(
@@ -302,20 +374,7 @@ def _cycle(session, study, root):
         completion_history = history if claim_completion(prior)[0] else prior + history
         latest_item = latest_items[claim_id]
         group = groups[latest_item.set_id]
-        unavailable = not latest_item.assessment_revision and (
-            latest_item.failure_reason == "NO_SAFE_ASSESSMENT"
-            or group.sealed_at is not None
-        )
-        if unavailable:
-            result = "unavailable"
-        elif initial_answer is None:
-            result = "unanswered" if item.assessment_revision else "unavailable"
-        elif initial_answer.is_correct and claim_completion(completion_history)[0]:
-            result = "diagnostic_pass"
-        elif claim_completion(completion_history)[0]:
-            result = "remediation_pass"
-        else:
-            result = "needs_review"
+        result = _cycle_point_result(item, initial_answer, completion_history, latest_item, group)
         points.append(
             {
                 "claim_id": claim_id,
@@ -330,92 +389,45 @@ def _cycle(session, study, root):
                 ),
             }
         )
-    counts = {
-        name: sum(point["result"] == name for point in points)
-        for name in (
-            "diagnostic_pass",
-            "remediation_pass",
-            "needs_review",
-            "unanswered",
-            "unavailable",
-        )
-    }
-    pending = counts["needs_review"]
-    unavailable = counts["unavailable"] + len(root.target_plan["excluded"])
-    passed = counts["diagnostic_pass"] + counts["remediation_pass"]
-    if active:
-        outcome = "in_progress"
-    elif pending:
-        outcome = "needs_review"
-    elif passed > 0 and passed == len(points) - counts["unavailable"]:
-        outcome = "passed"
-    else:
-        outcome = "incomplete"
-    can_act = (
-        study.status in ("active", "no_safe")
-        and root.status == "completed"
-        and not active
-        and not other_active
-    )
-    result = {
-        "diagnostic_set_id": str(root.set_id),
-        "concept_id": root.target_concept_id,
-        "set_version": root.set_version,
-        "outcome": outcome,
-        "active_set_id": str(active.set_id) if active else None,
-        "passed_count": passed,
-        "remediation_passed_count": counts["remediation_pass"],
-        "pending_count": pending,
-        "unanswered_count": counts["unanswered"],
-        "unavailable_count": unavailable,
-        "can_create_remediation": can_act and pending > 0,
-        "points": points,
-    }
+    result = _cycle_summary(study, root, points, active, other_active)
     if cache is not None:
         cache[key] = result
     return result
 
 
-def _read_cycles(session, study):
-    roots = list(
-        session.scalars(
-            select(AssessmentSet)
-            .where(
-                AssessmentSet.study_session_id == study.study_session_id,
-                AssessmentSet.kind == "diagnostic",
-            )
-            .order_by(AssessmentSet.created_at.desc(), AssessmentSet.set_id)
+def _latest_diagnostic_roots(session, study):
+    roots = session.scalars(
+        select(AssessmentSet)
+        .where(
+            AssessmentSet.study_session_id == study.study_session_id,
+            AssessmentSet.kind == "diagnostic",
         )
+        .order_by(AssessmentSet.created_at.desc(), AssessmentSet.set_id)
     )
     latest = {}
     for root in roots:
-        if root.target_concept_id not in latest:
-            cycle = _cycle(session, study, root)
-            latest[root.target_concept_id] = {
-                key: value
-                for key, value in cycle.items()
-                if key not in ("points", "can_create_remediation")
-            }
-    return list(latest.values())
+        latest.setdefault(root.target_concept_id, root)
+    return tuple(latest.values())
 
 
-def unavailable_claims(session, study, context):
+def _read_cycles(session, study, *, roots=None):
+    if roots is None:
+        roots = _latest_diagnostic_roots(session, study)
+    return [
+        {
+            key: value
+            for key, value in _cycle(session, study, root).items()
+            if key not in ("points", "can_create_remediation")
+        }
+        for root in roots
+    ]
+
+
+def unavailable_claims(session, study, *, roots=None):
     unavailable = set(study.no_safe_claim_ids)
-    roots = list(
-        session.scalars(
-            select(AssessmentSet)
-            .where(
-                AssessmentSet.study_session_id == study.study_session_id,
-                AssessmentSet.kind == "diagnostic",
-            )
-            .order_by(AssessmentSet.created_at.desc(), AssessmentSet.set_id)
-        )
-    )
-    seen = set()
+    if roots is None:
+        roots = _latest_diagnostic_roots(session, study)
     for root in roots:
-        if root.target_concept_id in seen:
-            continue
-        seen.add(root.target_concept_id)
         latest = {}
         for item, sealed_at in session.execute(
             select(AssessmentSetItem, AssessmentSet.sealed_at)
@@ -446,7 +458,7 @@ def completed_concepts(session, study):
             AssessmentSet.status == "completed",
         )
     )
-    # 學生確認「移到新版」時依概念對應承接的完成（runtime.version_moves）；不產生作答事件。
+    # 學生確認「移到新版」時依概念對應承接的完成（runtime.materials.version_moves）；不產生作答事件。
     moved = session.scalar(
         select(StudySessionMove.completed_concept_ids).where(
             StudySessionMove.target_study_session_id == study.study_session_id
@@ -480,15 +492,6 @@ def _summary(group, rows, answers):
     }
 
 
-def list_sets(learner, sid, *, dsn=None):
-    with database_session(dsn) as session:
-        session.execute(
-            text("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
-        )
-        study, _, _ = _scope(session, learner, sid)
-        return _list_sets(session, study)
-
-
 def _list_sets(session, study):
     groups = list(
         session.scalars(
@@ -516,18 +519,10 @@ def _list_sets(session, study):
             items_by_set[item.set_id].append(item)
             if answer is not None:
                 answers_by_set[item.set_id].append(answer)
-    return {
-        "schema": "assessment-set-list/v2",
-        "study_session_id": str(study.study_session_id),
-        "knowledge_structure_revision": study.knowledge_structure_revision,
-        "active_set_ids": [
-            str(item.set_id) for item in groups if item.status in ACTIVE
-        ],
-        "sets": [
-            _summary(group, items_by_set[group.set_id], answers_by_set[group.set_id])
-            for group in groups
-        ],
-    }
+    return [
+        _summary(group, items_by_set[group.set_id], answers_by_set[group.set_id])
+        for group in groups
+    ]
 
 
 def read_set(learner, sid, set_id, *, dsn=None):
@@ -537,17 +532,10 @@ def read_set(learner, sid, set_id, *, dsn=None):
         )
         session.info["read_snapshot"] = {"documents": {}, "inherited": {}, "cycles": {}}
         study, _ = _read_scope(session, learner, sid)
-        view = _read_set(session, study, set_id)
-        view["xp_award"] = None
-        if view["status"] == "completed":
-            view["xp_award"] = session.scalar(text("""
-                SELECT action_receipts -> 'xp_award' FROM assessment_sets
-                WHERE learner_id = :owner AND study_session_id = :sid AND set_id = :set_id
-            """), {"owner": learner.learner_id, "sid": sid, "set_id": set_id})
-        return view
+        return _read_set(session, study, set_id, include_xp_award=True)
 
 
-def _read_set(session, study, set_id):
+def _read_set(session, study, set_id, *, include_xp_award=False):
     """由已驗證教材的同一 snapshot 投影題組；仍只輸出公開題目及本人作答回饋。"""
     from .answer_events import _event, _feedback
 
@@ -579,6 +567,7 @@ def _read_set(session, study, set_id):
             stored = assessments._stored(assessment, expected_provenance)
             public, created = stored.public_document, assessment.created_at
             if event is not None:
+                # 未交完整組也可能已有逐題作答。保留回饋，等整組完成才附上正解選項。
                 feedback = _feedback(
                     _event(event, assessment, study), assessment,
                     include_answer_key=(group.status == "completed"),
@@ -608,25 +597,13 @@ def _read_set(session, study, set_id):
     summary = _summary(
         group, rows, [event for _, event in published.values() if event is not None]
     )
-    other_active = (
-        session.scalar(
-            select(AssessmentSet.set_id)
-            .where(
-                AssessmentSet.study_session_id == sid,
-                AssessmentSet.set_id != set_id,
-                AssessmentSet.status.in_(ACTIVE),
-                AssessmentSet.target_concept_id == group.target_concept_id,
-            )
-            .limit(1)
-        )
-        is not None
-    )
+    other_active = _has_other_active_set(session, group)
     cycle_root = (
         session.get(AssessmentSet, group.diagnostic_set_id)
         if group.diagnostic_set_id
         else group
     )
-    return {
+    view = {
         "schema": "assessment-set/v2",
         "study_session_id": str(sid),
         "material_id": str(study.material_id),
@@ -637,19 +614,16 @@ def _read_set(session, study, set_id):
         "point_count": group.target_plan["point_count"],
         "excluded_count": len(group.target_plan["excluded"]),
         "verified_count": sum(item.state in ("verified", "published") for item in rows),
-        "can_retry": (
-            group.status in ("partial_ready", "failed")
-            and not other_active
-            and study.status in ("active", "no_safe")
-            and any(
-                item.state == "failed" and item.attempts < MAX_ATTEMPTS for item in rows
-            )
-        ),
-        "can_publish_partial": (
-            group.status == "partial_ready"
-            and any(item.state == "verified" for item in rows)
-        ),
+        "can_retry": _can_retry(study, group, rows, other_active),
+        "can_publish_partial": _can_publish_partial(group, rows),
         "can_complete": group.status in ("ready", "in_progress"),
         "items": projected,
         "cycle": _cycle(session, study, cycle_root),
     }
+    if include_xp_award:
+        view["xp_award"] = (
+            group.action_receipts.get("xp_award")
+            if group.status == "completed"
+            else None
+        )
+    return view

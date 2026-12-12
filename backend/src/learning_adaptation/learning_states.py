@@ -1,3 +1,12 @@
+"""選出可出題的教材重點，並由作答推導重點與概念的完成狀態。
+
+主要內容：
+- 從教材敘述及原文組成各概念的可檢測重點計畫。
+- 依作答順序判定重點是否完成，再整理概念狀態與弱點。
+關係：由教材發布建立固定計畫，供題組、進度、診斷及目標計量使用。
+流程位置：已驗證的學習脈絡與作答 → 重點計畫及完成規則（本模組） → 出題、導覽和學習計量。
+"""
+
 from __future__ import annotations
 
 from pydantic import BaseModel, ConfigDict
@@ -34,6 +43,7 @@ def claim_completion(events) -> tuple[bool, int]:
         if not event.is_correct:
             correct_questions.clear()
         else:
+            # 以題意身分計數，反覆答對同一道題不足以完成補強。
             correct_questions.add(event.semantic_identity)
             if index == 0 or len(correct_questions) >= 2:
                 return True, len(correct_questions)

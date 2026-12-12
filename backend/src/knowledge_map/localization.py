@@ -1,15 +1,27 @@
-"""只補正尚未可讀的學習文字，保留技術片段與來源；結果仍須通過教材審查。"""
+"""補譯仍含外文的學習文字，保留技術字面值與原始引用。
+
+- 找出需要補譯的概念名稱、Claim 和關係理由。
+- 分批翻譯及補正。兩輪後仍未通過的 Claim 或關係會移除，概念則保留原名。
+關係：pdf_evidence/semantic_blocks.py 呼叫 localize_block。代號與字面值檢查來自 claim_literals。
+流程位置：子圖回應 → 局部補譯 → 重新投影並交給後續教材審查。
+"""
 
 from copy import deepcopy
 import re
 
-from .claim_literals import mask_literals, restore_literals, EXCERPT_PROJECTIONS, LITERAL_REPAIRS, quoted_sources
-from .semantic_projection import _expand_claim, _project_claim, spoken_handles
+from .structure_rules import (
+    MAX_CLAIM_TEXT_LENGTH,
+    MAX_CONCEPT_NAME_LENGTH,
+    MAX_RELATION_REASON_LENGTH,
+)
+from .claim_literals import LITERAL_TOKEN_PATTERN, mask_literals, restore_literals, EXCERPT_PROJECTION, LITERAL_REPAIR, quoted_sources
+from .semantic_projection import _expand_claim, _project_claim, spoken_handles_and_evidence_ids
 
 POLICY = "traditional-chinese-literals/v2"
 
 
 def _chinese(text):
+    # 以 U+3400–U+9FFF 判斷是否含漢字，這個檢查本身不區分繁體與簡體。
     return isinstance(text, str) and re.search(r"[\u3400-\u9fff]", text) is not None
 
 
@@ -17,6 +29,7 @@ def _needs_translation(text, sources=()):
     if not _chinese(text):
         return True
     prose, _ = mask_literals(text)
+    # 先遮住保留字面值。剩餘文字若含 U+0400–U+1CFF、假名或韓文字元，或連續至少四個希臘字母，便要求補譯。
     if re.search(
         r"[\u0400-\u1cff\u3040-\u30ff\uac00-\ud7af]|[\u0370-\u03ff]{4,}", prose
     ):
@@ -30,20 +43,19 @@ def _needs_translation(text, sources=()):
         for value in [source.get("exact_text", source.get("quote", "")).strip()]
         if re.fullmatch(r"[A-Za-z][A-Za-z0-9_-]*", value)
     }
+    # 遮罩後連續三個以上小寫英文字視為未譯敘述，除非全是這筆 Claim 所引用的單字圖解標籤。
     return any(
         not all(word in labels for word in match[0].split())
         for match in re.finditer(r"\b[a-z]+(?:[ -]+[a-z]+){2,}\b", prose)
     )
 
 
-def localize_block(response, context, bundle, call, dropped=None):
-    """dropped 傳入時，兩輪修正仍不合格的項目只移除該項（重點、關係）或保留原文（概念名稱），
-    並累計在 dropped；未傳入時沿用整塊失敗。"""
+def localize_block(response, context, bundle, call, dropped):
+    """兩輪翻譯仍不合格的重點和關係會移除並計入 dropped，概念名稱則保留原文。"""
     result = deepcopy(response)
     items, targets = {}, {}
     evidence = {e["evidence_id"]: e for e in bundle["evidence"]}
-    excerpt_handles = spoken_handles(context)
-    excerpt_evidence_ids = {context["evidence"][h]["evidence_id"] for h in excerpt_handles}
+    excerpt_handles, excerpt_evidence_ids = spoken_handles_and_evidence_ids(context)
 
     def project(claim):
         expanded = _expand_claim(claim, context["evidence"], excerpt_handles=excerpt_handles)
@@ -56,11 +68,11 @@ def localize_block(response, context, bundle, call, dropped=None):
     def sources_for(projected):
         return quoted_sources(
             projected["source_spans"], evidence,
-            excerpts=projected["projection"] in EXCERPT_PROJECTIONS,
+            excerpts=projected["projection"] == EXCERPT_PROJECTION,
             excerpt_evidence_ids=excerpt_evidence_ids,
         )
 
-    def add(key, text, target, field, *, maximum=4096, sources=None):
+    def add(key, text, target, field, *, maximum=MAX_CLAIM_TEXT_LENGTH, sources=None):
         if sources:
             parts, literals = [], {}
             for source in sources:
@@ -90,13 +102,13 @@ def localize_block(response, context, bundle, call, dropped=None):
 
     for index, concept in enumerate(result["concepts"]):
         if _needs_translation(concept["l"]):
-            add(f"label_{index}", concept["l"], concept, "l", maximum=256)
+            add(f"label_{index}", concept["l"], concept, "l", maximum=MAX_CONCEPT_NAME_LENGTH)
         for number, claim in enumerate(concept["c"]):
             projected = project(claim)
             if projected is None:
                 continue
             sources = sources_for(projected)
-            if projected["projection"] in LITERAL_REPAIRS or _needs_translation(
+            if projected["projection"] == LITERAL_REPAIR or _needs_translation(
                 projected["text"], sources
             ):
                 original = " ".join(source["exact_text"] for source in sources)
@@ -108,12 +120,14 @@ def localize_block(response, context, bundle, call, dropped=None):
                     projected["text"],
                     claim,
                     "m",
+                    # 文字與引用原文相同時，逐來源分開遮罩，以保留各區塊的字面值。
                     sources=sources if literal_source else None,
                 )
     for index, relation in enumerate(result["relations"]):
         if _needs_translation(relation["r"]):
-            add(f"relation_{index}", relation["r"], relation, "r", maximum=1024)
+            add(f"relation_{index}", relation["r"], relation, "r", maximum=MAX_RELATION_REASON_LENGTH)
     keys = list(items)
+    # 每批最多四項，第一次翻譯後只重送未通過的項目，再補正一次。
     for start in range(0, len(keys), 4):
         batch = keys[start : start + 4]
         pending = {key: items[key] for key in batch}
@@ -155,7 +169,7 @@ def localize_block(response, context, bundle, call, dropped=None):
                         ]
                         unknown = [
                             token
-                            for token in re.findall(r"⟪保留值*\d+⟫", translated[key])
+                            for token in LITERAL_TOKEN_PATTERN.findall(translated[key])
                             if token not in items[key]["literals"]
                         ]
                         reason += f" 本次遺漏：{missing}；重複：{repeated}；未知：{unknown}。請逐項對照原文補回，不直接刪除相關條件。"
@@ -170,7 +184,7 @@ def localize_block(response, context, bundle, call, dropped=None):
                         projected = project({**target, "m": value})
                         if projected is not None:
                             sources = sources_for(projected)
-                            if projected["projection"] in LITERAL_REPAIRS:
+                            if projected["projection"] == LITERAL_REPAIR:
                                 reason = "還原後仍改變來源技術值；只能翻譯散文，保留來源所有數字、單位、程式與公式，不新增技術值。"
                             elif _needs_translation(projected["text"], sources):
                                 reason = "仍含未翻譯的外文敘述，須譯成繁體中文；只有保留代號內的原文不可改寫。"
@@ -183,14 +197,13 @@ def localize_block(response, context, bundle, call, dropped=None):
                         "correction": reason,
                     }
                     continue
+                # 名稱翻譯成功時保留原名為別名，讓原稱呼仍能對到這個概念。
                 if field == "l" and target["l"] not in target["a"]:
                     target["a"].append(target["l"])
                 target[field] = value
             if not failed:
                 break
             if attempt == 1:
-                if dropped is None:
-                    raise ValueError("SEMANTIC_OUTPUT_INVALID")
                 for key in failed:
                     target, field, _ = targets[key]
                     if field == "m":
@@ -201,20 +214,7 @@ def localize_block(response, context, bundle, call, dropped=None):
                         dropped["relations"] = dropped.get("relations", 0) + 1
                     # 概念名稱翻不好時保留原文名稱；名稱不是 Evidence，不影響重點與來源。
             pending = failed
-    if dropped is not None:
-        for concept in result["concepts"]:
-            concept["c"] = [claim for claim in concept["c"] if not claim.get("dropped")]
-        result["relations"] = [r for r in result["relations"] if not r.get("dropped")]
-    # 不讓修正失敗又默默變成整段外文；只能保存完整通過的批次。
     for concept in result["concepts"]:
-        for claim in concept["c"]:
-            projected = project(claim)
-            if projected is not None and (
-                projected["projection"] in LITERAL_REPAIRS
-                or _needs_translation(
-                    projected["text"],
-                    sources_for(projected),
-                )
-            ):
-                raise ValueError("SEMANTIC_OUTPUT_INVALID")
+        concept["c"] = [claim for claim in concept["c"] if not claim.get("dropped")]
+    result["relations"] = [r for r in result["relations"] if not r.get("dropped")]
     return result

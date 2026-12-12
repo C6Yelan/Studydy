@@ -1,3 +1,11 @@
+/**
+ * 共用概念卡組和 Podcast 建立時的教材選擇入口。
+ *
+ * 主要內容：載入可用教材、教材選擇、對應建立頁的嵌入。
+ * 關係：由 MaterialFlow 依建立路由掛載，交給對應建立元件。
+ * 流程位置：卡組或 Podcast 建立路由 → 選教材 → 個別建立流程。
+ */
+
 import { useEffect, useState } from "react";
 import { errorMessage, type StudydyApiClient } from "../../api/client";
 import type { MaterialLibraryItem } from "../../api/contracts";

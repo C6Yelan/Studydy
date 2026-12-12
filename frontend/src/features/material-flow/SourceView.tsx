@@ -1,4 +1,12 @@
-import { CreationLearningSettings, type CreationSettings } from "../study-session/CreationLearningSettings";
+/**
+ * 在處理前確認來源並管理教材來源。
+ *
+ * 主要內容：來源清單與對照、正規化狀態和重試、逐字稿及建立選項。
+ * 關係：由 MaterialFlow 掛載，透過 API 讀取教材和來源，並在本頁呼叫 createRevision 啟動分析。
+ * 流程位置：教材草稿或既有教材 → 確認來源與設定 → 啟動或更新分析。
+ */
+
+import { CreationLearningSettings, type CreationSettings } from "../learning-goals/CreationLearningSettings";
 import { sourceMetadata, sourceTotals, sourceTotalsLabel } from "./source-summary";
 import "./source-transcript.css";
 import { MaterialNameField } from "../../ui/MaterialNameField";
@@ -9,7 +17,7 @@ import type { SourceListView, MaterialLibraryItem, SourceView as SourceItem } fr
 import { writeRoute } from "../../app/routes";
 import { BackLink } from "../../ui/BackLink";
 import { StateView } from "../../ui/StateView";
-import { rememberMaterial } from "./material-memory";
+import { headStructure, rememberMaterial } from "./material-memory";
 import { MaterialRemoveControl } from "./MaterialRemoveControl";
 import { automaticPollIntervalMs } from "./material-flow";
 import { FlowFooter, FlowHeader, FlowStage, LearningSteps, uploadSteps } from "./Flow";
@@ -79,6 +87,7 @@ export function SourceView({
   const [reload, setReload] = useState(0);
   const heading = useRef<HTMLHeadingElement>(null);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  // 只替第一次看到的來源設定預設選取，避免輪詢時重新勾上使用者已取消的檔案。
   const seenSources = useRef(new Set<string>());
   const intent = useRef({ signature: "", key: crypto.randomUUID() });
   useEffect(() => {
@@ -141,10 +150,7 @@ export function SourceView({
       window.clearTimeout(timer);
     };
   }, [apiClient, materialId, reload]);
-  const currentStructure =
-    material?.available_structures.find(
-      (item) => item.knowledge_structure_revision === material.head_revision,
-    ) ?? material?.available_structures[0];
+  const currentStructure = material && headStructure(material);
   useEffect(() => {
     if (!material || currentStructure || settingsLoaded.current) return;
     let cancelled = false;
@@ -163,6 +169,7 @@ export function SourceView({
   const selectedSources = selectedIds.flatMap((id) =>
     staged.filter((source) => source.normalization_id === id),
   );
+  // 已發布的教材仍顯示整份來源清單，追加分析則只送本次選取的來源。
   const displayedSources = currentStructure ? (sourceList?.sources ?? []) : selectedSources;
   const visibleSources=displayedSources.filter(source=>!currentStructure||(source.display_name??source.original_name).toLocaleLowerCase().includes(sourceQuery.trim().toLocaleLowerCase()));
   const adjustingSources=!currentStructure||hasActiveRun||staged.length>0;
@@ -201,6 +208,7 @@ export function SourceView({
         else await apiClient.clearDraftLearningGoal(materialId);
       }
       const ids = selectedSources.map((source) => source.normalization_id);
+      // 重試同一批來源沿用請求識別碼，換基底版本或調整來源順序後才算新的一次分析。
       const signature = JSON.stringify([baseRevision, ids]);
       if (intent.current.signature !== signature)
         intent.current = { signature, key: crypto.randomUUID() };
@@ -271,6 +279,135 @@ export function SourceView({
     // 只有一種來源時不顯示空的另一組；兩組都空時保留「使用者上傳」說明。
     group === "all" || displayedSources.some(source => (source.origin ?? "upload") === group)
     || group === "upload" && displayedSources.length === 0);
+  const renderSourceRow = (source: SourceItem, index: number) => {
+    const displayName = source.display_name ?? source.original_name, metadata = sourceMetadata(source);
+    return (
+      <li className={`source-row${source.status === "failed" ? " is-failed" : ""}`} key={source.source_id} aria-label={displayName}>
+        <span className="source-number">{currentStructure ? displayedSources.indexOf(source) + 1 : index + 1}</span>
+        <div className="source-content">
+          <strong className="source-name source-name-readable" title={displayName}>{displayName}</strong>
+          <div className="source-metadata">
+            {metadata && <span>{metadata}</span>}
+            {source.source_kind === "document" && source.analysis_mode === "selected" && source.analysis_page_count != null && <span>依學習需求選讀 {source.analysis_page_count} 頁中的相關段落</span>}
+            {currentStructure && <span className={source.included ? "is-included" : undefined}>{source.included ? "目前地圖使用中" : "尚未納入目前地圖"}</span>}
+          </div>
+          {source.status !== "ready" && (
+            <p className={source.status === "failed" ? "form-error" : "source-progress"} role="status">
+              {source.status === "pending"
+                ? "等待轉換"
+                : source.status === "running"
+                  ? timedMedia.has(source.media_type) ? "正在轉成逐字稿…" : "正在轉換…"
+                  : source.error_code === "TRANSCRIPT_EMPTY" ? sourceFailures.TRANSCRIPT_EMPTY
+                  : `轉換失敗${source.error_code && sourceFailures[source.error_code] ? `：${sourceFailures[source.error_code]}` : ""}`}
+            </p>
+          )}
+          {source.error_code && (
+            <details className="processing-technical source-technical">
+              <summary>查看錯誤資訊</summary>
+              <code>{source.error_code}</code>
+            </details>
+          )}
+        </div>
+        <div className="source-row-actions">
+          {/* 音訊／影片／YouTube 的逐字稿與其他教材的「預覽 PDF」放在同一排按鈕。 */}
+          {source.normalized_artifact_id && timedMedia.has(source.media_type) && <button
+            type="button" className="text-button" disabled={removing}
+            onClick={event => { transcriptOpener.current = event.currentTarget; setTranscript(source); }}>查看逐字稿</button>}
+          {source.normalized_artifact_id && !timedMedia.has(source.media_type) && (
+            <a
+              className="text-button"
+              href={removing ? undefined : `/v1/artifacts/${encodeURIComponent(source.normalized_artifact_id)}`}
+              aria-disabled={removing || undefined}
+              tabIndex={removing ? -1 : undefined}
+              target="_blank"
+              rel="noopener noreferrer"
+            >
+              預覽 PDF
+            </a>
+          )}
+          {source.media_type !== "application/vnd.studydy.youtube+json" && <a
+            className="text-button source-download"
+            href={removing ? undefined : `/v1/artifacts/${source.original_artifact_id}/download`}
+            aria-disabled={removing || undefined}
+            tabIndex={removing ? -1 : undefined}
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            {source.media_type === "video/mp4" ? "下載音軌" : "下載原檔"}
+          </a>}
+          {!source.included && !removing && (
+            <>
+              {currentStructure && (
+                <label className="source-include">
+                  <input
+                    type="checkbox"
+                    checked={selectedIds.includes(source.normalization_id)}
+                    disabled={busy || hasActiveRun}
+                    onChange={(event) =>
+                      setSelectedIds((previous) =>
+                        event.target.checked
+                          ? [...previous, source.normalization_id]
+                          : previous.filter((id) => id !== source.normalization_id),
+                      )
+                    }
+                  />
+                  加入這次更新
+                </label>
+              )}
+              {source.status === "failed" && (
+                <button
+                  className="secondary-button"
+                  disabled={busy}
+                  onClick={() =>
+                    void perform(async () => {
+                      await apiClient.retryNormalization(materialId, source.normalization_id);
+                      setReload((value) => value + 1);
+                    })
+                  }
+                >
+                  {source.error_code === "TRANSCRIPT_EMPTY" ? "重新辨識" : "重試轉換"}
+                </button>
+              )}
+              <button
+                className="text-button source-remove"
+                type="button"
+                disabled={busy || hasActiveRun || source.status === "running"}
+                onClick={() =>
+                  void perform(async () => {
+                    await apiClient.removeStagedSource(materialId, source.source_id);
+                    setReload((value) => value + 1);
+                    heading.current?.focus({ preventScroll: true });
+                  })
+                }
+              >
+                移除
+              </button>
+            </>
+          )}
+          {!currentStructure && !source.included && !removing && selectedSources.length > 1 && (
+            <span className="source-reorder">
+              <button
+                type="button"
+                disabled={busy || hasActiveRun || index === 0}
+                aria-label={`上移 ${displayName}`}
+                onClick={() => moveSource(index, -1)}
+              >
+                ↑
+              </button>
+              <button
+                type="button"
+                disabled={busy || hasActiveRun || index === selectedSources.length - 1}
+                aria-label={`下移 ${displayName}`}
+                onClick={() => moveSource(index, 1)}
+              >
+                ↓
+              </button>
+            </span>
+          )}
+        </div>
+      </li>
+    );
+  };
   const sourceRows = groups.map(group => {
     const groupSources = visibleSources.filter(source => group === "all" || (source.origin ?? "upload") === group);
     // 來源很多時（千頁教材有數十份）先顯示前 10 份；搜尋時一律顯示全部符合項目。
@@ -278,132 +415,7 @@ export function SourceView({
     return <section key={group} className="source-group" aria-label={group === "research" ? "找更多資料加入的來源" : "使用者上傳"}>
       {currentStructure && <h3 className="source-group-title">{group === "research" ? "找更多資料加入的來源" : "使用者上傳"}<small>{groupSources.length} 份</small></h3>}
       <ol className="source-list">
-        {(collapsed ? groupSources.slice(0, SOURCE_PREVIEW_COUNT) : groupSources).map((source, index) => { const displayName=source.display_name??source.original_name; return (
-          <li className={`source-row${source.status === "failed" ? " is-failed" : ""}`} key={source.source_id} aria-label={displayName}>
-            <span className="source-number">{currentStructure ? displayedSources.indexOf(source) + 1 : index + 1}</span>
-            <div className="source-content">
-              <strong className="source-name source-name-readable" title={displayName}>{displayName}</strong>
-              <div className="source-metadata">
-                {sourceMetadata(source) && <span>{sourceMetadata(source)}</span>}
-                {source.source_kind === "document" && source.analysis_mode === "selected" && source.analysis_page_count != null && <span>依學習需求選讀 {source.analysis_page_count} 頁中的相關段落</span>}
-                {currentStructure && <span className={source.included ? "is-included" : undefined}>{source.included ? "目前地圖使用中" : "尚未納入目前地圖"}</span>}
-              </div>
-              {source.status !== "ready" && (
-                <p className={source.status === "failed" ? "form-error" : "source-progress"} role="status">
-                  {source.status === "pending"
-                    ? "等待轉換"
-                    : source.status === "running"
-                      ? timedMedia.has(source.media_type) ? "正在轉成逐字稿…" : "正在轉換…"
-                      : source.error_code === "TRANSCRIPT_EMPTY" ? sourceFailures.TRANSCRIPT_EMPTY
-                      : `轉換失敗${source.error_code && sourceFailures[source.error_code] ? `：${sourceFailures[source.error_code]}` : ""}`}
-                </p>
-              )}
-              {source.error_code && (
-                <details className="processing-technical source-technical">
-                  <summary>查看錯誤資訊</summary>
-                  <code>{source.error_code}</code>
-                </details>
-              )}
-            </div>
-            <div className="source-row-actions">
-              {/* 音訊／影片／YouTube 的逐字稿與其他教材的「預覽 PDF」放在同一排按鈕。 */}
-              {source.normalized_artifact_id && timedMedia.has(source.media_type) && <button
-                type="button" className="text-button" disabled={removing}
-                onClick={event => { transcriptOpener.current = event.currentTarget; setTranscript(source); }}>查看逐字稿</button>}
-              {source.normalized_artifact_id && !timedMedia.has(source.media_type) && (
-                <a
-                  className="text-button"
-                  href={removing ? undefined : `/v1/artifacts/${encodeURIComponent(source.normalized_artifact_id)}`}
-                  aria-disabled={removing || undefined}
-                  tabIndex={removing ? -1 : undefined}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                >
-                  預覽 PDF
-                </a>
-              )}
-              {source.media_type !== "application/vnd.studydy.youtube+json" && <a
-                className="text-button source-download"
-                href={removing ? undefined : `/v1/artifacts/${source.original_artifact_id}/download`}
-                aria-disabled={removing || undefined}
-                tabIndex={removing ? -1 : undefined}
-                target="_blank"
-                rel="noopener noreferrer"
-              >
-                {source.media_type === "video/mp4" ? "下載音軌" : "下載原檔"}
-              </a>}
-              {!source.included && !removing && (
-                <>
-                  {currentStructure && (
-                    <label className="source-include">
-                      <input
-                        type="checkbox"
-                        checked={selectedIds.includes(source.normalization_id)}
-                        disabled={busy || hasActiveRun}
-                        onChange={(event) =>
-                          setSelectedIds((previous) =>
-                            event.target.checked
-                              ? [...previous, source.normalization_id]
-                              : previous.filter((id) => id !== source.normalization_id),
-                          )
-                        }
-                      />
-                      加入這次更新
-                    </label>
-                  )}
-                  {source.status === "failed" && (
-                    <button
-                      className="secondary-button"
-                      disabled={busy}
-                      onClick={() =>
-                        void perform(async () => {
-                          await apiClient.retryNormalization(materialId, source.normalization_id);
-                          setReload((value) => value + 1);
-                        })
-                      }
-                    >
-                      {source.error_code === "TRANSCRIPT_EMPTY" ? "重新辨識" : "重試轉換"}
-                    </button>
-                  )}
-                  <button
-                    className="text-button source-remove"
-                    type="button"
-                    disabled={busy || hasActiveRun || source.status === "running"}
-                    onClick={() =>
-                      void perform(async () => {
-                        await apiClient.removeStagedSource(materialId, source.source_id);
-                        setReload((value) => value + 1);
-                        heading.current?.focus({ preventScroll: true });
-                      })
-                    }
-                  >
-                    移除
-                  </button>
-                </>
-              )}
-              {!currentStructure && !source.included && !removing && selectedSources.length > 1 && (
-                <span className="source-reorder">
-                  <button
-                    type="button"
-                    disabled={busy || hasActiveRun || index === 0}
-                    aria-label={`上移 ${displayName}`}
-                    onClick={() => moveSource(index, -1)}
-                  >
-                    ↑
-                  </button>
-                  <button
-                    type="button"
-                    disabled={busy || hasActiveRun || index === selectedSources.length - 1}
-                    aria-label={`下移 ${displayName}`}
-                    onClick={() => moveSource(index, 1)}
-                  >
-                    ↓
-                  </button>
-                </span>
-              )}
-            </div>
-          </li>
-        );})}
+        {(collapsed ? groupSources.slice(0, SOURCE_PREVIEW_COUNT) : groupSources).map(renderSourceRow)}
       </ol>
       {collapsed && <button className="secondary-button source-show-all" type="button" onClick={() => setExpandedGroups(previous => [...previous, group])}>顯示全部 {groupSources.length} 份</button>}
       {currentStructure && !sourceQuery.trim() && groupSources.length === 0 && <p className="source-group-empty">尚無{group === "research" ? "找更多資料加入的來源" : "上傳教材"}。</p>}

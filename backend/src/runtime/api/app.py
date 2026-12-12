@@ -1,10 +1,20 @@
+"""建立 Studydy 的 FastAPI 應用並註冊各功能的 HTTP 路由。
+
+- 管理背景工作程序的啟停與就緒狀態。
+- 在分派路由前檢查請求，將例外轉成固定的 API 錯誤。
+- 提供帳號與教材來源入口，並產出包含標頭及媒體契約的 OpenAPI。
+關係：由 runtime/infra/local_app.py 建立應用，再呼叫各 *_routes 模組註冊領域入口。
+流程位置：啟動設定與瀏覽器請求 → API 裝配與請求邊界 → 各功能服務。
+修改時要注意：路由註冊順序及邊界檢查順序會影響路由匹配與先回傳的錯誤。
+新增需要冪等鍵的 POST 入口時，同步更新 OpenAPI 的 idempotent_paths。
+"""
+
 from __future__ import annotations
 
 
 from contextlib import asynccontextmanager
 from copy import deepcopy
 from dataclasses import dataclass, field
-import hashlib
 import ipaddress
 import json
 from typing import Any, Callable, Iterator
@@ -37,7 +47,8 @@ from document_normalization.converter import (
     normalizer_available,
 )
 from learning_adaptation import assessment_state
-from .. import card_sets, learner_profile
+from ..cards import card_sets
+from ..accounts import learner_profile
 from .research_routes import install as install_research
 from .topic_routes import install as install_topics
 from .note_routes import install as install_notes
@@ -45,7 +56,7 @@ from .export_routes import install as install_exports
 from .scene_routes import install as install_scenes
 from .video_routes import install as install_videos
 from .voice_routes import install as install_voice
-from ..learner_session import (
+from ..accounts.learner_session import (
     IDLE_LIFETIME,
     PasswordAttemptLimiter,
     SessionError,
@@ -59,21 +70,19 @@ from ..learner_session import (
     revoke_own_session,
     revoke_session,
 )
-from ..material_discard import MaterialDiscardError, request_material_discard
-from ..material_processing import (
+from ..materials.material_discard import MaterialDiscardError, request_material_discard
+from ..materials.material_processing import (
     MaterialProcessingError,
     read_material_processing_run,
 )
-from ..material_runtime import MaterialRuntimeError, runtime_binding
-from ..media_sources import (
+from ..infra.material_runtime import MaterialRuntimeError, runtime_binding
+from ..sources.media_sources import (
     add_youtube_source,
-    accept_reference,
     accept_upload,
-    upload_intent,
     receive_chunk,
     store_upload_bytes,
 )
-from ..source_normalization import (
+from ..sources.source_normalization import (
     create_draft,
     read_sources,
     remove_staged_source,
@@ -81,18 +90,13 @@ from ..source_normalization import (
     upload_source,
 )
 from ..errors import PodcastError, SourceError
-from ..storage_usage import (
-    StorageBusyError,
-    StorageQuotaError,
-    account_usage,
-    release_upload,
-)
+from ..accounts.storage_usage import StorageQuotaError, account_usage
 from . import request_context
 from .media import artifact_response
 from .study_routes import install as install_study_routes
 from .card_routes import install as install_card_routes
 from .podcast_routes import install as install_podcast_routes
-from ..source_revisions import create_revision
+from ..sources.source_revisions import create_revision
 from ..storage.artifacts import (
     open_verified_artifact,
 )
@@ -143,7 +147,6 @@ from .models import (
 _ERROR_MESSAGE = "Request could not be completed."
 _ERROR_STATUS = {
     "STORAGE_QUOTA_EXCEEDED": (409, False),
-    "STORAGE_BUSY": (503, True),
     "PODCAST_CONFLICT": (409, False),
     "PODCAST_SOURCE_INSUFFICIENT": (422, False),
     "PODCAST_SOURCE_TOO_LARGE": (422, False),
@@ -437,9 +440,105 @@ def _verified_source_iterator(context: Any, source: Any) -> Iterator[bytes]:
         context.__exit__(None, None, None)
 
 
+def _upload_name_header(request: Request) -> str:
+    names = request.headers.getlist("x-material-name")
+    if len(names) != 1 or len(names[0]) > 2400:
+        raise request_context.ApiFailure("REQUEST_INVALID")
+    return names[0]
+
+
+def _decode_upload_name(value: str) -> str:
+    try:
+        return unquote(value, encoding="utf-8", errors="strict")
+    except UnicodeError:
+        raise request_context.ApiFailure("REQUEST_INVALID") from None
+
+
+async def _read_upload_body(request: Request, max_bytes: int) -> bytearray:
+    data = bytearray()
+    async for chunk in request.stream():
+        if len(data) + len(chunk) > max_bytes:
+            raise request_context.ApiFailure("MATERIAL_TOO_LARGE")
+        data.extend(chunk)
+    return data
+
+
+def _describe_openapi_media(path: str, method: str, operation: dict[str, Any]) -> None:
+    if path == "/v1/materials/{material_id}/sources" and method == "post":
+        operation.setdefault("parameters", []).append(
+            {
+                "name": "X-Material-Name",
+                "in": "header",
+                "required": True,
+                "description": (
+                    "URI-encoded UTF-8 filename, 1–200 decoded characters; "
+                    "first upload owns the name."
+                ),
+                "schema": {"type": "string", "maxLength": 2400},
+            }
+        )
+        operation["requestBody"] = {
+            "required": True,
+            "content": {
+                media: {"schema": {"type": "string", "format": "binary"}}
+                for media in MIME.values()
+            },
+        }
+    if (
+        path == "/v1/podcasts/{podcast_id}/episodes/{episode_index}/audio"
+        and method == "get"
+    ):
+        operation.setdefault("parameters", []).append(
+            {
+                "name": "Range",
+                "in": "header",
+                "required": False,
+                "schema": {"type": "string"},
+                "description": "Single byte range, including suffix ranges",
+            }
+        )
+        for code in ("200", "206"):
+            operation["responses"][code] = {
+                "description": "Owner-authorized verified Podcast audio",
+                "content": {
+                    media: {
+                        "schema": {"type": "string", "format": "binary"}
+                    }
+                    for media in ("audio/flac", "audio/wav")
+                },
+            }
+        operation["responses"]["416"] = {
+            "description": "Invalid or unsatisfiable byte range"
+        }
+    if path == "/v1/artifacts/{artifact_id}" and method == "get":
+        operation["responses"]["200"] = {
+            "description": "Verified normalized PDF preview",
+            "content": {
+                "application/pdf": {
+                    "schema": {"type": "string", "format": "binary"}
+                }
+            },
+        }
+    if path == "/v1/artifacts/{artifact_id}/download" and method == "get":
+        operation["responses"]["200"] = {
+            "description": "Owner-authorized original file download",
+            "content": {
+                media: {"schema": {"type": "string", "format": "binary"}}
+                for media in MIME.values()
+            },
+            "headers": {
+                "Content-Disposition": {
+                    "schema": {"type": "string"},
+                    "description": "Attachment with original filename",
+                },
+            },
+        }
+
+
 def _install_openapi(app: FastAPI) -> None:
     """補上來源上傳、原檔下載、PDF 預覽與 cookie/header 的固定契約。"""
 
+    # 有些標頭由 middleware 或處理函式直接讀取，FastAPI 產生規格時需要在這裡補上。
     idempotent_paths = {
         "/v1/materials/{material_id}/podcasts",
         "/v1/materials/{material_id}/card-sets",
@@ -451,7 +550,12 @@ def _install_openapi(app: FastAPI) -> None:
         "/v1/material-processing-runs/{run_id}/retry",
         "/v1/card-sets/{card_set_id}/reviews",
         "/v1/materials/{material_id}/version-move",
-        "/v1/study-sessions",
+        "/v1/materials/{material_id}/study-start",
+        "/v1/topics",
+        "/v1/topics/{identity}/approve",
+        "/v1/materials/{material_id}/voice-conversations",
+        "/v1/voice-conversations/{identity}/turns",
+        "/v1/voice-conversations/{identity}/recordings",
         "/v1/study-sessions/{study_session_id}/assessment-sets",
         "/v1/study-sessions/{study_session_id}/assessment-sets/{set_id}/retry",
         "/v1/study-sessions/{study_session_id}/assessment-sets/{set_id}/publish-partial",
@@ -488,10 +592,7 @@ def _install_openapi(app: FastAPI) -> None:
         }
         for path, path_item in schema["paths"].items():
             for method, operation in path_item.items():
-                if method not in {"get", "post", "delete"}:
-                    continue
-                operation.get("responses", {}).pop("422", None)
-                if method in {"post", "delete"}:
+                if method in {"post", "put", "delete"}:
                     operation.setdefault("parameters", []).append(
                         {
                             "name": "Origin",
@@ -500,6 +601,9 @@ def _install_openapi(app: FastAPI) -> None:
                             "schema": {"type": "string"},
                         }
                     )
+                if method not in {"get", "post", "delete"}:
+                    continue
+                operation.get("responses", {}).pop("422", None)
                 if path in idempotent_paths and method == "post":
                     operation.setdefault("parameters", []).append(
                         {
@@ -513,75 +617,7 @@ def _install_openapi(app: FastAPI) -> None:
                             },
                         }
                     )
-                if path == "/v1/materials/{material_id}/sources" and method == "post":
-                    operation.setdefault("parameters", []).append(
-                        {
-                            "name": "X-Material-Name",
-                            "in": "header",
-                            "required": True,
-                            "description": (
-                                "URI-encoded UTF-8 filename, 1–200 decoded characters; "
-                                "first upload owns the name."
-                            ),
-                            "schema": {"type": "string", "maxLength": 2400},
-                        }
-                    )
-                    operation["requestBody"] = {
-                        "required": True,
-                        "content": {
-                            media: {"schema": {"type": "string", "format": "binary"}}
-                            for media in MIME.values()
-                        },
-                    }
-                if (
-                    path == "/v1/podcasts/{podcast_id}/episodes/{episode_index}/audio"
-                    and method == "get"
-                ):
-                    operation.setdefault("parameters", []).append(
-                        {
-                            "name": "Range",
-                            "in": "header",
-                            "required": False,
-                            "schema": {"type": "string"},
-                            "description": "Single byte range, including suffix ranges",
-                        }
-                    )
-                    for code in ("200", "206"):
-                        operation["responses"][code] = {
-                            "description": "Owner-authorized verified Podcast audio",
-                            "content": {
-                                media: {
-                                    "schema": {"type": "string", "format": "binary"}
-                                }
-                                for media in ("audio/flac", "audio/wav")
-                            },
-                        }
-                    operation["responses"]["416"] = {
-                        "description": "Invalid or unsatisfiable byte range"
-                    }
-                if path == "/v1/artifacts/{artifact_id}" and method == "get":
-                    operation["responses"]["200"] = {
-                        "description": "Verified normalized PDF preview",
-                        "content": {
-                            "application/pdf": {
-                                "schema": {"type": "string", "format": "binary"}
-                            }
-                        },
-                    }
-                if path == "/v1/artifacts/{artifact_id}/download" and method == "get":
-                    operation["responses"]["200"] = {
-                        "description": "Owner-authorized original file download",
-                        "content": {
-                            media: {"schema": {"type": "string", "format": "binary"}}
-                            for media in MIME.values()
-                        },
-                        "headers": {
-                            "Content-Disposition": {
-                                "schema": {"type": "string"},
-                                "description": "Attachment with original filename",
-                            },
-                        },
-                    }
+                _describe_openapi_media(path, method, operation)
                 if path not in public_paths:
                     operation["security"] = [{"CookieSession": []}]
                 response_codes = {400, 500}
@@ -591,9 +627,8 @@ def _install_openapi(app: FastAPI) -> None:
                     response_codes.add(401)
                 if path == "/v1/account/password":
                     response_codes.add(429)
-                if path.endswith("/resume") or path in {
+                if path in {
                     "/v1/card-sets/{card_set_id}/update",
-                    "/v1/card-sets/{card_set_id}/count",
                     "/v1/podcasts/{podcast_id}/actions",
                 }:
                     response_codes.add(409)
@@ -627,48 +662,10 @@ def _install_openapi(app: FastAPI) -> None:
     app.openapi = openapi
 
 
-def create_app(settings: ApiSettings) -> FastAPI:
-    """建立帳號、教材與學習評量的 /v1 API。"""
-
-    if not isinstance(settings, ApiSettings):
-        raise ValueError("API_SETTINGS_INVALID")
-
-    workers_ready = lambda: False
-
-    @asynccontextmanager
-    async def lifespan(_: FastAPI):
-        nonlocal workers_ready
-        with run_workers(settings.dsn, settings.local_config) as ready:
-            workers_ready = ready
-            try:
-                yield
-            finally:
-                workers_ready = lambda: False
-
-    app = FastAPI(
-        title="Studydy API",
-        version="v1",
-        openapi_version="3.1.0",
-        openapi_url=None,
-        docs_url=None,
-        redoc_url=None,
-        lifespan=lifespan,
-    )
-
-    @app.get("/v1/openapi.json", include_in_schema=False)
-    async def openapi_document() -> Response:
-        return Response(canonical_openapi_bytes(app), media_type="application/json")
-
-    @app.get("/internal/ready", include_in_schema=False)
-    def readiness() -> Response:
-        ready = workers_ready() and database_ready(settings.dsn)
-        return JSONResponse(
-            {"status": "ready" if ready else "unavailable"},
-            status_code=200 if ready else 503,
-        )
-
+def _install_request_boundary(app: FastAPI, settings: ApiSettings) -> None:
     @app.middleware("http")
     async def enforce_transport_boundary(request: Request, call_next: Callable):
+        # 先分辨路徑不存在與方法不支援，再檢查身分標頭及寫入來源。
         partial_match = False
         for route in app.routes:
             match, _ = route.matches(request.scope)
@@ -691,8 +688,6 @@ def create_app(settings: ApiSettings) -> FastAPI:
             return await call_next(request)
         except request_context.ApiFailure as error:
             return _error_response(error.reason_code)
-        except StorageBusyError:
-            return _error_response("STORAGE_BUSY")
         except StorageQuotaError as error:
             return _error_response(
                 "STORAGE_QUOTA_EXCEEDED",
@@ -727,6 +722,8 @@ def create_app(settings: ApiSettings) -> FastAPI:
             return _error_response("REQUEST_INVALID", status_code=405)
         return _error_response("INTERNAL_ERROR")
 
+
+def _install_account_routes(app: FastAPI, settings: ApiSettings) -> None:
     @app.post(
         "/v1/accounts",
         status_code=201,
@@ -773,9 +770,8 @@ def create_app(settings: ApiSettings) -> FastAPI:
         tags=["session"],
     )
     def read_identity_route(request: Request) -> LearnerIdentityView:
-        request_context.require_query(request, set())
         return LearnerIdentityView(
-            learner_id=request_context.trusted_learner(request, settings).learner_id
+            learner_id=request_context.owner_id(request, settings)
         )
 
     @app.get(
@@ -938,6 +934,8 @@ def create_app(settings: ApiSettings) -> FastAPI:
             samesite="strict",
         )
 
+
+def _install_material_source_routes(app: FastAPI, settings: ApiSettings) -> None:
     @app.get(
         "/v1/materials",
         response_model=MaterialLibraryView,
@@ -1025,8 +1023,7 @@ def create_app(settings: ApiSettings) -> FastAPI:
 
     @app.post("/v1/materials", status_code=201, response_model=MaterialDraftView)
     def create_material_draft(request: Request, body: MaterialDraftCreate):
-        request_context.require_query(request, set())
-        owner = request_context.trusted_learner(request, settings).learner_id
+        owner = request_context.owner_id(request, settings)
         return MaterialDraftView(
             material_id=create_draft(
                 owner,
@@ -1047,18 +1044,8 @@ def create_app(settings: ApiSettings) -> FastAPI:
             await run_in_threadpool(request_context.trusted_learner, request, settings)
         ).learner_id
         key = request_context.idempotency_key(request)
-        names = request.headers.getlist("x-material-name")
-        if len(names) != 1 or len(names[0]) > 2400:
-            raise request_context.ApiFailure("REQUEST_INVALID")
-        try:
-            name = unquote(names[0], encoding="utf-8", errors="strict")
-        except UnicodeError:
-            raise request_context.ApiFailure("REQUEST_INVALID") from None
-        data = bytearray()
-        async for chunk in request.stream():
-            if len(data) + len(chunk) > settings.upload_max_bytes:
-                raise request_context.ApiFailure("MATERIAL_TOO_LARGE")
-            data.extend(chunk)
+        name = _decode_upload_name(_upload_name_header(request))
+        data = await _read_upload_body(request, settings.upload_max_bytes)
         media = request.headers.get("content-type")
         if media == YOUTUBE_MIME:
             raise request_context.ApiFailure("UNSUPPORTED_MEDIA_TYPE")
@@ -1069,20 +1056,8 @@ def create_app(settings: ApiSettings) -> FastAPI:
         )
 
         def save():
-            arguments = (owner, material_id, bytes(data), name, media, key)
-            # 短交易內驗證教材、辨識重送、核對並保留額度；本請求是該意圖唯一的寫入者，
-            # 落盤在帳號鎖外，寫入來源的同一交易刪除保留。
-            reservation = accept_upload(
-                "sources", owner, material_id, key, len(data),
-                upload_intent("sources", name, media, len(data), hashlib.sha256(data).hexdigest()),
-                dsn=settings.dsn,
-            )
-            try:
-                return store(*arguments, dsn=settings.dsn, upload_lease=reservation)
-            except Exception:
-                if reservation is not None:
-                    release_upload(reservation, dsn=settings.dsn)
-                raise
+            accept_upload(owner, material_id, key, len(data), dsn=settings.dsn)
+            return store(owner, material_id, bytes(data), name, media, key, dsn=settings.dsn)
 
         await run_in_threadpool(save)
         return await run_in_threadpool(read_sources, owner, material_id, dsn=settings.dsn)
@@ -1099,13 +1074,11 @@ def create_app(settings: ApiSettings) -> FastAPI:
             await run_in_threadpool(request_context.trusted_learner, request, settings)
         ).learner_id
         key = request_context.idempotency_key(request)
-        names = request.headers.getlist("x-material-name")
+        name_header = _upload_name_header(request)
         offsets = request.headers.getlist("x-upload-offset")
         totals = request.headers.getlist("x-upload-total")
         if (
-            len(names) != 1
-            or len(names[0]) > 2400
-            or len(offsets) != 1
+            len(offsets) != 1
             or len(totals) != 1
             or not offsets[0].isdigit()
             or not totals[0].isdigit()
@@ -1113,16 +1086,9 @@ def create_app(settings: ApiSettings) -> FastAPI:
             or len(totals[0]) > 12
         ):
             raise request_context.ApiFailure("REQUEST_INVALID")
-        try:
-            name = unquote(names[0], encoding="utf-8", errors="strict")
-        except UnicodeError:
-            raise request_context.ApiFailure("REQUEST_INVALID") from None
+        name = _decode_upload_name(name_header)
         media = request.headers.get("content-type")
-        data = bytearray()
-        async for chunk in request.stream():
-            if len(data) + len(chunk) > settings.upload_max_bytes:
-                raise request_context.ApiFailure("MATERIAL_TOO_LARGE")
-            data.extend(chunk)
+        data = await _read_upload_body(request, settings.upload_max_bytes)
         progress = await run_in_threadpool(
             receive_chunk,
             owner,
@@ -1146,13 +1112,12 @@ def create_app(settings: ApiSettings) -> FastAPI:
         request: Request, material_id: UUID, body: YoutubeSourceCreate
     ):
         """只核對影片可用性與限制；字幕或語音辨識在背景轉換工作中進行。"""
-        request_context.require_query(request, set())
-        owner = request_context.trusted_learner(request, settings).learner_id
+        owner = request_context.owner_id(request, settings)
         if not media_available():
             raise request_context.ApiFailure("NORMALIZER_UNAVAILABLE")
         key = request_context.idempotency_key(request)
-        # 參照本身很小：重送直接交給冪等判斷，新增則在空間已滿時拒絕，不另保留。
-        accept_reference(owner, material_id, key, dsn=settings.dsn)
+        # 參照大小未知，只在空間已滿時拒絕新增。
+        accept_upload(owner, material_id, key, 1, dsn=settings.dsn)
         add_youtube_source(owner, material_id, body.url, key, dsn=settings.dsn)
         return read_sources(owner, material_id, dsn=settings.dsn)
 
@@ -1161,16 +1126,14 @@ def create_app(settings: ApiSettings) -> FastAPI:
         response_model=SourceTranscriptView,
     )
     def get_source_transcript(request: Request, material_id: UUID, normalization_id: UUID):
-        from ..source_transcript import read_transcript
+        from ..sources.source_transcript import read_transcript
 
-        request_context.require_query(request, set())
-        owner = request_context.trusted_learner(request, settings).learner_id
+        owner = request_context.owner_id(request, settings)
         return read_transcript(owner, material_id, normalization_id, dsn=settings.dsn)
 
     @app.get("/v1/materials/{material_id}/sources", response_model=SourceListView)
     def get_material_sources(request: Request, material_id: UUID):
-        request_context.require_query(request, set())
-        owner = request_context.trusted_learner(request, settings).learner_id
+        owner = request_context.owner_id(request, settings)
         return read_sources(owner, material_id, dsn=settings.dsn)
 
     @app.post(
@@ -1181,11 +1144,12 @@ def create_app(settings: ApiSettings) -> FastAPI:
     def retry_material_source(
         request: Request, material_id: UUID, normalization_id: UUID
     ):
-        request_context.require_query(request, set())
-        owner = request_context.trusted_learner(request, settings).learner_id
+        owner = request_context.owner_id(request, settings)
         retry_normalization(owner, material_id, normalization_id, dsn=settings.dsn)
         return read_sources(owner, material_id, dsn=settings.dsn)
 
+
+def _install_revision_routes(app: FastAPI, settings: ApiSettings) -> None:
     @app.post(
         "/v1/materials/{material_id}/revisions",
         status_code=202,
@@ -1194,8 +1158,7 @@ def create_app(settings: ApiSettings) -> FastAPI:
     def create_material_revision(
         request: Request, material_id: UUID, body: RevisionCreate
     ):
-        request_context.require_query(request, set())
-        owner = request_context.trusted_learner(request, settings).learner_id
+        owner = request_context.owner_id(request, settings)
         return project_material_run(
             create_revision(
                 owner,
@@ -1213,10 +1176,9 @@ def create_app(settings: ApiSettings) -> FastAPI:
         response_model=MaterialProcessingRunView,
     )
     def cancel_material_revision(request: Request, run_id: UUID, body: RevisionCancel):
-        from ..material_processing import request_material_processing_cancellation
+        from ..materials.material_processing import request_material_processing_cancellation
 
-        request_context.require_query(request, set())
-        owner = request_context.trusted_learner(request, settings).learner_id
+        owner = request_context.owner_id(request, settings)
         run = read_material_processing_run(owner, run_id, dsn=settings.dsn)
         if run.base_revision != body.base_revision:
             raise request_context.ApiFailure("REQUEST_INVALID")
@@ -1237,7 +1199,7 @@ def create_app(settings: ApiSettings) -> FastAPI:
         tags=["materials"],
     )
     def preview_version_move_route(request: Request, material_id: UUID):
-        from ..version_moves import preview_version_move
+        from ..materials.version_moves import preview_version_move
 
         request_context.require_query(request, set())
         learner = request_context.trusted_learner(request, settings)
@@ -1245,13 +1207,13 @@ def create_app(settings: ApiSettings) -> FastAPI:
 
     @app.put("/v1/materials/{material_id}/version-move/notice", response_model=VersionMoveNotice)
     def version_move_notice(request: Request, material_id: UUID, body: VersionMoveNotice):
-        from ..version_moves import set_notice
+        from ..materials.version_moves import set_notice
         request_context.require_query(request, set())
         return set_notice(request_context.trusted_learner(request, settings), material_id, body.dismissed, dsn=settings.dsn)
 
     @app.post("/v1/materials/{material_id}/version-move/return", response_model=VersionMoveReturnView)
     def version_move_return(request: Request, material_id: UUID, body: VersionMoveReturn):
-        from ..version_moves import return_previous
+        from ..materials.version_moves import return_previous
         request_context.require_query(request, set())
         return return_previous(request_context.trusted_learner(request, settings), material_id, body.expected_move_id, dsn=settings.dsn)
 
@@ -1265,7 +1227,7 @@ def create_app(settings: ApiSettings) -> FastAPI:
     def execute_version_move_route(
         request: Request, material_id: UUID, body: VersionMoveCreate
     ):
-        from ..version_moves import execute_version_move
+        from ..materials.version_moves import execute_version_move
 
         request_context.require_query(request, set())
         learner = request_context.trusted_learner(request, settings)
@@ -1287,10 +1249,9 @@ def create_app(settings: ApiSettings) -> FastAPI:
         dependencies=[Depends(request_context.require_empty_body)],
     )
     def retry_material_revision(request: Request, run_id: UUID):
-        from ..source_revisions import retry_revision
+        from ..sources.source_revisions import retry_revision
 
-        request_context.require_query(request, set())
-        owner = request_context.trusted_learner(request, settings).learner_id
+        owner = request_context.owner_id(request, settings)
         return project_material_run(
             retry_revision(
                 owner,
@@ -1301,38 +1262,11 @@ def create_app(settings: ApiSettings) -> FastAPI:
             )
         )
 
-    @app.delete(
-        "/v1/materials/{material_id}/sources/{source_id}",
-        response_model=SourceListView,
-        dependencies=[Depends(request_context.require_empty_body)],
-    )
-    def remove_material_source(request: Request, material_id: UUID, source_id: UUID):
-        request_context.require_query(request, set())
-        owner = request_context.trusted_learner(request, settings).learner_id
-        remove_staged_source(owner, material_id, source_id, dsn=settings.dsn)
-        return read_sources(owner, material_id, dsn=settings.dsn)
 
-    @app.get(
-        "/v1/materials/{material_id}/knowledge-structures/{revision}/evidence/{evidence_id}/source",
-        response_model=EvidenceSourceView,
-    )
-    def evidence_source(
-        request: Request, material_id: UUID, revision: str, evidence_id: str
-    ):
-        request_context.require_query(request, set())
-        owner = request_context.trusted_learner(request, settings).learner_id
-        return resolve_evidence_source(
-            owner,
-            material_id,
-            revision,
-            evidence_id,
-            dsn=settings.dsn,
-        )
-
+def _install_original_artifact_routes(app: FastAPI, settings: ApiSettings) -> None:
     @app.get("/v1/artifacts/{artifact_id}/download", response_class=StreamingResponse)
     def original_artifact(request: Request, artifact_id: UUID):
-        request_context.require_query(request, set())
-        owner = request_context.trusted_learner(request, settings).learner_id
+        owner = request_context.owner_id(request, settings)
         with database_session(settings.dsn) as session:
             artifact = session.get(Artifact, artifact_id)
             if (
@@ -1363,6 +1297,7 @@ def create_app(settings: ApiSettings) -> FastAPI:
             f'attachment; filename="material{extension}"; '
             f"filename*=UTF-8''{quote(download_name, safe='')}"
         )
+        # 串流迭代器持有已開啟的檔案，送完內容或關閉迭代器時才釋放。
         return StreamingResponse(
             _verified_source_iterator(context, source),
             media_type=media,
@@ -1376,8 +1311,7 @@ def create_app(settings: ApiSettings) -> FastAPI:
     @app.get("/v1/artifacts/{artifact_id}/media", response_class=StreamingResponse)
     def original_media(request: Request, artifact_id: UUID):
         """來源回查從指定時間播放原音訊（影片為抽出的音軌），支援 Range。"""
-        request_context.require_query(request, set())
-        owner = request_context.trusted_learner(request, settings).learner_id
+        owner = request_context.owner_id(request, settings)
         with database_session(settings.dsn) as session:
             artifact = session.get(Artifact, artifact_id)
             if (
@@ -1398,6 +1332,83 @@ def create_app(settings: ApiSettings) -> FastAPI:
             )
         except Exception:
             raise request_context.ApiFailure("RESOURCE_NOT_FOUND") from None
+
+
+def create_app(settings: ApiSettings) -> FastAPI:
+    """建立帳號、教材與學習評量的 /v1 API。"""
+
+    if not isinstance(settings, ApiSettings):
+        raise ValueError("API_SETTINGS_INVALID")
+
+    workers_ready = lambda: False
+
+    @asynccontextmanager
+    async def lifespan(_: FastAPI):
+        nonlocal workers_ready
+        with run_workers(settings.dsn, settings.local_config) as ready:
+            workers_ready = ready
+            try:
+                yield
+            finally:
+                workers_ready = lambda: False
+
+    app = FastAPI(
+        title="Studydy API",
+        version="v1",
+        openapi_version="3.1.0",
+        openapi_url=None,
+        docs_url=None,
+        redoc_url=None,
+        lifespan=lifespan,
+    )
+
+    @app.get("/v1/openapi.json", include_in_schema=False)
+    async def openapi_document() -> Response:
+        return Response(canonical_openapi_bytes(app), media_type="application/json")
+
+    @app.get("/internal/ready", include_in_schema=False)
+    def readiness() -> Response:
+        ready = workers_ready() and database_ready(settings.dsn)
+        return JSONResponse(
+            {"status": "ready" if ready else "unavailable"},
+            status_code=200 if ready else 503,
+        )
+
+    _install_request_boundary(app, settings)
+
+    _install_account_routes(app, settings)
+
+    _install_material_source_routes(app, settings)
+
+    _install_revision_routes(app, settings)
+
+    @app.delete(
+        "/v1/materials/{material_id}/sources/{source_id}",
+        response_model=SourceListView,
+        dependencies=[Depends(request_context.require_empty_body)],
+    )
+    def remove_material_source(request: Request, material_id: UUID, source_id: UUID):
+        owner = request_context.owner_id(request, settings)
+        remove_staged_source(owner, material_id, source_id, dsn=settings.dsn)
+        return read_sources(owner, material_id, dsn=settings.dsn)
+
+    @app.get(
+        "/v1/materials/{material_id}/knowledge-structures/{revision}/evidence/{evidence_id}/source",
+        response_model=EvidenceSourceView,
+    )
+    def evidence_source(
+        request: Request, material_id: UUID, revision: str, evidence_id: str
+    ):
+        owner = request_context.owner_id(request, settings)
+        return resolve_evidence_source(
+            owner,
+            material_id,
+            revision,
+            evidence_id,
+            dsn=settings.dsn,
+        )
+
+    _install_original_artifact_routes(app, settings)
 
     @app.delete(
         "/v1/materials/{material_id}",

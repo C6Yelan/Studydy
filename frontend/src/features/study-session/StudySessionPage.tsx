@@ -1,6 +1,14 @@
+/**
+ * 協調學習工作區中的概念、題組與下一步導覽。
+ *
+ * 主要內容：恢復工作區、選概念及作答、學習進度與歷史。
+ * 關係：由 MaterialFlow 依學習路由掛載，透過 API 恢復工作區並組合題組及學習提示。
+ * 流程位置：教材版本與學習會話 → 學習工作區 → 作答、回顧或前進。
+ */
+
 import { Progress } from "../../ui/Progress";
 import { useStudyStart } from "./useStudyStart";
-import { useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useContext, useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
 
 import { ApiClientError, errorMessage, isNotFound, type StudydyApiClient } from "../../api/client";
 import { NotFoundView, materialNotFound } from "../../ui/NotFoundView";
@@ -32,16 +40,54 @@ type StudyData = {
   selectedSet: AssessmentSetView | null;
 };
 
+// 概念總數、題組目標、概念狀態與目前概念的成員已由 API 回應檢查（response-validation 的 studyWorkspace）保證；
+// 補強週期與先備概念不在那裡檢查，這裡補上。
 function validBinding(data: StudyData): boolean {
   const concepts = new Set(data.view.concepts.map((concept) => concept.concept_id));
   return (
-    data.assessmentSets.every((group) => concepts.has(group.target_concept_id)) &&
     data.progress.assessment_cycles.every((cycle) => concepts.has(cycle.concept_id)) &&
-    data.progress.concept_count === data.view.concept_count &&
-    data.progress.concept_states.every((state) => concepts.has(state.concept_id)) &&
-    (data.progress.current_concept_id === null || concepts.has(data.progress.current_concept_id)) &&
     data.progress.next_action.prerequisite_concept_ids.every((id) => concepts.has(id))
   );
+}
+
+/** 「繼續學習」：套用目前的下一步建議，還沒完成整段學習時開始下一個概念的題組，成功後交給 onMoved 換頁。 */
+function useContinueLearning(apiClient: StudydyApiClient, route: Extract<AppRoute, { name: "study-session" }>, page: { active: RefObject<boolean>; version: RefObject<number> },
+  refresh: () => Promise<void>, onMoved: (nextSetId: string | null) => void) {
+  const continueIntent = useRef<string | null>(null);
+  const [continuing, setContinuing] = useState(false);
+  const [continueError, setContinueError] = useState<string | null>(null);
+  const reset = () => { setContinuing(false); setContinueError(null); };
+  const start = async (guidanceRevision: string, completesSession: boolean) => {
+    if (continuing) return;
+    const version = page.version.current;
+    setContinuing(true);
+    setContinueError(null);
+    try {
+      await apiClient.applyGuidance(route.studySessionId, {
+        schema: "guidance-apply/v1",
+        guidance_revision: guidanceRevision,
+      });
+      if (!page.active.current || page.version.current !== version) return;
+      let nextSetId: string | null = null;
+      if (!completesSession) {
+        if (!continueIntent.current) continueIntent.current = crypto.randomUUID();
+        const started = await apiClient.startStudy(route, continueIntent.current);
+        if (!page.active.current || page.version.current !== version) return;
+        nextSetId = started.selected_set_id;
+        continueIntent.current = null;
+      }
+      onMoved(nextSetId);
+    } catch (error) {
+      if (!page.active.current || page.version.current !== version) return;
+      if (error instanceof ApiClientError && error.reasonCode === "LEARNER_GUIDANCE_STALE") {
+        setContinueError("學習進度已更新，請確認最新下一步後再繼續。");
+        await refresh();
+      } else setContinueError(errorMessage(error));
+    } finally {
+      if (page.active.current && page.version.current === version) setContinuing(false);
+    }
+  };
+  return { continuing, continueError, setContinueError, reset, start };
 }
 
 export function StudySessionPage({
@@ -55,15 +101,12 @@ export function StudySessionPage({
   const [materialOpen, setMaterialOpen] = useState(() => {
     try { return localStorage.getItem("studydy.material-details-open") === "true"; } catch { return false; }
   });
-  const continueIntent = useRef<string | null>(null);
   const [data, setData] = useState<StudyData | null>(null);
   const [message, setMessage] = useState<string | null>(null);
   const [notFound, setNotFound] = useState(false);
   const [refreshMessage, setRefreshMessage] = useState<string | null>(null);
   const [reload, setReload] = useState(0);
   const [panelPhase, setPanelPhase] = useState<AssessmentPhase | null>(null);
-  const [continuing, setContinuing] = useState(false);
-  const [continueError, setContinueError] = useState<string | null>(null);
   const activePage = useRef(false);
   const pageVersion = useRef(0);
   const restoredRoute = useRef<string | null>(null);
@@ -105,8 +148,7 @@ export function StudySessionPage({
     setData(null);
     setMessage(null);
     setRefreshMessage(null);
-    setContinuing(false);
-    setContinueError(null);
+    resetContinue();
     void load().then(
       (next) => {
         if (cancelled) return;
@@ -138,6 +180,22 @@ export function StudySessionPage({
       if (pageVersion.current === version) setRefreshMessage(errorMessage(error));
     }
   };
+  const { continuing, continueError, setContinueError, reset: resetContinue, start: continueLearning } = useContinueLearning(apiClient, route, { active: activePage, version: pageVersion }, refresh, (nextSetId) => {
+    setData(null);
+    setPanelPhase(null);
+    writeRoute(
+      {
+        name: "study-session",
+        materialId: route.materialId,
+        runId: route.runId,
+        structureRevision: route.structureRevision,
+        studySessionId: route.studySessionId,
+        ...(nextSetId ? { assessmentSetId: nextSetId } : {}),
+      },
+      true,
+    );
+    setReload((value) => value + 1);
+  });
 
   const backToReview = () => writeRoute({ name: "material-progress", materialId: route.materialId, runId: route.runId, structureRevision: route.structureRevision });
   // 回到地圖時，聚焦剛才學習的概念。
@@ -255,53 +313,10 @@ export function StudySessionPage({
         ["preparing", "partial_ready", "ready", "in_progress"].includes(item.status) &&
         (completesSession || item.target_concept_id === data.progress.current_concept_id),
     );
-  const continueLearning = async () => {
-    if (!canContinue || continuing) return;
-    const version = pageVersion.current;
-    setContinuing(true);
-    setContinueError(null);
-    try {
-      await apiClient.applyGuidance(route.studySessionId, {
-        schema: "guidance-apply/v1",
-        guidance_revision: data.progress.guidance_revision,
-      });
-      if (!activePage.current || pageVersion.current !== version) return;
-      let nextSetId: string | null = null;
-      if (!completesSession) {
-        if (!continueIntent.current) continueIntent.current = crypto.randomUUID();
-        const started = await apiClient.startStudy(route, continueIntent.current);
-        if (!activePage.current || pageVersion.current !== version) return;
-        nextSetId = started.selected_set_id;
-        continueIntent.current = null;
-      }
-      setData(null);
-      setPanelPhase(null);
-      writeRoute(
-        {
-          name: "study-session",
-          materialId: route.materialId,
-          runId: route.runId,
-          structureRevision: route.structureRevision,
-          studySessionId: route.studySessionId,
-          ...(nextSetId ? { assessmentSetId: nextSetId } : {}),
-        },
-        true,
-      );
-      setReload((value) => value + 1);
-    } catch (error) {
-      if (!activePage.current || pageVersion.current !== version) return;
-      if (error instanceof ApiClientError && error.reasonCode === "LEARNER_GUIDANCE_STALE") {
-        setContinueError("學習進度已更新，請確認最新下一步後再繼續。");
-        await refresh();
-      } else setContinueError(errorMessage(error));
-    } finally {
-      if (activePage.current && pageVersion.current === version) setContinuing(false);
-    }
-  };
   const continuation = canContinue
     ? {
         busy: continuing,
-        onContinue: continueLearning,
+        onContinue: () => continueLearning(data.progress.guidance_revision, completesSession),
         label: completesSession
           ? continuing
             ? "正在完成…"
@@ -348,7 +363,7 @@ export function StudySessionPage({
           </button>
         </div>
       )}
-      <div className={`study-workspace is-${layoutMode}-mode without-rail`}>
+      <div className={`study-workspace is-${layoutMode}-mode`}>
         <div className="study-main">
           <div className={`study-learning-grid is-${layoutMode}-mode is-set-mode`}>
             {showMaterial && (

@@ -1,3 +1,13 @@
+"""建立與接續指定教材版本的學習紀錄。
+
+主要內容：
+- 對同一使用者、教材與版本取得或建立一份學習紀錄。
+- 保存目前概念，回傳開始或接續時要開啟的題組。
+- 以開始學習的收據識別重送，沿用先前選擇。
+關係：由學習路由呼叫；依賴 map_context 核對版本，並透過 assessment_sets 建立題組。
+流程位置：開始學習或指定焦點 → 學習紀錄與題組選擇（本模組） → 作答或繼續閱讀。
+"""
+
 from __future__ import annotations
 
 from dataclasses import dataclass, field
@@ -10,10 +20,11 @@ from uuid import UUID, uuid4
 from sqlalchemy import select
 from sqlalchemy.dialects.postgresql import insert
 
-from runtime.learner_session import TrustedLearner
+from runtime.accounts.learner_session import TrustedLearner
 from runtime.storage.tables import StudySession
 from runtime.storage.database import database_session
 
+from .idempotency import key_digest
 from .map_context import MapContext, _context_from_validated_document
 from runtime.storage.knowledge_structures import (
     _read_verified_document,
@@ -55,9 +66,7 @@ def _learner(learner: TrustedLearner) -> UUID:
 
 
 def _key(value: str) -> bytes:
-    if not isinstance(value, str) or not 1 <= len(value.encode()) <= 256:
-        raise StudySessionError("STUDY_SESSION_REQUEST_INVALID")
-    return sha256(value.encode()).digest()
+    return key_digest(value, StudySessionError, "STUDY_SESSION_REQUEST_INVALID")
 
 
 def _fingerprint(material_id: UUID, revision: str, concept_id: str | None) -> bytes:
@@ -124,22 +133,18 @@ def _validate_plan(row, plan):
 
 
 def _validate_ids(row, concept_ids, claim_ids):
+    no_safe = set(row.no_safe_claim_ids)
+    deferred = set(row.deferred_concept_ids)
     if (
         row.current_concept_id is not None
         and row.current_concept_id not in concept_ids
-        or not set(row.no_safe_claim_ids) <= claim_ids
-        or not set(row.deferred_concept_ids) <= concept_ids
-        or len(row.no_safe_claim_ids) != len(set(row.no_safe_claim_ids))
-        or len(row.deferred_concept_ids) != len(set(row.deferred_concept_ids))
+        or not no_safe <= claim_ids
+        or not deferred <= concept_ids
     ):
         raise StudySessionError("STUDY_SESSION_UNAVAILABLE")
 
 
 def _stored(row: StudySession) -> StoredStudySession:
-    if row.status not in {"active", "no_safe", "completed"} or (
-        row.status == "completed"
-    ) != (row.completed_at is not None):
-        raise StudySessionError("STUDY_SESSION_LIFECYCLE_CONFLICT")
     return StoredStudySession(
         row.study_session_id,
         row.learner_id,
@@ -187,6 +192,7 @@ def ensure_study_session_in_transaction(
             StudySession.idempotency_key_sha256 == key,
         )
     )
+    # 同一請求鍵只能重送原本的建立條件，即使兩次會落在同一份學習紀錄。
     if (
         initial_intent is not None
         and bytes(initial_intent.request_fingerprint) != fingerprint
@@ -231,7 +237,6 @@ def ensure_study_session_in_transaction(
             no_safe_claim_ids=[],
             deferred_concept_ids=[],
             last_applied_guidance_revision=None,
-            last_applied_progress_sha256=None,
             status="active",
             idempotency_key_sha256=key,
             request_fingerprint=fingerprint,
@@ -258,28 +263,6 @@ def ensure_study_session_in_transaction(
     return stored, context
 
 
-def create_study_session(
-    learner: TrustedLearner,
-    material_id: UUID,
-    knowledge_structure_revision: str,
-    idempotency_key: str,
-    *,
-    current_concept_id: str | None = None,
-    dsn: str | None = None,
-) -> StoredStudySession:
-    try:
-        with database_session(dsn) as session:
-            stored, _ = ensure_study_session_in_transaction(
-                session, learner, material_id, knowledge_structure_revision,
-                idempotency_key, current_concept_id=current_concept_id,
-            )
-            return _stored(stored)
-    except StudySessionError:
-        raise
-    except Exception:
-        raise StudySessionError("STUDY_SESSION_STORAGE_FAILED") from None
-
-
 def set_current_study_concept(
     learner: TrustedLearner,
     study_session_id: UUID,
@@ -303,7 +286,6 @@ def set_current_study_concept(
             if stored.status != "completed":
                 stored.status = "active"
             stored.last_applied_guidance_revision = None
-            stored.last_applied_progress_sha256 = None
             return _stored(stored)
     except StudySessionError:
         raise
@@ -311,10 +293,34 @@ def set_current_study_concept(
         raise StudySessionError("STUDY_SESSION_STORAGE_FAILED") from None
 
 
+def _existing_start_set(db, study, target, by_id):
+    """優先接續活動題組，再找待補強或生成失敗的初篩。沒有目標時讀最近完成結果。"""
+    from .assessment_state import ACTIVE, _read_cycles
+    from runtime.storage.tables import AssessmentSet
+
+    selected = db.scalar(select(AssessmentSet).where(
+        AssessmentSet.study_session_id == study.study_session_id,
+        AssessmentSet.target_concept_id == target, AssessmentSet.status.in_(ACTIVE))
+        .order_by(AssessmentSet.created_at, AssessmentSet.set_id).limit(1)) if target else None
+    if selected is not None:
+        return selected, None
+    if target is None:
+        completed = db.scalar(select(AssessmentSet).where(
+            AssessmentSet.study_session_id == study.study_session_id, AssessmentSet.status == "completed")
+            .order_by(AssessmentSet.completed_at.desc(), AssessmentSet.set_id).limit(1))
+        return completed, None
+    state = by_id[target]
+    cycle = next((cycle for cycle in _read_cycles(db, study) if cycle["concept_id"] == target), None)
+    if cycle and state.status != "completed" and state.assessable_claim_ids:
+        previous = db.get(AssessmentSet, UUID(cycle["diagnostic_set_id"]))
+        if cycle["outcome"] == "needs_review" or (cycle["outcome"] == "incomplete" and previous.status == "failed"):
+            selected = previous
+    return selected, state
+
+
 def start_learning(learner, material_id, revision, idempotency_key, local_config,
                    *, current_concept_id=None, dsn=None):
     from .assessment_sets import create_set_in_transaction
-    from .assessment_state import ACTIVE, _read_cycles
     from .assessments import _key
     from .learning_insights import _material_states
     from content_identity import canonical_sha256
@@ -336,6 +342,7 @@ def start_learning(learner, material_id, revision, idempotency_key, local_config
         # session 可能已存在，所有進一步決策與交卷共用 Material → Study 鎖序。
         study = db.scalar(select(StudySession).where(StudySession.study_session_id == study.study_session_id)
                           .with_for_update().execution_options(populate_existing=True))
+        # 重送沿用當時的題組選擇，當時沒有題組也要照原結果回傳。
         receipt = study.start_receipts.get(key)
         if receipt is not None:
             if receipt["fingerprint"] != fingerprint:
@@ -345,37 +352,22 @@ def start_learning(learner, material_id, revision, idempotency_key, local_config
             plan = knowledge_reads.learning(db, learner.learner_id, material_id, revision)
             if current_concept_id is not None and current_concept_id not in {c["concept_id"] for c in plan["concepts"]}:
                 raise SourceError("REQUEST_INVALID")
-            _, states, _ = _material_states(db, study, plan)
+            states, _ = _material_states(db, study, plan)
             by_id = {state.concept_id: state for state in states}
             target = current_concept_id or next((identity for identity in plan["initial_learning_path"]
                 if by_id[identity].status != "completed" and by_id[identity].assessable_claim_ids), None)
-            selected = db.scalar(select(AssessmentSet).where(
-                AssessmentSet.study_session_id == study.study_session_id,
-                AssessmentSet.target_concept_id == target, AssessmentSet.status.in_(ACTIVE))
-                .order_by(AssessmentSet.created_at, AssessmentSet.set_id).limit(1)) if target else None
-            if selected is None:
-                if target is not None:
-                    state = next(state for state in states if state.concept_id == target)
-                    cycle = next((cycle for cycle in _read_cycles(db, study) if cycle["concept_id"] == target), None)
-                    if cycle and state.status != "completed" and state.assessable_claim_ids:
-                        previous = db.get(AssessmentSet, UUID(cycle["diagnostic_set_id"]))
-                        if cycle["outcome"] == "needs_review" or (cycle["outcome"] == "incomplete" and previous.status == "failed"):
-                            selected = previous
-                    if selected is None:
-                        if not state.assessable_claim_ids:
-                            study.current_concept_id = target
-                        else:
-                            selected_id = create_set_in_transaction(db, study, context, target, "start-set:" + key, local_config, state=state)
-                            selected = db.get(AssessmentSet, selected_id)
+            selected, state = _existing_start_set(db, study, target, by_id)
+            if selected is None and target is not None:
+                if not state.assessable_claim_ids:
+                    study.current_concept_id = target
                 else:
-                    selected = db.scalar(select(AssessmentSet).where(
-                        AssessmentSet.study_session_id == study.study_session_id, AssessmentSet.status == "completed")
-                        .order_by(AssessmentSet.completed_at.desc(), AssessmentSet.set_id).limit(1))
+                    selected_id = create_set_in_transaction(db, study, context, target, "start-set:" + key, local_config, state=state)
+                    selected = db.get(AssessmentSet, selected_id)
             selected_id = selected.set_id if selected else None
             if selected is not None:
                 study.current_concept_id = selected.target_concept_id
             study.start_receipts = {**study.start_receipts, key: {
                 "fingerprint": fingerprint, "set_id": str(selected_id) if selected_id else None}}
-            study.last_applied_guidance_revision = study.last_applied_progress_sha256 = None
+            study.last_applied_guidance_revision = None
         return {"schema": "study-start/v2", "session": _stored(study),
                 "selected_set_id": selected_id}

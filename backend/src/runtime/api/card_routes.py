@@ -1,20 +1,24 @@
-"""概念卡管理、生成進度與閱讀的 HTTP 契約。"""
+"""概念卡管理、生成進度與閱讀的 HTTP 契約。
+
+- 建立及編輯卡組，查詢卡組生成進度。
+- 分批讀取指定版本的卡片，保存使用者的熟悉度標記。
+關係：由 app.py 註冊，卡組與複習紀錄分別交給 card_sets.py 和 card_reviews.py。
+流程位置：概念卡畫面 → 身分核對與卡組路由 → 卡片內容或操作結果。
+"""
 
 from __future__ import annotations
 
 from uuid import UUID
 from fastapi import Request, Query
 from starlette.concurrency import run_in_threadpool
-from .. import card_reviews, card_sets
+from ..cards import card_reviews, card_sets
 from . import request_context
 from .models import (
     CardSetCreate,
     CardSetUpdate,
-    CardCountSave,
     CardStudyView,
     CardBatchView,
     CardSetSummary,
-    CardSetView,
     CardSetListView,
     CardSetDeletedView,
     CardGenerationView,
@@ -33,8 +37,7 @@ def install(app, settings):
         tags=["cards"],
     )
     def create_card_set_route(request: Request, material_id: UUID, body: CardSetCreate):
-        request_context.require_query(request, set())
-        owner = request_context.trusted_learner(request, settings).learner_id
+        owner = request_context.owner_id(request, settings)
         return card_sets.create_card_set(
             owner,
             material_id,
@@ -63,8 +66,8 @@ def install(app, settings):
         tags=["cards"],
     )
     def submit_card_review_route(request: Request, card_set_id: UUID, body: CardReviewSubmit):
-        request_context.require_query(request, set())
-        owner = request_context.trusted_learner(request, settings).learner_id
+        owner = request_context.owner_id(request, settings)
+        # 預期複習次數防止舊分頁覆蓋新標記，冪等鍵把同一次重送當成原操作。
         return card_reviews.submit_review(
             owner,
             card_set_id,
@@ -82,20 +85,8 @@ def install(app, settings):
         tags=["cards"],
     )
     def list_card_sets_route(request: Request):
-        request_context.require_query(request, set())
-        owner = request_context.trusted_learner(request, settings).learner_id
+        owner = request_context.owner_id(request, settings)
         return card_sets.list_card_sets(owner, dsn=settings.dsn)
-
-    @app.get(
-        "/v1/card-sets/{card_set_id}",
-        response_model=CardSetView,
-        operation_id="getCardSet",
-        tags=["cards"],
-    )
-    def read_card_set_route(request: Request, card_set_id: UUID):
-        request_context.require_query(request, set())
-        owner = request_context.trusted_learner(request, settings).learner_id
-        return card_sets.read_card_set(owner, card_set_id, dsn=settings.dsn)
 
     @app.post(
         "/v1/card-sets/{card_set_id}/update",
@@ -104,32 +95,13 @@ def install(app, settings):
         tags=["cards"],
     )
     def update_card_set_route(request: Request, card_set_id: UUID, body: CardSetUpdate):
-        request_context.require_query(request, set())
-        owner = request_context.trusted_learner(request, settings).learner_id
+        owner = request_context.owner_id(request, settings)
         return card_sets.update_card_set(
             owner,
             card_set_id,
             body.name,
             body.expected_version,
             body.concept_ids,
-            dsn=settings.dsn,
-        )
-
-    @app.post(
-        "/v1/card-sets/{card_set_id}/count",
-        response_model=CardSetSummary,
-        operation_id="saveCardCount",
-        tags=["cards"],
-    )
-    def save_card_count_route(request: Request, card_set_id: UUID, body: CardCountSave):
-        request_context.require_query(request, set())
-        owner = request_context.trusted_learner(request, settings).learner_id
-        return card_sets.save_card_count(
-            owner,
-            card_set_id,
-            body.card_count,
-            body.expected_version,
-            concept_counts=body.concept_counts,
             dsn=settings.dsn,
         )
 
@@ -140,8 +112,7 @@ def install(app, settings):
         tags=["cards"],
     )
     def card_study_route(request: Request, card_set_id: UUID):
-        request_context.require_query(request, set())
-        owner = request_context.trusted_learner(request, settings).learner_id
+        owner = request_context.owner_id(request, settings)
         return card_sets.read_card_study(owner, card_set_id, dsn=settings.dsn)
 
     @app.get(
@@ -158,6 +129,7 @@ def install(app, settings):
     ):
         request_context.require_query(request, {"offset", "version"})
         owner = request_context.trusted_learner(request, settings).learner_id
+        # 每批沿用起始頁的卡組版本，避免卡組在翻頁期間編輯而混入兩版卡片。
         return card_sets.read_card_study(
             owner,
             card_set_id,
@@ -173,8 +145,7 @@ def install(app, settings):
         tags=["cards"],
     )
     def card_generation_route(request: Request, card_set_id: UUID):
-        request_context.require_query(request, set())
-        owner = request_context.trusted_learner(request, settings).learner_id
+        owner = request_context.owner_id(request, settings)
         return card_sets.generation_status(owner, card_set_id, dsn=settings.dsn)
 
     @app.post(
@@ -184,8 +155,7 @@ def install(app, settings):
         tags=["cards"],
     )
     def retry_card_generation_route(request: Request, card_set_id: UUID):
-        request_context.require_query(request, set())
-        owner = request_context.trusted_learner(request, settings).learner_id
+        owner = request_context.owner_id(request, settings)
         return card_sets.generation_status(
             owner, card_set_id, retry=True, dsn=settings.dsn
         )
@@ -198,8 +168,8 @@ def install(app, settings):
     )
     async def delete_card_set_route(request: Request, card_set_id: UUID):
         request_context.require_query(request, set())
-        if await request.body():
-            raise request_context.ApiFailure("REQUEST_INVALID")
+        await request_context.require_empty_body(request)
+        # async 路由先驗請求內容，同步的身分查詢和刪除交給工作執行緒。
         owner = (
             await run_in_threadpool(request_context.trusted_learner, request, settings)
         ).learner_id

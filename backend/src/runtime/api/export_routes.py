@@ -1,4 +1,10 @@
-"""私人匯出入口：沿用各領域讀取的擁有者與固定版本核對。"""
+"""私人匯出入口：沿用各領域讀取的擁有者與固定版本核對。
+
+- 將筆記、知識地圖及診斷結果轉成下載檔。
+- 接收概念卡圖像並組成匯出檔，提供 Podcast 逐字稿、音訊與影片的下載。
+關係：由 app.py 註冊，內容由各功能服務讀取，檔案由匯出模組組裝。
+流程位置：瀏覽器匯出請求 → 核對身分與版本 → 產檔或串流既有影片。
+"""
 from typing import Literal
 import re
 from urllib.parse import quote
@@ -10,8 +16,9 @@ import asyncio
 from pydantic import Field
 from .models import _Closed
 from . import request_context
-from .. import material_notes, note_highlights, note_marks, export_documents, export_cards
-from ..learning_activity import record_export
+from ..notes import material_notes, note_highlights, note_marks
+from ..exports import export_documents, export_cards
+from ..learning.learning_activity import record_export
 
 async def export_slot(request: Request):
     # MP4 只傳既有檔案，不進產檔佇列。
@@ -69,24 +76,20 @@ class CardExportBatch(_Closed):
 def install(app, settings):
     app.state.export_slots = asyncio.Semaphore(2)
 
-    def owner(request, query=set()):
-        request_context.require_query(request, query)
-        return request_context.trusted_learner(request, settings).learner_id
-
     @app.get('/v1/materials/{material_id}/knowledge-structures/{revision}/notes/{kind}/export/{format}', tags=['exports'], dependencies=[Depends(export_slot, scope="function")])
     def note(request: Request, material_id: UUID, revision: str,
              kind: Literal['summary', 'full'], format: Literal['md', 'pdf', 'docx']):
-        learner = owner(request)
+        learner = request_context.owner_id(request, settings)
         view = material_notes.read(learner, material_id, revision, kind, dsn=settings.dsn)
         if view['content_generation'] is None:
             raise request_context.ApiFailure('RESOURCE_NOT_FOUND')
         view['knowledge_structure_revision'] = view['content_revision']
-        from .. import note_anchors
+        from ..notes import note_anchors
         highlights = note_highlights.listing(learner, material_id, revision, kind, dsn=settings.dsn, view=view)
-        marked = note_marks.apply(note_anchors.targets(view['paragraphs'], view.get('sections', [])), highlights)
+        marked = note_marks.apply(note_anchors.targets(view['paragraphs'], view['sections']), highlights)
         view['paragraphs'] = [p for p in marked if p.get('target_type') != 'section']
         headings = {p['id']: p['heading'] for p in marked if p.get('target_type') == 'section'}
-        view['sections'] = [{**s, 'heading': headings['section:' + s['section_id']]} for s in view.get('sections', [])]
+        view['sections'] = [{**s, 'heading': headings['section:' + s['section_id']]} for s in view['sections']]
         from ..storage.database import database_session
         with database_session(settings.dsn) as db:
             view['material_name'] = material_name(db, learner, material_id)
@@ -98,18 +101,19 @@ def install(app, settings):
 
     @app.post('/v1/card-sets/{identity}/exports', tags=['exports'], dependencies=[Depends(export_slot, scope="function")])
     def start_cards(request: Request, identity: UUID, body: CardExportCreate):
-        return export_cards.create(owner(request), identity, body.version, body.format, dsn=settings.dsn)
+        return export_cards.create(request_context.owner_id(request, settings), identity, body.version, body.format, dsn=settings.dsn)
 
     @app.put('/v1/card-sets/{identity}/exports/{upload_id}', tags=['exports'], dependencies=[Depends(export_slot, scope="function")])
     def upload_cards(request: Request, identity: UUID, upload_id: UUID, body: CardExportBatch):
-        return export_cards.append(owner(request), identity, upload_id, body.offset, body.images, dsn=settings.dsn)
+        return export_cards.append(request_context.owner_id(request, settings), identity, upload_id, body.offset, body.images, dsn=settings.dsn)
 
     @app.delete('/v1/card-sets/{identity}/exports/{upload_id}', tags=['exports'], dependencies=[Depends(export_slot, scope="function")])
     def cancel_cards(request: Request, identity: UUID, upload_id: UUID):
-        return export_cards.cancel(owner(request), identity, upload_id)
+        return export_cards.cancel(request_context.owner_id(request, settings), identity, upload_id)
 
     def card_download_file(request: Request, identity: UUID, upload_id: UUID):
-        learner = owner(request)
+        learner = request_context.owner_id(request, settings)
+        # 產檔名額在路由函式結束時歸還，臨時檔仍由這個相依函式鎖到傳送結束。
         with export_cards.finish(learner, identity, upload_id, dsn=settings.dsn) as result:
             record_export(learner, 'cards', dsn=settings.dsn)
             yield result
@@ -124,17 +128,18 @@ def install(app, settings):
     def knowledge_map(request: Request, material_id: UUID, revision: str):
         from ..storage.database import database_session
         from ..storage import knowledge_reads
-        from .. import export_map
+        from ..exports import export_map
         from sqlalchemy import text
-        learner = owner(request)
+        learner = request_context.owner_id(request, settings)
+        # 大綱、重點和分區用同一份讀取快照組合，避免匯出混入不同時點的資料。
         with database_session(settings.dsn) as db:
             db.execute(text('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY'))
-            view = knowledge_reads.outline(db, learner, material_id, revision)
+            outline = knowledge_reads.outline(db, learner, material_id, revision)
             details = {row.concept_id: row.payload['concept'] for row in knowledge_reads.read_concepts(
-                db, learner, material_id, revision, [c['concept_id'] for c in view['concepts']])}
-            view = {**view, 'material_name': material_name(db, learner, material_id),
-                    'concepts': [{**c, 'claims':details[c['concept_id']]['claims']} for c in view['concepts']]}
-            regions = knowledge_reads.regions(db, learner, material_id, revision)
+                db, learner, material_id, revision, [c['concept_id'] for c in outline['concepts']])}
+            view = {**outline, 'material_name': material_name(db, learner, material_id),
+                    'concepts': [{**c, 'claims':details[c['concept_id']]['claims']} for c in outline['concepts']]}
+            regions = knowledge_reads.regions(db, learner, material_id, revision, outline_view=outline)
         name = file_stem(view['material_name'], '概念大綱')
         response = download(export_map.markdown(view, regions), f'{name}.md', 'md')
         record_export(learner, 'map', dsn=settings.dsn)
@@ -145,7 +150,7 @@ def install(app, settings):
         from ..storage.database import database_session
         from learning_adaptation.learning_insights import read_diagnosis
         from sqlalchemy import text
-        learner = owner(request)
+        learner = request_context.owner_id(request, settings)
         with database_session(settings.dsn) as db:
             db.execute(text('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY'))
             view = read_diagnosis(db, learner, material_id, revision)
@@ -156,16 +161,18 @@ def install(app, settings):
 
     @app.get('/v1/podcasts/{identity}/episodes/{index}/export/{format}', tags=['exports'], dependencies=[Depends(export_slot, scope="function")])
     def podcast(request: Request, identity: UUID, index: int, format: Literal['md', 'mp3', 'mp4']):
-        from .. import podcasts, podcast_videos, export_podcast
+        from ..podcast import podcasts, podcast_videos
+        from ..exports import export_podcast
         from .scene_routes import load_timeline
         from ..storage.artifacts import open_verified_artifact
         from .media import artifact_response
-        learner = owner(request)
+        learner = request_context.owner_id(request, settings)
         view = podcasts.read_podcast(learner, identity, dsn=settings.dsn)
         if view['status'] != 'ready' or not 0 <= index < len(view['episodes']):
             raise request_context.ApiFailure('RESOURCE_NOT_FOUND')
         episode = view['episodes'][index]
         filename = f'{view["name"]}-第{index + 1}集.{format}'
+        # Markdown 依賴目前分集的對齊結果，MP3 需要轉碼，MP4 直接串流已產出的檔案。
         if format == 'md':
             try:
                 timeline = load_timeline(learner, identity, index, dsn=settings.dsn)

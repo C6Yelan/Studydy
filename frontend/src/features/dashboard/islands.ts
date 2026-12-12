@@ -1,17 +1,21 @@
+/**
+ * 把教材與學習進度轉成首頁島嶼狀態。
+ *
+ * 主要內容：目前學習會話、島嶼狀態及標籤、教材與概念進度讀取。
+ * 關係：由 Dashboard 和 IslandMap 使用，讀取教材和進度 API。
+ * 流程位置：教材資料與學習紀錄 → 島嶼狀態 → 首頁入口。
+ */
+
 import { useEffect, useState } from "react";
 import { errorMessage, type StudydyApiClient } from "../../api/client";
 import type { MaterialLibraryItem, StudySessionLink } from "../../api/contracts";
 import { writeRoute } from "../../app/routes";
+import { headStructure } from "../material-flow/material-memory";
 
 // 首頁群島與成就頁共用：教材狀態判斷、開啟方式與概念進度讀取。
 
-export type IslandState = "building" | "failed" | "ready" | "learning" | "completed";
+type IslandState = "building" | "failed" | "ready" | "learning" | "completed";
 export type IslandProgress = { completed: number; total: number; currentLabel: string | null };
-
-export function headStructure(material: MaterialLibraryItem) {
-  return material.available_structures.find((item) => item.knowledge_structure_revision === material.head_revision)
-    ?? material.available_structures[0];
-}
 
 export function headSession(material: MaterialLibraryItem): StudySessionLink | undefined {
   const structure = headStructure(material);

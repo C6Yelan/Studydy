@@ -1,3 +1,11 @@
+/**
+ * 共用顯示工作量的條形進度。
+ *
+ * 主要內容：比例計算、色調、無障礙欄位。
+ * 關係：由處理與學習畫面傳入計數，外觀來自 progress.css。
+ * 流程位置：完成量及上限 → Progress → 進度條。
+ */
+
 import type { CSSProperties } from "react";
 import "./progress.css";
 

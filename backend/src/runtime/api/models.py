@@ -1,3 +1,12 @@
+"""定義 HTTP 請求及回應模型，將服務結果整理成公開欄位。
+
+- 驗證帳號、教材、學習、媒體等功能的請求格式。
+- 從內部教材、知識地圖及學習狀態建立回應。
+關係：由 app.py 及各功能路由使用，FastAPI 也用這些模型產生 OpenAPI。
+流程位置：HTTP 輸入與服務結果 → 模型驗證或投影 → JSON 與 API 規格。
+修改時要注意：公開欄位有變動時，同步核對前端 api/contracts.ts 和 response-validation.ts。
+"""
+
 from __future__ import annotations
 
 from datetime import date as date_type, datetime
@@ -5,6 +14,8 @@ from typing import Annotated, Any, Literal
 from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, EmailStr, Field, StrictInt
+
+from ..accounts.learner_session import PASSWORD_MAX_LENGTH, PASSWORD_MIN_LENGTH
 
 
 class _Closed(BaseModel):
@@ -28,7 +39,7 @@ class ApiErrorView(_Closed):
 
 class AccountCredentials(_Closed):
     email: EmailStr = Field(max_length=254)
-    password: str = Field(min_length=15, max_length=128, repr=False)
+    password: str = Field(min_length=PASSWORD_MIN_LENGTH, max_length=PASSWORD_MAX_LENGTH, repr=False)
 
 
 class LearnerIdentityView(_Closed):
@@ -48,7 +59,6 @@ class StorageBreakdown(_Closed):
     podcast_audio_bytes: int
     podcast_video_bytes: int
     analysis_bytes: int
-    reserved_bytes: int
 
 
 class StorageMaterial(_Closed):
@@ -60,10 +70,8 @@ class StorageMaterial(_Closed):
 class AccountStorageView(_Closed):
     breakdown: StorageBreakdown
     largest_materials: list[StorageMaterial]
-    schema_: Literal["account-storage/v2"] = Field(alias="schema")
-    # 已用含 reserved_bytes：未收齊的分段上傳（宣告大小）與生成中 Podcast／影片的預估額度。
+    schema_: Literal["account-storage/v3"] = Field(alias="schema")
     used_bytes: int = Field(ge=0)
-    reserved_bytes: int = Field(ge=0)
     limit_bytes: int = Field(ge=1)
     remaining_bytes: int = Field(ge=0)
 
@@ -77,8 +85,8 @@ class LearnerProfileUpdate(_Closed):
 class PasswordChange(_Closed):
     schema_: Literal["password-change/v1"] = Field(alias="schema")
     # 目前密碼只限制大小，錯誤一律回 CURRENT_PASSWORD_INVALID；新密碼沿用註冊規則。
-    current_password: str = Field(min_length=1, max_length=128, repr=False)
-    new_password: str = Field(min_length=15, max_length=128, repr=False)
+    current_password: str = Field(min_length=1, max_length=PASSWORD_MAX_LENGTH, repr=False)
+    new_password: str = Field(min_length=PASSWORD_MIN_LENGTH, max_length=PASSWORD_MAX_LENGTH, repr=False)
 
 
 class AccountSessionView(_Closed):
@@ -178,6 +186,18 @@ class StructureChanges(_Closed):
     after: StructureCounts
 
 
+MaterialRunStatus = Literal["pending", "running", "succeeded", "partial", "failed", "cancelled"]
+MaterialProgressStage = Literal[
+    "queued",
+    "evidence",
+    "semantics",
+    "review",
+    "indexing",
+    "publishing",
+    "completed",
+]
+
+
 class MaterialProcessingRunView(_Closed):
     auto_retry_count: Literal[0, 1] = 0
     auto_retry_reason: str | None = None
@@ -198,16 +218,8 @@ class MaterialProcessingRunView(_Closed):
     run_id: UUID
     material_id: UUID
     source_artifact_id: UUID
-    status: Literal["pending", "running", "succeeded", "partial", "failed", "cancelled"]
-    progress_stage: Literal[
-        "queued",
-        "evidence",
-        "semantics",
-        "review",
-        "indexing",
-        "publishing",
-        "completed",
-    ]
+    status: MaterialRunStatus
+    progress_stage: MaterialProgressStage
     completed_pages: int
     total_pages: int | None
     completed_units: int | None = None
@@ -225,16 +237,8 @@ class MaterialAttemptView(_Closed):
         default=None, exclude_if=lambda value: value is None
     )
     run_id: UUID
-    status: Literal["pending", "running", "succeeded", "partial", "failed", "cancelled"]
-    progress_stage: Literal[
-        "queued",
-        "evidence",
-        "semantics",
-        "review",
-        "indexing",
-        "publishing",
-        "completed",
-    ]
+    status: MaterialRunStatus
+    progress_stage: MaterialProgressStage
     completed_pages: int
     total_pages: int | None
     error_code: str | None
@@ -655,26 +659,9 @@ class ConceptCardView(_Closed):
     claims: list[ClaimView]
 
 
-class CardCountSave(_Closed):
-    expected_version: int = Field(ge=1, strict=True)
-    card_count: int | None = Field(default=None, ge=1, le=1_000_000, strict=True)
-    concept_counts: dict[str, StrictInt] = Field(default_factory=dict)
-    # 分頁規則更新時須同步此政策與前端，並以 migration 清除舊張數。
-    layout_policy: Literal["visual-concept-card/v4"]
-
-
 class CardTextEdit(_Closed):
     source: str
     text: str
-
-
-class CardSetView(CardSetSummary):
-    schema_: Literal["card-set/v1"] = Field(alias="schema")
-    source_resolver: str
-    status: StatusView
-    excluded_pages: list[ExcludedPageView]
-    cards: list[ConceptCardView]
-    display_edits: dict[str, list[CardTextEdit]]
 
 
 class PodcastProgressUpdate(_Closed):
@@ -842,15 +829,6 @@ class CardSetDeletedView(_Closed):
     card_set_id: UUID
 
 
-class StudySessionCreate(_Closed):
-    """Ensure a persistent state; current_concept_id applies only to its initial creation."""
-
-    schema_: Literal["study-session-create/v1"] = Field(alias="schema")
-    material_id: UUID
-    knowledge_structure_revision: str
-    current_concept_id: str | None = None
-
-
 class StudySessionFocus(_Closed):
     schema_: Literal["study-session-focus/v1"] = Field(alias="schema")
     current_concept_id: str
@@ -904,20 +882,6 @@ class AnswerFeedbackView(_Closed):
     created_at: datetime
 
 
-class StudyResumeView(_Closed):
-    schema_: Literal["study-resume/v1"] = Field(
-        default="study-resume/v1", alias="schema"
-    )
-    session: StudySessionView
-    run_id: UUID
-    source_artifact_id: UUID
-    knowledge_structure: KnowledgeStructureView
-    progress: LearnerProgressView
-    assessment_sets: list[AssessmentSetSummary]
-    selected_set_id: UUID | None
-    selected_set: AssessmentSetView | None
-
-
 class AssessmentSetCreate(_Closed):
     schema_: Literal["assessment-set-create/v1"] = Field(alias="schema")
     target_concept_id: str
@@ -938,29 +902,6 @@ class AssessmentSetSubmission(_Closed):
     schema_: Literal["assessment-set-submission/v1"] = Field(alias="schema")
     expected_set_version: int = Field(ge=1, strict=True)
     answers: list[AssessmentSetAnswer] = Field(min_length=1)
-
-
-class AssessmentPlanTarget(_Closed):
-    claim_id: str
-    covered_claim_ids: list[str]
-    reason: Literal["distinct_grounded_point"]
-
-
-class AssessmentPlanExcluded(_Closed):
-    claim_id: str
-    reason: Literal["no_content_evidence"]
-
-
-class AssessmentPlanView(_Closed):
-    schema_: Literal["assessment-plan/v1"] = Field(alias="schema")
-    study_session_id: UUID
-    knowledge_structure_revision: str
-    policy: Literal["single-concept-grounded-points/v1"]
-    concept_id: str
-    point_count: int
-    requested_count: int
-    targets: list[AssessmentPlanTarget]
-    excluded: list[AssessmentPlanExcluded]
 
 
 class InheritedCheckSource(_Closed):
@@ -1023,14 +964,6 @@ class AssessmentSetSummary(_Closed):
     assessment_revisions: list[str]
     created_at: datetime
     completed_at: datetime | None
-
-
-class AssessmentSetListView(_Closed):
-    schema_: Literal["assessment-set-list/v2"] = Field(alias="schema")
-    study_session_id: UUID
-    knowledge_structure_revision: str
-    active_set_ids: list[UUID]
-    sets: list[AssessmentSetSummary]
 
 
 class AssessmentSetItemView(_Closed):
@@ -1156,6 +1089,7 @@ class StudyWorkspaceView(_Closed):
 def project_material_run(run: Any) -> MaterialProcessingRunView:
     from ..storage.analysis_archive import has_analysis_checkpoint
 
+    # 失敗工作才顯示能否續跑。輸出綁定只公開客戶端定位知識地圖所需的欄位。
     return MaterialProcessingRunView.model_validate(
         {
             **run.display_summary,
@@ -1236,6 +1170,7 @@ def project_knowledge_structure(view: dict[str, Any]) -> KnowledgeStructureView:
 
 
 def project_study_session(session: Any) -> StudySessionView:
+    # 以最後保存的事件編號標示這份回應所反映的學習進度。
     return StudySessionView.model_validate(
         {
             "schema": "study-session/v1",
@@ -1254,9 +1189,7 @@ def project_study_session(session: Any) -> StudySessionView:
 
 
 def project_learner_progress(progress: Any) -> LearnerProgressView:
-    document = progress.model_dump()
-    document["schema"] = document.pop("schema_")
-    return LearnerProgressView.model_validate(document)
+    return LearnerProgressView.model_validate(progress.model_dump())
 
 
 class MaterialDraftCreate(_Closed):
@@ -1500,6 +1433,7 @@ class EvidenceSourceView(SourcePresentation):
     preview_url: str
     normalized_page: int
     accuracy: Literal["exact", "ambiguous", "unavailable"]
+    # 依來源格式回傳原檔位置，有可播放的媒體時另附時間範圍及播放器需要的資訊。
     origin_locators: list[
         PdfOrigin | SlideOrigin | DocumentOrigin | TextOrigin | ImageOrigin | MediaOrigin
     ]
@@ -1577,16 +1511,6 @@ class PodcastTurn(_Closed):
     text: str
 
 
-class PodcastSegment(_Closed):
-    claim_id: str
-    turns: list[PodcastTurn]
-
-
-class PodcastScript(_Closed):
-    segments: list[PodcastSegment]
-    provider: str
-
-
 class PodcastSourceReference(_Closed):
     source_index: int
     evidence_ids: list[str]
@@ -1648,13 +1572,12 @@ class PodcastOmittedContent(_Closed):
 class PodcastEpisode(_Closed):
     omitted_content: list[PodcastOmittedContent] = Field(default_factory=list)
     script_sha256: str | None = None
-    # 短集名（衍生顯示資料）；舊資料或取名失敗時為 None。
+    # 短集名尚未產生或取名失敗時為 None。
     title: str | None = None
     delivery: Literal["solo", "dialogue"]
-    # 主持人名字（建立時抽定，同系列相同）；節目化前的舊集為 None。
-    hosts: dict[Literal["host", "guest"], str] | None = None
+    hosts: dict[Literal["host", "guest"], str]
     claims: list[PodcastClaim]
-    script: PodcastBeatScript | PodcastScript | None
+    script: PodcastBeatScript | None
     audio: PodcastAudio | None
 
 
@@ -1844,11 +1767,6 @@ class LearningGoalListView(_Closed):
     goals: list[LearningGoalSummary]
 
 
-class NoteTableView(_Closed):
-    headers: list[str]
-    rows: list[list[str]]
-
-
 class NoteConceptView(_Closed):
     concept_id: str
     label: str
@@ -1898,27 +1816,13 @@ class NoteCalloutBlockView(_Closed):
 
 
 class NoteSectionView(_Closed):
-    """material-notes/v12 起的小節：有層級的標題與條列、表格、公式、醒目區塊。"""
+    """有區塊的筆記小節：有層級的標題與條列、表格、公式、醒目區塊。"""
     id: str
     anchor: str
     heading: str
     level: Literal[1, 2, 3]
     blocks: list[Annotated[NoteTextBlockView | NoteBulletsBlockView | NoteTableBlockView
         | NoteFormulaBlockView | NoteCalloutBlockView, Field(discriminator="type")]]
-    claim_ids: list[str]
-    evidence_ids: list[str]
-    concepts: list[NoteConceptView]
-    evidence: list[EvidenceView]
-
-
-class NoteParagraphView(_Closed):
-    """v11 以前的段落格式；重新生成前仍可閱讀。"""
-    id: str
-    anchor: str
-    heading: str
-    text: str
-    table: NoteTableView | None
-    formula: str | None
     claim_ids: list[str]
     evidence_ids: list[str]
     concepts: list[NoteConceptView]
@@ -1960,7 +1864,7 @@ class NoteAnnotationView(_Closed):
     anchor: str
     body: str
     original_revision: str
-    original_paragraph: NoteSectionView | NoteParagraphView | NoteSectionSnapshotView
+    original_paragraph: NoteSectionView | NoteSectionSnapshotView
     paragraph_id: str | None
     updated_at: datetime
     block_path: list[str | int] | None
@@ -1980,7 +1884,7 @@ class NoteHighlightView(_Closed):
     created_at: datetime
     original_revision: str
     original_generation: int
-    original_paragraph: NoteSectionView | NoteParagraphView | NoteSectionSnapshotView
+    original_paragraph: NoteSectionView | NoteSectionSnapshotView
 
 
 class NoteHighlightListView(_Closed):
@@ -2012,7 +1916,7 @@ class MaterialNotesView(_Closed):
     generation: int
     source_status: StatusView
     progress: NoteProgressView | None
-    paragraphs: list[NoteSectionView | NoteParagraphView]
+    paragraphs: list[NoteSectionView]
     outline: list[NoteOutlineView]
     sections: list[NoteSourceSectionView]
     unorganized_concepts: list[NoteConceptView]

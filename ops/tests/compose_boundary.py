@@ -1,4 +1,12 @@
-"""核對合併後部署設定；不輸出 Compose secrets，不啟動服務。"""
+"""核對合併後部署設定；不輸出 Compose secrets，不啟動服務。
+
+主要內容：
+- 檢查 `compose.yaml` 與 `compose.tunnel.yaml` 合併後的服務網路、連接埠與執行權限。
+- 核對通道權杖掛載的隔離，以及 HTTPS、Cookie 和上傳限制設定。
+關係與環境：由 CI 的部署設定驗收執行，需要 Docker Compose 和測試環境變數檔，無需資料庫。
+用法：在專案根目錄設定 `STUDYDY_TEST_ENV_FILE`，再執行 `python3 ops/tests/compose_boundary.py`。
+流程位置：Compose 檔與測試環境變數 → 產生合併設定並核對 → 輸出驗收摘要。
+"""
 
 import json
 import os

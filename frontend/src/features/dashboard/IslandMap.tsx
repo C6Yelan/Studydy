@@ -1,9 +1,17 @@
-import { useCallback, useEffect, useMemo, useRef, type CSSProperties, type KeyboardEvent, type PointerEvent } from "react";
+/**
+ * 在首頁繪製可操作的教材群島。
+ *
+ * 主要內容：SVG 海圖與教材標籤、鏡頭縮放移動、地圖定位與教材入口。
+ * 關係：由 Dashboard 使用，位置由 island-layout.ts 推算，島嶼由 IslandArt 繪製。
+ * 流程位置：教材和進度 → 配置島嶼及鏡頭 → 教材導覽。
+ */
+
+import { useCallback, useEffect, useMemo, useRef, type CSSProperties, type KeyboardEvent, type PointerEvent, type RefObject } from "react";
 import type { MaterialLibraryItem } from "../../api/contracts";
 import { writeRoute } from "../../app/routes";
 import { IslandArt, islandColors, islandPalette } from "../../ui/art/Island";
 import { islandShape } from "../../ui/art/island-shape";
-import { ProgressRing } from "../../ui/art/ProgressRing";
+import { ProgressRing } from "../../ui/ProgressRing";
 import { Icon } from "../../ui/Icon";
 import { Bone } from "../../ui/Skeleton";
 import { cellX, cellY, layoutIslands } from "./island-layout";
@@ -196,6 +204,7 @@ export function IslandMap({ materials, progress, goals, goalsReady }: {
     pointers.current.set(event.pointerId, point);
     if (pointers.current.size === 1) gesture.current = { startX: point.x, startY: point.y, moved: false };
   };
+  // 雙指移動同時計算縮放與中點位移，讓手勢下的地圖位置跟著手指移動。
   const onPointerMove = (event: PointerEvent<HTMLDivElement>) => {
     const previous = pointers.current.get(event.pointerId);
     if (!previous) return;
@@ -251,12 +260,8 @@ export function IslandMap({ materials, progress, goals, goalsReady }: {
   };
 
   // 小地圖：點或拖曳把畫面中心移過去。
-  const minimapMove = (event: PointerEvent<SVGSVGElement>, smooth: boolean) => {
-    const svg = event.currentTarget;
-    const matrix = svg.getScreenCTM();
-    if (!matrix) return;
-    const point = new DOMPoint(event.clientX, event.clientY).matrixTransform(matrix.inverse());
-    const target = centerOn(point.x, point.y, view.current.k);
+  const minimapMove = (x: number, y: number, smooth: boolean) => {
+    const target = centerOn(x, y, view.current.k);
     if (smooth) animateTo(target); else apply(constrain(target));
   };
 
@@ -330,15 +335,29 @@ export function IslandMap({ materials, progress, goals, goalsReady }: {
       <button type="button" aria-label="縮小" onClick={() => zoomBy(1 / 1.4)}><Icon name="minus" size={18} /></button>
       <button type="button" aria-label="回到全覽" onClick={() => animateTo(fitAll())}><Icon name="fit" size={18} /></button>
     </div>
-    {islands.length > 0 && <svg className="island-map-minimap" viewBox={`${bounds.minX} ${bounds.minY} ${width} ${height}`} preserveAspectRatio="xMidYMid meet"
-      role="img" aria-label="群島縮圖，點選可移動地圖"
-      onPointerDown={(event) => { event.currentTarget.setPointerCapture(event.pointerId); minimapMove(event, true); }}
-      onPointerMove={(event) => { if (event.currentTarget.hasPointerCapture(event.pointerId)) minimapMove(event, false); }}>
-      <rect x={bounds.minX} y={bounds.minY} width={width} height={height} className="minimap-sea" />
-      {islands.map(({ material, x, y, w, h }) => <path key={material.material_id} d={islandShape(material.material_id).path}
-        transform={`translate(${x - w / 2} ${y - h / 2}) scale(${w / 840} ${h / 470}) translate(-100 -60)`}
-        fill={islandColors(islandPalette(material.material_id)).g2} />)}
-      <rect ref={minimapView} className="minimap-view" />
-    </svg>}
+    {islands.length > 0 && <Minimap islands={islands} bounds={bounds} viewRect={minimapView} onMove={minimapMove} />}
   </div>;
+}
+
+// 群島縮圖：點或拖曳時把 SVG 座標交給地圖移動；目前視野框（viewRect）由地圖直接更新。
+function Minimap({ islands, bounds, viewRect, onMove }: {
+  islands: ReturnType<typeof layoutIslands>["islands"]; bounds: ReturnType<typeof layoutIslands>["bounds"]; viewRect: RefObject<SVGRectElement | null>; onMove: (x: number, y: number, smooth: boolean) => void;
+}) {
+  const width = bounds.maxX - bounds.minX, height = bounds.maxY - bounds.minY;
+  const move = (event: PointerEvent<SVGSVGElement>, smooth: boolean) => {
+    const matrix = event.currentTarget.getScreenCTM();
+    if (!matrix) return;
+    const point = new DOMPoint(event.clientX, event.clientY).matrixTransform(matrix.inverse());
+    onMove(point.x, point.y, smooth);
+  };
+  return <svg className="island-map-minimap" viewBox={`${bounds.minX} ${bounds.minY} ${width} ${height}`} preserveAspectRatio="xMidYMid meet"
+    role="img" aria-label="群島縮圖，點選可移動地圖"
+    onPointerDown={(event) => { event.currentTarget.setPointerCapture(event.pointerId); move(event, true); }}
+    onPointerMove={(event) => { if (event.currentTarget.hasPointerCapture(event.pointerId)) move(event, false); }}>
+    <rect x={bounds.minX} y={bounds.minY} width={width} height={height} className="minimap-sea" />
+    {islands.map(({ material, x, y, w, h }) => <path key={material.material_id} d={islandShape(material.material_id).path}
+      transform={`translate(${x - w / 2} ${y - h / 2}) scale(${w / 840} ${h / 470}) translate(-100 -60)`}
+      fill={islandColors(islandPalette(material.material_id)).g2} />)}
+    <rect ref={viewRect} className="minimap-view" />
+  </svg>;
 }

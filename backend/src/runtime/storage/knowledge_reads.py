@@ -1,4 +1,11 @@
-"""已發布教材的按需讀取：摘要與學習規則分開，完整來源只讀指定概念。"""
+"""已發布教材的按需讀取：摘要與學習規則分開，完整來源只讀指定概念。
+
+- 建立按概念讀取的投影，查閱大綱、學習及指定 Evidence。
+- 組出地圖分區和教材庫搜尋結果，提供來源回查位置。
+關係：發布時由 knowledge_publication.py 準備投影，學習及卡組流程讀取指定欄位。
+流程位置：已發布地圖 → 寫入讀取投影 → 地圖、學習、卡組或來源回查。
+修改時要注意：投影及摘要在發布時寫入。讀取沿用保存的投影，仍核對歸屬、版本、工作、來源與執行設定的綁定。
+"""
 
 import json
 from uuid import UUID
@@ -10,7 +17,6 @@ from collections import OrderedDict, defaultdict
 from threading import Lock
 from .knowledge_structures import (
     KnowledgeStructureStoreError,
-    _read_verified_document,
     _view,
     _binding,
 )
@@ -30,17 +36,43 @@ from .artifacts import open_verified_artifact
 from ..errors import SourceError
 
 
+def _relation_evidence(document, relations):
+    # 關係引用完整區塊，不能被同區塊最後一個 Claim 的節錄覆蓋。
+    evidence = {}
+    canonical = {item["evidence_id"]: item for item in document["evidence"]}
+    sources = {
+        item["source_id"]: item for item in document["input_binding"]["manifest"]["items"]
+    }
+    pages = document["input_binding"]["bundle"]["pages"]
+    for relation in relations:
+        for reference in relation["evidence_refs"]:
+            if reference in evidence:
+                continue
+            item = canonical[reference]
+            location = pages[item["page"] - 1]
+            evidence[reference] = {
+                **{
+                    key: item[key]
+                    for key in (
+                        "evidence_id", "page_ref", "page", "block_order",
+                        "kind", "source", "source_locator",
+                    )
+                },
+                "quote": item["exact_text"],
+                "source_id": location["source_id"],
+                "source_name": sources[location["source_id"]]["original_name"],
+                "normalized_page": location["normalized_page"],
+            }
+    return evidence
+
+
 def prepare_concept_index(
-    session, owner, material_id, revision, *, document=None, rebuild=False
+    session, owner, material_id, revision, *, document, rebuild=False
 ):
     key = (owner, material_id, revision)
     index = session.get(CardSourceIndex, key)
     if index is not None and not rebuild:
         return index
-    # 新卡組沿用建立時已驗證的文件；升級前的卡組只補建一次，不呼叫模型。
-    document = document or _read_verified_document(
-        session, owner, material_id, revision=revision
-    )
     view = _view(document, material_id)
     # 與地圖 API 的公開投影一致，不把內部推論／confidence 欄位送到卡片。
     view["concepts"] = [
@@ -84,32 +116,7 @@ def prepare_concept_index(
     for relation in view["relations"]:
         for identity in {relation["source_concept_id"], relation["target_concept_id"]}:
             adjacent[identity].append(relation)
-    # 關係引用完整區塊，不能被同區塊最後一個 Claim 的節錄覆蓋。
-    evidence = {}
-    canonical = {item["evidence_id"]: item for item in document["evidence"]}
-    sources = {
-        item["source_id"]: item for item in document["input_binding"]["manifest"]["items"]
-    }
-    pages = document["input_binding"]["bundle"]["pages"]
-    for relation in view["relations"]:
-        for reference in relation["evidence_refs"]:
-            if reference in evidence:
-                continue
-            item = canonical[reference]
-            location = pages[item["page"] - 1]
-            evidence[reference] = {
-                **{
-                    key: item[key]
-                    for key in (
-                        "evidence_id", "page_ref", "page", "block_order",
-                        "kind", "source", "source_locator",
-                    )
-                },
-                "quote": item["exact_text"],
-                "source_id": location["source_id"],
-                "source_name": sources[location["source_id"]]["original_name"],
-                "normalized_page": location["normalized_page"],
-            }
+    evidence = _relation_evidence(document, view["relations"])
     stored = {}
     if rebuild:
         stored = {
@@ -178,11 +185,10 @@ def source_metadata(session, owner, material_id, revision):
             MaterialProcessingRun.status.in_(("succeeded", "partial")),
         )
     ).one_or_none()
-    from ..material_runtime import lock_matches_binding
+    from ..infra.material_runtime import lock_matches_binding
 
     if (
-        canonical_sha256(value) != index.content_sha256
-        or binding is None
+        binding is None
         or binding[0] != value["output_binding"]
         or dict(
             zip(
@@ -216,7 +222,7 @@ def metadata(session, owner, material_id, revision):
         is None
     ):
         raise KnowledgeStructureStoreError("KNOWLEDGE_STRUCTURE_UNAVAILABLE")
-    # metadata 本身有雜湊，並核對已發布 run、revision 與來源集合的綁定。
+    # 核對已發布 run、revision 與來源集合的綁定。
     value = source_metadata(session, owner, material_id, revision)
     if cache is not None:
         cache[key] = value
@@ -230,29 +236,22 @@ def _read(session, owner, material_id, revision, name):
     key = (owner, material_id, revision, name)
     if cache is not None and key in cache:
         return cache[key]
-    row = session.execute(
-        select(
-            getattr(KnowledgeReadIndex, name),
-            getattr(KnowledgeReadIndex, name + "_sha256"),
-        ).where(
+    value = session.execute(
+        select(getattr(KnowledgeReadIndex, name)).where(
             KnowledgeReadIndex.learner_id == owner,
             KnowledgeReadIndex.material_id == material_id,
             KnowledgeReadIndex.structure_revision == revision,
         )
-    ).one_or_none()
-    if (
-        row is None
-        or canonical_sha256(row[0]) != row[1]
-        or row[0]["knowledge_structure_revision"] != revision
-    ):
+    ).scalar_one_or_none()
+    if value is None:
         raise KnowledgeStructureStoreError("KNOWLEDGE_STRUCTURE_UNAVAILABLE")
     if cache is not None:
-        cache[key] = row[0]
-    return row[0]
+        cache[key] = value
+    return value
 
 
 def outline(session, owner, material_id, revision):
-    from ..review_flags import uncertain_concepts
+    from ..review.review_flags import uncertain_concepts
     view = _read(session, owner, material_id, revision, "outline")
     flags = uncertain_concepts(session, owner, material_id, revision)
     return {**view, "concepts": [{**c, "uncertain": c["concept_id"] in flags} for c in view["concepts"]]}
@@ -293,7 +292,7 @@ def concept_context(
         for row in selected
         for e in row.payload["relation_evidence"]
     }
-    from ..review_flags import uncertain_concepts
+    from ..review.review_flags import uncertain_concepts
     flags = uncertain_concepts(session, owner, material_id, revision)
     return {
         "schema": "knowledge-concepts/v1",
@@ -317,10 +316,8 @@ def evidence_source(session, owner, material_id, revision, evidence_id):
     )
     if reference is None:
         raise SourceError("RESOURCE_NOT_FOUND")
-    if canonical_sha256(reference.payload) != reference.content_sha256:
-        raise SourceError("SOURCE_BINDING_INVALID")
-    row = session.execute(
-        select(MaterialSourceSet.manifest, MaterialSourceSet.digest)
+    manifest = session.execute(
+        select(MaterialSourceSet.manifest)
         .join(
             MaterialProcessingRun,
             MaterialProcessingRun.input_source_set_id
@@ -335,13 +332,13 @@ def evidence_source(session, owner, material_id, revision, evidence_id):
             KnowledgeStructure.material_id == material_id,
             KnowledgeStructure.structure_revision == revision,
         )
-    ).one_or_none()
-    if row is None or canonical_sha256(row[0]) != row[1]:
+    ).scalar_one_or_none()
+    if manifest is None:
         raise SourceError("SOURCE_BINDING_INVALID")
     source = next(
         (
             item
-            for item in row[0]["items"]
+            for item in manifest["items"]
             if item["source_id"] == reference.payload["source_id"]
         ),
         None,
@@ -399,9 +396,7 @@ def read_concepts(
         )
         .order_by(CardSourceConcept.position)
     ).all()
-    if (not allow_missing and len(rows) != len(identities)) or any(
-        canonical_sha256(row.payload) != row.content_sha256 for row in rows
-    ):
+    if not allow_missing and len(rows) != len(identities):
         raise KnowledgeStructureStoreError("KNOWLEDGE_STRUCTURE_UNAVAILABLE")
     return rows
 
@@ -469,8 +464,8 @@ def learning_path(view):
     return path + [c["concept_id"] for c in view["concepts"] if c["concept_id"] not in seen]
 
 
-# 已發布版本的概念內容唯讀，來源統計不會改變；記住最近幾份，千頁教材的地圖分區
-# 不必每次重新展開全部 Evidence。呼叫端都先經 outline 核對權限與完整性才會用到。
+# 來源統計以擁有者、教材、版本及是否含頁碼區分，重用結果可省去展開大量 Evidence。
+# 使用前，呼叫端會經 outline 核對權限及版本綁定。
 _SOURCE_ROWS: OrderedDict = OrderedDict()
 _SOURCE_ROWS_LIMIT = 8
 _SOURCE_ROWS_LOCK = Lock()
@@ -571,9 +566,11 @@ def chapter_regions(path, source_regions, chapters):
     return regions, groups
 
 
-def regions(session, owner, material_id, revision):
-    view = outline(session, owner, material_id, revision)
-    path = learning_path(view)
+def regions(session, owner, material_id, revision, *, outline_view=None):
+    """可沿用同一交易內已核對擁有者與版本的大綱。"""
+    if outline_view is None:
+        outline_view = outline(session, owner, material_id, revision)
+    path = learning_path(outline_view)
     basis, grouped = group_regions(
         path, concept_sources(session, owner, material_id, revision, path)
     )
@@ -614,10 +611,7 @@ LIBRARY_SEARCH_MATERIALS = 10
 
 
 def search_library(session, owner, query, *, category=None, offset=0, limit=None):
-    """搜尋本人未刪除的教材、目前版本概念、卡組及 Podcast。"""
-    query = query.strip()
-    if not query:
-        raise ValueError("REQUEST_INVALID")
+    """用已去除頭尾空白的查詢字串搜尋本人的教材、目前版本概念、卡組及 Podcast。"""
     escaped = query.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
     values = {"owner": owner, "exact": query.lower(), "prefix": escaped + "%", "pattern": "%" + escaped + "%"}
     queries = {
@@ -694,6 +688,7 @@ def resolve_evidence_source(owner, material_id, revision, evidence_id, *, dsn=No
             session, owner, material_id, revision, evidence_id
         )
     normalized_page = evidence["normalized_page"]
+    # 只開啟這筆 Evidence 對應的來源對照檔，確認它仍對應同一份原檔和正規化結果。
     with open_verified_artifact(
         owner, UUID(source["mapping_artifact_id"]), dsn=dsn
     ) as opened:
@@ -760,7 +755,7 @@ def resolve_evidence_source(owner, material_id, revision, evidence_id, *, dsn=No
                 "start_seconds": start,
                 "end_seconds": end,
             }
-    from ..source_display import display_metadata
+    from ..sources.source_display import display_metadata
     return {
         **display_metadata(source["original_name"], source["media_type"], mapping["page_count"], mapping),
         **({"playback": playback} if playback else {}),

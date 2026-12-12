@@ -1,3 +1,11 @@
+/**
+ * 在同一前端工作階段保留最近讀取的教材摘要。
+ *
+ * 主要內容：讀寫指定教材摘要、找出最新發布版本。
+ * 關係：供教材路由、內容頁和處理頁使用，按 API 用戶端分開保存。
+ * 流程位置：已讀教材 → 暫存及版本選擇 → 後續頁面。
+ */
+
 import { useSyncExternalStore } from 'react';
 import type { StudydyApiClient } from '../../api/client';
 import type { MaterialLibraryItem } from '../../api/contracts';
@@ -10,6 +18,12 @@ const listeners = new Set<() => void>();
 
 export function rememberedMaterial(api: StudydyApiClient, materialId: string): MaterialLibraryItem | null {
   return materials.get(api)?.get(materialId) ?? null;
+}
+
+/** 教材目前的地圖版本；找不到現行版本時退回第一筆。 */
+export function headStructure(material: MaterialLibraryItem) {
+  return material.available_structures.find((item) => item.knowledge_structure_revision === material.head_revision)
+    ?? material.available_structures[0];
 }
 
 export function rememberMaterial(api: StudydyApiClient, material: MaterialLibraryItem): void {

@@ -1,3 +1,11 @@
+/**
+ * 共用學習活動讀取並在全站顯示成就慶祝。
+ *
+ * 主要內容：useLearningActivity、升級通知、徽章通知序列。
+ * 關係：由 AppShell 掛載慶祝對話框，各學習頁也可透過 hook 讀取 API 進度。
+ * 流程位置：學習活動 → 更新進度並領取事件 → 慶祝對話框。
+ */
+
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { StudydyApiClient } from "../api/client";
 import type { LearningActivityView } from "../api/contracts";
@@ -50,21 +58,22 @@ export function Celebrations({ apiClient, learnerId }: { apiClient: StudydyApiCl
   const [celebrate, setCelebrate] = useState<number | null>(null);
   const [claimedBadgeIds, setClaimedBadgeIds] = useState<string[]>([]);
   const level = activity?.xp.level;
-  const earnedIds = activity?.badges.items.filter((badge) => badge.earned).map((badge) => badge.badge_id).join(",");
+  const earnedBadgeKey = activity?.badges.items.filter((badge) => badge.earned).map((badge) => badge.badge_id).join(",");
   const newBadges = activity ? knownBadges(activity).filter((badge) => claimedBadgeIds.includes(badge.badge_id)) : [];
   const closeLevelUp = useCallback(() => setCelebrate(null), []);
   const clearBadges = useCallback(() => setClaimedBadgeIds([]), []);
-  const session = useRef(0);
-  useEffect(() => () => { session.current++; }, [apiClient, learnerId]);
+  const requestGeneration = useRef(0);
+  useEffect(() => () => { requestGeneration.current++; }, [apiClient, learnerId]);
   useEffect(() => {
     if (level === undefined) return;
-    const claimedSession = session.current;
+    const claimedGeneration = requestGeneration.current;
     void apiClient.claimCelebrations().then((claim) => {
-      if (claimedSession !== session.current) return;
-      if (claim.level !== null) setCelebrate(current => Math.max(current ?? 0, claim.level!));
+      if (claimedGeneration !== requestGeneration.current) return;
+      const claimedLevel = claim.level;
+      if (claimedLevel !== null) setCelebrate(current => Math.max(current ?? 0, claimedLevel));
       if (claim.badge_ids.length) setClaimedBadgeIds((ids) => [...new Set([...ids, ...claim.badge_ids])]);
     }, () => { /* 領取失敗不推測慶祝事件；下次學習活動更新時再向伺服器領取。 */ });
-  }, [apiClient, learnerId, level, earnedIds]);
+  }, [apiClient, learnerId, level, earnedBadgeKey]);
   return <>
     {celebrate !== null && <LevelUp level={celebrate} onClose={closeLevelUp} />}
     {/* 同時升級與取得徽章時，先看升級，關閉後再顯示徽章。 */}

@@ -1,4 +1,9 @@
 /* 建立教材共用版型（上傳教材、確認教材、處理中／完成、從主題建立教材）。 */
+/*
+ * 主要內容：流程頁首與步驟、階段區塊和操作列。
+ * 關係：由 Flow.tsx 載入，供教材上傳、研究與處理流程共用。
+ * 流程位置：工作階段與流程元件 → 共用版型 → 建立頁。
+ */
 .flow-page { display:flex; flex-direction:column; gap:20px; min-width:0; }
 .flow-page > * { min-width:0; }
 

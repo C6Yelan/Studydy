@@ -1,6 +1,16 @@
+"""將 PDF 頁面的原生文字或 OCR 結果整理成可回查的 Evidence。
+
+- 讀取 PDF 原生版面資料並轉成 RGB 影像。
+- 依文字品質與圖片覆蓋情形決定擷取方式。
+- 換算區塊座標，保存讀序及圖片與 Evidence 的關聯。
+關係：由 material_pipeline.py 逐頁呼叫，產物可用於續跑並交給來源集合重綁身分。
+流程位置：PDF 頁面 → 原生擷取或 OCR → 逐頁 Evidence。
+修改時要注意：頁面、區塊及 Evidence 的身分公式須與來源集合重綁和知識地圖讀取端相符，才能核對已保存的 ID。
+"""
+
 from __future__ import annotations
 
-from content_identity import canonical_bytes, canonical_sha256
+from content_identity import canonical_bytes, canonical_sha256, evidence_block_id
 
 import hashlib
 import math
@@ -72,6 +82,7 @@ def extract_page(
         or page.rotation not in (0, 90, 180, 270)
     ):
         raise ValueError("OCR_LOCATOR_INVALID")
+    # 先估算點陣尺寸與記憶體用量，在配置影像前就拒絕過大的頁面。
     estimated_width = math.ceil(visible.width * RENDER_DPI / PDF_POINTS_PER_INCH)
     estimated_height = math.ceil(visible.height * RENDER_DPI / PDF_POINTS_PER_INCH)
     estimated_rgb_bytes = estimated_width * estimated_height * RGB_CHANNELS
@@ -172,6 +183,7 @@ def _kind(ocr_type: str) -> str:
 def _locator(
     normalized_bbox: Any, page: dict[str, Any]
 ) -> tuple[list[float], list[float]]:
+    """將 OCR 座標換算為影像像素與未旋轉的 PDF 頁面區域，供顯示和來源回查。"""
     if (
         not isinstance(normalized_bbox, list)
         or len(normalized_bbox) != 4
@@ -242,9 +254,7 @@ def _body_font_size(blocks: list[dict[str, Any]]) -> float:
     return max(weights, key=lambda size: (weights[size], -size), default=0)
 
 
-def _native_text_blocks(page: dict[str, Any]) -> list[dict[str, Any]]:
-    """保留原生順序，依區塊、換行與版面合併連續文字，不跨欄猜讀序。"""
-
+def _native_lines(page: dict[str, Any]) -> list[dict[str, Any]]:
     native = page.get("native_evidence", {}).get("raw_text", {})
     blocks: list[dict[str, Any]] = []
     source_blocks = native.get("blocks", []) if isinstance(native, dict) else []
@@ -296,6 +306,13 @@ def _native_text_blocks(page: dict[str, Any]) -> list[dict[str, Any]]:
                         "source_index": source_index,
                     }
                 )
+    return blocks
+
+
+def _native_text_blocks(page: dict[str, Any]) -> list[dict[str, Any]]:
+    """保留原生順序，依區塊、換行與版面合併連續文字，不跨欄猜讀序。"""
+
+    blocks = _native_lines(page)
     boundary = pymupdf.Rect(page["geometry"]["unrotated_points"])
     content_blocks = [
         block
@@ -332,6 +349,10 @@ def _native_text_blocks(page: dict[str, Any]) -> list[dict[str, Any]]:
             )
         )
         block["type"] = "title" if is_centered_title_page or is_heading else "text"
+    return _group_native_lines(blocks)
+
+
+def _group_native_lines(blocks: list[dict[str, Any]]) -> list[dict[str, Any]]:
     grouped: list[dict[str, Any]] = []
     for block in blocks:
         previous = grouped[-1] if grouped else None
@@ -451,6 +472,7 @@ def route_page(page: dict[str, Any]) -> str:
 
 
 def _native_region(bbox: Any, page: dict[str, Any]) -> tuple[list[float], list[float]]:
+    """保留原生區塊的未旋轉 PDF 位置，另算出顯示影像上的像素區域。"""
     if (
         not isinstance(bbox, list)
         or len(bbox) != 4
@@ -488,12 +510,13 @@ def build_page_evidence(
     input_binding: dict[str, Any],
     produced_at: str,
 ) -> dict[str, Any]:
-    """從 OCR block 建立同頁 Evidence；child contract 仍整體 fail closed。"""
+    """從 OCR 回應建立同頁 Evidence，混合頁會保留可讀的原生文字。"""
     if not isinstance(ocr_blocks, list):
         raise ValueError("OCR_OUTPUT_INVALID")
     native_blocks = None
     regions = _uncovered_image_regions(page) if _native_text_readable(page) else []
     if regions:
+        # 混合頁只補入主要落在缺漏圖片區域的 OCR 文字，並排除和原生文字重複的區塊。
         native_blocks = _native_text_blocks(page)
         selected = []
         native_texts = {" ".join(block["text"].split()) for block in native_blocks}
@@ -509,6 +532,7 @@ def build_page_evidence(
                 or _OCR_TYPE.fullmatch(block["type"]) is None
             ):
                 raise ValueError("OCR_OUTPUT_INVALID")
+            # 混合頁要先用有效的座標判定圖片覆蓋，這一步遇到無效座標會拒絕整頁。
             _, bbox = _locator(block["bbox"], page)
             box = pymupdf.Rect(bbox)
             if any(
@@ -549,6 +573,48 @@ def build_native_page_evidence(
     )
 
 
+def _image_artifact(page, ordinal, image, evidence_blocks):
+    bbox = image.get("bbox") if isinstance(image, dict) else None
+    if not isinstance(bbox, list) or len(bbox) != 4:
+        return None
+    try:
+        region = [float(number) for number in bbox]
+    except (TypeError, ValueError):
+        return None
+    if any(not math.isfinite(number) for number in region) or not (
+        region[0] < region[2] and region[1] < region[3]
+    ):
+        return None
+    captions = [
+        block["evidence_id"]
+        for block in evidence_blocks
+        if block["kind"] == "caption"
+        and _distance(region, block["locator"]["region"]) <= CAPTION_DISTANCE_POINTS
+    ]
+    nearby = []
+    for block in evidence_blocks:
+        if block["kind"] == "caption":
+            continue
+        distance = _distance(region, block["locator"]["region"])
+        if distance <= NEARBY_EVIDENCE_DISTANCE_POINTS:
+            nearby.append((distance, block["reading_order"], block["evidence_id"]))
+    nearby.sort()
+    return {
+        "image_id": _ref(
+            "image",
+            {
+                "page_ref": page["page_ref"],
+                "ordinal": ordinal,
+                "region": region,
+            },
+        ),
+        "image_hash": image.get("digest"),
+        "region": region,
+        "caption_evidence_ids": sorted(set(captions)),
+        "nearby_evidence_ids": [item[2] for item in nearby],
+    }
+
+
 def _build_page_evidence(
     page: dict[str, Any],
     source_blocks: Any,
@@ -559,8 +625,6 @@ def _build_page_evidence(
     source: str,
     native_blocks: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
-    if route not in {"native_sufficient", "OCR_needed"}:
-        raise ValueError("PAGE_ROUTE_INVALID")
     if (route, source) not in {
         ("native_sufficient", "native_text"),
         ("OCR_needed", "unlimited_ocr"),
@@ -594,6 +658,7 @@ def _build_page_evidence(
 
         entries.sort(key=position)
     for reading_order, (block, source) in enumerate(entries):
+        # 欄位格式錯誤會使整頁失敗。文字正規化或座標轉換失敗時，先捨棄該區塊，保留可用證據。
         if not isinstance(block, dict) or set(block) != {"type", "text", "bbox"}:
             raise ValueError("OCR_OUTPUT_INVALID")
         ocr_type = block["type"]
@@ -610,14 +675,7 @@ def _build_page_evidence(
         except ValueError:
             has_rejected_block = True
             continue
-        block_id = _ref(
-            "block",
-            {
-                "page_ref": page["page_ref"],
-                "reading_order": reading_order,
-                "region": region,
-            },
-        )
+        block_id = evidence_block_id(page["page_ref"], reading_order, region)
         kind = _kind(ocr_type)
         identity = {
             "page_ref": page["page_ref"],
@@ -650,55 +708,11 @@ def _build_page_evidence(
     image_artifacts: list[dict[str, Any]] = []
     has_rejected_image = False
     for ordinal, image in enumerate(page["images"]):
-        bbox = image.get("bbox") if isinstance(image, dict) else None
-        if not isinstance(bbox, list) or len(bbox) != 4:
+        image_artifact = _image_artifact(page, ordinal, image, evidence_blocks)
+        if image_artifact is None:
             has_rejected_image = True
-            continue
-        try:
-            region = [float(number) for number in bbox]
-        except (TypeError, ValueError):
-            has_rejected_image = True
-            continue
-        if any(not math.isfinite(number) for number in region) or not (
-            region[0] < region[2] and region[1] < region[3]
-        ):
-            has_rejected_image = True
-            continue
-        captions = [
-            block["evidence_id"]
-            for block in evidence_blocks
-            if block["kind"] == "caption"
-            and _distance(region, block["locator"]["region"]) <= CAPTION_DISTANCE_POINTS
-        ]
-        nearby = sorted(
-            (
-                (
-                    _distance(region, block["locator"]["region"]),
-                    block["reading_order"],
-                    block["evidence_id"],
-                )
-                for block in evidence_blocks
-                if block["kind"] != "caption"
-                and _distance(region, block["locator"]["region"])
-                <= NEARBY_EVIDENCE_DISTANCE_POINTS
-            )
-        )
-        image_artifacts.append(
-            {
-                "image_id": _ref(
-                    "image",
-                    {
-                        "page_ref": page["page_ref"],
-                        "ordinal": ordinal,
-                        "region": region,
-                    },
-                ),
-                "image_hash": image.get("digest"),
-                "region": region,
-                "caption_evidence_ids": sorted(set(captions)),
-                "nearby_evidence_ids": [item[2] for item in nearby],
-            }
-        )
+        else:
+            image_artifacts.append(image_artifact)
     reasons = ["PAGE_CONTENT_REVIEW_REQUIRED"]
     if native_blocks is not None and not any(
         block["source"] == "unlimited_ocr" for block in evidence_blocks

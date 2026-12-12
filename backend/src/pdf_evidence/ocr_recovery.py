@@ -1,4 +1,10 @@
-"""單一未使用 OCR 區塊超額時，從原 PDF 區域重辨識；不改已引用的 Evidence。"""
+"""單一未使用 OCR 區塊超額時，從原 PDF 區域重辨識；不改已引用的 Evidence。
+
+- 找到區塊的原來源頁面與位置，只裁切該區域送 OCR。
+- 為新文字計算 Evidence ID，並更新教材脈絡中的章節引用。
+關係：由 material_pipeline.py 在語意批次超出容量時呼叫，透過 local_ai_process.py 執行 OCR。
+流程位置：超額 OCR 區塊 → 裁切原 PDF 並重新辨識 → 保存更新後的 Evidence，再接續語意分析。
+"""
 
 from copy import deepcopy
 import base64
@@ -25,12 +31,14 @@ def recover_ocr_block(evidence, state, source_inputs, binding, settings, check_c
     used.update(
         ref for relation in state.relations for ref in relation["evidence_refs"]
     )
+    # 重辨識會產生新的 Evidence ID，已被 Claim 或關係引用的區塊須保留原身分。
     if (
         evidence["source"] != "unlimited_ocr"
         or evidence["kind"] == "heading"
         or old_id in used
     ):
         raise ValueError("SEMANTIC_INPUT_TOO_LARGE")
+    # 先由來源集合頁碼找到來源檔與正規化頁碼，才能在正確的 PDF 上裁切。
     source_page = binding["bundle"]["pages"][evidence["page"] - 1]
     index = next(
         i
@@ -67,7 +75,6 @@ def recover_ocr_block(evidence, state, source_inputs, binding, settings, check_c
                 "request_id": "recover-block",
                 "render": render,
             },
-            None,
             cancellation_check=check_cancel,
         )
     except BaseException:
@@ -121,6 +128,7 @@ def recover_ocr_block(evidence, state, source_inputs, binding, settings, check_c
 
 
 def replace_unprocessed_evidence(context, index, replacement):
+    # 語意分批透過章節中的 Evidence ID 找區塊，替換內容時也要更新這些引用。
     old_id = context["evidence"][index]["evidence_id"]
     context["evidence"][index] = replacement
     for section in context["sections"]:

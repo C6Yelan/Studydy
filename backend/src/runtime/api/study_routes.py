@@ -1,8 +1,14 @@
-"""知識閱讀、學習進度與評量的 HTTP 契約。"""
+"""知識閱讀、學習進度與評量的 HTTP 契約。
+
+- 讀取知識地圖及學習概況，管理教材的學習目標。
+- 組裝學習工作區及焦點進度。
+- 建立、讀取和提交題組。
+關係：由 app.py 註冊，讀取交給教材儲存層與工作區，目標及題組交給 learning_adaptation。
+流程位置：學習畫面 → 身分核對與學習路由 → 教材、進度或題組的公開回應。
+"""
 
 from __future__ import annotations
 
-from copy import deepcopy
 from typing import Literal
 from uuid import UUID
 from fastapi import Request, Query, Depends
@@ -15,16 +21,15 @@ from learning_adaptation.learner_progress import (
     progress_snapshot,
 )
 from learning_adaptation.study_sessions import (
-    create_study_session,
     set_current_study_concept,
     start_learning,
 )
-from ..learner_session import TrustedLearner
+from ..accounts.learner_session import TrustedLearner
 from ..storage.knowledge_structures import read_knowledge_structure
 from ..storage import knowledge_reads
-from ..learning_activity import RHYTHM_MAX_OFFSET, learning_activity, learning_rhythm
+from ..learning.learning_activity import RHYTHM_MAX_OFFSET, learning_activity, learning_rhythm
 from ..storage.database import database_session
-from ..study_workspace import read_workspace, read_resume
+from ..learning.study_workspace import read_workspace
 from . import request_context
 from .models import (
     LearningGoalView, LearningGoalUpdate, LearningGoalAck, LearningGoalListView,
@@ -39,17 +44,13 @@ from .models import (
     MapProgressView,
     ProgressSummaryView,
     StudyWorkspaceView,
-    AssessmentPlanView,
     AssessmentSetAction,
     AssessmentSetCreate,
-    AssessmentSetListView,
     AssessmentSetSubmission,
     AssessmentSetView,
     GuidanceApply,
     KnowledgeStructureView,
     LearnerProgressView,
-    StudyResumeView,
-    StudySessionCreate,
     StudySessionFocus,
     StudySessionView,
     project_learner_progress,
@@ -58,7 +59,7 @@ from .models import (
 )
 
 
-def install(app, settings):
+def _install_learning_goal_routes(app, settings):
     from learning_adaptation import learning_goals
 
     @app.get("/v1/materials/{material_id}/goal", response_model=LearningGoalView, tags=["learning"])
@@ -67,6 +68,7 @@ def install(app, settings):
         request_context.require_query(request, {"preview_offset", "preview_days"})
         learner = request_context.trusted_learner(request, settings)
         with database_session(settings.dsn) as db:
+            # 同一個讀取快照同時涵蓋目標和作答進度。每次最多預覽 31 天以限制回傳的計畫範圍。
             db.execute(text("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY"))
             db.info["read_snapshot"] = {"documents": {}, "inherited": {}, "cycles": {}}
             return learning_goals.read_goal(db, learner.learner_id, material_id,
@@ -95,11 +97,15 @@ def install(app, settings):
     def learning_goal_list(request: Request):
         request_context.require_query(request, set())
         learner = request_context.trusted_learner(request, settings)
+        # 清單內各教材的目標概況沿用同一份讀取快照。
         with database_session(settings.dsn) as db:
             db.execute(text("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY"))
             db.info["read_snapshot"] = {"documents": {}, "inherited": {}, "cycles": {}}
             return learning_goals.list_goals(db, learner.learner_id)
 
+
+def install(app, settings):
+    _install_learning_goal_routes(app, settings)
 
     @app.post("/v1/materials/{material_id}/study-start", response_model=StudyStartView, tags=["learning"])
     def start_material_study(request: Request, material_id: UUID, body: StudyStartCreate):
@@ -170,7 +176,8 @@ def install(app, settings):
         limit: int | None = Query(default=None, ge=1, le=30),
     ):
         request_context.require_query(request, {"q", "category", "offset", "limit"})
-        if not q.strip():
+        q = q.strip()
+        if not q:
             raise request_context.ApiFailure("REQUEST_INVALID")
         learner = request_context.trusted_learner(request, settings)
         with database_session(settings.dsn) as db:
@@ -189,7 +196,7 @@ def install(app, settings):
 
     @app.post("/v1/learning-activity/celebrations/claim", response_model=CelebrationClaimView, tags=["learning"])
     def claim_learning_celebrations(request: Request, body: CelebrationClaim):
-        from ..learning_retention import claim_celebrations
+        from ..learning.learning_retention import claim_celebrations
         request_context.require_query(request, set())
         learner = request_context.trusted_learner(request, settings)
         with database_session(settings.dsn) as db:
@@ -377,6 +384,7 @@ def install(app, settings):
         focused = project_learner_progress(progress).model_dump(
             mode="json", by_alias=True
         )
+        # 總數維持整份教材的範圍，詳細狀態與弱點只回傳工作區焦點。
         focused.update(
             schema="study-progress/v2",
             concept_count=len(progress.concept_states),
@@ -415,66 +423,6 @@ def install(app, settings):
         )
         return project_knowledge_structure(stored.view)
 
-    @app.get(
-        "/v1/materials/{material_id}/knowledge-structures/{structure_revision}"
-        "/study-sessions/{study_session_id}/resume",
-        response_model=StudyResumeView,
-        operation_id="resumeStudySession",
-        tags=["learning"],
-    )
-    def resume_study_route(
-        request: Request,
-        material_id: UUID,
-        structure_revision: str,
-        study_session_id: UUID,
-        run_id: UUID,
-        set_id: UUID | None = None,
-    ) -> StudyResumeView:
-        request_context.require_query(request, {"run_id", "set_id"})
-        learner = request_context.trusted_learner(request, settings)
-        result = read_resume(
-            learner,
-            material_id,
-            structure_revision,
-            study_session_id,
-            run_id,
-            set_id,
-            dsn=settings.dsn,
-        )
-        return StudyResumeView(
-            **{
-                **result,
-                "session": project_study_session(result["session"]),
-                "knowledge_structure": project_knowledge_structure(
-                    result["knowledge_structure"]
-                ),
-                "progress": project_learner_progress(result["progress"]),
-            }
-        )
-
-    @app.post(
-        "/v1/study-sessions",
-        response_model=StudySessionView,
-        response_model_by_alias=True,
-        status_code=201,
-        operation_id="createStudySession",
-        tags=["learning"],
-    )
-    def create_study_session_route(
-        request: Request, body: StudySessionCreate
-    ) -> StudySessionView:
-        request_context.require_query(request, set())
-        learner = request_context.trusted_learner(request, settings)
-        stored = create_study_session(
-            learner,
-            body.material_id,
-            body.knowledge_structure_revision,
-            request_context.idempotency_key(request),
-            current_concept_id=body.current_concept_id,
-            dsn=settings.dsn,
-        )
-        return project_study_session(stored)
-
     @app.post(
         "/v1/study-sessions/{study_session_id}/focus",
         response_model=StudySessionView,
@@ -506,39 +454,6 @@ def install(app, settings):
             )
         )
 
-    @app.get(
-        "/v1/study-sessions/{study_session_id}/assessment-plan",
-        response_model=AssessmentPlanView,
-        operation_id="getAssessmentPlan",
-        tags=["learning"],
-    )
-    def get_assessment_plan(request: Request, study_session_id: UUID, concept_id: str):
-        request_context.require_query(request, {"concept_id"})
-        return AssessmentPlanView.model_validate(
-            assessment_state.read_plan(
-                request_context.trusted_learner(request, settings),
-                study_session_id,
-                concept_id,
-                dsn=settings.dsn,
-            )
-        )
-
-    @app.get(
-        "/v1/study-sessions/{study_session_id}/assessment-sets",
-        response_model=AssessmentSetListView,
-        operation_id="listAssessmentSets",
-        tags=["learning"],
-    )
-    def list_assessment_sets(request: Request, study_session_id: UUID):
-        request_context.require_query(request, set())
-        return AssessmentSetListView.model_validate(
-            assessment_state.list_sets(
-                request_context.trusted_learner(request, settings),
-                study_session_id,
-                dsn=settings.dsn,
-            )
-        )
-
     @app.post(
         "/v1/study-sessions/{study_session_id}/assessment-sets",
         response_model=AssessmentSetView,
@@ -556,7 +471,7 @@ def install(app, settings):
             study_session_id,
             body.target_concept_id,
             request_context.idempotency_key(request),
-            deepcopy(settings.local_config),
+            settings.local_config,
             dsn=settings.dsn,
         )
         return read_set_view(learner, study_session_id, set_id)
@@ -619,7 +534,7 @@ def install(app, settings):
             set_id,
             body.expected_set_version,
             request_context.idempotency_key(request),
-            deepcopy(settings.local_config),
+            settings.local_config,
             dsn=settings.dsn,
         )
         return read_set_view(learner, study_session_id, created)
@@ -627,6 +542,7 @@ def install(app, settings):
     def apply_set_action(request, study_session_id, set_id, body, action):
         request_context.require_query(request, set())
         learner = request_context.trusted_learner(request, settings)
+        # 題組版號擋下過期的操作，冪等鍵讓同一次重送沿用原操作的結果。
         assessment_sets.change_set(
             learner,
             study_session_id,
@@ -685,20 +601,4 @@ def install(app, settings):
                 body.guidance_revision,
                 dsn=settings.dsn,
             )
-        )
-
-    @app.get(
-        "/v1/study-sessions/{study_session_id}/progress",
-        response_model=LearnerProgressView,
-        response_model_by_alias=True,
-        operation_id="getLearnerProgress",
-        tags=["learning"],
-    )
-    def read_learner_progress_route(
-        request: Request, study_session_id: UUID
-    ) -> LearnerProgressView:
-        request_context.require_query(request, set())
-        learner = request_context.trusted_learner(request, settings)
-        return project_learner_progress(
-            derive_learner_progress(learner, study_session_id, dsn=settings.dsn)
         )

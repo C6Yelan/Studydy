@@ -1,4 +1,10 @@
-"""驗證知識地圖的來源、Evidence、概念與關係。"""
+"""核對知識地圖引用的來源、Evidence、概念與關係是否一致。
+
+- 分別檢查未綁定來源的草稿和已定案的正式文件。
+- 重建章節與學習路徑，核對內容身分、流程狀態和來源。
+關係：structure.py 的草稿建構與定案會呼叫本檔，runtime/materials/knowledge_publication.py 發布前也會驗證正式文件。
+流程位置：草稿或正式文件 → 內容與來源驗證 → 讀取或發布。
+"""
 
 from __future__ import annotations
 
@@ -10,17 +16,19 @@ from uuid import UUID
 
 from .semantic_projection import _unsupported_null_meaning
 from .claim_literals import (
-    LITERAL_PROJECTION, EXCERPT_PROJECTION, EXCERPT_PROJECTIONS, LITERAL_REPAIRS,
+    LITERAL_PROJECTION, EXCERPT_PROJECTION, LITERAL_REPAIR,
     preserves_literals, quoted_sources, transcript_evidence_ids,
 )
 from .structure_rules import (
+    claim_evidence_refs,
+    concept_identity_id,
+    concept_order_key,
+    relation_order_key,
+    structure_status,
     STRUCTURE_SCHEMA,
     RELATION_BASIS,
-    RELATION_PRIORITY,
     RELATION_TYPES,
-    _CODE_OR_FORMULA,
     _GENERIC_REASONS,
-    _TECHNICAL,
     _id,
     _path,
     _revision,
@@ -47,6 +55,7 @@ _DRAFT_FIELDS = {
 
 def _structure_fields(document, required):
     fields = set(required)
+    # 需要額外複核時才帶這個標記，因此有欄位就必須是 True。
     if "source_review_required" in document:
         if document["source_review_required"] is not True:
             return False
@@ -217,6 +226,7 @@ def _validate_evidence_and_pages(document, source_digest):
         ):
             return False
         excluded_page_numbers.add(excluded["page"])
+    # 每頁必須恰好出現在有 Evidence 或已排除的清單之一，兩份清單合計要涵蓋全書。
     if (
         included_page_numbers & excluded_page_numbers
         or included_page_numbers | excluded_page_numbers
@@ -300,7 +310,7 @@ def _validate_concepts(document):
                 return False
             sources = quoted_sources(
                 claim["source_spans"], evidence_by_id,
-                excerpts=claim["projection"] in EXCERPT_PROJECTIONS,
+                excerpts=claim["projection"] == EXCERPT_PROJECTION,
                 # 草稿尚未綁來源；完整區塊的來源類型在 finalize 時核對。
                 # 生成投影已按 context 檢查逐字稿，這裡不把 PDF 短標題誤當口語節錄。
                 excerpt_evidence_ids=excerpt_evidence_ids
@@ -311,40 +321,17 @@ def _validate_concepts(document):
             )
             if sources is None:
                 return False
-            if claim["evidence_refs"] != list(
-                dict.fromkeys(span["evidence_id"] for span in claim["source_spans"])
-            ):
+            if claim["evidence_refs"] != claim_evidence_refs(claim["source_spans"]):
                 return False
             claim_ids.add(claim["claim_id"])
             source_text = " ".join(span["quote"] for span in claim["source_spans"])
             if _unsupported_null_meaning(claim["text"], source_text):
                 return False
-            if claim["projection"] in LITERAL_REPAIRS:
+            if claim["projection"] == LITERAL_REPAIR:
                 if claim["text"] != source_text:
                     return False
-            # 已發布的原投影沿用當時規則；不重寫舊內容或雜湊。
-            elif claim["projection"] == "semantic_meaning":
-                if (
-                    any(
-                        literal not in source_text
-                        for literal in _TECHNICAL.findall(claim["text"])
-                    )
-                    or any(
-                        literal not in claim["text"]
-                        for literal in _TECHNICAL.findall(source_text)
-                    )
-                    or (
-                        _CODE_OR_FORMULA.search(source_text)
-                        and claim["text"] not in source_text
-                    )
-                ):
-                    return False
-            elif claim["projection"] in {"localized_meaning", LITERAL_PROJECTION, EXCERPT_PROJECTION}:
-                if not preserves_literals(
-                    claim["text"],
-                    sources,
-                    legacy=claim["projection"] == "localized_meaning",
-                ):
+            elif claim["projection"] in {LITERAL_PROJECTION, EXCERPT_PROJECTION}:
+                if not preserves_literals(claim["text"], sources):
                     return False
             else:
                 return False
@@ -357,14 +344,13 @@ def _validate_concepts(document):
         )
         if concept["evidence_refs"] != expected_evidence_refs:
             return False
-        concept_identity = {
-            "label": concept["label"],
-            "aliases": concept["aliases"],
-            "claim_ids": [claim["claim_id"] for claim in concept["claims"]],
-            "evidence_refs": concept["evidence_refs"],
-        }
         if (
-            concept["concept_id"] != _id("concept", concept_identity)
+            concept["concept_id"] != concept_identity_id(
+                concept["label"],
+                concept["aliases"],
+                [claim["claim_id"] for claim in concept["claims"]],
+                concept["evidence_refs"],
+            )
             or concept["aliases"] != sorted(set(concept["aliases"]))
             or concept["label"] in concept["aliases"]
             or concept["section_ids"] != expected_sections
@@ -372,11 +358,7 @@ def _validate_concepts(document):
         ):
             return False
     if concepts != sorted(
-        concepts,
-        key=lambda concept: (
-            min(evidence_order[reference] for reference in concept["evidence_refs"]),
-            concept["concept_id"],
-        ),
+        concepts, key=lambda concept: concept_order_key(concept, evidence_order)
     ):
         return False
     return True
@@ -400,9 +382,11 @@ def _validate_document_tree(document):
     ):
         return False
     sections = tree["sections"]
-    if not isinstance(sections, list) or [
-        section.get("order") for section in sections
-    ] != list(range(len(sections))):
+    if (
+        not isinstance(sections, list)
+        or any(not isinstance(section, dict) for section in sections)
+        or [section.get("order") for section in sections] != list(range(len(sections)))
+    ):
         return False
     tree_concepts = [
         concept_id
@@ -414,6 +398,7 @@ def _validate_document_tree(document):
         or set(tree_concepts) != known_concepts
     ):
         return False
+    # 按 Evidence 順序重建章節，以各章第一筆 Evidence 驗證章節身分與標題。
     expected_sections = []
     for item in evidence:
         if (
@@ -510,7 +495,7 @@ def _validate_relations_and_path(document):
             or not set(evidence_refs) <= known_evidence
         ):
             return False
-        # Request scope 已在 semantic projection 檢查；保存結構回查關係自身的來源章節。
+        # 投影時已核對本批可用的來源。保存後，關係的章節引用只能指向自身 Evidence 所在的章節。
         evidence_sections = {evidence_by_id[ref]["section_id"] for ref in evidence_refs}
         context_refs = relation["context_refs"]
         if (
@@ -530,15 +515,7 @@ def _validate_relations_and_path(document):
             return False
         relation_ids.add(relation["relation_id"])
         relation_directions.add(direction)
-    if relations != sorted(
-        relations,
-        key=lambda relation: (
-            RELATION_PRIORITY[relation["type"]],
-            relation["source_concept_id"],
-            relation["target_concept_id"],
-            relation["relation_id"],
-        ),
-    ):
+    if relations != sorted(relations, key=relation_order_key):
         return False
     path_ids = [step["concept_id"] for step in document["initial_learning_path"]]
     if len(path_ids) != len(set(path_ids)) or set(path_ids) != known_concepts:
@@ -551,33 +528,15 @@ def _validate_relations_and_path(document):
 
 def _validate_status(document):
     """由排除頁、修復紀錄與概念數重算產品狀態。"""
-    excluded_pages = document["excluded_pages"]
     metrics = document["metrics"]
-    concepts = document["concepts"]
-    reasons = []
-    if excluded_pages:
-        reasons.append("PAGES_EXCLUDED")
-    if metrics["rejected_claims"]:
-        reasons.append("CLAIMS_REJECTED")
-    if metrics["literal_repairs"]:
-        reasons.append("LITERALS_RESTORED_FROM_SOURCE")
-    if metrics["rejected_relations"]:
-        reasons.append("RELATIONS_REJECTED")
-    if document.get("source_review_required", False):
-        reasons.append("SOURCE_REVIEW_SUGGESTED")
-    if not concepts:
-        reasons.append("NO_CANONICAL_CONCEPT")
-    expected_status = {
-        "processing": (
-            "partial"
-            if reasons and concepts
-            else ("failed" if not concepts else "succeeded")
-        ),
-        "quality": "needs_review" if reasons else "accepted",
-        "decision": "reject" if not concepts else ("review" if reasons else "retain"),
-        "reason_codes": reasons,
-    }
-    return document["status"] == expected_status
+    return document["status"] == structure_status(
+        concepts=document["concepts"],
+        excluded_pages=document["excluded_pages"],
+        rejected_claims=metrics["rejected_claims"],
+        literal_repairs=metrics["literal_repairs"],
+        rejected_relations=metrics["rejected_relations"],
+        source_review_required=document.get("source_review_required", False),
+    )
 
 
 def _validate_structure_content(document, source_digest):
@@ -621,6 +580,7 @@ def _validate_structure_content(document, source_digest):
             or not isinstance(relations, list)
         ):
             return False
+        # 草稿與正式文件都須至少計入一份語意回應。重用已保存的回應也能計入，與新模型呼叫次數分開記。
         metrics = document["metrics"]
         if (
             not isinstance(metrics, dict)

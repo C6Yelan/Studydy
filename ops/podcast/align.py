@@ -1,4 +1,12 @@
-"""由實際音訊的 ASR 詞時間點對齊既有講稿；不以字數分配音訊時間。"""
+"""由實際音訊的 ASR 詞時間點對齊既有講稿；不以字數分配音訊時間。
+
+主要內容：
+- 從 WAV 辨識詞的時間位置，再對齊講稿段落或教學片段。
+- 驗證字幕對齊，必要時重辨識長空缺或漏辨的句首。
+關係：由 `provider.py` 啟動，使用 `transcribe.py` 解碼與後端的講稿對齊程式。
+流程位置：分集 WAV 與講稿 → 辨識及對齊（本腳本）→ Podcast 逐字稿或影片切頁。
+用法：python ops/podcast/align.py <輸入 WAV> <輸出 JSON>，從標準輸入讀取講稿請求。
+"""
 
 import json
 import os
@@ -8,7 +16,7 @@ import wave
 
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "backend/src"))
-from runtime.scene_alignment import (
+from runtime.podcast.scene_alignment import (
     align_texts,
     align_cue_groups,
     normalized,
@@ -203,8 +211,9 @@ def align_words(texts, words, duration, turn_indices=None, caption_turns=None):
         else align_texts(texts, words, duration)
     )
     if caption_turns is not None:
-        from runtime.podcast_cues import align_captions, captions_for_episode
+        from runtime.podcast.podcast_cues import align_captions, captions_for_episode
 
+        # 字幕可以用不同的斷句，但須涵蓋同一份講稿，才能和段落時間對在一起。
         if "".join(map(normalized, caption_turns)) != "".join(map(normalized, texts)):
             raise ValueError("SCENE_ALIGNMENT_FAILED")
         try:

@@ -1,3 +1,11 @@
+/**
+ * 共用找不到頁面或資源時的導覽畫面。
+ *
+ * 主要內容：找不到提示、相關清單及回首頁、可用時開啟搜尋。
+ * 關係：由單頁路由及功能頁的資源讀取結果使用，搜尋透過 globalSearch.ts。
+ * 流程位置：未知路由或資源 → 找不到頁面 → 可用導覽。
+ */
+
 import { useEffect, useState } from "react";
 import { writeRoute, type AppRoute } from "../app/routes";
 import { globalSearchAvailable, openGlobalSearch } from "../app/globalSearch";

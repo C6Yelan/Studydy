@@ -1,4 +1,10 @@
-"""JSONB 無法保存 U+0000；僅在必要時無損編碼，讀回後才做來源／hash 驗證。"""
+"""在 JSONB 無損保存包含 U+0000 的原文字面值。
+
+- 資料含 U+0000 時，為字串編碼並加上儲存標記。
+- 讀回時依標記還原原文，查詢仍沿用 JSONB 的操作。
+關係：由 tables.py 的 ORM 欄位使用，保存教材及其他可能包含原文的資料。
+流程位置：應用程式資料 → JSONB 儲存編碼 → 讀回時還原原文。
+"""
 
 import re
 from sqlalchemy.dialects.postgresql import JSONB
@@ -43,6 +49,7 @@ class EvidenceJSONB(TypeDecorator):
             raise ValueError("JSON_STORAGE_MARKER_RESERVED")
         if not _has_nul(value):
             return value
+        # 同時編碼原文已有的跳脫字元，讓讀取時能分清它和代替 U+0000 的標記。
         encoded = _strings(
             value,
             lambda s: s.replace(_ESCAPE, _ESCAPE + "E").replace("\x00", _ESCAPE + "0"),

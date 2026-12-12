@@ -1,4 +1,11 @@
-"""教材原文的檢索投影；索引只定位內容，不能取代 Evidence 作為依據。"""
+"""把教材原文切成可搜尋的段落，讓搜尋結果能定位到原 Evidence。
+
+- 切分原文並產生帶來源及字元範圍的索引段落。
+- 共用斷詞規則，並以 BM25 為候選文字排序。
+關係：runtime/materials/knowledge_publication.py 建立索引段落，runtime/voice/material_qa.py 使用段落身分整理引用。
+流程位置：知識地圖 Evidence → 檢索段落 → 教材問答引用。
+修改時要注意：CHUNK_CHARACTERS 與 passage_id 的組法會改變已保存的段落索引及其檢查碼。
+"""
 
 from collections import Counter, defaultdict
 from copy import deepcopy
@@ -14,6 +21,7 @@ CHUNK_CHARACTERS = 1800
 _STOP = set(
     "the and for with from this that what how why are was were can does did have has into about please explain".split()
 )
+# 「為什」「麼是」是中文相鄰兩字斷詞後的問句碎片，移除可減少無關命中。
 _STOP.update(
     (
         "什麼",
@@ -54,14 +62,15 @@ def terms(text):
     return result
 
 
-def text_ranges(text, size=CHUNK_CHARACTERS):
+def text_ranges(text):
     """分段不改原文；每片保存字元範圍，過長段落仍可接續取回相鄰片段。"""
     start = 0
     while start < len(text):
-        end = min(len(text), start + size)
+        end = min(len(text), start + CHUNK_CHARACTERS)
         if end < len(text):
+            # 只在預定片段的後半段找斷句，以免碰到較早的標點就切出過短的片段。
             breaks = [
-                text.rfind(mark, start + size // 2, end)
+                text.rfind(mark, start + CHUNK_CHARACTERS // 2, end)
                 for mark in ("\n", "。", ". ", "；", "; ")
             ]
             boundary = max(breaks)
@@ -111,6 +120,7 @@ def build_passages(document):
                 source_name=names[location["source_id"]],
                 normalized_page=location["normalized_page"],
             )
+            # 段落身分包含 revision、Evidence 與字元範圍，讓問答能精確指回同版教材的同一段原文。
             passage_id = "passage:sha256:" + canonical_sha256(
                 {
                     "revision": document["revision"],
@@ -156,6 +166,7 @@ def rank_texts(query, documents, *, limit=24):
                 inverse = math.log(
                     1 + (len(words) - frequency[term] + 0.5) / (frequency[term] + 0.5)
                 )
+                # BM25 的 k1=1.2 控制重複詞增加分數的速度，b=0.75 調整段落長度對分數的影響。
                 score += (
                     inverse
                     * count

@@ -1,3 +1,11 @@
+/**
+ * 以卡面可用寬度安排多語文字的換行。
+ *
+ * 主要內容：估算文字單位、量測與斷行、辨識放不下的片段。
+ * 關係：由卡面繪製使用，實際寬度由呼叫端量測。
+ * 流程位置：卡面文字與寬度 → 排行 → 畫布文字。
+ */
+
 import { mathParts } from "../../ui/math-text.ts";
 // 版型容量採穩定的保守估算；實際 Canvas 斷行另以瀏覽器字型量測。
 export function textUnits(text: string): number {

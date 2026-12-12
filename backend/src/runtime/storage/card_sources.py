@@ -1,4 +1,10 @@
-"""卡組選取與顯示投影；共同教材來源由 knowledge_reads 讀取。"""
+"""卡組選取與顯示投影；共同教材來源由 knowledge_reads 讀取。
+
+- 依選材和已存頁數組成卡組導航。
+- 讀取指定批次的卡片，補上鄰近概念、關係及 Evidence。
+關係：由 card_sets.py 呼叫，概念內容來自 knowledge_reads.py 的讀取投影。
+流程位置：卡組與固定教材版本 → 組成導航與閱讀批次 → 概念卡畫面。
+"""
 
 from .knowledge_structures import KnowledgeStructureStoreError
 from .knowledge_reads import read_concepts
@@ -19,8 +25,6 @@ def navigation(row, meta):
 
 
 def batch(session, row, meta, offset, limit):
-    from ..card_design import checked_design
-
     identities = row.concept_ids[offset : offset + limit]
     selected = read_concepts(
         session,
@@ -37,6 +41,7 @@ def batch(session, row, meta, offset, limit):
         for r in relations.values()
         for key in ("source_concept_id", "target_concept_id")
     } - set(identities)
+    # 鄰近概念只補閱讀脈絡，缺項時仍可回傳這批已選卡片。
     neighbor_rows = read_concepts(
         session,
         row.learner_id,
@@ -45,6 +50,7 @@ def batch(session, row, meta, offset, limit):
         neighbors,
         allow_missing=True,
     )
+    # 閱讀脈絡依教材位置排列，卡片則仍依卡組的選材順序輸出。
     context_rows = sorted([*selected, *neighbor_rows], key=lambda item: item.position)
     concepts = {item.concept_id: item.payload["concept"] for item in context_rows}
     evidence = {
@@ -66,7 +72,7 @@ def batch(session, row, meta, offset, limit):
                     for key in ("concept_id", "label", "claims")
                 },
                 "display_edits": results.get(identity, {}).get("edits", []),
-                "design": checked_design(results.get(identity, {}).get("design")),
+                "design": results.get(identity, {}).get("design"),
             }
             for identity in identities
         ],

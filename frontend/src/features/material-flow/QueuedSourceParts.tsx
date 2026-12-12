@@ -1,3 +1,11 @@
+/**
+ * 提供上傳前的圖片組及 YouTube 輸入元件。
+ *
+ * 主要內容：圖片清單與排序、移除圖片、YouTube 貼連結。
+ * 關係：由 UploadView 使用，檔案和連結交給 source-uploads 工具。
+ * 流程位置：使用者選圖或輸入連結 → 來源編輯 → 待上傳項目。
+ */
+
 import { useEffect, useState } from "react";
 import { moveImage, removeImage, youtubeProblem, type QueuedSource } from "./source-uploads";
 

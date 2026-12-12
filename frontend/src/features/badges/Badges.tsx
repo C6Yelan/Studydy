@@ -1,3 +1,11 @@
+/**
+ * 依學習活動呈現可辨識的徽章及進度。
+ *
+ * 主要內容：已知徽章、徽章系列與即將達成、獲得徽章慶祝。
+ * 關係：由 AchievementsPage 展示徽章，LearningProgress 用它顯示獲得通知。
+ * 流程位置：API 徽章與進度 → 徽章資料和外觀 → 成就頁或慶祝。
+ */
+
 import { Progress } from "../../ui/Progress";
 import type { LearningActivityView, LearningBadge, LearningBadgeId } from "../../api/contracts";
 import { useEffect } from "react";
@@ -155,7 +163,7 @@ function RarityTag({ rarity }: { rarity: Rarity }) {
   return <span className={`badge-rarity is-rarity-${rarity}`}>{rarityNames[rarity]}</span>;
 }
 
-export function BadgeMedal({ badge, size = 56 }: { badge: KnownBadge; size?: number }) {
+function BadgeMedal({ badge, size = 56 }: { badge: KnownBadge; size?: number }) {
   const special = isSpecial(badge.badge_id) ? specials[badge.badge_id] : null;
   const text = special ? { tier: 4, icon: special.icon } : { tier: badgeText[badge.badge_id]!.tier, icon: series[badgeText[badge.badge_id]!.series].icon };
   return <span className={`badge-medal ${special ? "is-special" : `is-tier-${text.tier}`}${badge.earned ? " is-earned" : " is-locked"}`} style={{ width: size, height: size }} aria-hidden="true">
@@ -335,8 +343,7 @@ function SeriesCard({ seriesKey: key, state: { list, earned, top, next } }: { se
 export function BadgeSeriesWall({ activity }: { activity: LearningActivityView }) {
   const byId = new Map(knownBadges(activity).map((badge) => [badge.badge_id, badge]));
   return <>{seriesGroups.map(([name, keys], index) => {
-    // 回應裡沒有的系列（後端規則較舊時）不畫卡。
-    const cards = keys.map((key) => ({ key, state: seriesState(key, byId) })).filter(({ state }) => state.list.length > 0);
+    const cards = keys.map((key) => ({ key, state: seriesState(key, byId) }));
     const earned = cards.reduce((sum, { state }) => sum + state.earned, 0);
     const all = cards.reduce((sum, { state }) => sum + state.list.length, 0);
     return <section key={name} className="badge-series-group" aria-labelledby={`badge-series-group-${index}`}>

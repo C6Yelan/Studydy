@@ -1,4 +1,12 @@
-"""將歷次地圖中未變 Claim 的作答證據投影到指定版本。"""
+"""將歷次地圖中未變 Claim 的作答證據投影到指定版本。
+
+主要內容：
+- 舊焦點唯一對應到新版概念時，提供開始學習的落點。
+- 將舊版作答對應到未改變的重點。
+- 整個概念的重點完整對應時，沿用可承接的題組通過結果。
+關係：供 study_sessions、learner_progress、learning_insights 和 goal_metrics 使用；依賴各版已發布的學習索引與作答。
+流程位置：舊版學習紀錄及新版地圖 → 比對與承接（本模組） → 新版焦點、進度及目標證據。
+"""
 
 from dataclasses import dataclass
 from datetime import datetime
@@ -73,7 +81,34 @@ def preferred_focus(session, owner, material_id, revision):
         ).items()
         if origin[0] == previous_study.current_concept_id
     }
+    # 舊焦點若拆到多個新概念，就無法選出唯一的接續位置。
     return next(iter(matched_concepts)) if len(matched_concepts) == 1 else None
+
+
+def _matching_inherited_claims(previous, plan):
+    # 與 unchanged_claims 相同的一對一來源／文字簽章，簽章在發布時固定。
+    return {
+        tuple(origins[0]): tuple(plan["claim_signatures"][identity][0])
+        for identity, origins in previous["claim_signatures"].items()
+        if len(origins) == 1
+        and len(plan["claim_signatures"].get(identity, [])) == 1
+    }
+
+
+def _matching_inherited_concept(origin, previous_claims, matches, current_claims):
+    targets = [
+        matches.get((origin, claim)) for claim in previous_claims[origin]
+    ]
+    if not targets or any(target is None for target in targets):
+        return None
+    target_ids = {target[0] for target in targets}
+    if len(target_ids) != 1:
+        return None
+    target_id = next(iter(target_ids))
+    # 只有整個觀念的重點完整且唯一匹配，才能承接通過結果。
+    if {target[1] for target in targets} != current_claims[target_id]:
+        return None
+    return target_id
 
 
 def inherited_progress(session, learner, material_id, revision, plan, *, include_cycles=True):
@@ -132,13 +167,7 @@ def inherited_progress(session, learner, material_id, revision, plan, *, include
     }
     for session_id, previous_revision in previous_sessions:
         previous = learning(session, learner.learner_id, material_id, previous_revision)
-        # 與 unchanged_claims 相同的一對一來源／文字簽章，簽章在發布時固定。
-        matches = {
-            tuple(origins[0]): tuple(plan["claim_signatures"][identity][0])
-            for identity, origins in previous["claim_signatures"].items()
-            if len(origins) == 1
-            and len(plan["claim_signatures"].get(identity, [])) == 1
-        }
+        matches = _matching_inherited_claims(previous, plan)
         if not matches:
             continue
         previous_study = _row(session, learner.learner_id, session_id)
@@ -162,20 +191,11 @@ def inherited_progress(session, learner, material_id, revision, plan, *, include
                 for key, value in _cycle(session, previous_study, root).items()
                 if key not in ("points", "can_create_remediation")
             }
-            origin = cycle["concept_id"]
-            targets = [
-                matches.get((origin, claim)) for claim in previous_claims[origin]
-            ]
-            if not targets or any(target is None for target in targets):
+            target_id = _matching_inherited_concept(
+                cycle["concept_id"], previous_claims, matches, current_claims
+            )
+            if target_id is None:
                 continue
-            target_ids = {target[0] for target in targets}
-            if len(target_ids) != 1:
-                continue
-            target_id = next(iter(target_ids))
-            # 只有整個觀念的重點完整且唯一匹配，才能承接通過結果。
-            if {target[1] for target in targets} != current_claims[target_id]:
-                continue
-            root = session.get(AssessmentSet, UUID(cycle["diagnostic_set_id"]))
             order = (root.created_at, str(root.set_id))
             if target_id in latest_cycles and latest_cycles[target_id][0] >= order:
                 continue
@@ -193,6 +213,7 @@ def inherited_progress(session, learner, material_id, revision, plan, *, include
                 }
             if inherited_cycle is not None:
                 latest_cycles[target_id] = (order, inherited_cycle)
+        # 作答可按未變的重點逐筆承接，即使整個概念無法承接通過結果。
         for event in _read_events(session, previous_study):
             target = matches.get((event.target_concept_id, event.target_claim_id))
             if target is not None:
@@ -209,11 +230,7 @@ def inherited_progress(session, learner, material_id, revision, plan, *, include
                 )
     result = (
         tuple(inherited),
-        [
-            latest_cycles[key][1]
-            for key in sorted(latest_cycles)
-            if latest_cycles[key][1] is not None
-        ],
+        [latest_cycles[key][1] for key in sorted(latest_cycles)],
     )
     if cache is not None:
         cache[key] = result

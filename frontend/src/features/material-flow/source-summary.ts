@@ -1,3 +1,11 @@
+/**
+ * 整理教材來源的計量與顯示摘要。
+ *
+ * 主要內容：文件和圖片數量、已確認的媒體時長、個別來源資訊。
+ * 關係：由 SourceView 使用，資料來自來源清單及正規化結果。
+ * 流程位置：來源資料 → 分類計量與摘要 → 來源確認頁。
+ */
+
 import type { MaterialLibraryItem, SourceView } from "../../api/contracts";
 
 type SourceTotals = NonNullable<MaterialLibraryItem["source_totals"]>;

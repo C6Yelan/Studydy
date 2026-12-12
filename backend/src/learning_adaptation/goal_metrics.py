@@ -1,4 +1,11 @@
-"""目標的逐重點計數；不以概念完成標記取代作答證據，不建立學習紀錄。"""
+"""目標的逐重點計數；不以概念完成標記取代作答證據，不建立學習紀錄。
+
+主要內容：
+- 整理本版作答與先前版本可承接的證據。
+- 依指定可測範圍統計已完成重點、剩餘重點及需手動複習的差額。
+關係：由 learning_goals 用於目標設定、重排與讀取；依賴 answer_events、inherited_progress 及 learning_states。
+流程位置：學習計畫及作答證據 → 逐重點計量（本模組） → 目標基準、關卡與學習進度。
+"""
 from __future__ import annotations
 
 from dataclasses import dataclass
@@ -25,6 +32,7 @@ def measure_targets(plan, events, unavailable=(), *, through=None, completed_con
     concepts = []
     for concept in plan["concepts"]:
         eligible = complete = 0
+        # 同一可檢測重點只計一點，所涵蓋的 Claim 有任一不可測時就略過整點。
         for target in concept["targets"]:
             covered = set(target["covered_claim_ids"])
             if covered.intersection(unavailable):
@@ -46,7 +54,6 @@ def measure_targets(plan, events, unavailable=(), *, through=None, completed_con
 @dataclass(frozen=True)
 class GoalEvidence:
     plan: dict
-    study: StudySession | None
     events: tuple
     unavailable: frozenset[str]
     completed_concept_ids: frozenset[str]
@@ -65,12 +72,12 @@ def load_goal_evidence(db, learner, material_id, revision, *, include_cycles=Tru
     # 承接只映射原事件，不複製事件；相同證據身分在此計一次。
     events = tuple(sorted({event.answer_event_id: event for event in (*inherited, *current)}.values(),
                           key=lambda event: (event.created_at, str(event.answer_event_id))))
-    unavailable = unavailable_claims(db, study, plan) if study is not None else set()
+    unavailable = unavailable_claims(db, study) if study is not None else set()
     historical_completed = ({cycle["concept_id"] for cycle in cycles}
                             | (completed_concepts(db, study) if study is not None and include_cycles else set()))
     states = derive_learning_states(plan, events, unavailable_claim_ids=unavailable,
                                      completed_concept_ids=historical_completed)
-    return GoalEvidence(plan, study, events, frozenset(unavailable), frozenset(historical_completed), states)
+    return GoalEvidence(plan, events, frozenset(unavailable), frozenset(historical_completed), states)
 
 
 def read_goal_metrics(db, learner, material_id, revision, *, through=None):
