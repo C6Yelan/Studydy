@@ -1010,32 +1010,31 @@ def derive_xp(records, *, now):
 
 def _read_badge_learning_records(session, values, today):
     """讀取題組、聽完分集、教材頁數及卡片複習日供徽章計量。"""
-    # 零失誤題組：至少 3 題、每題第一次作答都答對的完成題組，依完成日期計數。
-    perfect_sets = _per_day(day for (day,) in session.execute(text(
+    perfect_sets, sets = {}, {}
+    # 沒有已發布題目的完成題組仍計入總數，缺答則視為首次未答對。
+    for day, total, perfect in session.execute(text(
         """
-        SELECT (s.completed_at AT TIME ZONE :zone)::date
-        FROM assessment_sets s
-        JOIN assessment_set_items i ON i.set_id = s.set_id AND i.assessment_revision IS NOT NULL
-        LEFT JOIN LATERAL (
-            SELECT e.is_correct FROM answer_events e
-            WHERE e.assessment_revision = i.assessment_revision AND e.study_session_id = s.study_session_id
-            ORDER BY e.created_at, e.event_number LIMIT 1
-        ) f ON true
-        WHERE s.learner_id = :owner AND s.status = 'completed'
-        GROUP BY s.set_id, s.completed_at
-        HAVING count(*) >= 3 AND bool_and(coalesce(f.is_correct, false))
+        WITH completed_sets AS (
+            SELECT (s.completed_at AT TIME ZONE :zone)::date AS day,
+                   count(i.assessment_revision) >= 3 AND bool_and(coalesce(f.is_correct, false)) AS is_perfect
+            FROM assessment_sets s
+            LEFT JOIN assessment_set_items i ON i.set_id = s.set_id AND i.assessment_revision IS NOT NULL
+            LEFT JOIN LATERAL (
+                SELECT e.is_correct FROM answer_events e
+                WHERE e.assessment_revision = i.assessment_revision AND e.study_session_id = s.study_session_id
+                ORDER BY e.created_at, e.event_number LIMIT 1
+            ) f ON true
+            WHERE s.learner_id = :owner AND s.status = 'completed'
+            GROUP BY s.set_id, s.completed_at
+        )
+        SELECT day, count(*), count(*) FILTER (WHERE is_perfect)
+        FROM completed_sets GROUP BY day
         """
-    ), values).all() if day <= today)
-    sets = {
-        day: count for day, count in session.execute(text(
-            """
-            SELECT (completed_at AT TIME ZONE :zone)::date AS day, count(*) FROM assessment_sets
-            WHERE learner_id = :owner AND status = 'completed'
-            GROUP BY day
-            """
-        ), values).all()
-        if day <= today
-    }
+    ), values).all():
+        if day <= today:
+            sets[day] = total
+            if perfect:
+                perfect_sets[day] = perfect
     # 每集第一次聽完的日期（刪除 Podcast 時播放進度一併移除）。
     episodes = sorted(day for (day,) in session.execute(text(
         """
