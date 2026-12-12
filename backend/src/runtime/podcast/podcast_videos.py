@@ -2,7 +2,7 @@
 
 主要內容：
 - 排程、讀取、取消、重試或移除分集影片；移除成品時保留可用的時間軸。
-- 領取影片工作、呼叫分鏡流程，驗證外部結果後發布影片並結清保留額度。
+- 領取影片工作、呼叫分鏡流程，驗證外部結果後發布影片。
 關係：podcasts、api/video_routes.py、api/scene_routes.py、api/export_routes.py 與 workers 使用；準備和繪製呼叫 ops/podcast/provider.py 的 /video，文字模型在後端呼叫。
 流程位置：已保存的分集講稿和音訊 → 對齊、分鏡、繪製與發布 → 影片播放、時間軸及匯出。
 修改時要注意：prepare／render 階段欄位需與 ops/podcast/video_service.py 一致。後端及主機端各自用 STUDYDY_VIDEO_WORKERS 限制並行量。
@@ -42,7 +42,7 @@ from ..storage.artifacts import (
     reconcile_discarded_artifacts,
     write_blob,
 )
-from ..accounts.storage_usage import lock_account, release, reserve_videos
+from ..accounts.storage_usage import episode_estimates, require_room
 from ..storage.tables import Artifact, Material, Podcast, PodcastVideo as Video
 from ..storage.database import database_session
 
@@ -172,26 +172,20 @@ def read(owner, podcast_id, index, *, dsn=None):
 
 def prepare(owner, podcast_id, index, *, dsn=None):
     with database_session(dsn) as db:
-        # 鎖順序：帳號鎖 → 教材／Podcast。
-        lock_account(db, owner)
         podcast, _ = _locked(db, owner, podcast_id)
         episode = _episode(podcast, index)
         row = _row(db, podcast_id, index)
-        # 只有會真正排入佇列的情況才保留：新建工作，或來源已變的取消工作被重建。
-        # 同來源的 cancelled／failed 不會因 prepare 排隊（要用重試），不占額度。
+        # 同來源的取消或失敗工作須明確重試，單純讀取狀態不檢查額度。
         if episode["audio"] and episode["script"] and (
             row is None
             or (row.status == "cancelled" and row.source_sha256 != identity(podcast, episode))
         ):
-            reserve_videos(db, podcast, [index])
+            require_room(db, owner, episode_estimates(db)["video"])
         return _view(podcast, index, enqueue(db, podcast, index))
 
 
 def action(owner, podcast_id, index, action, version, *, dsn=None):
     with database_session(dsn) as db:
-        if action == "retry":
-            # 鎖順序：帳號鎖 → 教材／Podcast。
-            lock_account(db, owner)
         podcast, _ = _locked(db, owner, podcast_id)
         episode = _episode(podcast, index)
         row = _row(db, podcast_id, index)
@@ -199,14 +193,13 @@ def action(owner, podcast_id, index, action, version, *, dsn=None):
             raise SourceError("VIDEO_CONFLICT")
         if action == "cancel" and row.status in ("pending", "running"):
             row.status = "cancelled"
-            release(db, podcast_id=podcast_id, kind="podcast_video", episode_index=index)
         elif (
             action == "retry"
             and row.status in ("failed", "cancelled")
             and episode["audio"]
             and row.source_sha256 == identity(podcast, episode)
         ):
-            reserve_videos(db, podcast, [index])
+            require_room(db, owner, episode_estimates(db)["video"])
             row.status = "pending"
             row.error_code = None
         else:
@@ -335,14 +328,12 @@ def claim(*, dsn=None, workers=1):
             row.error_code = "VIDEO_INTERRUPTED"
             row.lease_token = row.lease_expires_at = None
             row.version += 1
-            release(db, podcast_id=row.podcast_id, kind="podcast_video", episode_index=row.episode_index)
             return None
         episode = deepcopy(_episode(podcast, row.episode_index))
         if row.source_sha256 != identity(podcast, episode):
             row.status = "failed"
             row.error_code = "VIDEO_SOURCE_CHANGED"
             row.version += 1
-            release(db, podcast_id=row.podcast_id, kind="podcast_video", episode_index=row.episode_index)
             return None
         row.started_at, row.finished_at = now, None
         row.status = "running"
@@ -464,8 +455,6 @@ def finish(state, *, bundle=None, error=None, dsn=None):
             row.manifest = manifest
             row.status = "ready"
             row.error_code = None
-        # 成品寫入或失敗都在同一交易釋放保留；重試時重新核對並保留。
-        release(db, podcast_id=row.podcast_id, kind="podcast_video", episode_index=row.episode_index)
         row.lease_token = row.lease_expires_at = None
         row.version += 1
     model_calls.completed("failed" if error else "succeeded", error)

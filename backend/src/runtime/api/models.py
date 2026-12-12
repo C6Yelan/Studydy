@@ -59,7 +59,6 @@ class StorageBreakdown(_Closed):
     podcast_audio_bytes: int
     podcast_video_bytes: int
     analysis_bytes: int
-    reserved_bytes: int
 
 
 class StorageMaterial(_Closed):
@@ -71,10 +70,8 @@ class StorageMaterial(_Closed):
 class AccountStorageView(_Closed):
     breakdown: StorageBreakdown
     largest_materials: list[StorageMaterial]
-    schema_: Literal["account-storage/v2"] = Field(alias="schema")
-    # 已用含 reserved_bytes：未收齊的分段上傳（宣告大小）與生成中 Podcast／影片的預估額度。
+    schema_: Literal["account-storage/v3"] = Field(alias="schema")
     used_bytes: int = Field(ge=0)
-    reserved_bytes: int = Field(ge=0)
     limit_bytes: int = Field(ge=1)
     remaining_bytes: int = Field(ge=0)
 

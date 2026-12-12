@@ -331,7 +331,7 @@ def _retry_or_fail(row, reason, now):
     retryable = reason in {
         "RESTART_INTERRUPTED", "SEMANTIC_SERVICE_TIMEOUT", "SEMANTIC_SERVICE_UNAVAILABLE",
         "GENERATION_PROVIDER_UNAVAILABLE", "VOICE_PROVIDER_UNAVAILABLE",
-        "STORAGE_BUSY", "SOURCE_BUSY", "SEMANTIC_OUTPUT_TRUNCATED",
+        "SOURCE_BUSY", "SEMANTIC_OUTPUT_TRUNCATED",
     }
     row.updated_at = now
     if retryable and row.auto_retry_count == 0 and row.maintenance is None:

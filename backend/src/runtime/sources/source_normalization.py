@@ -100,9 +100,9 @@ def create_draft(owner, name, key, *, dsn=None):
 
 
 def _stage_source(
-    session, owner, material_id, data, name, media, analysis_scope, digest, fingerprint, upload_lease
+    session, owner, material_id, data, name, media, analysis_scope, digest, fingerprint
 ):
-    """同一交易建立來源和轉檔工作，有上傳保留時一併結算。"""
+    """同一交易建立來源和轉檔工作。"""
     policy = _policy(media)
     blob = write_blob(
         session,
@@ -141,10 +141,6 @@ def _stage_source(
             updated_at=now,
         )
     )
-    if upload_lease is not None:
-        from ..accounts.storage_usage import settle_upload
-
-        settle_upload(session, upload_lease)
     session.flush()
     return identity
 
@@ -160,9 +156,7 @@ def upload_source(
     dsn=None,
     research_attempt=None,
     analysis_scope=None,
-    upload_lease=None,
 ):
-    """upload_lease：發布前核對寫入者，來源與保留在同一交易結算。"""
     from .media_sources import upload_limit
 
     name = _name(name)
@@ -197,10 +191,6 @@ def upload_source(
     try:
         with database_session(dsn) as session:
             material = require_source_material(session, owner, material_id)
-            if upload_lease is not None:
-                from ..accounts.storage_usage import require_upload_lease
-
-                require_upload_lease(session, upload_lease)
             if research_attempt is not None:
                 from ..storage.tables import MaterialResearch
 
@@ -231,10 +221,6 @@ def upload_source(
                     raise SourceError("RESOURCE_NOT_FOUND")
                 if bytes(existing.request_fingerprint) != fingerprint:
                     raise SourceError("IDEMPOTENCY_CONFLICT")
-                if upload_lease is not None:
-                    from ..accounts.storage_usage import settle_upload
-
-                    settle_upload(session, upload_lease)
                 return existing.source_id
             duplicate = session.scalar(
                 select(MaterialSource)
@@ -281,7 +267,7 @@ def upload_source(
                 raise SourceError("DUPLICATE_SOURCE")
             identity = _stage_source(
                 session, owner, material_id, data, name, media,
-                analysis_scope, digest, fingerprint, upload_lease,
+                analysis_scope, digest, fingerprint,
             )
         return identity
     finally:

@@ -28,7 +28,6 @@ pytestmark = pytest.mark.integration
     [
         ("SEMANTIC_SERVICE_TIMEOUT", True),
         ("SEMANTIC_SERVICE_UNAVAILABLE", True),
-        ("STORAGE_BUSY", True),
         ("SOURCE_BUSY", True),
         ("SEMANTIC_OUTPUT_TRUNCATED", True),
         ("REVIEW_CONTRACT_INVALID", False),

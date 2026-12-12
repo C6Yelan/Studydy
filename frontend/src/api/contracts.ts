@@ -72,7 +72,6 @@ export type KnownApiReasonCode =
   | "ASSESSMENT_SET_ACTIVE"
   | "MATERIAL_TOO_LARGE"
   | "STORAGE_QUOTA_EXCEEDED"
-  | "STORAGE_BUSY"
   | "UNSUPPORTED_MEDIA_TYPE"
   | "UPLOAD_OFFSET_MISMATCH"
   | "MEDIA_TOO_LONG"
@@ -103,11 +102,10 @@ export type ApiErrorView = {
 export type LearnerIdentity = { schema: "learner-identity/v1"; learner_id: string };
 // 個人顯示名稱；未設定為 null，畫面沿用不含名字的問候。
 export type LearnerProfile = { schema: "learner-profile/v1"; display_name: string | null };
-/** 帳號已用空間：教材原檔與轉換檔、Podcast 音訊與影片、分析檔及未收齊的分段上傳。 */
-/** used_bytes 已含 reserved_bytes（未收齊的分段上傳與生成中 Podcast／影片的預估額度）。 */
+/** 帳號已用空間：教材原檔與轉換檔、Podcast 音訊與影片、分析檔。 */
 export type AccountStorage = {
-  schema: "account-storage/v2"; used_bytes: number; reserved_bytes: number; limit_bytes: number; remaining_bytes: number;
-  breakdown: { material_files_bytes: number; podcast_audio_bytes: number; podcast_video_bytes: number; analysis_bytes: number; reserved_bytes: number };
+  schema: "account-storage/v3"; used_bytes: number; limit_bytes: number; remaining_bytes: number;
+  breakdown: { material_files_bytes: number; podcast_audio_bytes: number; podcast_video_bytes: number; analysis_bytes: number };
   largest_materials: { material_id: string; display_name: string; used_bytes: number }[];
 };
 // 本人一個仍有效的登入；device_label 為 null 表示未知裝置（舊登入或無法辨識的瀏覽器）。

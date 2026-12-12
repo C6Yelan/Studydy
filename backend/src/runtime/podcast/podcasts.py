@@ -40,14 +40,7 @@ from ..materials import retrieval
 from ..infra import model_calls
 from ..errors import SourceError, PodcastError
 from ..audio import FLAC_MEDIA_TYPE, validate_audio, wav_to_flac
-from ..accounts.storage_usage import (
-    episode_estimates,
-    lock_account,
-    release,
-    require_room,
-    reserve,
-    reserve_videos,
-)
+from ..accounts.storage_usage import episode_estimates, require_room
 
 
 from ..infra.generation_jobs import WORKER_LEASE_TTL, lease_is_current
@@ -176,7 +169,6 @@ def create_podcast(
             return _summary(row, material, _child_statuses(db, [row.podcast_id]))
         return None
 
-    # 第一段：驗證教材與版本、規劃分集（不取帳號鎖，耗時的讀取不擋同帳號的其他新增）。
     with database_session(dsn) as db:
         material = require_material(db, owner, material_id, read=True)
         if (existing := replay(db, material)) is not None:
@@ -200,9 +192,8 @@ def create_podcast(
     for episode in episodes:
         episode["delivery"] = delivery
         episode["hosts"] = dict(hosts)
-    # 第二段短交易：帳號鎖 → 教材鎖，再次辨識重送與版本，核對額度後建立節目與每集固定保留。
+    # 分集規劃期間可能有其他請求建立節目或更換教材版本。
     with database_session(dsn) as db:
-        lock_account(db, owner)
         material = require_material(db, owner, material_id)
         if (existing := replay(db, material)) is not None:
             return existing
@@ -232,17 +223,6 @@ def create_podcast(
         )
         db.add(row)
         db.flush()
-        for index in range(len(episodes)):
-            for kind in ("podcast_audio", "podcast_video") if video else ("podcast_audio",):
-                reserve(
-                    db,
-                    owner,
-                    material_id,
-                    kind,
-                    estimate["audio" if kind == "podcast_audio" else "video"],
-                    podcast_id=row.podcast_id,
-                    episode_index=index,
-                )
         return _summary(row, material, _child_statuses(db, [row.podcast_id]))
 
 
@@ -298,8 +278,7 @@ def read_podcast(owner, identity, *, dsn=None):
         }
 
 
-def _requeue_videos(db, row):
-    """重排失敗或取消的影片，並只為這些工作保留額度。"""
+def _resume_generation(db, row):
     statuses = ("failed", "cancelled")
     from .podcast_videos import enqueue
 
@@ -309,7 +288,20 @@ def _requeue_videos(db, row):
         .with_for_update()
     ).all()
     retry = [video for video in rows if video.status in statuses]
-    reserve_videos(db, row, [video.episode_index for video in retry])
+    missing_audio = {
+        index for index, episode in enumerate(row.episodes)
+        if row.status != "ready" and not episode.get("audio")
+    }
+    video_indexes = {video.episode_index for video in retry}
+    if row.video_enabled:
+        # 音訊完成後會自動排影片，已有工作的集數只計本次確實重排的影片。
+        video_indexes.update(missing_audio.difference(video.episode_index for video in rows))
+    if missing_audio or video_indexes:
+        estimate = episode_estimates(db)
+        require_room(
+            db, row.learner_id,
+            len(missing_audio) * estimate["audio"] + len(video_indexes) * estimate["video"],
+        )
     for video in retry:
         video = enqueue(db, row, video.episode_index)
         if video.status in statuses:
@@ -326,9 +318,6 @@ def change_podcast(owner, identity, action, expected_version, name=None, *, dsn=
             owner, identity, expected_version=expected_version, dsn=dsn
         )
     with database_session(dsn) as db:
-        if action == "retry":
-            # 鎖順序：帳號鎖 → 教材／Podcast。
-            lock_account(db, owner)
         row, material = _locked(db, owner, identity)
         if row.version != expected_version:
             raise PodcastError("PODCAST_CONFLICT")
@@ -342,9 +331,9 @@ def change_podcast(owner, identity, action, expected_version, name=None, *, dsn=
             summary = _summary(row, material, _child_statuses(db, [row.podcast_id]))
             if not summary["generation"]["retryable_videos"]:
                 raise PodcastError("PODCAST_CONFLICT")
-            _requeue_videos(db, row)
+            _resume_generation(db, row)
         elif action == "retry" and row.status in {"failed", "cancelled"}:
-            _requeue_videos(db, row)
+            _resume_generation(db, row)
             if row.status == "cancelled":
                 db.execute(
                     update(PodcastScenes)
@@ -382,7 +371,6 @@ def delete_podcast(owner, identity, *, expected_version=None, dsn=None):
 
                 artifacts.extend(discard(db, identity))
                 forget_positions(db, identity)
-                release(db, podcast_id=identity)
                 db.execute(
                     delete(PodcastScenes).where(PodcastScenes.podcast_id == identity)
                 )
@@ -570,13 +558,6 @@ def finish_step(
                     wav_to_flac(audio),
                     "podcast_audio",
                     FLAC_MEDIA_TYPE,
-                )
-                # 成品與釋放保留在同一交易：改計實際大小。
-                release(
-                    db,
-                    podcast_id=row.podcast_id,
-                    kind="podcast_audio",
-                    episode_index=claim["index"],
                 )
                 episode["audio"] = {
                     "artifact_id": str(artifact.artifact_id),

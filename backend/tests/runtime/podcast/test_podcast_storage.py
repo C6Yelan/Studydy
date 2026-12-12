@@ -2,12 +2,11 @@
 
 - 合成 WAV 與 FLAC 的編解碼案例可獨立離線執行。
 - 分集播放、選擇是否生成影片、刪除影片與既有 WAV 轉檔使用隔離的 PostgreSQL。
-- 帳號用量、上傳預留與超額拒絕也使用隔離的 PostgreSQL。
+- 帳號用量、分段上傳與超額拒絕也使用隔離的 PostgreSQL。
 流程：API 或轉檔工具 → runtime.podcast 的媒體處理與 runtime.accounts.storage_usage 的用量管理 → 資料庫及暫存檔案。
 測試使用合成音訊，無須呼叫真實模型。
 """
 
-import base64
 from copy import deepcopy
 from hashlib import sha256
 import io
@@ -21,6 +20,7 @@ from fastapi.testclient import TestClient
 from sqlalchemy import select
 
 import runtime.api.app as api
+from backend.tests.media_source_test_support import _youtube
 from backend.tests.product_fixtures import closed_loop  # noqa: F401
 from backend.tests.podcast_test_support import bundle, complete, create, script
 from runtime.sources import media_sources
@@ -173,10 +173,11 @@ def test_video_worker_receives_original_wav_and_delete_keeps_audio(
         sent.append(audio)
         return bundle(state)
 
+    client = client_for(closed_loop)
+    audio_usage = storage(client)
     monkeypatch.setattr(videos, "provider", provider)
     assert videos.step(dsn=dsn)
     assert sent == [wav]
-    client = client_for(closed_loop)
     path = f"/v1/podcasts/{identity}/episodes/0/video"
     ready = client.get(path).json()
     assert (
@@ -184,6 +185,12 @@ def test_video_worker_receives_original_wav_and_delete_keeps_audio(
         and ready["video"]["audio_sha256"] == sha256(wav).hexdigest()
     )
     artifact_id = ready["video"]["artifact_id"]
+    media = client.get(path + "/media")
+    assert media.status_code == 200
+    usage = storage(client)
+    assert usage["breakdown"]["podcast_video_bytes"] == len(media.content)
+    assert usage["used_bytes"] == audio_usage["used_bytes"] + len(media.content)
+    assert usage["breakdown"]["podcast_audio_bytes"] == audio_usage["breakdown"]["podcast_audio_bytes"]
     before = client.get(f"/v1/podcasts/{identity}").json()
     assert before["generation"]["preview_ready"] is True
     audio_before = client.get(f"/v1/podcasts/{identity}/episodes/0/audio").content
@@ -192,6 +199,7 @@ def test_video_worker_receives_original_wav_and_delete_keeps_audio(
 
     removed = client.delete(path, headers={"Origin": ORIGIN})
     assert removed.status_code == 200 and removed.json()["status"] == "removed"
+    assert storage(client) == audio_usage
     assert (
         client.delete(path, headers={"Origin": ORIGIN}).json()["reason_code"]
         == "VIDEO_CONFLICT"
@@ -286,7 +294,7 @@ def draft_for(client, key="quota"):
     ).json()["material_id"]
 
 
-def test_usage_counts_files_and_chunked_uploads_reserve_declared_size(
+def test_usage_counts_completed_files_and_checks_declared_upload_size(
     closed_loop, monkeypatch
 ):
     owner, _, _, _, dsn, _ = closed_loop
@@ -303,60 +311,55 @@ def test_usage_counts_files_and_chunked_uploads_reserve_declared_size(
             )
         )
     usage = storage(client)
-    assert usage["schema"] == "account-storage/v2"
+    assert usage["schema"] == "account-storage/v3"
     assert (
         usage["used_bytes"],
-        usage["reserved_bytes"],
         usage["limit_bytes"],
         usage["remaining_bytes"],
-    ) == (stored + 1000, 0, 5 * 1024**3, 5 * 1024**3 - stored - 1000)
+    ) == (stored + 1000, 5 * 1024**3, 5 * 1024**3 - stored - 1000)
     assert usage["breakdown"] == {
         "material_files_bytes": stored,
         "podcast_audio_bytes": 0,
         "podcast_video_bytes": 0,
         "analysis_bytes": 1000,
-        "reserved_bytes": 0,
     }
-    # Codex 重現：上限比已用多 1000 bytes，兩份宣告 800 bytes 的分段上傳只能接受一份。
     monkeypatch.setattr(
         storage_usage, "ACCOUNT_STORAGE_LIMIT_BYTES", usage["used_bytes"] + 1000
     )
     draft = draft_for(client)
-    assert upload_part(client, draft, "first", 0, b"x", 800).status_code == 202
-    after = storage(client)
-    assert (
-        after["reserved_bytes"] == 800
-        and after["used_bytes"] == usage["used_bytes"] + 800
-    )
-    second = upload_part(client, draft, "second", 0, b"x", 800)
-    assert (
-        second.status_code == 409
-        and second.json()["reason_code"] == "STORAGE_QUOTA_EXCEEDED"
-    )
-    assert second.json()["storage"]["used_bytes"] == usage["used_bytes"] + 800
-    # 後續各段不得超過宣告大小；補到宣告大小內照常接受，保留額度不增加。
+    output = io.BytesIO()
+    with wave.open(output, "wb") as audio:
+        audio.setparams((1, 2, 8000, 0, "NONE", ""))
+        audio.writeframes(bytes(756))
+    data = output.getvalue()
+    for key in ("first", "second"):
+        assert upload_part(client, draft, key, 0, data[:1], 800).status_code == 202
+    base = usage["used_bytes"]
+    assert storage(client)["used_bytes"] == base
+    rejected = upload_part(client, draft, "large", 0, b"x", 1001)
+    assert rejected.status_code == 409
+    assert rejected.json()["reason_code"] == "STORAGE_QUOTA_EXCEEDED"
+    assert rejected.json()["storage"]["used_bytes"] == base
     assert upload_part(client, draft, "first", 1, b"x" * 800, 800).status_code == 400
-    assert upload_part(client, draft, "first", 1, b"x" * 798, 800).status_code == 202
-    assert storage(client)["used_bytes"] == usage["used_bytes"] + 800
-    assert [
-        p.name
-        for p in (root / ".media-work" / "uploads").iterdir()
-        if "second" in p.name
-    ] == []
-    # 宣告大小剛好用完上限時可以；再多 1 byte 就拒絕。
+    finished = upload_part(client, draft, "first", 1, data[1:], 800)
+    assert finished.status_code == 202 and finished.json()["source_id"]
+    assert storage(client)["used_bytes"] == base + len(data)
     single = {
         "Origin": ORIGIN,
         "Content-Type": "text/plain",
         "X-Material-Name": "note.txt",
     }
-    assert (
-        client.post(
-            f"/v1/materials/{draft}/sources",
-            content=b"a" * 201,
-            headers={**single, "Idempotency-Key": "over"},
-        ).json()["reason_code"]
-        == "STORAGE_QUOTA_EXCEEDED"
+    path = f"/v1/materials/{draft}/sources"
+    over = client.post(
+        path, content=b"a" * 201, headers={**single, "Idempotency-Key": "over"}
     )
+    assert over.status_code == 409 and over.json()["reason_code"] == "STORAGE_QUOTA_EXCEEDED"
+    assert over.json()["storage"]["used_bytes"] == base + len(data)
+    exact = client.post(
+        path, content=b"a" * 200, headers={**single, "Idempotency-Key": "exact"}
+    )
+    assert exact.status_code == 202
+    assert storage(client)["used_bytes"] == base + 1000
 
 
 def test_full_account_blocks_new_files_but_replays_reading_and_deletion_continue(
@@ -384,20 +387,22 @@ def test_full_account_blocks_new_files_but_replays_reading_and_deletion_continue
         "concept_ids": [c["concept_id"] for c in document["concepts"]],
     }
     url = f"/v1/materials/{source.material_id}/podcasts"
+    base = storage(client)["used_bytes"]
+    estimate = storage_usage.DEFAULT_EPISODE_AUDIO_BYTES + storage_usage.DEFAULT_EPISODE_VIDEO_BYTES
+    monkeypatch.setattr(storage_usage, "ACCOUNT_STORAGE_LIMIT_BYTES", base + estimate - 1)
+    rejected = client.post(
+        url, headers={"Origin": ORIGIN, "Idempotency-Key": "first-podcast"}, json=body
+    )
+    assert rejected.status_code == 409
+    assert rejected.json()["reason_code"] == "STORAGE_QUOTA_EXCEEDED"
+    monkeypatch.setattr(storage_usage, "ACCOUNT_STORAGE_LIMIT_BYTES", base + estimate)
     created = client.post(
         url, headers={"Origin": ORIGIN, "Idempotency-Key": "first-podcast"}, json=body
     )
     assert created.status_code == 201
     identity = created.json()["podcast_id"]
-    # 每集預估：全站還沒有成品時用預設值；未產生的分集以音訊＋影片預估保留。
-    assert (
-        storage(client)["reserved_bytes"]
-        == storage_usage.DEFAULT_EPISODE_AUDIO_BYTES
-        + storage_usage.DEFAULT_EPISODE_VIDEO_BYTES
-    )
-    monkeypatch.setattr(
-        storage_usage, "ACCOUNT_STORAGE_LIMIT_BYTES", storage(client)["used_bytes"]
-    )
+    assert storage(client)["used_bytes"] == base
+    monkeypatch.setattr(storage_usage, "ACCOUNT_STORAGE_LIMIT_BYTES", base)
     # 冪等重送：先回傳原結果，不因帳號隨後額滿而失敗。
     assert (
         client.post(
@@ -427,23 +432,30 @@ def test_full_account_blocks_new_files_but_replays_reading_and_deletion_continue
         content="五六".encode(),
         headers={**single, "Idempotency-Key": "other"},
     )
-    assert other.json()["reason_code"] == "STORAGE_QUOTA_EXCEEDED"
-    # 已接受的節目照常產檔：實際成品取代保留額度。
+    assert other.status_code == 409 and other.json()["reason_code"] == "STORAGE_QUOTA_EXCEEDED"
+    _youtube(monkeypatch)
+    youtube = client.post(
+        f"/v1/materials/{draft}/youtube-sources",
+        headers={"Origin": ORIGIN, "Idempotency-Key": "youtube"},
+        json={"schema": "youtube-source-create/v1", "url": "https://youtu.be/iG9CE55wbtY"},
+    )
+    assert youtube.status_code == 409 and youtube.json()["reason_code"] == "STORAGE_QUOTA_EXCEEDED"
     complete(dsn)
     usage = storage(client)
     with database_session(dsn) as db:
         audio = db.scalar(
             select(Artifact.size_bytes).where(Artifact.kind == "podcast_audio")
         )
-    assert usage["reserved_bytes"] == storage_usage.DEFAULT_EPISODE_VIDEO_BYTES
+    assert usage["used_bytes"] == base + audio
+    assert usage["breakdown"]["podcast_audio_bytes"] == audio
+    assert usage["remaining_bytes"] == 0
     video = client.get(f"/v1/podcasts/{identity}/episodes/0/video").json()
     cancelled = client.post(
         f"/v1/podcasts/{identity}/episodes/0/video/actions",
         headers={"Origin": ORIGIN},
         json={"action": "cancel", "expected_version": video["version"]},
     )
-    assert cancelled.status_code == 200 and storage(client)["reserved_bytes"] == 0
-    # 取消後空出預估額度；上限低於「已用＋一集影片預估」時拒絕重試、補建與手動生成。
+    assert cancelled.status_code == 200 and storage(client) == usage
     files = storage(client)["used_bytes"]
     estimate = storage_usage.DEFAULT_EPISODE_VIDEO_BYTES
     monkeypatch.setattr(
@@ -454,7 +466,7 @@ def test_full_account_blocks_new_files_but_replays_reading_and_deletion_continue
         headers={"Origin": ORIGIN},
         json={"action": "retry", "expected_version": cancelled.json()["version"]},
     )
-    assert retry.json()["reason_code"] == "STORAGE_QUOTA_EXCEEDED"
+    assert retry.status_code == 409 and retry.json()["reason_code"] == "STORAGE_QUOTA_EXCEEDED"
     view = client.get(f"/v1/podcasts/{identity}").json()
     retry_all = client.post(
         f"/v1/podcasts/{identity}/actions",
@@ -465,13 +477,13 @@ def test_full_account_blocks_new_files_but_replays_reading_and_deletion_continue
             "expected_version": view["version"],
         },
     )
-    assert retry_all.json()["reason_code"] == "STORAGE_QUOTA_EXCEEDED"
+    assert retry_all.status_code == 409 and retry_all.json()["reason_code"] == "STORAGE_QUOTA_EXCEEDED"
     with database_session(dsn) as db:
         db.query(PodcastVideo).filter(PodcastVideo.podcast_id == identity).delete()
     prepared = client.post(
         f"/v1/podcasts/{identity}/episodes/0/video", headers={"Origin": ORIGIN}
     )
-    assert prepared.json()["reason_code"] == "STORAGE_QUOTA_EXCEEDED"
+    assert prepared.status_code == 409 and prepared.json()["reason_code"] == "STORAGE_QUOTA_EXCEEDED"
     assert audio > 0
     assert client.get(f"/v1/podcasts/{identity}/episodes/0/audio").status_code == 200
     assert client.get("/v1/podcasts").status_code == 200
@@ -802,164 +814,85 @@ def test_conversion_run_lock_cleans_temporaries_and_checks_peak_space(
     ]
 
 
-def test_slow_upload_does_not_hold_the_account_lock_and_lock_timeout_is_retryable(
-    closed_loop, monkeypatch
-):
+def test_slow_upload_allows_another_material_to_finish(closed_loop, monkeypatch):
     from concurrent.futures import ThreadPoolExecutor
-    import time
-    from sqlalchemy import text
+    from threading import Event
 
-    owner, _, _, _, dsn, _ = closed_loop
     client = client_for(closed_loop)
-    first_draft, second_draft = draft_for(client, "slow"), draft_for(client, "fast")
+    first, second = draft_for(client, "slow"), draft_for(client, "fast")
+    started, resume = Event(), Event()
     real = api.upload_source
 
     def slow(*args, **kwargs):
-        if args[1] == first_draft:
-            time.sleep(6)
+        if str(args[1]) == first:
+            started.set()
+            assert resume.wait(30)
         return real(*args, **kwargs)
 
     monkeypatch.setattr(api, "upload_source", slow)
-    headers = {
-        "Origin": ORIGIN,
-        "Content-Type": "text/plain",
-        "X-Material-Name": "note.txt",
-    }
 
-    def send(draft, key, content):
-        started = time.monotonic()
-        response = client_for(closed_loop).post(
+    def send(draft):
+        return client.post(
             f"/v1/materials/{draft}/sources",
-            content=content,
-            headers={**headers, "Idempotency-Key": key},
+            content=b"note",
+            headers={
+                "Origin": ORIGIN, "Content-Type": "text/plain",
+                "X-Material-Name": "note.txt", "Idempotency-Key": draft,
+            },
         )
-        return response, time.monotonic() - started
 
-    with ThreadPoolExecutor(max_workers=2) as pool:
-        slow_upload = pool.submit(send, first_draft, "slow", "慢速寫入".encode())
-        # 讓第一個請求先進入慢速寫入，再測另一份教材能否趁它仍等待時完成。
-        time.sleep(1)
-        fast, elapsed = pool.submit(
-            send, second_draft, "fast", "另一份教材".encode()
-        ).result(timeout=30)
-        assert fast.status_code == 202 and elapsed < 4
-        assert slow_upload.result(timeout=30)[0].status_code == 202
-    # 帳號鎖被長時間占用（例如另一個程序卡住）時，回可重試的 STORAGE_BUSY，不是 500。
-    with database_session(dsn) as holder:
-        storage_usage.lock_account(holder, owner.learner_id)
-        busy, elapsed = send(second_draft, "busy", "等待帳號鎖".encode())
-    assert busy.status_code == 503 and elapsed >= 4.5
-    assert (
-        busy.json()["reason_code"] == "STORAGE_BUSY"
-        and busy.json()["retryable"] is True
-    )
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        pending = pool.submit(send, first)
+        try:
+            assert started.wait(10)
+            assert send(second).status_code == 202
+        finally:
+            resume.set()
+        assert pending.result(timeout=30).status_code == 202
 
 
-def test_same_key_sent_twice_at_once_has_one_writer_and_replays_the_result(
-    closed_loop, monkeypatch
-):
+def test_concurrent_same_key_replays_one_source_or_conflicts(closed_loop, monkeypatch):
     from concurrent.futures import ThreadPoolExecutor
-    import time
+    from threading import Barrier
 
-    owner, _, _, _, dsn, _ = closed_loop
     client = client_for(closed_loop)
     draft = draft_for(client, "twice")
-    content = "同一份上傳".encode()
-    monkeypatch.setattr(
-        storage_usage,
-        "ACCOUNT_STORAGE_LIMIT_BYTES",
-        storage(client)["used_bytes"] + len(content),
-    )
-    real, calls = api.upload_source, []
+    base = storage(client)["used_bytes"]
+    path = f"/v1/materials/{draft}/sources"
+    real = api.upload_source
+    barrier = Barrier(2)
 
-    def delayed(*args, **kwargs):
-        calls.append(1)
-        if len(calls) == 1:
-            time.sleep(1.5)
+    def simultaneous(*args, **kwargs):
+        barrier.wait(timeout=10)
         return real(*args, **kwargs)
 
-    monkeypatch.setattr(api, "upload_source", delayed)
-    headers = {
-        "Origin": ORIGIN,
-        "Content-Type": "text/plain",
-        "X-Material-Name": "note.txt",
-        "Idempotency-Key": "same",
-    }
-    send = lambda: client_for(closed_loop).post(
-        f"/v1/materials/{draft}/sources", content=content, headers=headers
-    )
-    with ThreadPoolExecutor(max_workers=2) as pool:
-        first = pool.submit(send)
-        # 在第一筆寫入仍延遲時送出同一個冪等鍵，驗證併發重送而非事後重播。
-        time.sleep(0.5)
-        second = pool.submit(send)
-        results = [first.result(timeout=30), second.result(timeout=30)]
-    # 同 key 同意圖只有一個寫入者：第二個請求不落盤，回可重試的處理中；重試即取得原結果。
-    assert [r.status_code for r in results] == [202, 503], [r.text for r in results]
-    assert (
-        results[1].json()["reason_code"] == "STORAGE_BUSY"
-        and results[1].json()["retryable"] is True
-    )
-    assert len(calls) == 1
-    retried = send()
-    assert retried.status_code == 202 and retried.json() == results[0].json()
-    assert len(results[0].json()["sources"]) == 1
-    usage = storage(client)
-    assert usage["reserved_bytes"] == 0 and usage["remaining_bytes"] == 0
-
-
-def test_reservations_are_fixed_at_acceptance_and_settled_with_the_artifact(
-    closed_loop,
-):
-    from sqlalchemy import text
-
-    owner, source, _, _, dsn, _ = closed_loop
-    identity = create(closed_loop, video=True)["podcast_id"]
-    estimate = (
-        storage_usage.DEFAULT_EPISODE_AUDIO_BYTES
-        + storage_usage.DEFAULT_EPISODE_VIDEO_BYTES
-    )
-    assert (
-        storage_usage.account_usage(owner.learner_id, dsn=dsn)["reserved_bytes"]
-        == estimate
-    )
-    # 其他帳號的成品改變全站平均，不重新定價已接受的工作。
-    with psycopg.connect(dsn) as connection:
-        connection.execute(
-            "INSERT INTO artifacts (artifact_id,learner_id,material_id,kind,media_type,sha256,size_bytes,created_at) "
-            "VALUES (gen_random_uuid(),%s,%s,'podcast_audio','audio/flac',%s,%s,now())",
-            (owner.learner_id, source.material_id, b"9" * 32, 7),
-        )
-    usage = storage_usage.account_usage(owner.learner_id, dsn=dsn)
-    assert usage["reserved_bytes"] == estimate
-    # 成品寫入的同一交易刪除該集音訊保留，改計實際大小；影片保留仍在。
-    complete(dsn)
-    after = storage_usage.account_usage(owner.learner_id, dsn=dsn)
-    with database_session(dsn) as db:
-        kinds = db.scalars(
-            text("SELECT kind FROM storage_reservations WHERE podcast_id = :p"),
-            {"p": identity},
-        ).all()
-    assert (
-        kinds == ["podcast_video"]
-        and after["reserved_bytes"] == storage_usage.DEFAULT_EPISODE_VIDEO_BYTES
-    )
-    monkey_bundle = videos.claim(dsn=dsn)
-    assert videos.finish(monkey_bundle, bundle=bundle(monkey_bundle), dsn=dsn)
-    assert storage_usage.account_usage(owner.learner_id, dsn=dsn)["reserved_bytes"] == 0
-    podcasts.delete_podcast(owner.learner_id, identity, dsn=dsn)
-    with database_session(dsn) as db:
-        assert not db.scalar(
-            text("SELECT count(*) FROM storage_reservations WHERE podcast_id = :p"),
-            {"p": identity},
+    def send(key, content):
+        return client.post(
+            path, content=content,
+            headers={
+                "Origin": ORIGIN, "Content-Type": "text/plain",
+                "X-Material-Name": "note.txt", "Idempotency-Key": key,
+            },
         )
 
+    with monkeypatch.context() as patch, ThreadPoolExecutor(max_workers=2) as pool:
+        patch.setattr(api, "upload_source", simultaneous)
+        first, second = pool.map(lambda data: send("same", data), [b"one", b"one"])
+        assert first.status_code == second.status_code == 202
+        assert first.json() == second.json() and len(first.json()["sources"]) == 1
+        assert storage(client)["used_bytes"] == base + 3
+        results = list(pool.map(lambda data: send("different", data), [b"two", b"six"]))
+        success, conflict = sorted(results, key=lambda response: response.status_code)
+        assert success.status_code == 202 and conflict.status_code == 409
+        assert conflict.json()["reason_code"] == "IDEMPOTENCY_CONFLICT"
+    assert storage(client)["used_bytes"] == base + 6
+    assert send("same", b"one").json() == success.json()
+    assert send("same", b"two").json()["reason_code"] == "IDEMPOTENCY_CONFLICT"
 
-def test_resuming_failed_or_cancelled_podcast_retries_and_reserves_videos(
+
+def test_retry_checks_unfinished_audio_and_both_new_and_failed_videos(
     closed_loop, monkeypatch
 ):
-    from sqlalchemy import text
-
     owner, _, _, _, dsn, _ = closed_loop
     identity = create(closed_loop, video=True)["podcast_id"]
     with database_session(dsn) as db:
@@ -967,57 +900,32 @@ def test_resuming_failed_or_cancelled_podcast_retries_and_reserves_videos(
         row.episodes = [deepcopy(row.episodes[0]) for _ in range(2)]
     # 第一集完成後影片失敗，接續生成應重排同一筆工作。
     complete(dsn)
-    with database_session(dsn) as db:
-        db.execute(
-            text("UPDATE podcast_videos SET status = 'failed' WHERE podcast_id = :p"),
-            {"p": identity},
-        )
-        db.execute(
-            text(
-                "DELETE FROM storage_reservations WHERE podcast_id = :p AND kind = 'podcast_video'"
-            ),
-            {"p": identity},
-        )
-        row = db.get(Podcast, identity)
-        row.status, row.error_code = "failed", "PODCAST_PROVIDER_FAILED"
+    state = videos.claim(dsn=dsn)
+    assert videos.finish(state, error="VIDEO_RENDER_FAILED", dsn=dsn)
+    claim = podcasts.claim_step(dsn=dsn)
+    podcasts.finish_step(claim, script=script(claim), dsn=dsn)
+    claim = podcasts.claim_step(dsn=dsn)
+    podcasts.finish_step(claim, error="PODCAST_PROVIDER_FAILED", dsn=dsn)
     view = podcasts.read_podcast(owner.learner_id, identity, dsn=dsn)
-    # 空間不足一集影片預估時，接續生成被拒絕且不新增保留。
-    files = storage_usage.account_usage(owner.learner_id, dsn=dsn)["used_bytes"]
-    monkeypatch.setattr(
-        storage_usage,
-        "ACCOUNT_STORAGE_LIMIT_BYTES",
-        files + storage_usage.DEFAULT_EPISODE_VIDEO_BYTES - 1,
-    )
+    usage = storage_usage.account_usage(owner.learner_id, dsn=dsn)
+    files = usage["used_bytes"]
+    # 第一集重排影片，第二集續做音訊及影片。唯一的音訊樣本就是第一集。
+    required = usage["breakdown"]["podcast_audio_bytes"] + 2 * storage_usage.DEFAULT_EPISODE_VIDEO_BYTES
+    monkeypatch.setattr(storage_usage, "ACCOUNT_STORAGE_LIMIT_BYTES", files + required - 1)
     with pytest.raises(storage_usage.StorageQuotaError):
         podcasts.change_podcast(
             owner.learner_id, identity, "retry", view["version"], dsn=dsn
         )
     assert storage_usage.account_usage(owner.learner_id, dsn=dsn)["used_bytes"] == files
-    monkeypatch.setattr(
-        storage_usage,
-        "ACCOUNT_STORAGE_LIMIT_BYTES",
-        files + storage_usage.DEFAULT_EPISODE_VIDEO_BYTES,
-    )
-    podcasts.change_podcast(
+    assert podcasts.read_podcast(owner.learner_id, identity, dsn=dsn)["status"] == "failed"
+    assert videos.read(owner.learner_id, identity, 0, dsn=dsn)["status"] == "failed"
+    monkeypatch.setattr(storage_usage, "ACCOUNT_STORAGE_LIMIT_BYTES", files + required)
+    resumed = podcasts.change_podcast(
         owner.learner_id, identity, "retry", view["version"], dsn=dsn
     )
-    with database_session(dsn) as db:
-        jobs = db.execute(
-            text(
-                "SELECT episode_index, status FROM podcast_videos WHERE podcast_id = :p"
-            ),
-            {"p": identity},
-        ).all()
-        reserved = db.scalars(
-            text(
-                "SELECT episode_index FROM storage_reservations WHERE podcast_id = :p AND kind = 'podcast_video'"
-            ),
-            {"p": identity},
-        ).all()
-    assert [tuple(j) for j in jobs] == [(0, "pending")] and reserved == [0]
-    # cancelled 的影片恢復成 pending 前也要核對並保留；已滿時拒絕，不會讓已用＋保留超過上限。
-    view = podcasts.read_podcast(owner.learner_id, identity, dsn=dsn)
+    assert resumed["status"] == "pending"
     state = videos.read(owner.learner_id, identity, 0, dsn=dsn)
+    assert state["status"] == "pending"
     videos.action(owner.learner_id, identity, 0, "cancel", state["version"], dsn=dsn)
     with database_session(dsn) as db:
         row = db.get(Podcast, identity)
@@ -1030,6 +938,7 @@ def test_resuming_failed_or_cancelled_podcast_retries_and_reserves_videos(
             owner.learner_id, identity, "retry", view["version"], dsn=dsn
         )
     assert storage_usage.account_usage(owner.learner_id, dsn=dsn)["used_bytes"] == files
+    assert podcasts.read_podcast(owner.learner_id, identity, dsn=dsn)["status"] == "cancelled"
     assert videos.read(owner.learner_id, identity, 0, dsn=dsn)["status"] == "cancelled"
 
 
@@ -1073,8 +982,7 @@ def test_conversion_stops_before_a_flac_that_no_longer_fits(
     assert not [p for p in staging.iterdir() if not p.name.endswith(".pending")]
 
 
-def test_reservation_is_bound_to_the_request_intent(closed_loop, monkeypatch):
-    owner, _, _, _, dsn, _ = closed_loop
+def test_unfinished_chunk_does_not_exempt_single_upload_from_quota(closed_loop, monkeypatch):
     client = client_for(closed_loop)
     draft = draft_for(client, "intent")
     base = storage(client)["used_bytes"]
@@ -1095,31 +1003,7 @@ def test_reservation_is_bound_to_the_request_intent(closed_loop, monkeypatch):
         other.status_code == 409
         and other.json()["reason_code"] == "STORAGE_QUOTA_EXCEEDED"
     )
-    assert storage(client)["used_bytes"] == base + 2
-    # 同入口同 key 但內容不同、原寫入者仍在進行：依冪等規則回衝突，不重新核對或落盤。
-    monkeypatch.setattr(storage_usage, "ACCOUNT_STORAGE_LIMIT_BYTES", base + 10_000)
-    intent = media_sources.upload_intent(
-        "sources", "note.txt", "text/plain", 5, "0" * 64
-    )
-    media_sources.accept_upload(
-        "sources", owner.learner_id, podcasts.UUID(draft), "S", 5, intent, dsn=dsn
-    )
-    reserved_before_conflict = storage(client)
-    conflict = client.post(
-        f"/v1/materials/{draft}/sources",
-        content=b"bbbbb",
-        headers={
-            "Origin": ORIGIN,
-            "Content-Type": "text/plain",
-            "X-Material-Name": "note.txt",
-            "Idempotency-Key": "S",
-        },
-    )
-    assert (
-        conflict.status_code == 409
-        and conflict.json()["reason_code"] == "IDEMPOTENCY_CONFLICT"
-    )
-    assert storage(client) == reserved_before_conflict
+    assert storage(client)["used_bytes"] == base
 
 
 def test_rejected_chunked_restart_keeps_the_previous_upload(closed_loop, monkeypatch):
@@ -1133,11 +1017,7 @@ def test_rejected_chunked_restart_keeps_the_previous_upload(closed_loop, monkeyp
         rejected.status_code == 409
         and rejected.json()["reason_code"] == "STORAGE_QUOTA_EXCEEDED"
     )
-    # 先核准再破壞：舊的分段、意圖與 800 bytes 保留都還在，可以接著上傳。
-    usage = storage(client)
-    assert usage["reserved_bytes"] == 800
-    uploads = artifacts._root() / ".media-work" / "uploads"
-    assert sorted(p.suffix for p in uploads.iterdir()) == [".json", ".part"]
+    assert storage(client)["used_bytes"] == base
     assert (
         upload_part(client, draft, "K", 1, b"x" * 10, 800).json()["received_bytes"]
         == 11
@@ -1145,13 +1025,14 @@ def test_rejected_chunked_restart_keeps_the_previous_upload(closed_loop, monkeyp
     # 核准後的重新開始才移除舊暫存並換成新的宣告。
     restarted = upload_part(client, draft, "K", 0, b"z", 900)
     assert restarted.status_code == 202 and restarted.json()["received_bytes"] == 1
-    assert storage(client)["reserved_bytes"] == 900
+    assert storage(client)["used_bytes"] == base
 
 
-def test_uploads_to_missing_material_are_not_found_before_any_reservation(closed_loop):
+def test_uploads_to_missing_material_are_not_found(closed_loop):
     from uuid import uuid4
 
     client = client_for(closed_loop)
+    base = storage(client)["used_bytes"]
     missing = uuid4()
     single = client.post(
         f"/v1/materials/{missing}/sources",
@@ -1170,282 +1051,23 @@ def test_uploads_to_missing_material_are_not_found_before_any_reservation(closed
         == parts.json()["reason_code"]
         == "RESOURCE_NOT_FOUND"
     )
-    assert storage(client)["reserved_bytes"] == 0
+    assert storage(client)["used_bytes"] == base
 
 
-def test_account_then_material_lock_order_has_no_deadlock(closed_loop, monkeypatch):
-    """Codex 反例：上傳保留（帳號鎖→教材 KEY SHARE）與建立 Podcast／手動生成影片（原為教材鎖→帳號鎖）
-    同時進行。兩個真實交易交錯，統一順序後都完成，不出現 40P01。"""
-    from concurrent.futures import ThreadPoolExecutor
-    from threading import Event
-    import time
-
-    owner, source, _, document, dsn, _ = closed_loop
-    identity = create(closed_loop, video=False, key="lock-order")["podcast_id"]
-    complete(dsn)
-    inside, real = Event(), storage_usage.require_room
-
-    def paused(db, *args, **kwargs):
-        if not inside.is_set():
-            inside.set()
-            # 暫停首筆上傳時保留原本持有的鎖，讓分集與影片工作有機會和它交錯。
-            time.sleep(1.5)
-        return real(db, *args, **kwargs)
-
-    monkeypatch.setattr(storage_usage, "require_room", paused)
-    intent = media_sources.upload_intent(
-        "sources", "note.txt", "text/plain", 3, "1" * 64
-    )
-    with ThreadPoolExecutor(max_workers=3) as pool:
-        upload = pool.submit(
-            media_sources.accept_upload,
-            "sources",
-            owner.learner_id,
-            source.material_id,
-            "lock",
-            3,
-            intent,
-            dsn=dsn,
-        )
-        assert inside.wait(5)
-        podcast = pool.submit(
-            podcasts.create_podcast,
-            owner.learner_id,
-            source.material_id,
-            document["revision"],
-            "鎖順序",
-            [c["concept_id"] for c in document["concepts"]],
-            "lock-podcast",
-            delivery="solo",
-            video=True,
-            dsn=dsn,
-        )
-        video = pool.submit(videos.prepare, owner.learner_id, identity, 0, dsn=dsn)
-        assert upload.result(timeout=30) is not None
-        assert podcast.result(timeout=30)["video_enabled"] is True
-        assert video.result(timeout=30)["status"] == "pending"
-
-
-def test_requeue_and_prepare_only_reserve_jobs_that_are_really_queued(
-    closed_loop, monkeypatch
-):
-    from sqlalchemy import text
-
+def test_cancelled_video_prepare_at_full_quota_does_not_requeue(closed_loop, monkeypatch):
     owner, _, _, _, dsn, _ = closed_loop
     identity = create(closed_loop, video=True, key="requeue")["podcast_id"]
-    with database_session(dsn) as db:
-        row = db.get(Podcast, identity)
-        row.episodes = [deepcopy(row.episodes[0]) for _ in range(2)]
-        # 合成兩集節目：補上建立時第二集應有的保留。
-        for kind in ("podcast_audio", "podcast_video"):
-            storage_usage.reserve(
-                db,
-                owner.learner_id,
-                row.material_id,
-                kind,
-                10,
-                podcast_id=identity,
-                episode_index=1,
-            )
     complete(dsn)
-
-    def video_reservations():
-        with database_session(dsn) as db:
-            return db.scalars(
-                text(
-                    "SELECT episode_index FROM storage_reservations "
-                    "WHERE podcast_id = :p AND kind = 'podcast_video' ORDER BY episode_index"
-                ),
-                {"p": identity},
-            ).all()
-
-    # 第一集影片失敗（同交易釋放影片保留），之後第二集音訊也失敗：整份節目 failed。
-    state = videos.claim(dsn=dsn)
-    assert videos.finish(state, error="VIDEO_RENDER_FAILED", dsn=dsn)
-    claim = podcasts.claim_step(dsn=dsn)
-    podcasts.finish_step(claim, script=script(claim), dsn=dsn)
-    claim = podcasts.claim_step(dsn=dsn)
-    podcasts.finish_step(claim, error="PODCAST_PROVIDER_FAILED", dsn=dsn)
-    view = podcasts.read_podcast(owner.learner_id, identity, dsn=dsn)
-    assert view["status"] == "failed" and video_reservations() == [1]
-    # Codex 反例：接續生成同時恢復 failed 影片並重新保留，不必再按一次。
-    podcasts.change_podcast(
-        owner.learner_id, identity, "retry", view["version"], dsn=dsn
-    )
-    assert videos.read(owner.learner_id, identity, 0, dsn=dsn)["status"] == "pending"
-    assert video_reservations() == [0, 1]
-    # 取消後同來源的 prepare 不會排隊，也不占額度。
     state = videos.read(owner.learner_id, identity, 0, dsn=dsn)
     videos.action(owner.learner_id, identity, 0, "cancel", state["version"], dsn=dsn)
-    assert video_reservations() == [1]
     before = storage_usage.account_usage(owner.learner_id, dsn=dsn)["used_bytes"]
+    monkeypatch.setattr(storage_usage, "ACCOUNT_STORAGE_LIMIT_BYTES", before)
     assert (
         videos.prepare(owner.learner_id, identity, 0, dsn=dsn)["status"] == "cancelled"
     )
-    assert video_reservations() == [1]
     assert (
         storage_usage.account_usage(owner.learner_id, dsn=dsn)["used_bytes"] == before
     )
-
-
-@pytest.mark.parametrize("old_fails", [True, False])
-def test_expired_upload_cannot_publish_or_release_successor(
-    closed_loop, monkeypatch, old_fails
-):
-    from concurrent.futures import ThreadPoolExecutor
-    from threading import Event
-
-    owner, _, _, _, dsn, _ = closed_loop
-    client = client_for(closed_loop)
-    draft = draft_for(client, "lease-takeover")
-    content = b"lease takeover content"
-    base = storage(client)["used_bytes"]
-    monkeypatch.setattr(
-        storage_usage, "ACCOUNT_STORAGE_LIMIT_BYTES", base + len(content)
-    )
-    real = api.upload_source
-    entered = [Event(), Event()]
-    resume = [Event(), Event()]
-    calls = []
-
-    def delayed(*args, **kwargs):
-        index = len(calls)
-        calls.append(kwargs["upload_lease"])
-        entered[index].set()
-        assert resume[index].wait(15)
-        if index == 0 and old_fails:
-            raise media_sources.SourceError("REQUEST_INVALID")
-        return real(*args, **kwargs)
-
-    monkeypatch.setattr(api, "upload_source", delayed)
-    headers = {
-        "Origin": ORIGIN,
-        "Content-Type": "text/plain",
-        "X-Material-Name": "note.txt",
-        "Idempotency-Key": "lease",
-    }
-
-    def send():
-        return client_for(closed_loop).post(
-            f"/v1/materials/{draft}/sources", content=content, headers=headers
-        )
-
-    with ThreadPoolExecutor(max_workers=2) as pool:
-        try:
-            first = pool.submit(send)
-            assert entered[0].wait(10)
-            with psycopg.connect(dsn) as db:
-                # 讓第一筆仍卡在寫入時立即過期，第二筆才能接管同一鍵的保留。
-                db.execute(
-                    "UPDATE storage_reservations SET expires_at = now() - interval '1 second' WHERE reservation_id = %s",
-                    (calls[0].reservation_id,),
-                )
-            second = pool.submit(send)
-            assert entered[1].wait(10)
-            assert calls[0].writer_id != calls[1].writer_id
-            resume[0].set()
-            rejected = first.result(timeout=10)
-            assert rejected.status_code == (400 if old_fails else 503), rejected.text
-            assert storage(client)["used_bytes"] == base + len(content)
-            assert storage(client)["reserved_bytes"] == len(content)
-            # A 的遲到失敗／發布不得釋放 B 的額度，C 仍不能新增。
-            blocked = client.post(
-                f"/v1/materials/{draft}/sources",
-                content=b"another",
-                headers={**headers, "Idempotency-Key": "C"},
-            )
-            assert (
-                blocked.status_code == 409
-                and blocked.json()["reason_code"] == "STORAGE_QUOTA_EXCEEDED"
-            )
-            resume[1].set()
-            completed = second.result(timeout=10)
-            assert (
-                completed.status_code == 202 and len(completed.json()["sources"]) == 1
-            )
-        finally:
-            for event in resume:
-                event.set()
-    assert storage(client)["reserved_bytes"] == 0
-    assert storage(client)["used_bytes"] == base + len(content)
-
-
-def test_maintenance_expired_upload_cannot_publish_without_reservation(closed_loop):
-    owner, _, _, _, dsn, _ = closed_loop
-    client = client_for(closed_loop)
-    draft = draft_for(client, "lease-cleanup")
-    content = b"expired upload"
-    lease = media_sources.accept_upload(
-        "sources",
-        owner.learner_id,
-        draft,
-        "expired",
-        len(content),
-        media_sources.upload_intent(
-            "sources",
-            "note.txt",
-            "text/plain",
-            len(content),
-            sha256(content).hexdigest(),
-        ),
-        dsn=dsn,
-    )
-    with psycopg.connect(dsn) as db:
-        db.execute(
-            "UPDATE storage_reservations SET expires_at = now() - interval '1 second' WHERE reservation_id = %s",
-            (lease.reservation_id,),
-        )
-    # 將期限往前移後執行正常的清理，避免真等到租約逾時。
-    storage_usage.release_stale_upload_reservations(dsn=dsn)
-    with pytest.raises(storage_usage.StorageBusyError):
-        api.upload_source(
-            owner.learner_id,
-            draft,
-            content,
-            "note.txt",
-            "text/plain",
-            "expired",
-            dsn=dsn,
-            upload_lease=lease,
-        )
-    assert client.get(f"/v1/materials/{draft}/sources").json()["sources"] == []
-
-
-@pytest.mark.parametrize("legacy_metadata", [False, True])
-def test_chunk_after_reservation_cleanup_requires_restart(closed_loop, legacy_metadata):
-    import json
-
-    owner, _, _, _, dsn, _ = closed_loop
-    client = client_for(closed_loop)
-    draft = draft_for(client, "chunk-lease-cleanup")
-    content = ffmpeg_wav()
-    assert (
-        upload_part(client, draft, "chunk", 0, content[:1], len(content)).status_code
-        == 202
-    )
-    with psycopg.connect(dsn) as db:
-        db.execute(
-            "UPDATE storage_reservations SET expires_at = now() - interval '1 second' WHERE material_id = %s",
-            (draft,),
-        )
-    # 模擬兩段之間保留已被清理，驗證後一段不能沿用原先的上傳狀態。
-    storage_usage.release_stale_upload_reservations(dsn=dsn)
-    if legacy_metadata:
-        _, meta = media_sources._upload_paths(
-            owner.learner_id, podcasts.UUID(draft), "chunk"
-        )
-        metadata = json.loads(meta.read_text())
-        del metadata["writer_id"]
-        meta.write_text(json.dumps(metadata))
-    rejected = upload_part(client, draft, "chunk", 1, content[1:], len(content))
-    assert rejected.status_code == (409 if legacy_metadata else 503)
-    assert rejected.json()["reason_code"] == (
-        "UPLOAD_OFFSET_MISMATCH" if legacy_metadata else "STORAGE_BUSY"
-    )
-    assert (
-        upload_part(client, draft, "chunk", 0, content, len(content)).status_code == 202
-    )
-    assert storage(client)["reserved_bytes"] == 0
 
 
 def test_rejected_parallel_chunk_start_preserves_accepted_upload(
@@ -1495,17 +1117,11 @@ def test_rejected_parallel_chunk_start_preserves_accepted_upload(
             # A 已建立空 metadata、尚未取得鎖；B 先接受並寫入 800-byte 宣告的第一段。
             assert opened.wait(10)
             assert send(800)["received_bytes"] == 1
-            part, meta = media_sources._upload_paths(owner.learner_id, draft, "K")
-            accepted_metadata = meta.read_bytes()
             resume.set()
             with pytest.raises(storage_usage.StorageQuotaError):
                 rejected.result(timeout=10)
         finally:
             resume.set()
-    assert meta.read_bytes() == accepted_metadata
-    assert part.read_bytes() == b"x"
-    assert storage(client)["reserved_bytes"] == 800
-    # 被接受的 B 仍可從原 offset 續傳，不能留下有保留卻無法恢復的上傳。
+    assert storage(client)["used_bytes"] == base
     assert send(800, 1, b"yz")["received_bytes"] == 3
-    assert part.read_bytes() == b"xyz"
-    assert storage(client)["reserved_bytes"] == 800
+    assert storage(client)["used_bytes"] == base
