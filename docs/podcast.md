@@ -12,9 +12,9 @@ Podcast 依選定概念及關係規劃分集，透過同一索引取得各集引
 
 ## 講稿及來源核對
 
-講稿、核對與分鏡和教材分析共用 [Gemma 文字入口](architecture.md#模型連線)，由後端依 runtime lock 連上 vLLM。新稿為 `podcast-script/v2`：`segments` 是 teaching beats，一個 beat 可整合多個相關 claim，同 claim 也可跨 beat 延續。模型每句只輸出 `speaker`、`text` 與 `source_indices`；程式核對編號範圍，依重點帶入該 claim 全部的 `evidence_ids`，保存的 turn 文字 parts 引用 episode 的 `source_index` 與所屬 `evidence_ids`，朗讀 `text` 由 parts 串接並核對一致；不能以 claim ID 合併不同來源位置。全部來源須由正文段落引用並經逐段核對判定已講解，KS／claims／Evidence 仍是 canonical authority。頁面 context 只補原引用的表格標題或主語，不能加入 claim 外的知識。
+講稿、核對與分鏡和教材分析共用 [Gemma 文字入口](architecture.md#模型連線)，由後端依 runtime lock 連上 vLLM。新稿為 `podcast-script/v2`：`segments` 是 teaching beats，一個 beat 可整合多個相關 claim，同 claim 也可跨 beat 延續。模型每句只輸出 `speaker`、`text` 與 `source_indices`；程式核對編號範圍，依重點帶入該 claim 全部的 `evidence_ids`，保存的 turn 文字 parts 引用 episode 的 `source_index` 與所屬 `evidence_ids`，朗讀 `text` 由 parts 串接並核對一致；不能以 claim ID 合併不同來源位置。生成提示要求正文引用並講解全部選定來源，逐段核對會檢查此要求。不符的段落重寫後仍未通過時會略過，其餘合格段落可發布。KS／claims／Evidence 仍是內容依據。頁面 context 只補原引用的表格標題或主語，不能加入 claim 外的知識。
 
-講稿依來源內容量使用同一套整集字數與 beat 上限；雙人只增加交接所需的 turn 空間，不額外放大字數。英文依詞而非逐字母估量，同一長段被多個 claim 引用時不重複增加預算；這只影響容量，全部來源仍須由正文段落講解。篇幅容量包含具體推演、例子與自然問答。生成提示提供完整教學的參考字數／時長，驗收不以湊滿字數為準，上限也不是最低篇幅。新稿保存前由 backend 再檢查統一預算，已保存的 v2 講稿不重新套用。建立 API 不接收 `mode`，列表與詳情也不回傳 Quick／Full；DB 的舊欄位只保留歷史資料，新建固定儲存值，不參與生成或審查決策，沒有資料搬移或重製既有產物。
+講稿依來源內容量使用同一套整集字數與 beat 上限；雙人只增加交接所需的 turn 空間，不額外放大字數。英文按詞估量，同一長段被多個 claim 引用時只計一次篇幅預算。篇幅容量包含具體推演、例子與自然問答。生成提示提供完整教學的參考字數／時長，驗收不以湊滿字數為準，上限也不是最低篇幅。新稿保存前由 backend 再檢查統一預算，已保存的 v2 講稿不重新套用。建立 API 不接收 `mode`，列表與詳情也不回傳 Quick／Full；DB 的舊欄位只保留歷史資料，新建固定儲存值，不參與生成或審查決策，沒有資料搬移或重製既有產物。
 
 超出容量直接判定講稿無效；短附和、重述、確認問句與輪替不做風格否決。
 
@@ -48,7 +48,7 @@ Podcast 由單一協調 worker 持有整份租約；`STUDYDY_PODCAST_WORKERS`（
 
 列表及詳情 generation.steps 按集提供 script／audio／alignment／video；未選影片且無影片工作時不列 video。狀態依真實工作列與 provider 鎖投影，待領取與等待共用鎖為 queued，已取得鎖才 running；無法讀取 provider 時不猜正在配音。分鏡維持 Podcast 全部音訊 ready 才可領取。started_at 與 elapsed_seconds 是實際領取至完成（含等待）的時間，舊資料沒有時間就 null；鎖不保證 FIFO，queue_ahead 維持 null。
 
-Podcast 的講稿、音訊、字幕與影片工作會將工作 ID／本次 lease 傳給 provider。介面的「取消並刪除」與刪除使用相同流程：停止整份 Podcast，刪除所有分集的講稿、音訊與影片，原教材保留，不留下暫停項目。worker 會通知 `/jobs/cancel`，provider 會中斷等候資源鎖的請求並終止整個子程序群組。清單與播放器另外呈現影片及字幕工作。全部音訊與需要的影片都完成，或對應影片已單獨刪除後，才能預覽。未勾選影片或影片已刪除的分集使用同一播放器播放音訊。失敗重試使用新 lease，舊取消訊號不會停止新工作。Podcast 音訊連線建立後不設固定等待期限，工作租約在 worker 存活時續期；15 分鐘租約只用來回收失聯 worker，不是生成時間上限。遠端模型服務已受理的請求不一定能撤銷計費。
+Podcast 的講稿、音訊、字幕與影片工作會將工作 ID／本次 lease 傳給 provider。介面的「取消並刪除」與刪除使用相同流程：停止整份 Podcast，刪除所有分集的講稿、音訊與影片，原教材保留，不留下暫停項目。worker 會通知 `/jobs/cancel`，provider 會中斷等候資源鎖的請求並終止整個子程序群組。清單與播放器另外呈現影片及字幕工作。整份節目所有分集的音訊與所需影片都完成後，介面才開放播放。已單獨刪除的影片不再計入，與未勾選影片的分集同樣使用音訊播放器。失敗重試使用新 lease，舊取消訊號不會停止新工作。Podcast 音訊連線建立後不設固定等待期限，工作租約在 worker 存活時續期；15 分鐘租約只用來回收失聯 worker，不是生成時間上限。遠端模型服務已受理的請求不一定能撤銷計費。
 
 Provider 將工作 ID、分集索引、操作、耗時、固定原因碼與例外類型寫入本機 `data/podcast/job-events.jsonl`，每份最多 1 MiB，輪替保留兩份備份。不記錄教材、講稿台詞、核對理由、工作 token、憑證或例外原文。
 
@@ -64,7 +64,7 @@ Provider 將工作 ID、分集索引、操作、耗時、固定原因碼與例�
 同一路徑的 `/subtitles` 提供 WebVTT，兩個端點都沿用原 Podcast 權限與私人快取政策。新對齊另保存 `caption_alignment`：以原 turn、標點和同一次 Whisper 的詞時間產生較短讀句，逐字拼回仍等於原稿；多個片段共用 ASR 時間時合併，不在詞內插值。timeline 的 `segments` 繼續負責來源和 seek，字幕使用獨立的 `captions`，不切碎 teaching scope。未保存細字幕錨點的舊產物沿用原 VTT，不自動重跑模型或改寫 manifest。時間軸使用已保存的對齊資料，不改寫原講稿；完成影片時優先讀取影片綁定的時間軸。
 
 建立時勾選影片的 Podcast，每集新音訊完成後自動排入影片佇列；沒勾選就只有音訊。現行講稿不論是否勾選影片，都自動排入 beat alignment 工作提供 timeline／字幕，不必等 MP4。影片失敗可重試，處理中可取消並刪除整份 Podcast；影片失敗時仍保留原音訊。每集已完成的影片可單獨刪除（`DELETE /v1/podcasts/{id}/episodes/{i}/video`）：只刪影片 artifact 與檔案，影片列改為 `removed` 並保留 manifest，音訊、時間軸與收聽進度不變，也不會被接續生成重建。
-播放器提供影片或音訊、章節跳轉與同步講稿。API 提供 JSON 時間軸及 WebVTT，沿用 Podcast 的帳號權限。
+音訊與影片都可在介面閱讀逐字稿。影片提供章節跳轉與播放器字幕開關。純音訊的對齊完成後，API 同樣提供 JSON 時間軸與 WebVTT，沿用 Podcast 的帳號權限；音訊播放器不顯示字幕開關。
 
 影片對齊不設固定字數門檻。完整匹配沿用整體順序；部分匹配需能區分原稿與辨識中的位置。錨點仍逐字對回原稿，所有起點取自實際 ASR 詞時間，拒絕空白、倒序或越界的時間。共用詞時間的片段可以合併後重新核對，不按字數猜時間。字幕優先切成較短讀句；細字幕無法可靠切分時，沿用已驗證的教學段落時間，以 paragraph-captions/v1 記錄，不讓細字幕失敗阻止整集影片。主段落對齊失敗仍不發布影片，音訊不重製。
 

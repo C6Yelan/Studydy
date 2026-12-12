@@ -11,8 +11,9 @@
 | 無 GPU 或模型金鑰。[其他測試入口](#其他測試入口)中的 `npm --prefix frontend test` 與 OCR adapter 測試。 | 前端回歸提供受控 API 回應。OCR adapter 測試使用測試程序與資料，核對下載及辨識通訊契約。 | 可驗程式契約。實際權重下載與辨識另看真機流程。 |
 | 模擬瀏覽器。不需模型，沿用[其他測試入口](#其他測試入口)的 runner，可選 `e2e/mock/material-flow/upload.spec.ts`。 | 用模擬 PDF 與文字來源，看到上傳確認、來源清單及啟動分析後的頁面跳轉。 | 可核對畫面與 API 契約。 |
 | 真 API 與隔離 PostgreSQL。不需模型，依[完整後端套件與瀏覽器](#完整後端套件與瀏覽器)準備環境，pytest 只選 `backend/tests/runtime/sources/test_source_revisions_browser.py`。 | 驅動程式建立合成 PDF，瀏覽器上傳多個來源並發布知識結構。測試核對來源證據頁碼及未發出對外模型請求。 | 可核對瀏覽器、API、worker 與 DB 的整合。模型回應由測試控制。 |
-| 真機。[乾淨環境試用](getting-started.md#乾淨環境試用)的 Compose、模型檢查及手動操作。 | 記錄 GPU、驅動、模型檢查輸出。以合成 DOCX 與 PNG 依序觀察來源預覽、知識地圖回查、練習與重開後的作答紀錄。 | **待步 14 實測。** |
-| 語音與影片。[Podcast 工程驗證](#podcast-現行驗證範圍)及[主機 provider](getting-started.md#本機-podcast-provider)。 | 以合成內容觀察播放、字幕、匯出。真人發音、台灣口音、分鏡和播放品質各自記錄。 | 工程測試可核對格式與流程。真人聽評與 Gemma 分鏡尚待驗收，詳見[限制](limitations.md#podcast)。 |
+| 真機基礎。[乾淨環境試用](getting-started.md#乾淨環境試用)與[獨立 OCR 載入檢查](getting-started.md#驗證與排錯)。 | 記錄 GPU、驅動、Compose 狀態及 OCR 載入結果。用合成 DOCX 與 PNG 檢查來源預覽。 | **待步 14 實測。** |
+| 獨立配音。[主機 provider](getting-started.md#本機-podcast-provider)。 | 從容器送合成講稿，核對連線及輸出音訊。 | **待步 14 實測。** |
+| 完整真機。[Gemma 安裝](getting-started.md#啟動語意模型)及[乾淨環境試用](getting-started.md#乾淨環境試用)。 | 執行整合模型檢查。用合成教材核對分析、地圖回查、練習與重開後的作答紀錄。用生成的 Podcast 驗收播放、逐字稿、影片字幕及匯出。相關工程測試見 [Podcast 現行驗證範圍](#podcast-現行驗證範圍)。 | **待 64 GiB 級環境補驗。** |
 
 ## 環境與執行入口
 
@@ -69,7 +70,7 @@ backend/.venv/bin/python -B ops/tests/office_container.py
 
 後端使用 CPython 3.12.15。正式 lxml 6.1.3 wheel 仍內含舊 libxml2，映像以 lock 中的 sdist／SHA-256 自行建置，動態連結 Ubuntu 的 `libxml2-16`／`libxslt1.1`（後者也提供 libexslt）。編譯用的 `libxml2-dev`／`libxslt1-dev` 與執行階段套件固定於同一安全快照版本；安全修補由 Ubuntu 套件的 backport 提供，之後更新安全快照與套件定版並重建映像即可套用，不能只用上游版號判斷是否已修補。
 
-生成的 wheel 保留於 `/opt/studydy/lxml`，完整、test 與 app-only 建置都使用同一份。`backend-app.Dockerfile` 必須以包含此 wheel 與對應系統庫的新完整 runtime 為基底。驗證時核對 `lxml.etree.LIBXML_VERSION`、`LIBXSLT_VERSION`、`LIBXML_COMPILED_VERSION` 與 `ldd`，確認 extension 動態連結系統庫。上游正式 wheel 內含 libxml2 ≥2.15.4 時，刪除 `lxml-build` 階段、自建 wheel 複製，以及 dependencies、test、app-only 三處 `--no-install-package lxml`／wheel 安裝，恢復一般 locked sync。
+生成的 wheel 保留於 `/opt/studydy/lxml`，完整、test 與 app-only 建置都使用同一份。`ops/docker/backend-app.Dockerfile` 必須以包含此 wheel 與對應系統庫的新完整 runtime 為基底。驗證時核對 `lxml.etree.LIBXML_VERSION`、`LIBXSLT_VERSION`、`LIBXML_COMPILED_VERSION` 與 `ldd`，確認 extension 動態連結系統庫。上游正式 wheel 內含 libxml2 ≥2.15.4 時，刪除 `lxml-build` 階段、自建 wheel 複製，以及 dependencies、test、app-only 三處 `--no-install-package lxml`／wheel 安裝，恢復一般 locked sync。
 
 CA 驗收依 [USN-8944-1](https://ubuntu.com/security/notices/USN-8944-1) 與 certifi 公告的官方修補範圍，確認 `emSign ECC Root CA - G3` 已移除；其他 G1／C1／C3 根仍可能保留，不額外變更上游信任政策。OCR 的 certifi 在 Dockerfile 明確固定為 2026.10.19。cloudflared 2026.11.1 以 Go 1.27.4 建置（讀自映像內執行檔的內嵌版本字串），其受損憑證拒絕修補不能用來宣稱其系統信任庫已移除全部 emSign 根。
 

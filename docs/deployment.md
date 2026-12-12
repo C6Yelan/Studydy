@@ -32,6 +32,33 @@ bundle 只包含需要的 `backend/src`、`ops` 與 `local_ai/runtime-lock.json`
 - 已核准公開 Internet 部署；Access 為 optional。沿用目前 Cloudflare 設定，不需為 rebuild
   重新建立 Tunnel、DNS 或憑證。私有 API 保留 `private, no-store`，不強制公共快取。
 
+## 切換語意模型主機
+
+同樣走 SSH 連線、只換遠端主機時（例如 RunPod 與另一台自有 GPU 電腦），用切換指令改.env 的 STUDYDY_SSH_HOST／PORT／MODEL_PORT／KEY_FILE／KNOWN_HOSTS_FILE 並重建 model-bridge，backend 不重啟：
+
+~~~bash
+ops/semantic-target status   # 目前是哪一邊、model-bridge 狀態、模型是否回應
+ops/semantic-target pc       # 切到自有電腦
+ops/semantic-target runpod   # 切回 RunPod
+~~~
+
+兩邊的值存在 data/semantic-target/pc.env 與 runpod.env（權限 0600，不進版控），內容是上述五個鍵的 .env 行，例如：
+
+~~~dotenv
+STUDYDY_SSH_HOST=user@172.17.0.1
+STUDYDY_SSH_PORT=2222
+STUDYDY_SSH_MODEL_PORT=18000
+STUDYDY_SSH_KEY_FILE=/absolute/path/data/ssh/pc_model_key
+STUDYDY_SSH_KNOWN_HOSTS_FILE=/absolute/path/data/ssh/pc_known_hosts
+~~~
+
+pc.env 需手動建立；每次切換後指令在同一目錄的 current 記下目前是哪一邊，從 runpod 執行 pc 時會先把.env 目前的值存成 runpod.env，切回時還原的就是最近一次的 RunPod 設定。指令只改這五個鍵，其餘內容、順序與換行格式不動，也不採用 shell 已匯出的同名變數；model-bridge 90 秒內未就緒時以非 0 結束，就緒後經 backend 呼叫 model-bridge 的 /v1/models，核對 runtime lock 的 model_id 後印出「已切到 X，模型回應正常／未回應」。
+
+- 切換會中斷 model-bridge，正在處理的語意請求會失敗，須在沒有進行中工作時切換。
+- 指令不啟動遠端模型；切過去之前，那一邊的 vLLM 要先啟動，並以 VLLM_API_KEY 要求 Bearer，SSH 登入的 shell 也要有同一個值。
+- 遠端只能從主機的 127.0.0.1 連到時（例如反向通道），容器連不到該位址，須在主機以使用者層級轉接到 Docker gateway（例如 systemd user socket 搭配 systemd-socket-proxyd，只監聽 172.17.0.1），known_hosts 以實際連線的位址與 port 記錄並核對 fingerprint。
+- 比賽或 Demo 前一天先執行 ops/semantic-target runpod，並實跑一次語意功能確認回應正常。
+
 ## 核准 source 與直接建置
 
 一般 Git 整合仍為 `feature/* → dev → main`。學生專題需要外網、手機或語音實測時，
@@ -157,9 +184,13 @@ docker inspect --format '{{.Name}} {{.Image}}' studydy-frontend-1 studydy-backen
 
 `STUDYDY_BACKEND_UID` 預設20001，GID沿用1000；它只控制 backend（含OCR）及其 runtime tmpfs，image 的 backend／OCR／test 預設身分也一致。完整建置時 Compose 以同名建置參數在 backend 階段建立 `studydy-backend` passwd 項目（HOME=/tmp tmpfs）；torch／transformers 以 `getpass`、`~` 決定身分與 cache，缺少此項目時 OCR 子程序會 CHILD_EXITED。改 UID 須完整重建 backend 映像，輕量更新沿用 runtime 映像內的項目。init 仍由0執行，bridge、cloudflared、download-ocr與主機Podcast維持原1000管理身分。SSH key與tunnel token不隨後端UID搬移或放寬權限。
 
-artifacts 維持0700目錄及0600／0400檔案契約。不得遞迴chown整個data；data根、data/podcast、PostgreSQL、模型內容及jerry分析資料保持原狀。模型僅授後端UID只讀ACL。
+artifacts 維持0700目錄及0600／0400檔案契約。不得遞迴chown整個data；data根、data/podcast、PostgreSQL、模型內容及jerry分析資料保持原狀。模型維持原 owner、內容與唯讀掛載，僅授後端 UID 必要的穿越及讀取 ACL。重下載後重查 ACL。已有 artifact 子樹依核定部署步驟另行遷移 owner。主機管理者經 API 或受控的後端身分命令存取，GID 1000 不授予檔案讀寫。
 
 ## Podcast 與 Studydy 小幫手的語音流程
+
+正式 provider 沿用主機既有的獨立 Python／CosyVoice／STT／影片渲染環境。正式 Compose 的 `STUDYDY_PODCAST_PROVIDER_URL` 指向 `http://host.docker.internal:18010`。主機 provider 只在 Docker gateway `172.17.0.1` 監聽，token 與後端相同，該埠不對外發布或經 Cloudflare 轉送。
+
+以[服務範本](../ops/podcast/studydy-podcast.service)更新 `~/.config/systemd/user/studydy-podcast.service` 時，先換入正式 checkout 絕對路徑，保留既有 drop-in 與部署 bundle 的 `ExecStart`。執行 `systemctl --user daemon-reload`，待工作清空且取得部署放行後再執行 `systemctl --user restart studydy-podcast.service`，用 `systemctl --user status studydy-podcast.service` 查看狀態。repo 內的範本不會直接套用到服務。
 
 Podcast 與小幫手共用部署 bundle 的 [synthesize.py](../ops/podcast/synthesize.py)。更新語音腳本時建立新 bundle，再切換 provider。現行聲線、停頓與講稿核對見 [Podcast 技術說明](podcast.md)。
 

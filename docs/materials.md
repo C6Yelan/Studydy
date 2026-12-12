@@ -192,7 +192,7 @@ Gemma 結構化輸出截斷時，同一請求以 8192 輸出上限重試一次�
 
 ## 讀取與連線
 
-媒體 Range 串流沿用同一程序已核對的檔案身分：裝置、inode、大小、mtime、ctime 與資料庫雜湊均相同時，可省略重讀整個檔案。寫入後為 0400 且以整檔替換，改動會使快取失效。交給 provider 的音訊及下載仍會整檔核對。實作見 [artifacts.py](../backend/src/runtime/storage/artifacts.py)。
+媒體 Range 串流及 Podcast 的 MP4 匯出可沿用同一程序的整檔核對結果。裝置、inode、大小、mtime、ctime 與資料庫的雜湊全部相同時，可省略重讀。寫入後為 0400 且以整檔替換，改動會使快取失效。一般檔案下載與送給 provider 的音訊每次都整檔核對。實作見 [artifacts.py](../backend/src/runtime/storage/artifacts.py)。
 
 每個程序依 DSN 重用 SQLAlchemy 連線池，基礎 5 條、臨時最多再加 10 條；交易與 Session 仍按操作建立。鎖等待 5 秒、SQL 60 秒的設定使用 SET LOCAL，交易結束後恢復；借出前檢查連線。隔離測試刪除自己的 DB 前先釋放該 DB 的池。
 
@@ -246,7 +246,7 @@ SearXNG 由 Compose 的 `research-search` 提供，只在 application 網路內�
 
 畫面只在首次建立的來源整理階段顯示頁數，其餘階段與追加更新顯示實際工作計數換算的百分比，不顯示內部區塊或批次。追加更新列出該次工作的新增來源，另列沿用的既有來源數；首次建立保留全部來源清單。首次建立若失敗且缺少當前階段計數，仍保留已處理的來源頁數；追加更新不套用整份教材頁數。底層語意分析仍計來源區塊，檢核仍計通過的批次。OCR 無損修復、檢核容量拆分或接續去重可能更新該階段的分母，因此本階段百分比可能調整，不代表剩餘時間。模型回應、檢核、組裝及 artifact／DB 保存都通過後才發布；`partial` 仍保留 `needs_review`，不是品質驗收通過。
 
-階段工作計數與 `review` 階段定義於 `0002_sources_and_processing.sql`，未知的工作分母不回填或猜測。前端拒絕更新時間較舊的讀取結果。重新載入、取消、失敗與中斷恢復保留已保存階段與計數；新重試會建立新工作並沿用可驗證 checkpoint，不改寫舊工作。
+階段工作計數與 `review` 階段定義於 [0002_sources_and_processing.sql](../backend/migrations/0002_sources_and_processing.sql)，未知的工作分母不回填或猜測。前端拒絕更新時間較舊的讀取結果。重新載入、取消、失敗與中斷恢復保留已保存階段與計數；新重試會建立新工作並沿用可驗證 checkpoint，不改寫舊工作。
 
 ## 檢索索引與格式相容
 
