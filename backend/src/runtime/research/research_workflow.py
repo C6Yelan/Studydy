@@ -604,7 +604,6 @@ def progress(state, candidates, *, running, topics=None, started_at=None):
 
 
 def _step_result(workflow, candidates):
-    """正常步驟的共同輸出；各階段保留原本的提早返回契約。"""
     return {
         "search_state": workflow,
         "candidates": candidates,
@@ -880,12 +879,7 @@ def _read_source(workflow, candidates, call, read_document):
     waiting = workflow.pop("waiting_until", None)
     if waiting and waiting > time.time() and workflow.get("retry_sources"):
         workflow["waiting_until"] = waiting
-        return {
-            "search_state": workflow,
-            "candidates": candidates,
-            "status": "searching",
-            "cursor": None,
-        }
+        return _step_result(workflow, candidates)
     for identity in workflow.pop("retry_sources", []):
         item = next(c for c in candidates if c["id"] == identity)
         item["access"]["status"] = "not_reviewed"
@@ -961,12 +955,7 @@ def _read_source(workflow, candidates, call, read_document):
                 "reason": verdict["reason"],
             }
             _finish_reading(workflow, candidates, target)
-            return {
-                "search_state": workflow,
-                "candidates": candidates,
-                "status": "searching",
-                "cursor": None,
-            }
+            return _step_result(workflow, candidates)
     if (
         target
         and target.get("_reading_text")
@@ -984,12 +973,7 @@ def _read_source(workflow, candidates, call, read_document):
         target.pop("_reading_text", None)
         target.pop("_review_chunks", None)
         _finish_reading(workflow, candidates, target)
-        return {
-            "search_state": workflow,
-            "candidates": candidates,
-            "status": "searching",
-            "cursor": None,
-        }
+        return _step_result(workflow, candidates)
     workflow["stage"] = "locating" if target else _next_stage(workflow, candidates)
     return _step_result(workflow, candidates)
 
@@ -1154,12 +1138,7 @@ def _locate_sections(workflow, candidates, context, call):
                 }
             target.pop("_reading_text", None)
             _finish_reading(workflow, candidates, target)
-            return {
-                "search_state": workflow,
-                "candidates": candidates,
-                "status": "searching",
-                "cursor": None,
-            }
+            return _step_result(workflow, candidates)
         if (
             target.get("_read_offset", 0)
             or target.get("reading_mode") == "full"
@@ -1507,12 +1486,7 @@ def _follow_up(workflow, candidates, context, call):
     pending_stage = _next_stage(workflow, candidates)
     if pending_stage != "following_up":
         workflow["stage"] = pending_stage
-        return {
-            "search_state": workflow,
-            "candidates": candidates,
-            "status": "searching",
-            "cursor": None,
-        }
+        return _step_result(workflow, candidates)
     # 擴讀尚未完成不會撤回已核對的正文；來源內容改變時 reading 階段會清除舊審閱。
     saved = [
         {**c, "review": c["_prior_review"]} if c.get("_prior_review") else c
@@ -1939,12 +1913,7 @@ def _follow_up(workflow, candidates, context, call):
         for topic in coverage_batch:
             checked[str(topic)] = topic_signatures[str(topic)]
     if more_batches:
-        return {
-            "search_state": workflow,
-            "candidates": candidates,
-            "status": "searching",
-            "cursor": None,
-        }
+        return _step_result(workflow, candidates)
     workflow.pop("coverage_offset", None)
     for field in ("checked_source_quotes", "checked_source_signatures"):
         workflow.pop(field, None)
@@ -1985,12 +1954,7 @@ def _follow_up(workflow, candidates, context, call):
                 finish_reason="covered" if not missing else "gaps_remaining",
             )
             workflow.setdefault("warnings", []).append("RESEARCH_NO_NEW_EVIDENCE")
-            return {
-                "search_state": workflow,
-                "candidates": candidates,
-                "status": "searching",
-                "cursor": None,
-            }
+            return _step_result(workflow, candidates)
         else:
             planned = []
     # 已選定要核對的原文先處理，避免被其他搜尋或已足夠的總體判斷跳過。
@@ -2019,12 +1983,7 @@ def _follow_up(workflow, candidates, context, call):
             stage="reading",
             round=workflow["round"] + 1,
         )
-        return {
-            "search_state": workflow,
-            "candidates": candidates,
-            "status": "searching",
-            "cursor": None,
-        }
+        return _step_result(workflow, candidates)
     # 涵蓋已有答案不等於方法／相反結果都已釐清；模型提出具體查證時沿原範圍繼續。
     known = {(s["channel"], _key(s["query"])): s for s in workflow["searches"]}
     added = False
@@ -2042,21 +2001,11 @@ def _follow_up(workflow, candidates, context, call):
     if added:
         workflow.pop("unread_offset", None)
         workflow.update(stage="searching", round=workflow["round"] + 1)
-        return {
-            "search_state": workflow,
-            "candidates": candidates,
-            "status": "searching",
-            "cursor": None,
-        }
+        return _step_result(workflow, candidates)
     if unread_more:
         workflow["unread_offset"] = unread_offset + len(unread)
         workflow["stage"] = "following_up"
-        return {
-            "search_state": workflow,
-            "candidates": candidates,
-            "status": "searching",
-            "cursor": None,
-        }
+        return _step_result(workflow, candidates)
     workflow.pop("unread_offset", None)
     _schedule_retry_or_finish(workflow, candidates, missing, all_reviewed)
     return _step_result(workflow, candidates)
@@ -2196,12 +2145,7 @@ def advance(state, call, *, read_document=None, retrieve_existing=None):
         # 排定工作已完成或補查已無新增，整理支持內容與仍未補足的需求。
         organize(workflow, candidates)
     elif stage == "complete":
-        return {
-            "search_state": workflow,
-            "candidates": candidates,
-            "status": "selecting",
-            "cursor": None,
-        }
+        return _step_result(workflow, candidates)
     else:
         raise SourceError("RESEARCH_REVIEW_FAILED")
     return _step_result(workflow, candidates)

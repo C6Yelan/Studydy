@@ -616,6 +616,17 @@ def test_deferred_source_waits_only_after_checking_available_evidence(
         ]
         == 1
     )
+    pending = deepcopy(value)
+    pending["search_state"].update(
+        searches=[{"query": "queue", "status": "searched", "topics": [0]}],
+        warnings=["RESEARCH_SEARCH_FAILED"],
+    )
+    waiting = flow.advance(pending, provider)
+    assert waiting["search_query"] == "queue"
+    assert waiting["error_code"] == "RESEARCH_PARTIAL_SEARCH"
+    pending.update(waiting)
+    pending["search_state"]["warnings"] = []
+    assert flow.advance(pending, provider)["error_code"] is None
     monkeypatch.setattr(flow.time, "time", lambda: 1600)
     done, _ = drive(value, provider)
     assert read == ["other", "deferred"]
@@ -2203,6 +2214,7 @@ def test_new_query_gets_one_followup_round_but_cannot_bypass_no_evidence_stop_fo
     assert result["search_state"]["coverage"][0]["status"] == "missing"
     assert len(result["search_state"]["searches"]) == 2
     assert result["search_state"]["warnings"] == ["RESEARCH_NO_NEW_EVIDENCE"]
+    assert result["error_code"] is None
 
 
 def test_changed_topic_rechecks_old_and_new_evidence_without_reassessing_other_topics():

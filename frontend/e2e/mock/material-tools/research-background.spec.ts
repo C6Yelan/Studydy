@@ -63,7 +63,7 @@ for (const mode of ['research', 'topic']) test(`${mode} shows a short research s
   await expect(panel.getByRole('progressbar')).toHaveCount(0);
   await page.getByRole('button', { name: mode === 'research' ? '重試未完成部分' : '接續處理', exact: true }).click();
   await expect(panel.getByRole('progressbar')).toBeVisible();
-  work = { ...work, status: 'selecting', progress: { ...progress, stage: 'complete', completed: null, total: null, finish_reason: 'gaps_remaining', summary: '' } };
+  work = { ...work, status: 'selecting', progress: { ...progress, stage: 'complete', completed: null, total: null, unit: 'queries', finish_reason: 'gaps_remaining', summary: '' } };
   await expect(panel).toContainText('找到 2 份可用來源');
   await expect(panel).toContainText('這些觀念還沒找到合適來源：Agent 執行迴圈。');
   await expect(page.locator('.research-candidates article')).toHaveCount(2);
@@ -93,7 +93,7 @@ test('finished research without sources says so plainly', async ({ page }) => {
   await mockKnowledgeMapApi(page, structureView());
   const work = { research_id: researchId, material_id: materialId, query: 'Agent 原理', approved_scope: null, status: 'selecting', candidates: [], selection: [],
     error_code: null, run_id: null, created_at: '2026-10-15T00:00:00Z', is_current_revision: true,
-    progress: { stage: 'complete', completed: null, total: null, unit: 'queries', summary: '', finish_reason: 'references_only', waiting_until: null, topics: [] } };
+    progress: { stage: 'complete', completed: null, total: null, unit: 'queries', completed_topics: 0, total_topics: 0, topic_progress: [], started_at: '2026-10-15T00:00:00Z', summary: '', finish_reason: 'references_only', waiting_until: null, topics: [] } };
   await page.route(`**/v1/research/${researchId}`, r => json(r, work));
   await page.goto(`/materials/${materialId}/research/${researchId}`);
   await expect(page.getByRole('heading',{name:'找更多資料',exact:true})).toBeVisible();
@@ -163,7 +163,7 @@ test('published partial delivery can retry failed sources without claiming they 
 
 test('research keeps progress indeterminate until topic counts are available',async({page})=>{
  await mockKnowledgeMapApi(page,structureView());
- const work={research_id:researchId,material_id:materialId,query:'搜尋原文',approved_scope:{title:'搜尋原文',topics:['工具使用'],goals:['理解工具']},status:'searching',candidates:[],selection:[],error_code:null,run_id:null,created_at:'2026-10-15T00:00:00Z',progress:{stage:'planning',completed:8,total:10,unit:'queries',completed_topics:0,total_topics:0,topic_progress:[],started_at:null,summary:'依已確認觀念查找。',finish_reason:null,waiting_until:null,topics:[]}};
+ const work={research_id:researchId,material_id:materialId,query:'搜尋原文',approved_scope:{title:'搜尋原文',topics:['工具使用'],goals:['理解工具']},status:'searching',candidates:[],selection:[],error_code:null,run_id:null,created_at:'2026-10-15T00:00:00Z',progress:{stage:'planning',completed:8,total:10,unit:'queries',completed_topics:0,total_topics:0,topic_progress:[],started_at:'2026-10-15T00:00:00Z',summary:'依已確認觀念查找。',finish_reason:null,waiting_until:null,topics:[]}};
  await page.route(`**/v1/research/${researchId}`,r=>json(r,work));await page.goto(`/materials/${materialId}/research/${researchId}`);
  await expect(page.getByRole('heading',{name:'搜尋原文',exact:true})).toBeVisible();
  const bar=page.getByRole('progressbar',{name:'研究進度',exact:true});await expect(bar).toBeVisible();await expect(bar).not.toHaveAttribute('aria-valuenow');

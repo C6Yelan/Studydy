@@ -265,7 +265,10 @@ test('failed sources and partial service failures remain clear',async({page})=>{
 
 test('failed coverage search without material submits the checked sources and keeps them on rejection',async({page})=>{
  await mockTopicApi(page);
- const topic:any={topic_id:id,request:'TCP',proposal:plan,version:3,status:'approved',research_id:rid,error_code:null,research:{research_id:rid,material_id:null,query:'TCP',approved_scope:plan,status:'failed',candidates:[candidate],selection:[],error_code:'RESEARCH_CONTEXT_TOO_LARGE',run_id:null,progress:{stage:'following_up',summary:'',finish_reason:null,waiting_until:null,topics:[]}}};
+ const topic:any={topic_id:id,request:'TCP',proposal:plan,version:3,status:'approved',research_id:rid,error_code:null,research:{research_id:rid,material_id:null,query:'TCP',approved_scope:plan,status:'failed',candidates:[candidate],selection:[],error_code:'RESEARCH_CONTEXT_TOO_LARGE',run_id:null,progress:{
+  stage:'following_up',completed:null,total:null,unit:'queries',started_at:'2026-10-01T00:00:00Z',
+  completed_topics:0,total_topics:1,topic_progress:[{topic_index:0,topic:plan.topics[0],status:'reading',available_source_count:1}],
+  summary:'',finish_reason:null,waiting_until:null,topics:[]}}};
  const bodies:unknown[]=[];let reject=true;
  await page.route('**/v1/topics',r=>json(r,{topics:[topic]}));await page.route(`**/v1/topics/${id}`,r=>json(r,topic));
  await page.route(`**/v1/topics/${id}/material`,r=>{bodies.push(r.request().postDataJSON());if(reject)return json(r,{error:{code:'SOURCE_NOT_READY',message:'來源尚未通過核對。'}},409);topic.research={...topic.research,material_id:materialId,selection:['source'],status:'acquiring'};return json(r,{material_id:materialId,research_id:rid},202);});
