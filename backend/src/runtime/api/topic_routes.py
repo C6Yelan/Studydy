@@ -8,13 +8,13 @@
 
 from . import request_context
 from typing import Literal
-from datetime import date, datetime
+from datetime import date
 from typing_extensions import NotRequired, TypedDict
 from uuid import UUID
 from fastapi import Request
 from pydantic import BaseModel, ConfigDict, Field
 from ..research import topics
-from .research_routes import ResearchDetail
+from .research_routes import ResearchDateTime, ResearchDetail
 
 
 class PendingGoal(BaseModel):
@@ -34,9 +34,9 @@ class TopicDetail(TypedDict):
     status: str
     research_id: UUID | None
     error_code: str | None
-    created_at: datetime
+    created_at: ResearchDateTime
     generation_provider: str | None
-    approved_at: datetime | None
+    approved_at: ResearchDateTime | None
     research: NotRequired[ResearchDetail]
 
 

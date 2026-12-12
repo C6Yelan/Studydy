@@ -21,19 +21,19 @@ const headings: Record<string, string> = {
 
 export function ResearchProgress({ progress, running, candidates }: { progress: ResearchProgressView; running: boolean; candidates: Candidate[] }) {
   const [now,setNow]=useState(Date.now);
-  useEffect(()=>{if(!running)return;const timer=setInterval(()=>setNow(Date.now()),1000);return()=>clearInterval(timer);},[running]);
+  useEffect(()=>{if(!running||(!progress.started_at&&!progress.waiting_until))return;const timer=setInterval(()=>setNow(Date.now()),1000);return()=>clearInterval(timer);},[running,progress.started_at,progress.waiting_until]);
   const availableSources=candidates.filter(candidate=>candidate.eligible);
   const available=availableSources.length;
   if (running) {
-    const countable = progress.total_topics > 0;
+    const countable = progress.total_topics !== undefined && progress.total_topics > 0 && progress.completed_topics !== undefined;
     const resumeAt = progress.waiting_until === null ? null : progress.waiting_until * 1000;
     const labels={waiting:'等待中',searching:'搜尋中',reading:'閱讀候選來源中'};
     return <section className="research-progress research-topic-progress" aria-label="研究進度">
       <div className="research-topic-summary"><div className="research-progress-heading"><strong>{headings[progress.stage] ?? '正在找來源'}</strong>
         {countable && <span>已完成 {progress.completed_topics} / {progress.total_topics} 個觀念</span>}</div>
       <Progress aria-label="研究進度" max={progress.total_topics} value={countable ? progress.completed_topics : undefined} />
-      <p>已耗時 {materialElapsedLabel(progress.started_at,now)}</p>
-      {progress.topic_progress.length > 0 && <ol className="research-topic-statuses">{progress.topic_progress.map(topic=><li key={topic.topic_index}>
+      {progress.started_at && <p>已耗時 {materialElapsedLabel(progress.started_at,now)}</p>}
+      {progress.topic_progress && progress.topic_progress.length > 0 && <ol className="research-topic-statuses">{progress.topic_progress.map(topic=><li key={topic.topic_index}>
         <strong>{topic.topic}</strong><span>{topic.status==='completed'?`完成 · 找到 ${topic.available_source_count} 份`:labels[topic.status]}</span>
       </li>)}</ol>}
       {resumeAt !== null && resumeAt > now && <p role="status">來源網站要求稍候，會在 {new Date(resumeAt).toLocaleTimeString('zh-TW')} 後自動接續。</p>}

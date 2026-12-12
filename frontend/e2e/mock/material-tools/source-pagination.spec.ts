@@ -87,11 +87,7 @@ for (const mode of ['research', 'topic'] as const) {
     status: 'searching', selection: [], run_id: null, error_code: null,
     ...(mode === 'research' ? { created_at: '2026-10-01T00:00:00Z' } : {}),
     candidates: Array.from({length:13},(_,i)=>({id:`source-${i}`,kind:'paper',title:i%3===0?'Исследование вероятностных моделей и механизмов обучения с очень длинным названием '.repeat(4):`核對來源 ${i+1}`,authors:'Test',year:2026,url:`https://example.org/paper/${i}`,license:'CC BY',license_url:null,eligible:true,state:'candidate'})),
-    progress:{stage:'reading',completed:13,total:14,unit:'sources',started_at:'2026-10-01T00:00:00Z',
-     summary:'',finish_reason:null,waiting_until:null,topics:[],total_topics:3,completed_topics:1,
-     topic_progress:['SYN','SYN-ACK','ACK'].map((topic,topic_index)=>({
-      topic,topic_index,status:topic_index===0?'completed':'reading',available_source_count:topic_index===0?13:0,
-     }))},
+    progress:{stage:'reading',summary:'',finish_reason:null,waiting_until:null,topics:[],total_topics:3},
    };
    if (mode === 'research') {
     await page.route(`**/v1/research/${researchId}`, route => json(route, work));
@@ -106,6 +102,10 @@ for (const mode of ['research', 'topic'] as const) {
     await page.route(`**/v1/topics/${topicId}`, route => json(route, topic));
     await page.goto(`/topics/${topicId}`);
    }
+   const progress = page.getByRole('region', { name: '研究進度' });
+   await expect(progress).toContainText('正在閱讀來源內容');
+   await expect(progress).not.toContainText('已耗時');
+   await expect(progress).not.toContainText('已完成');
    const found=page.getByRole('region',{name:'已核對來源',exact:true});
    const cards=found.getByRole('article'),pagination=found.getByRole('navigation',{name:'來源分頁'});
    await expect(cards).toHaveCount(10);

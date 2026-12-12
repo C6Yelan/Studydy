@@ -9,12 +9,16 @@
 from . import request_context
 from copy import deepcopy
 from datetime import datetime
-from typing import Literal
+from typing import Annotated, Literal
 from typing_extensions import NotRequired, TypedDict
 from uuid import UUID
 from fastapi import Request
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, PlainSerializer
 from ..research import research
+
+
+# 保留原回應的 UTC 偏移量 +00:00，避免預設序列化改成 Z。
+ResearchDateTime = Annotated[datetime, PlainSerializer(lambda value: value.isoformat(), when_used="json")]
 
 
 class ResearchTopicProgress(TypedDict):
@@ -42,7 +46,7 @@ class ResearchProgress(TypedDict):
     topic_progress: list[ResearchTopicProgress]
     completed_topics: int
     total_topics: int
-    started_at: datetime
+    started_at: ResearchDateTime
     topics: list[ResearchCoverage]
     summary: str
     finish_reason: str | None
@@ -79,7 +83,7 @@ class ResearchDetail(TypedDict):
     selection: list[str]
     error_code: str | None
     run_id: UUID | None
-    created_at: datetime
+    created_at: ResearchDateTime
     candidates: list[ResearchCandidate]
     progress: ResearchProgress | None
     is_current_revision: NotRequired[bool | None]

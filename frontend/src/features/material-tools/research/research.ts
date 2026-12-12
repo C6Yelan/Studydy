@@ -20,19 +20,19 @@ export type Research = {
   research_id: string; material_id: string | null; query: string; status: string; candidates: Candidate[];
   selection: string[]; error_code: string | null; run_id: string | null; created_at: string;
   is_current_revision?: boolean | null; deleted?: boolean; run?: { status: string; output_binding: { knowledge_structure_revision?: string } | null } | null;
-  progress: ResearchProgress | null;
+  progress?: ResearchProgress | null;
   approved_scope?: {title:string;topics:string[];goals:string[]}|null;
 };
 export type ResearchProgress = {
   stage: string;
-  completed: number | null;
-  total: number | null;
-  unit: 'queries' | 'sources';
+  completed?: number | null;
+  total?: number | null;
+  unit?: 'queries' | 'sources';
   search_failure?: { stage: string; error_code: string };
-  topic_progress: { topic_index: number; topic: string; status: "waiting" | "searching" | "reading" | "completed"; available_source_count: number }[];
-  completed_topics: number;
-  total_topics: number;
-  started_at: string;
+  topic_progress?: { topic_index: number; topic: string; status: "waiting" | "searching" | "reading" | "completed"; available_source_count: number }[];
+  completed_topics?: number;
+  total_topics?: number;
+  started_at?: string | null;
   summary: string; finish_reason: string | null; waiting_until: number | null;
   topics: { topic: string; status: string }[];
 };
