@@ -49,8 +49,7 @@ jobs:
           cache-from: type=gha,scope=backend-test
           cache-to: type=gha,mode=max,scope=backend-test
       - name: Offline Python unit, local AI protocol and research tests
-        # backend/tests/runtime（含其 4 個 Office 案例）在 full 的固定版本主機執行。
-        # The nine explicit bwrap cases below run in full's "Host sandbox and Office cases" step.
+        # Full runs the integration cases and the separately marked host sandbox cases.
         # The runner kernel cannot mount a new proc over Docker-masked /proc; production kernel 6.18 can.
         # Keep the original container sandbox instead of unmasking system paths or disabling AppArmor.
         run: |
@@ -59,18 +58,9 @@ jobs:
           mkdir -m 777 "$RUNNER_TEMP/studydy-results"
           docker compose -p studydy -f compose.test.yaml run --rm --no-deps \
             -v "$RUNNER_TEMP/studydy-results:/results" unit \
-            --rootdir=. -q -o cache_dir=/tmp/pytest-cache --junitxml=/results/unit.xml \
-            backend/tests --ignore=backend/tests/runtime local_ai/tests \
+            -c backend/pyproject.toml --rootdir=. -q -o cache_dir=/tmp/pytest-cache --junitxml=/results/unit.xml \
+            -m "not integration and not host_sandbox" backend/tests local_ai/tests \
             ops/research/test_egress.py ops/research/test_benchmark.py \
-            '--deselect=backend/tests/test_conversion_sandbox.py::test_renderer_cannot_access_parent_files_environment_or_loopback' \
-            '--deselect=backend/tests/test_office_external_resources.py::test_real_conversion_skips_private_image_and_keeps_text[True-.pptx]' \
-            '--deselect=backend/tests/test_office_external_resources.py::test_real_conversion_skips_private_image_and_keeps_text[True-.docx]' \
-            '--deselect=backend/tests/test_office_external_resources.py::test_real_conversion_skips_private_image_and_keeps_text[False-.pptx]' \
-            '--deselect=backend/tests/test_office_external_resources.py::test_real_conversion_skips_private_image_and_keeps_text[False-.docx]' \
-            '--deselect=backend/tests/test_office_external_resources.py::test_downloaded_public_image_survives_offline_conversion[True-.pptx]' \
-            '--deselect=backend/tests/test_office_external_resources.py::test_downloaded_public_image_survives_offline_conversion[True-.docx]' \
-            '--deselect=backend/tests/test_office_external_resources.py::test_downloaded_public_image_survives_offline_conversion[False-.pptx]' \
-            '--deselect=backend/tests/test_office_external_resources.py::test_downloaded_public_image_survives_offline_conversion[False-.docx]' \
             2>&1 | tee "$RUNNER_TEMP/studydy-unit.log"
           python3 - <<'PY'
           import os
@@ -151,7 +141,7 @@ jobs:
     runs-on: ubuntu-26.04
     timeout-minutes: 45
     env:
-      PYTHONPATH: backend/src:backend/tests:backend/tests/runtime/materials:local_ai/src
+      PYTHONPATH: backend/src:local_ai/src
       PYTHONDONTWRITEBYTECODE: '1'
       STUDYDY_E2E_FRONTEND_DIST: ${{ github.workspace }}/.studydy-runtime/test-frontend
     steps:
@@ -176,22 +166,14 @@ jobs:
             docker pull postgres:18.4-bookworm@sha256:882236b897e39051d2368c5ccc6cda944904723506b2dfc97f2a8f5bc9afa382
           } 2>&1 | tee "$RUNNER_TEMP/studydy-setup.log"
       - name: Host sandbox and Office cases
-        # Exactly the nine node IDs deselected by quick; same locked venv and LibreOffice snapshot.
+        # The host_sandbox marker selects the cases that need the host sandbox and LibreOffice.
         # Run on the host to avoid the older runner kernel's masked-proc container restriction.
         run: |
           office_version=$(/usr/lib/libreoffice/program/soffice --version)
           printf '::notice title=Host LibreOffice version::%s\n' "$office_version"
           backend/.venv/bin/python -m pytest --rootdir=. -q -p no:cacheprovider \
+            -m host_sandbox backend/tests \
             --junitxml="$RUNNER_TEMP/host-sandbox.xml" \
-            'backend/tests/test_conversion_sandbox.py::test_renderer_cannot_access_parent_files_environment_or_loopback' \
-            'backend/tests/test_office_external_resources.py::test_real_conversion_skips_private_image_and_keeps_text[True-.pptx]' \
-            'backend/tests/test_office_external_resources.py::test_real_conversion_skips_private_image_and_keeps_text[True-.docx]' \
-            'backend/tests/test_office_external_resources.py::test_real_conversion_skips_private_image_and_keeps_text[False-.pptx]' \
-            'backend/tests/test_office_external_resources.py::test_real_conversion_skips_private_image_and_keeps_text[False-.docx]' \
-            'backend/tests/test_office_external_resources.py::test_downloaded_public_image_survives_offline_conversion[True-.pptx]' \
-            'backend/tests/test_office_external_resources.py::test_downloaded_public_image_survives_offline_conversion[True-.docx]' \
-            'backend/tests/test_office_external_resources.py::test_downloaded_public_image_survives_offline_conversion[False-.pptx]' \
-            'backend/tests/test_office_external_resources.py::test_downloaded_public_image_survives_offline_conversion[False-.docx]' \
             2>&1 | tee "$RUNNER_TEMP/studydy-host-sandbox.log"
           backend/.venv/bin/python - <<'PY'
           import os
@@ -214,15 +196,16 @@ jobs:
           cd frontend
           npx playwright install --with-deps chromium
       - name: Runtime and real API browser tests
-        # runtime 全部案例（包含 4 個 Office）在同 snapshot 的 LibreOffice 26.2.5.2 執行。
-        # e2e/api 全部 10 個 spec 由 runtime browser fixtures 啟動，不可直接執行而略過 fixture。
+        # integration 案例包含 3 個 Office 案例，使用同 snapshot 的 LibreOffice 26.2.5.2。
+        # e2e/api 全部 12 個 spec 都由對應的 Python 測試啟動，使用真 API 與隔離資料庫。
         run: |
           office_version=$(/usr/lib/libreoffice/program/soffice --version)
           printf '::notice title=LibreOffice version::%s\n' "$office_version"
           env -u STUDYDY_TEST_POSTGRES_DSN -u STUDYDY_DATABASE_DSN \
             -u PGHOST -u PGHOSTADDR -u PGPORT -u PGSERVICE -u PGSERVICEFILE \
             -u PGSYSCONFDIR -u PGDATABASE -u PGUSER -u PGPASSWORD -u PGPASSFILE \
-            backend/.venv/bin/python -m pytest -q -p no:cacheprovider backend/tests/runtime --durations=20 \
+            backend/.venv/bin/python -m pytest --rootdir=. -q -p no:cacheprovider \
+            -m integration backend/tests --durations=20 \
             --junitxml="$RUNNER_TEMP/runtime.xml" \
             2>&1 | tee "$RUNNER_TEMP/studydy-runtime.log"
           backend/.venv/bin/python - <<'PY'
@@ -257,7 +240,7 @@ jobs:
       - name: Install locked browser harness environment
         run: |
           uv python install 3.12.14
-          uv sync --project backend --locked --no-dev --python 3.12.14
+          uv sync --project backend --locked --no-dev --extra test --python 3.12.14
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: '24'
@@ -271,10 +254,10 @@ jobs:
           npx playwright install --with-deps chromium
       - name: All mock browser specs
         # This is the whole-suite process budget, not Playwright's test or expect timeout.
-        # Existing 30s test / 10s expect / zero retries / one worker remain unchanged.
+        # Playwright uses 30s per test, 10s per expect, zero retries and four mock workers.
         run: |
-          PYTHONPATH=backend/tests/runtime backend/.venv/bin/python - <<'PY' 2>&1 | tee "$RUNNER_TEMP/studydy-mock-browser.log"
-          from browser_e2e_runner import main
+          backend/.venv/bin/python - <<'PY' 2>&1 | tee "$RUNNER_TEMP/studydy-mock-browser.log"
+          from backend.tests.browser_e2e_runner import main
           raise SystemExit(main('e2e/mock/', timeout_seconds=1800))
           PY
       - name: Upload mock browser failure traces and screenshots

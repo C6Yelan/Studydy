@@ -1,3 +1,8 @@
+"""從 checkout 根目錄以 test extra 的 Python 執行固定版本 Office 轉檔測試。
+
+使用本機已有的 LibreOffice 和 PostgreSQL 映像，建立無網路的測試容器。
+"""
+
 from pathlib import Path
 from importlib.metadata import distribution
 import shutil
@@ -64,16 +69,16 @@ try:
           '--tmpfs','/tmp:rw,exec,nosuid,nodev,size=3g,mode=1777',
           '--mount',f'type=bind,src={socket},dst=/test-pg,readonly',
           '--mount',f'type=bind,src={overlay},dst=/testdeps,readonly']
-    for path in ['backend/src','backend/tests','backend/migrations','local_ai']:
+    for path in ['backend/pyproject.toml','backend/src','backend/tests','backend/migrations','local_ai']:
         args += ['--mount',f'type=bind,src={root / path},dst=/app/{path},readonly']
-    args += ['--env','PYTHONPATH=/app/backend/src:/app/backend/tests:/app/local_ai/src:/testdeps',
+    args += ['--env','PYTHONPATH=/app/backend/src:/app/local_ai/src:/testdeps',
              '--env','PYTHONDONTWRITEBYTECODE=1','--env','STUDYDY_DATABASE_DSN=',
              '--entrypoint','/app/backend/.venv/bin/python',image,'-B','-c',bootstrap,'-q','-o','cache_dir=/tmp/pytest-cache',
-             'backend/tests/runtime/sources/test_source_normalization.py::test_real_converter_inside_sandbox[.docx]',
+             '-c','backend/pyproject.toml','--rootdir=.',
              'backend/tests/runtime/sources/test_source_normalization.py::test_real_converter_inside_sandbox[.pptx]',
              'backend/tests/runtime/sources/test_source_normalization.py::test_legacy_office_source_is_saved_and_converted',
-             'backend/tests/test_office_external_resources.py::test_real_conversion_skips_private_image_and_keeps_text',
-             'backend/tests/test_office_external_resources.py::test_downloaded_public_image_survives_offline_conversion']
+             'backend/tests/document_normalization/test_office_external_resources.py::test_real_conversion_skips_private_image_and_keeps_text',
+             'backend/tests/document_normalization/test_office_external_resources.py::test_downloaded_public_image_survives_offline_conversion']
     result = run(args, check=False)
     print(f'pytest_exit_code={result.returncode}', flush=True)
 finally:

@@ -36,6 +36,8 @@ test = [
 ]
 
 [tool.pytest.ini_options]
+addopts = "--strict-markers"
 markers = [
     "integration: tests from the backend runtime suite",
+    "host_sandbox: sandbox cases run on the host outside the offline test container",
 ]

@@ -7,9 +7,12 @@
 from pathlib import Path
 import socket
 
+import pytest
+
 from document_normalization import converter
 
 
+@pytest.mark.host_sandbox
 def test_renderer_cannot_access_parent_files_environment_or_loopback(
     tmp_path, monkeypatch
 ):

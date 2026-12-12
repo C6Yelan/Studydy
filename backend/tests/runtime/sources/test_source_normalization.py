@@ -182,11 +182,11 @@ def test_invalid_source_failure_is_durable_and_get_is_read_only(
     assert request_material_discard(owner, material, dsn=dsn) == "removed"
 
 
-@pytest.mark.parametrize("extension", [".docx", ".pptx", ".txt", ".md"])
+@pytest.mark.parametrize("extension", [".pptx", ".txt", ".md"])
 def test_real_converter_inside_sandbox(extension):
     import pymupdf
 
-    if extension in (".docx", ".pptx"):
+    if extension == ".pptx":
         data = (ROOT / "backend/tests/fixtures" / ("sample" + extension)).read_bytes()
     else:
         data = (

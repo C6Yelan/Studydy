@@ -116,10 +116,10 @@ COPY ops/research /app/ops/research
 COPY local_ai/src /app/local_ai/src
 COPY local_ai/tests /app/local_ai/tests
 RUN chmod -R a+rX /app
-ENV PYTHONPATH=/app/backend/src:/app/backend/tests:/app/local_ai/src
+ENV PYTHONPATH=/app:/app/backend/src:/app/local_ai/src
 USER ${STUDYDY_BACKEND_UID}:1000
 ENTRYPOINT ["/app/backend/.venv/bin/pytest"]
-CMD ["-q", "-o", "cache_dir=/tmp/pytest-cache", "backend/tests", "--ignore=backend/tests/runtime", "local_ai/tests", "ops/research/test_egress.py", "ops/research/test_benchmark.py"]
+CMD ["-c", "backend/pyproject.toml", "--rootdir=.", "-q", "-o", "cache_dir=/tmp/pytest-cache", "-m", "not integration and not host_sandbox", "backend/tests", "local_ai/tests", "ops/research/test_egress.py", "ops/research/test_benchmark.py"]
 
 FROM dependencies AS ssh-bridge
 RUN apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends openssh-client \

@@ -24,7 +24,7 @@
 | 一般 Python 測試 | lock file 對應的 Python 3.12 與 test extra |
 | `backend/tests/` 中使用資料庫的案例 | Docker 與 PostgreSQL 18.6（與 Compose 相同固定映像）；fixture 新建一次性容器、每案例獨立 DB 與 artifact root |
 | `frontend/e2e/api` | 前端 build、Playwright 瀏覽器、獨立 API／前端 ports，以及 runtime fixture |
-| Office 真轉檔十二項 | **內含 LibreOffice 26.2.5.2 的容器**，以及契約對應的 Python 套件、字型、Bubblewrap、prlimit；環境見[固定版本容器](#office-固定版本容器) |
+| Office 真轉檔九項 | **內含 LibreOffice 26.2.5.2 的容器**，以及契約對應的 Python 套件、字型、Bubblewrap、prlimit。環境見[固定版本容器](#office-固定版本容器)。 |
 | 音訊／影片測試 | test extra 及具執行權限、足夠空間的暫存目錄 |
 
 所有 DB 測試禁止使用產品 DB。`STUDYDY_TEST_POSTGRES_DSN` 若有設定，只接受本機、名稱以 `studydy_test` 開頭的專用 control database，並核對 PostgreSQL 18 與 superuser 權限；未設定時 fixture 自建一次性容器。測試入口拒絕 `hostaddr`、未解析的 service、多主機地址及繼承的 PG 連線環境設定。
@@ -46,7 +46,7 @@ env -u STUDYDY_TEST_POSTGRES_DSN -u STUDYDY_DATABASE_DSN \
 
 跨目錄的測試 helper 使用完整模組名稱（例如 `backend.tests.note_test_support`），避免依賴 pytest 收集順序。
 
-這個命令會收集 Office 案例；主機 LibreOffice 版本不同時，這些案例失敗是預期的環境不符，不能放寬版本檢查或改成 skip。待下節容器入口同步後，可用相符的環境完成 Office 驗證。分別記錄主機與固定版本環境的結果。其他失敗仍須調查。主機命令有失敗時仍回傳非零，不應記成整套通過。
+完整後端套件包含 Office 案例。主機的 LibreOffice 版本不同時，用下節的固定版本容器執行 Office 案例，並分別記錄主機和容器結果。主機命令有失敗時會回傳非零。
 
 - `frontend/e2e/mock` 攔截 API，驗證公開契約與介面；`frontend/e2e/api` 由 Python fixture 啟動真 API、隔離 DB 與必要 worker，模型回應受控。
 - 兩套 spec 各依 `frontend/src/features/` 的功能名稱分一層。全站導覽與工具的 spec 放在 `app/`，共用測試資料與媒體在 `frontend/e2e/fixtures/`。
@@ -58,8 +58,8 @@ headless 開新分頁若未進入 hidden 狀態，不能當成背景凍結／恢
 
 ## Office 固定版本容器
 
-Office 腳本仍引用搬移前的測試位置。同步後可從 checkout 根目錄使用安裝 test extra 的 Python 執行。本機須已有內含 LibreOffice 26.2.5.2 的 `studydy-backend-ocr:latest` 與 `postgres:18.4-bookworm`，固定完整身分見 [office_container.py](../ops/tests/office_container.py)。
-先用 `df -h /tmp /mnt/e` 檢查空間，E 槽預期超過 90% 時停止。主機版本不符時待腳本同步後使用容器驗證。
+從 checkout 根目錄使用安裝 test extra 的 Python 執行九個 Office 案例。本機須已有內含 LibreOffice 26.2.5.2 的後端 OCR 映像與 `postgres:18.4-bookworm`，固定映像識別碼見 [office_container.py](../ops/tests/office_container.py)。
+先用 `df -h /tmp /mnt/e` 檢查空間，E 槽預期超過 90% 時停止。
 腳本不 build／pull、不碰產品 DB 或 volume，並在結束時刪除自己建立的容器與暫存依賴。
 
 ~~~bash
@@ -161,15 +161,22 @@ PYTEST
 
 ## GitHub Actions CI
 
-CI 使用 Python 3.12.14、Node 24 與 lock file；uv、npm、Docker build cache 只加速依賴取得，不略過測試。工作權限限於讀取 repository，不使用私人設定、secret、產品資料或外部生成模型；Compose／Nginx 邊界使用合成設定與隔離 echo upstream。quick runner 較舊的 kernel 不允許在 Docker 遮蔽的 `/proc` 上掛載新的 proc，正式主機的 6.18 kernel 則允許；因此八個真實 Office 轉檔案例與一個沙箱隔離案例由 full 主機執行，quick 容器不增加 AppArmor 或 systempaths 例外。full 主機維持 runner 的預設 user namespace 設定；兩份 Compose、seccomp、cap_drop、no-new-privileges、唯讀及無網路設定均不變。
+CI 使用 Python 3.12.14、Node 24 與 lock file；uv、npm、Docker build cache 只加速依賴取得，不略過測試。工作權限限於讀取 repository，不使用私人設定、secret、產品資料或外部生成模型；Compose／Nginx 邊界使用合成設定與隔離 echo upstream。quick runner 較舊的 kernel 不允許在 Docker 遮蔽的 `/proc` 上掛載新的 proc，正式主機的 6.18 kernel 則允許；因此六個真實 Office 轉檔案例與一個沙箱隔離案例標為 `host_sandbox`，交由 full 主機執行。quick 容器保留現有隔離設定，full 主機沿用 runner 的預設 user namespace 設定。
 
 | Job | 觸發 | 設定範圍 |
 | --- | --- | --- |
-| quick | 每次 push、pull_request，以及手動與排程執行 | 無網路 test 容器執行 backend 頂層、local_ai 與 ops/research 測試，原設計將明列排除的九項交由 full 主機執行；另跑 npm ci／test／typecheck／build，以及 Compose、Nginx 邊界腳本 |
-| full | 對 dev／main 的 pull_request、workflow_dispatch、每日台北時間 02:17（排程由預設分支執行） | 先跑 quick 移出的九項並檢查 JUnit 無 skipped，再跑 runtime 全部及其真 API browser fixtures；另包含四個 runtime Office 案例，主機使用 Ubuntu 26.04 與 Dockerfile 相同 snapshot／固定 LibreOffice 26.2.5.2 |
+| quick | 每次 push、pull_request，以及手動與排程執行 | 無網路 test 容器以 `-m "not integration and not host_sandbox"` 選取後端、local_ai 與兩個 ops/research 測試檔中的案例。另跑 npm ci／test／typecheck／build，以及 Compose、Nginx 邊界腳本。 |
+| full | 對 dev／main 的 pull_request、workflow_dispatch、每日台北時間 02:17（排程由預設分支執行） | 先跑 `-m host_sandbox` 的七項，再跑 `-m integration`，包含 12 個真 API 瀏覽器 spec 的驅動測試與三個 Office 案例。主機使用 Ubuntu 26.04 與 Dockerfile 相同 snapshot 的 LibreOffice 26.2.5.2。 |
 | mock-browser | 與 full 相同，needs quick 後與 full 並行 | 獨立 checkout／build／Chromium 執行全部 mock specs；外層整套程序預算 1800 秒、job 上限 40 分鐘，Playwright 每案例 30 秒、expect 10 秒、零 retry 均不變 |
 
-上表是 [CI workflow](../.github/workflows/ci.yml) 的分工。測試搬移後，quick 排除清單、full 的測試與匯入路徑、mock 啟動器匯入、離線容器及 Office 腳本仍待同步。本機可使用前面的[執行入口](#環境與執行入口)。Compose 邊界用 `STUDYDY_TEST_ENV_FILE` 指定合成設定，Nginx 邊界用 `STUDYDY_TEST_FRONTEND_IMAGE`／`STUDYDY_TEST_BACKEND_IMAGE` 指定測試映像。Full 的 Office 環境依 workflow 安裝 `20261005T060000Z` snapshot 的 `4:26.2.5.2-0ubuntu0.26.04.1` 版本。
+[CI workflow](../.github/workflows/ci.yml) 檢查 quick、主機沙箱及整合測試的 JUnit 報告均為零 skipped。quick 混跑多個目錄時明確透過 `-c backend/pyproject.toml` 載入嚴格標記設定。從 checkout 根目錄可重跑 quick 的離線 Python 步驟。
+
+~~~bash
+docker compose -p studydy -f compose.test.yaml build unit
+docker compose -p studydy -f compose.test.yaml run --rm --no-deps unit
+~~~
+
+本機跑 full 時，先按[完整後端套件與瀏覽器](#完整後端套件與瀏覽器)準備前端、隔離資料庫與連線環境。用同一條 pytest 命令分兩次執行，各加上 `-m host_sandbox` 和 `-m integration`。Office 環境依 workflow 安裝 `20261005T060000Z` snapshot 的 `4:26.2.5.2-0ubuntu0.26.04.1` 版本。重跑 mock 請使用[其他測試入口](#其他測試入口)的啟動器指令。Compose 邊界用 `STUDYDY_TEST_ENV_FILE` 指定合成設定，Nginx 邊界用 `STUDYDY_TEST_FRONTEND_IMAGE`／`STUDYDY_TEST_BACKEND_IMAGE` 指定測試映像。
 
 `backend/tests/document_normalization/test_office_external_resources.py` 以隔離 HTTP server 與固定的合成公網 DNS 驗證圖片取得、逐次 redirect／目的 IP 核對、TLS hostname、大小／時間上限及原檔保留，測試不連到真實內部服務。真實 Office 案例另核對內網圖片不送出請求、下載後的圖片仍可離線轉檔，以及只有圖片準備階段能連網。`backend/tests/document_normalization/test_normalization_cancellation.py` 驗證多執行緒取消、啟動失敗與限額；由既有 `prlimit` 在 exec 後設定 AS／FSIZE／NOFILE／NPROC，沒有 Python `preexec_fn`。
 

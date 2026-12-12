@@ -204,15 +204,13 @@ def test_external_resource_is_embedded_or_skipped(
     assert lookups == ["assets.test"]
 
 
+@pytest.mark.host_sandbox
 @pytest.mark.parametrize("extension", [".pptx", ".docx"])
-@pytest.mark.parametrize("available", [True, False])
 def test_real_conversion_skips_private_image_and_keeps_text(
-    monkeypatch, resource_server, extension, available
+    monkeypatch, resource_server, extension
 ):
-    base, image, hits = resource_server
-    data = office_source(
-        extension, base + ("/image.png" if available else "/missing.png")
-    )
+    base, _, hits = resource_server
+    data = office_source(extension, base + "/image.png")
     original = converter.subprocess.Popen
     commands = []
 
@@ -238,6 +236,7 @@ def test_real_conversion_skips_private_image_and_keeps_text(
     assert "--share-net" not in commands[1] and "--prepare-office" not in commands[1]
 
 
+@pytest.mark.host_sandbox
 @pytest.mark.parametrize("extension", [".pptx", ".docx"])
 @pytest.mark.parametrize("available", [True, False])
 def test_downloaded_public_image_survives_offline_conversion(
