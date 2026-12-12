@@ -46,6 +46,8 @@ Podcast 由單一協調 worker 持有整份租約；`STUDYDY_PODCAST_WORKERS`（
 
 影片由 `STUDYDY_VIDEO_WORKERS`（預設 1）條 worker 領取，同時渲染的集數不超過此數，可跨 Podcast 或同份 Podcast 的不同集；provider.env 須設相同值，provider 的影片槽數依此設定。
 
+建立 Podcast 及單集影片真正排入或重排時，依每集估值檢查[帳號空間](materials.md#帳號空間)。手動重試整份 Podcast 時，已完成音訊的節目只計本次重排的影片。失敗或取消的節目會合計尚無音訊的集數、這些集數選配且尚未排入的影片，以及本次重排的既有影片。同集影片只算一次。額度不足時維持原狀態。背景程序接續已排入的工作時沿用原先核准的額度檢查。
+
 列表及詳情 generation.steps 按集提供 script／audio／alignment／video；未選影片且無影片工作時不列 video。狀態依真實工作列與 provider 鎖投影，待領取與等待共用鎖為 queued，已取得鎖才 running；無法讀取 provider 時不猜正在配音。分鏡維持 Podcast 全部音訊 ready 才可領取。started_at 與 elapsed_seconds 是實際領取至完成（含等待）的時間，舊資料沒有時間就 null；鎖不保證 FIFO，queue_ahead 維持 null。
 
 Podcast 的講稿、音訊、字幕與影片工作會將工作 ID／本次 lease 傳給 provider。介面的「取消並刪除」與刪除使用相同流程：停止整份 Podcast，刪除所有分集的講稿、音訊與影片，原教材保留，不留下暫停項目。worker 會通知 `/jobs/cancel`，provider 會中斷等候資源鎖的請求並終止整個子程序群組。清單與播放器另外呈現影片及字幕工作。整份節目所有分集的音訊與所需影片都完成後，介面才開放播放。已單獨刪除的影片不再計入，與未勾選影片的分集同樣使用音訊播放器。失敗重試使用新 lease，舊取消訊號不會停止新工作。Podcast 音訊連線建立後不設固定等待期限，工作租約在 worker 存活時續期；15 分鐘租約只用來回收失聯 worker，不是生成時間上限。遠端模型服務已受理的請求不一定能撤銷計費。

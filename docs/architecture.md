@@ -37,7 +37,7 @@ Podcast、影片、研究與語音問答有各自的背景工作。領域規則�
 
 | 位置 | 責任 |
 | --- | --- |
-| [runtime/accounts](../backend/src/runtime/accounts/) | 登入、裝置 session、個人檔案與[帳號空間](materials.md#帳號空間) |
+| [runtime/accounts](../backend/src/runtime/accounts/) | 登入、裝置 session、個人檔案與[帳號空間](materials.md#帳號空間)的已保存用量計量及新增工作門檻 |
 | [runtime/api](../backend/src/runtime/api/) | HTTP 契約、身分與 Origin 檢查、公開資料投影 |
 | [runtime/cards](../backend/src/runtime/cards/) | 卡組選材、生成、設計與複習標記 |
 | [runtime/exports](../backend/src/runtime/exports/) | 筆記、地圖、卡組與 Podcast 匯出 |

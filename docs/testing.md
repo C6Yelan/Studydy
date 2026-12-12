@@ -115,7 +115,7 @@ PYTEST
 `backend/tests/runtime/podcast/test_podcasts.py` 驗證多種音訊、影片及分鏡狀態組合的清單摘要與順序。
 
 - `backend/tests/runtime/podcast/test_podcast_storage.py` 驗證 WAV 無損轉 FLAC、整檔核對失敗後拒絕 Range 讀取、播放與 MP3 匯出，以及影片端收到還原後的原 WAV。維護腳本測試涵蓋唯讀試轉、備份、空間不足、中斷收尾與失敗回滾。轉換後固定分集身分、來源及收聽進度仍可使用。
-- 同檔的隔離 DB 測試覆蓋上傳與生成的空間保留、超額拒絕、並行或重送只建立一筆、過期上傳接手後拒絕晚到寫入，以及完成時改計實際用量。
+- 同檔的隔離 DB 測試核對已保存成品的實際用量、上傳整檔宣告和生成估值的超額拒絕、手動重試的音訊與影片合計。同鍵並行上傳測試核對相同請求只建立一筆來源，內容不同時回傳衝突。分段重開遭拒後，原上傳可從既有位移續傳。
 - `frontend/e2e/mock/podcasts/podcasts.spec.ts` 驗證建立時的影片選項。`frontend/e2e/mock/podcasts/podcast-production.spec.ts` 核對刪除單集影片後仍保留音訊及其他分集、並可接續尚可重試的影片。`frontend/e2e/api/podcasts/podcast-interaction.spec.ts` 驗證真 API 的 FLAC 播放。
 
 ## 媒體來源
@@ -360,7 +360,7 @@ Podcast 影片另由 `backend/tests/runtime/podcast/test_podcast_video_plan.py`�
 - `backend/tests/runtime/materials/test_overnight_material_projection.py` 驗證來源新增數及前後計數在舊結構清理後仍保留，並從已保存的審查資料讀取疑義。
 - `backend/tests/learning_adaptation/test_overnight_goal_notes.py` 驗證草稿／主題的目標保存、發布排程、可達建議與固定版本的筆記來源。
 
-- `backend/tests/runtime/accounts/test_storage_breakdown.py` 核對各帳號五類用量、預留、未歸屬的分析檔與用量最高的五份教材。
+- `backend/tests/runtime/accounts/test_storage_breakdown.py` 核對四類明細加總等於已用、只計該帳號的分析檔（含未歸屬檔案），以及用量最高的五份教材。
 
 `backend/tests/runtime/voice/test_voice_sentences.py` 使用真DB與合成PCM驗證完整核對後切句、句序、第一句先可讀、未完成整份不下載、取消拒絕遲到結果、失敗重試不重做已完成句及最後串接。`backend/tests/runtime/infra/test_voice_audio_timings.py` 使用真HTTP與真provider鎖驗證實測等待／合成header；問答回歸驗證三段階段量測，不呼叫模型。`backend/tests/runtime/voice/test_voice_retry.py` 核對一次驗證重試、每輪原始候選私有保存，以及截斷／provider錯誤／取消不重播。離線量測只證明計時與生命周期，不作真實回答延遲改善宣稱。
 
