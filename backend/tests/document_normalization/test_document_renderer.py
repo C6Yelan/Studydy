@@ -6,10 +6,13 @@
 環境：不需資料庫。
 """
 
+import hashlib
+
 import pymupdf
 import pytest
 
 from document_normalization import renderer
+from pdf_evidence.ocr_page_evidence import build_native_page_evidence, extract_page
 
 
 def test_html_attributes_in_plain_teaching_text_are_preserved_without_loading_resources(
@@ -71,3 +74,35 @@ def test_plain_wrap_keeps_chinese_width_and_all_original_characters():
         <= 72
         for part in parts
     )
+
+
+def test_evidence_maps_continuation_and_next_paragraph_to_original_lines(tmp_path):
+    source = tmp_path / "notes.txt"
+    target = tmp_path / "notes.pdf"
+    source.write_text(
+        "Title\n" + "alpha " * 1550 + "Ending.\n1. Following paragraph about the next chapter.",
+        encoding="utf-8",
+    )
+    records = renderer.story_pdf(source, target)
+    digest = hashlib.sha256(target.read_bytes()).hexdigest()
+    locations = []
+    with pymupdf.open(target) as document:
+        for number in (2, 3):
+            page = extract_page(document, digest, number)
+            evidence = build_native_page_evidence(page, input_binding={}, produced_at="x")
+            for block in evidence["evidence_blocks"]:
+                locator = block["locator"]
+                region = pymupdf.Rect(locator["region"])
+                lines = [
+                    record["origin_locator"]
+                    for record in records
+                    if record["normalized_page"] == locator["page"]
+                    and region.intersects(record["region"])
+                ]
+                locations.append((locator["page"], block["text"].split()[0], lines))
+
+    assert locations == [
+        (2, "alpha", [{"line_start": 2, "line_end": 2}]),
+        (3, "alpha", [{"line_start": 2, "line_end": 2}]),
+        (3, "1.", [{"line_start": 3, "line_end": 3}]),
+    ]

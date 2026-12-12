@@ -423,7 +423,7 @@ def story_pdf(source, target):
     guard.close()
 
     story = pymupdf.Story(markup, user_css=_STORY_CSS)
-    records = []
+    page_records = []
     writer = pymupdf.DocumentWriter(str(target))
     try:
         page = 0
@@ -431,6 +431,7 @@ def story_pdf(source, target):
             page += 1
             device = writer.begin_page(pymupdf.Rect(0, 0, *A4_SIZE))
             more, _ = story.place(pymupdf.Rect(*TEXT_BOX))
+            records = []
 
             def position(item):
                 if item.id in anchors and item.open_close & 1:
@@ -445,12 +446,33 @@ def story_pdf(source, target):
                     )
 
             story.element_positions(position)
+            page_records.append(records)
             story.draw(device)
             writer.end_page()
             if not more:
                 break
     finally:
         writer.close()
+
+    # Story 只在段落起始頁回報位置。續頁第一個新段落之前的文字仍屬於上一段。
+    records = []
+    with pymupdf.open(target) as document:
+        for number, starts in enumerate(page_records, 1):
+            top = min((item["region"][1] for item in starts), default=TEXT_BOX[3])
+            if records and top > TEXT_BOX[1]:
+                continuation = pymupdf.Rect()
+                for x0, y0, x1, y1, *_ in document[number - 1].get_text("words"):
+                    if (y0 + y1) / 2 < top:
+                        continuation.include_rect((x0, y0, x1, y1))
+                if not continuation.is_empty:
+                    records.append(
+                        {
+                            **records[-1],
+                            "normalized_page": number,
+                            "region": list(continuation),
+                        }
+                    )
+            records.extend(starts)
     return records
 
 
