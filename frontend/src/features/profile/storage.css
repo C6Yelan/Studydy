@@ -16,7 +16,7 @@
 .storage-breakdown-bar > span { flex:none; }
 .storage-breakdown-legend { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:.75rem 1rem; margin:0; }
 .storage-breakdown-legend > div { display:flex; flex-wrap:wrap; align-items:center; gap:.25rem .5rem; }
-.storage-breakdown-legend dt { position:relative; display:flex; align-items:center; gap:.35rem; font-size:.75rem; }
+.storage-breakdown-legend dt { display:flex; align-items:center; gap:.35rem; font-size:.75rem; }
 .storage-breakdown-legend dt > span:first-child { flex:none; width:.5rem; height:.5rem; border-radius:50%; }
 .storage-breakdown-legend dd { flex:none; margin:0; font-variant-numeric:tabular-nums; }
 .storage-largest h3 { margin:0 0 .5rem; color:var(--text-primary); font-size:.9375rem; }

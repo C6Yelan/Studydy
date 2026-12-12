@@ -1125,3 +1125,35 @@ def test_rejected_parallel_chunk_start_preserves_accepted_upload(
     assert storage(client)["used_bytes"] == base
     assert send(800, 1, b"yz")["received_bytes"] == 3
     assert storage(client)["used_bytes"] == base
+
+
+def test_queued_restart_can_resume_after_failed_final_chunk(closed_loop, monkeypatch):
+    from concurrent.futures import ThreadPoolExecutor
+    from threading import Event
+
+    client = client_for(closed_loop)
+    draft = draft_for(client, "queued-restart")
+    assert upload_part(client, draft, "K", 0, b"x", 2).status_code == 202
+    locked, queued = Event(), Event()
+    real_flock = media_sources.fcntl.flock
+
+    def queue_restart(descriptor, operation):
+        if locked.is_set():
+            queued.set()
+            return real_flock(descriptor, operation)
+        real_flock(descriptor, operation)
+        locked.set()
+        # 最後一段持鎖，等重開請求也開啟原進度檔後才讓無效音訊送驗。
+        assert queued.wait(10)
+
+    data = ffmpeg_wav()
+    with ThreadPoolExecutor(max_workers=1) as pool, monkeypatch.context() as patch:
+        patch.setattr(media_sources.fcntl, "flock", queue_restart)
+        final = pool.submit(upload_part, client, draft, "K", 1, b"y", 2)
+        assert locked.wait(10)
+        restart = upload_part(client, draft, "K", 0, data[:1], len(data))
+        failed = final.result(timeout=10)
+    assert failed.status_code == 422 and failed.json()["reason_code"] == "MEDIA_UNREADABLE"
+    assert restart.status_code == 202 and restart.json()["received_bytes"] == 1
+    finished = upload_part(client, draft, "K", 1, data[1:], len(data))
+    assert finished.status_code == 202 and finished.json()["source_id"]

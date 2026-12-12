@@ -12,6 +12,7 @@
 from __future__ import annotations
 
 import base64
+from contextlib import contextmanager
 import fcntl
 import hashlib
 import html
@@ -103,6 +104,24 @@ def _upload_paths(owner, material_id, key):
     return folder / f"{owner.hex}-{digest}.part", folder / f"{owner.hex}-{digest}.json"
 
 
+@contextmanager
+def _locked_upload(meta, *, blocking=True):
+    while True:
+        descriptor = os.open(meta, os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW, 0o600)
+        try:
+            fcntl.flock(descriptor, fcntl.LOCK_EX | (0 if blocking else fcntl.LOCK_NB))
+            # 等鎖時前一個請求可能已刪除或替換進度檔，舊鎖保護不了現在的暫存。
+            try:
+                current = meta.stat(follow_symlinks=False)
+            except FileNotFoundError:
+                continue
+            if os.path.samestat(os.fstat(descriptor), current):
+                yield descriptor
+                return
+        finally:
+            os.close(descriptor)
+
+
 def accept_upload(owner, material_id, key, size, *, dsn=None):
     with database_session(dsn) as db:
         require_source_material(db, owner, material_id)
@@ -142,9 +161,7 @@ def receive_chunk(owner, material_id, key, name, media, total, offset, chunk, *,
         return {"received_bytes": total, "source_id": existing}
     part, meta = _upload_paths(owner, material_id, key)
     intent = {"name": name, "media_type": media, "total_bytes": total}
-    descriptor = os.open(meta, os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW, 0o600)
-    try:
-        fcntl.flock(descriptor, fcntl.LOCK_EX)
+    with _locked_upload(meta) as descriptor:
         # 同時重送最後一段時，另一個請求可能剛建立完來源。
         existing = accept_upload(owner, material_id, key, total if offset == 0 else None, dsn=dsn)
         if existing is not None:
@@ -181,8 +198,6 @@ def receive_chunk(owner, material_id, key, name, media, total, offset, chunk, *,
             part.unlink(missing_ok=True)
             meta.unlink(missing_ok=True)
         return {"received_bytes": total, "source_id": source_id}
-    finally:
-        os.close(descriptor)
 
 
 def store_upload_bytes(owner, material_id, data, name, media, key, *, dsn=None):
@@ -236,11 +251,19 @@ def cleanup_stale_uploads(*, now=None):
             details = path.stat(follow_symlinks=False)
             if details.st_mtime >= limit:
                 continue
-            if stat.S_ISDIR(details.st_mode):
+            if path.parent == uploads and path.suffix in {".part", ".json"}:
+                meta, part = path.with_suffix(".json"), path.with_suffix(".part")
+                with _locked_upload(meta, blocking=False):
+                    # 掃描後可能已重開或續傳，續段只更新內容檔的時間。
+                    latest = part if part.exists() else meta
+                    if latest.stat().st_mtime < limit:
+                        part.unlink(missing_ok=True)
+                        meta.unlink()
+            elif stat.S_ISDIR(details.st_mode):
                 shutil.rmtree(path)
             else:
                 path.unlink()
-        except FileNotFoundError:
+        except (FileNotFoundError, BlockingIOError):
             continue
 
 

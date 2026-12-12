@@ -486,6 +486,29 @@ def test_stt_failure_is_recorded_and_retry_uses_the_saved_audio(
     assert ready["status"] == "ready" and ready["page_count"] == 1
 
 
+def test_stale_cleanup_preserves_upload_being_resumed(tmp_path, monkeypatch):
+    import fcntl
+
+    monkeypatch.setenv("STUDYDY_ARTIFACT_ROOT", str(tmp_path / "artifacts"))
+    folder = media_sources.work_root() / "uploads"
+    folder.mkdir()
+    meta, part = folder / "resume.json", folder / "resume.part"
+    meta.write_bytes(b'{"total_bytes": 3}')
+    part.write_bytes(b"a")
+    old = time.time() - 2 * 24 * 3600
+    for path in (meta, part):
+        os.utime(path, (old, old))
+
+    with meta.open("r+b") as progress, part.open("ab") as stream:
+        fcntl.flock(progress, fcntl.LOCK_EX)
+        media_sources.cleanup_stale_uploads()
+        stream.write(b"b")
+    # 續段已寫入，進度檔仍保留首段的時間。
+    media_sources.cleanup_stale_uploads()
+    assert part.read_bytes() == b"ab"
+    assert json.loads(meta.read_bytes()) == {"total_bytes": 3}
+
+
 def test_stale_uploads_and_interrupted_conversion_files_are_removed(closed_loop):
     root = media_sources.work_root()
     folder = root / "uploads"
