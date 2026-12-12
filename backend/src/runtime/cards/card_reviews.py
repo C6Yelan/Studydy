@@ -66,7 +66,7 @@ def submit_review(owner, card_set_id, concept_id, rating, expected_review_count,
             raise CardSetError("CARD_REVIEW_CONFLICT")
         now = now or datetime.now(TIMEZONE)
         if state is None:
-            state = CardReviewState(card_set_id=card_set_id, concept_id=concept_id, learner_id=owner, review_count=0)
+            state = CardReviewState(card_set_id=card_set_id, concept_id=concept_id, review_count=0)
             session.add(state)
         state.review_count += 1
         state.last_rating, state.last_reviewed_at = rating, now

@@ -204,14 +204,12 @@ def create_podcast(
             owner,
             len(episodes) * (estimate["audio"] + (estimate["video"] if video else 0)),
         )
-        # 舊模式欄位保留歷史資料；新建固定儲存值，不再參與 API 或生成決策。
         row = Podcast(
             podcast_id=uuid4(),
             learner_id=owner,
             material_id=material_id,
             knowledge_structure_revision=revision,
             name=name,
-            mode="quick",
             concept_ids=concept_ids,
             episodes=episodes,
             status="pending",

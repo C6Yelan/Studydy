@@ -10,9 +10,7 @@ podcast/podcasts.py 與 podcast/podcast_sources.py。索引及查詢共用 knowl
 修改時要注意：查詢會核對已保存索引的 POLICY，修改索引格式或斷詞規則時須同時考量既有索引。
 """
 
-from datetime import UTC, datetime
 import re
-from uuid import UUID
 
 from sqlalchemy import func, literal_column, select
 from sqlalchemy.dialects.postgresql import insert
@@ -52,7 +50,6 @@ def publish_index(db, owner, material_id, document, passages):
             passage_count=len(passages),
             content_sha256=checksum,
             outline=list(outline.values()),
-            created_at=datetime.now(UTC),
         )
     )
     db.flush()
@@ -78,9 +75,6 @@ def publish_index(db, owner, material_id, document, passages):
                     "structure_revision": revision,
                     "position": passage["position"],
                     "evidence_id": passage["evidence_id"],
-                    "source_id": UUID(passage["source_id"]),
-                    "page": passage["page"],
-                    "section_id": passage["section_id"],
                     "concept_ids": passage["concept_ids"],
                     "payload": passage,
                     "keywords": keywords,

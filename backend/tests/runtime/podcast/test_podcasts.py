@@ -278,16 +278,13 @@ def test_api_owner_audio_ranges_and_request_contract(closed_loop, monkeypatch):
     assert played.content[:4] == b"fLaC" and flac_to_wav(played.content) == wav()
     flac = played.content
     assert view.json()["episodes"][0]["audio"]["sha256"] == sha256(wav()).hexdigest()
-    # 舊欄位與已保存內容仍可讀取，歷史模式不會觸發重寫或重新生成。
+    # 讀取詳情與播放音訊不會改寫已保存的分集。
     with database_session(dsn) as db:
-        legacy = db.get(Podcast, identity)
-        legacy.mode = "full"
-        stored_episodes = deepcopy(legacy.episodes)
+        stored_episodes = deepcopy(db.get(Podcast, identity).episodes)
     assert client.get(detail).json() == view.json()
     assert client.get(audio_url).content == flac
     with database_session(dsn) as db:
-        legacy = db.get(Podcast, identity)
-        assert legacy.mode == "full" and legacy.episodes == stored_episodes
+        assert db.get(Podcast, identity).episodes == stored_episodes
     # 重建 API instance，確認播放 bytes／已保存版本不依賴程序內記憶體。
     reopened = TestClient(
         api.create_app(

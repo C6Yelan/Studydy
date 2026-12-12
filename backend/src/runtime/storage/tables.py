@@ -263,7 +263,6 @@ class MaterialRetrievalIndex(Base):
     passage_count: Mapped[int] = mapped_column(Integer)
     content_sha256: Mapped[str] = mapped_column(Text)
     outline: Mapped[list] = mapped_column(EvidenceJSONB)
-    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
 
 
 class MaterialPassage(Base):
@@ -277,9 +276,6 @@ class MaterialPassage(Base):
     structure_revision: Mapped[str] = mapped_column(Text, primary_key=True)
     position: Mapped[int] = mapped_column(Integer, primary_key=True)
     evidence_id: Mapped[str] = mapped_column(Text)
-    source_id: Mapped[UUID] = mapped_column(PostgreSQLUUID(as_uuid=True))
-    page: Mapped[int] = mapped_column(Integer)
-    section_id: Mapped[str] = mapped_column(Text)
     concept_ids: Mapped[list[str]] = mapped_column(ARRAY(Text))
     payload: Mapped[dict] = mapped_column(EvidenceJSONB)
     keywords: Mapped[Any] = mapped_column(TSVECTOR)
@@ -434,7 +430,6 @@ class Podcast(Base):
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False
     )
-    mode: Mapped[str] = mapped_column(Text, nullable=False)
     episodes: Mapped[list[dict]] = mapped_column(EvidenceJSONB, nullable=False)
     status: Mapped[str] = mapped_column(Text, nullable=False)
     error_code: Mapped[str | None] = mapped_column(Text)
@@ -477,7 +472,6 @@ class StudySession(Base):
         ARRAY(Text), nullable=False, server_default=text("ARRAY[]::text[]")
     )
     last_applied_guidance_revision: Mapped[str | None] = mapped_column(Text)
-    last_applied_progress_sha256: Mapped[str | None] = mapped_column(Text)
     status: Mapped[str] = mapped_column(Text, nullable=False)
     idempotency_key_sha256: Mapped[bytes] = mapped_column(LargeBinary, nullable=False)
     request_fingerprint: Mapped[bytes] = mapped_column(LargeBinary, nullable=False)
@@ -900,7 +894,6 @@ class CardReviewState(Base):
         PostgreSQLUUID(as_uuid=True), ForeignKey("card_sets.card_set_id"), primary_key=True
     )
     concept_id: Mapped[str] = mapped_column(Text, primary_key=True)
-    learner_id: Mapped[UUID] = mapped_column(PostgreSQLUUID(as_uuid=True))
     review_count: Mapped[int] = mapped_column(Integer)
     last_rating: Mapped[str] = mapped_column(Text)
     last_reviewed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
@@ -993,7 +986,6 @@ class StudySessionMove(Base):
     move_id: Mapped[UUID] = mapped_column(
         PostgreSQLUUID(as_uuid=True), ForeignKey("material_version_moves.move_id")
     )
-    learner_id: Mapped[UUID] = mapped_column(PostgreSQLUUID(as_uuid=True))
     completed_concept_ids: Mapped[list[str]] = mapped_column(ARRAY(Text))
 
 

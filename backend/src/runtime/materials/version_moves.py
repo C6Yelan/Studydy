@@ -555,7 +555,7 @@ def _move_selected_card_sets(session, move, card_items, planned_cards, card_set_
             state = card["states"].get(card["concept_map"][target])
             if state is not None:
                 session.add(CardReviewState(
-                    card_set_id=row.card_set_id, concept_id=target, learner_id=owner,
+                    card_set_id=row.card_set_id, concept_id=target,
                     review_count=state.review_count, last_rating=state.last_rating,
                     last_reviewed_at=state.last_reviewed_at,
                 ))
@@ -642,7 +642,7 @@ def execute_version_move(
             session.add(StudySessionMove(
                 target_study_session_id=target.study_session_id,
                 source_study_session_id=study["source"].study_session_id,
-                move_id=move.move_id, learner_id=owner,
+                move_id=move.move_id,
                 completed_concept_ids=list(study["carried"]),
             ))
             study_session_id = str(target.study_session_id)
