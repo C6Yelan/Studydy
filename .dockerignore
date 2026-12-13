@@ -9,6 +9,7 @@
 **/.env
 **/.env.*
 data
+.workflow
 .studydy-runtime
 .studydy-product
 docs_local

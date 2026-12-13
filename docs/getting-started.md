@@ -82,10 +82,48 @@ hf download google/gemma-4-31B-it-qat-w4a16-ct --revision 52f3f65bc7a02d555763bc
 | `data/models/gemma` | vLLM 的 `/models/gemma` |
 | `data/models/podcast/CosyVoice` | `/models/podcast/CosyVoice`，含 `third_party/Matcha-TTS` |
 | `data/models/podcast/cosyvoice3` | `/models/podcast/cosyvoice3`，放 `FunAudioLLM/Fun-CosyVoice3-0.5B-2512` 和相符的 `llm.rl.pt` |
-| `data/models/podcast/whisper` | `/models/podcast/whisper`，放 faster-whisper large-v3-turbo 的 CTranslate2 快照 |
+| `data/models/podcast/whisper` | `/models/podcast/whisper`，放 `dropbox-dash/faster-whisper-large-v3-turbo` 的 CTranslate2 快照 |
 | `ops/podcast/voices/host.wav`、`ops/podcast/voices/guest.wav` | `/voices/host.wav`、`/voices/guest.wav` |
 
-媒體服務帳號須能讀取掛載的檔案與穿越目錄。vLLM 映像摘要與媒體模型版本尚待核定，現階段無法從空白環境重現完整推論。可先執行 `docker compose config --quiet` 檢查設定。
+媒體服務帳號須能讀取掛載的檔案與穿越目錄。從專案根目錄執行下列命令。CosyVoice 與 Matcha-TTS 依上游 Git 快照固定。Whisper 使用 faster-whisper 對應的模型庫，該庫已搬到 `dropbox-dash`。聲音檔已隨專題提供，雜湊見[素材台帳](../THIRD_PARTY_CONTENT.md#podcast-參考聲音與影音測試素材)。
+
+~~~bash
+mkdir -p data/models/podcast
+git clone https://github.com/QwenAudio/CosyVoice.git data/models/podcast/CosyVoice
+git -C data/models/podcast/CosyVoice checkout --detach ace7c47f41bbd303aa6bf1ea80e6f9fbd595cd40
+git -C data/models/podcast/CosyVoice submodule update --init --recursive third_party/Matcha-TTS
+git -C data/models/podcast/CosyVoice ls-tree HEAD third_party/Matcha-TTS
+git -C data/models/podcast/CosyVoice/third_party/Matcha-TTS rev-parse HEAD
+
+hf download FunAudioLLM/Fun-CosyVoice3-0.5B-2512 --revision 29e01c4e8d000f4bcd70751be16fa94bf3d85a18 --local-dir data/models/podcast/cosyvoice3
+hf download dropbox-dash/faster-whisper-large-v3-turbo --revision 0c94664816ec82be77b20e824c8e8675995b0029 --local-dir data/models/podcast/whisper
+
+sha256sum -c <<'EOF'
+74d34b01a80c7154670ae75ac372d1b1712c78bceae9f467eb9f1f6f61ec764f  data/models/podcast/cosyvoice3/llm.rl.pt
+e76620f83d5f5b69efd3d87e3dc180c1bd21df9fbebacfd4335e5e1efcc018da  data/models/podcast/whisper/model.bin
+843b46c575f27b9bda5163c877783510687ab13382f47620e5e60aea0b6647ff  ops/podcast/voices/host.wav
+f63c82e605f76e57440294595ddc4f5f4aa15e4e9f365a15cc8981f6b551df70  ops/podcast/voices/guest.wav
+EOF
+~~~
+
+上游公開的 Matcha-TTS 子模組版本為 `dd9105b34bf2be2230f4aa1e4769fb586a3c824e`。該值與上述 CosyVoice commit 的 Git 子模組記錄是否一致仍待核定。下載後用上述兩個 Git 指令比對，子模組以所固定的 CosyVoice commit 內記錄的版本為準。CosyVoice 官方快照已含 `llm.rl.pt`。[CosyVoice 原始碼](https://github.com/QwenAudio/CosyVoice/commit/ace7c47f41bbd303aa6bf1ea80e6f9fbd595cd40) · [Matcha-TTS 子模組](https://github.com/QwenAudio/CosyVoice/tree/main/third_party) · [CosyVoice 權重](https://huggingface.co/FunAudioLLM/Fun-CosyVoice3-0.5B-2512/blob/29e01c4e8d000f4bcd70751be16fa94bf3d85a18/llm.rl.pt) · [Whisper 權重](https://huggingface.co/dropbox-dash/faster-whisper-large-v3-turbo/blob/0c94664816ec82be77b20e824c8e8675995b0029/model.bin)
+
+Compose 採用官方 CUDA 13.0 預設標籤 `v0.28.0`，並固定多架構映像摘要。映像內的 Python、vLLM、torch 與 Transformers 版本是否完全符合 [runtime lock](../local_ai/runtime-lock.json) 仍待核定。請在驗收環境執行下列指令。 [vLLM 發行說明](https://github.com/vllm-project/vllm/releases/tag/v0.28.0) · [Docker Hub 映像摘要](https://hub.docker.com/layers/vllm/vllm-openai/v0.28.0/images/sha256-2a7cde230b59f3ce6cab33dd245ba6bee41aa87b38c9fe84f966ff24016813ce)
+
+~~~bash
+docker buildx imagetools inspect vllm/vllm-openai:v0.28.0@sha256:61fc8a896b0a4fbbbdc063bc4b0dbc25ce98e02b5050c24aeb7830ac02039b14
+docker run --rm --entrypoint python vllm/vllm-openai:v0.28.0@sha256:61fc8a896b0a4fbbbdc063bc4b0dbc25ce98e02b5050c24aeb7830ac02039b14 -c 'import sys, vllm, torch, transformers; print(sys.version, vllm.__version__, torch.__version__, transformers.__version__)'
+~~~
+
+媒體映像的 CTranslate2、CUDA 12 cuBLAS 與 cuDNN 9 精確版號待核定。以下從乾淨建置查實際解析結果，再以同一映像驗證 GPU 辨識。CosyVoice 清單中的 torch 與 torchaudio 也需一併驗證載入和實際合成。
+
+~~~bash
+docker compose build --no-cache podcast-provider
+docker compose run --rm --no-deps --entrypoint /opt/media/bin/python podcast-provider -c 'from importlib.metadata import version; import ctranslate2; print(*(version(p) for p in ("ctranslate2", "nvidia-cublas-cu12", "nvidia-cudnn-cu12"))); print(ctranslate2.get_cuda_device_count())'
+docker compose run --rm --no-deps --entrypoint /opt/tts/bin/python podcast-provider -c 'import torch, torchaudio; print(torch.__version__, torchaudio.__version__, torch.cuda.is_available())'
+~~~
+
+版本和掛載確認後，以空快取驗收完整推論。可先執行 `docker compose config --quiet` 檢查設定。
 
 啟動及查看 Compose 狀態**待步 14 實測**。預期 init 正常退出，PostgreSQL 與 backend 通過健康檢查，frontend 持續運行。
 

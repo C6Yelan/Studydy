@@ -3,6 +3,7 @@
 .env.*
 !.env.example
 /data/
+/.workflow/
 *.key
 *.pem
 *.p12
@@ -16,7 +17,7 @@ __pycache__/
 .ruff_cache/
 
 # Node
-node_modules/
+node_modules
 dist/
 /frontend/.playwright-browsers/
 /frontend/playwright-report/

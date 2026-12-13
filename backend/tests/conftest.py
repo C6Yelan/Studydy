@@ -30,8 +30,8 @@ from runtime.storage.migrations import DEFAULT_MIGRATIONS_DIR
 pytestmark = pytest.mark.integration
 
 POSTGRES_IMAGE = (
-    "postgres:18.6-bookworm@"
-    "sha256:bbf83594798e144bff365a9c191c5d779f181fb3135902064ab8ff11918020fc"
+    "postgres:18.7-bookworm@"
+    "sha256:e742a2668255221388004f3a42b6150a2103f5054ab3a4a93ae9e4f01e551c35"
 )
 
 

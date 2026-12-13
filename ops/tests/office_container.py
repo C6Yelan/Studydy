@@ -20,7 +20,7 @@ socket.chmod(0o777)
 pg = base.name + '-pg'
 runner = base.name + '-runner'
 image = 'sha256:40172a3c484fd67dd80bc0ac014320a8cb3c6e44d8f7d32f4cb385d212a9e398'
-pg_image = 'postgres:18.4-bookworm@sha256:882236b897e39051d2368c5ccc6cda944904723506b2dfc97f2a8f5bc9afa382'
+pg_image = 'postgres:18.7-bookworm@sha256:e742a2668255221388004f3a42b6150a2103f5054ab3a4a93ae9e4f01e551c35'
 def run(args, check=True):
     return subprocess.run(args, check=check)
 bootstrap = """

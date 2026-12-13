@@ -7,7 +7,7 @@ COPY frontend/ ./
 COPY backend/src/runtime/notes/note_latex.py /backend/src/runtime/notes/note_latex.py
 RUN npm test && npm run build
 
-FROM nginxinc/nginx-unprivileged:1.30.6-alpine@sha256:f5116ed4606f3eb015dd4a8e28cb9b351476dc0ad4bc6e9f93b19cec130cdf03
+FROM ghcr.io/nginx/nginx-unprivileged:1.30.9-alpine@sha256:46616058d7d2fc49ef4c690a474cff668ad5a97e161e1e76b71d66a764c24330
 COPY --from=build /app/dist /usr/share/nginx/html
 COPY ops/docker/nginx.conf /etc/nginx/studydy.conf.template
 COPY ops/docker/start-frontend.sh /usr/local/bin/start-frontend.sh
