@@ -6,7 +6,7 @@
  * 流程位置：帳號輸入 → AccountPage → App 驗證並導覽。
  */
 
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { ApiClientError, errorMessage } from "../../api/client";
 import { Icon } from "../../ui/Icon";
 import { IslandArt } from "../../ui/art/Island";
@@ -154,9 +154,17 @@ function useAccountForm(mode: Mode, authenticate: (mode: Mode, email: string, pa
   const [busy, setBusy] = useState(false);
   const submitting = useRef(false);
   const rejectedEmail = useRef<string | null>(null);
+  const pendingEmailFocus = useRef<HTMLInputElement | null>(null);
   const [submitError, setSubmitError] = useState("");
   const [attempted, setAttempted] = useState(false);
   const [errors, setErrors] = useState<FieldErrors>({});
+
+  // 下一幀欄位仍可能停用。等錯誤顯示且欄位恢復可用後，只在伺服器拒絕時移回焦點。
+  useEffect(() => {
+    if (busy || !errors.email || !pendingEmailFocus.current) return;
+    pendingEmailFocus.current.focus();
+    pendingEmailFocus.current = null;
+  }, [busy, errors.email]);
 
   async function handleSubmit(event: React.SubmitEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -180,8 +188,8 @@ function useAccountForm(mode: Mode, authenticate: (mode: Mode, email: string, pa
     } catch (error) {
       if (error instanceof ApiClientError && error.reasonCode === "INVALID_EMAIL") {
         rejectedEmail.current = email;
+        pendingEmailFocus.current = getField(form, "email");
         setErrors({ email: "請輸入有效的 Email 格式。" });
-        requestAnimationFrame(() => getField(form, "email").focus());
       } else setSubmitError(errorMessage(error));
     } finally {
       submitting.current = false;
