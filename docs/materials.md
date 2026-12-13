@@ -40,8 +40,6 @@
 
 `GET /v1/account/storage` 使用 `account-storage/v3`。回應含已用、上限、剩餘、四類 `breakdown` 與最多五份用量最高的教材（`largest_materials`）。兩處 `reserved_bytes` 已移除。教材排行包含可歸屬到各教材的分析檔。個人檔案操作見[使用指南](usage.md#返回與進度)。
 
-舊的 `storage_reservations` 表仍存在，由 [0020 migration](../backend/migrations/0020_podcast_audio_storage.sql) 建立。應用程式已停止直接讀寫該表，刪表安排在資料轉新格式時執行。既有外鍵級聯與全資料庫備份仍涵蓋此表。
-
 ## 圖片、音訊、影片與 YouTube
 
 圖片組在瀏覽器依目前順序打包成不壓縮的 ZIP（`0001.png`、`0002.jpg`…），原檔即此壓縮檔。沙箱以 PyMuPDF／PyAV 將每張圖排成一頁（長邊 842 pt，JPEG 依 EXIF 轉正），mapping 記錄 `image_number`；之後與掃描 PDF 相同，由 Unlimited-OCR 建立 Evidence。嵌入 PDF 的一律是壓縮影像：不超過 1.5 MiB 且長邊不超過 2,500 px 的 JPEG 原樣嵌入，其餘縮到長邊 2,500 px（OCR 繪製約 2,340 px 已足夠）後以 PNG 或 JPEG 嵌入；50 張 1,200 萬畫素手機照片（合計 88 MiB）轉成約 30 MB 的 PDF。HEIC 不支援：PyAV 無法組合 iPhone 照片常用的圖塊格式。
@@ -130,7 +128,7 @@ Evidence 保留教材、1-based 頁碼、區塊、定位及技術字面值。換
 
 ## 文字筆記
 
-`material_notes`（0017）按擁有者、教材版本與筆記種類保存正文、生成契約及租約。`published_metadata` 隨正文原子發布。過期租約不得發布。舊稿以一致的唯讀快照讀取，不會觸發工作。`generation_diagnostics`（0018）保存最近的刪減及失敗摘要，與日誌同一份，公開 API 不提供。
+`material_notes` 按擁有者、教材版本與筆記種類保存正文、生成契約及租約。`published_metadata` 隨正文原子發布。過期租約不得發布。舊稿以一致的唯讀快照讀取，不會觸發工作。`generation_diagnostics` 保存最近的刪減及失敗摘要，與日誌同一份，公開 API 不提供。
 
 教材的「筆記」提供「複習速覽」與「完整筆記」，新生成契約為 `material-notes/v17`。章節依已保存原教材標題與原文順序，最多三層；可辨認的原章節編號決定父子層級，無編號標題不猜層級，超深標題攤平到第三層。多檔教材依來源清單一檔一章，檔內放原小節；單檔沒有可用標題時，以知識地圖分區作章節。每個重點按最早直接 Evidence 的來源、頁碼及區塊歸屬章節，全部引用仍保留。每章開頭的大綱由程式列出小節，不請模型另寫或重新安排章節。不加 emoji，正文不可直接編輯。
 筆記 API 的回應格式為 `material-notes/v3`，與生成契約 `material-notes/v17` 分開。content_revision／content_generation 指目前真正顯示的舊稿，source_resolver 跟該稿走；請求 revision 的 status／generation／progress 描述新稿。新版尚無已發布筆記時，讀取最近較舊的同種類已發布稿；started_at／updated_at／updating 供進度顯示。兩種筆記皆提供分區進度，第一批完成前以不確定狀態呈現。既有清理保護兩種筆記各自最近可讀稿的來源，沒有新增清理入口。
@@ -161,7 +159,7 @@ Evidence 保留教材、1-based 頁碼、區塊、定位及技術字面值。換
 
 整段或整節註記不保存選句，位置對應段首或章節標題。
 
-0031 migration 新增私人的 `note_highlights`，保存 owner、教材、revision／generation、kind、段落快照、區塊路徑、Unicode code point 起訖、quote、樣式與建立時間；註記只增加 nullable 選句欄位。`notes/{kind}/highlights` 提供 GET／POST，`highlights/{id}` 提供 DELETE，沿用 owner 與 Origin 邊界。POST 使用可見稿的 content_revision 與 content_generation；格式錯誤回 400 REQUEST_INVALID。註記寫入沿用 PUT，選句欄位為 block_path／start／end／quote；編輯不傳錨點時保留原錨點。章節標題以 `section:<section_id>` 與 `["heading"]` 錨定，包含沒有段落的章節；快照新增明確 section 型別，不偽造來源。醒目區塊類型標籤使用衍生 `label`。
+`note_highlights` 保存個人標記的 owner、教材、revision／generation、kind、段落快照、區塊路徑、Unicode code point 起訖、quote、樣式與建立時間；註記的選句欄位允許空值。`notes/{kind}/highlights` 提供 GET／POST，`highlights/{id}` 提供 DELETE，沿用 owner 與 Origin 邊界。POST 使用可見稿的 content_revision 與 content_generation；格式錯誤回 400 REQUEST_INVALID。註記寫入沿用 PUT，選句欄位為 block_path／start／end／quote；編輯不傳錨點時保留原錨點。章節標題以 `section:<section_id>` 與 `["heading"]` 錨定，包含沒有段落的章節；快照新增明確 section 型別，不偽造來源。醒目區塊類型標籤使用衍生 `label`。
 
 同 revision／generation 的原位置與 quote 相符時直接保留；重生或教材更新後，quote 在全部可標記文字中唯一相符才重新對回，重複或缺失不猜位置。失配回傳 paragraph_id／block_path／start／end 為 null，原句及原段落快照保留，分列「先前的標記」與「先前的註記」，可展開當時段落及來源。整段或整節註記僅在對應的 anchor 唯一時重新掛回。新稿完成前或生成失敗時，仍可閱讀舊稿、標記與註記；不改寫已保存的來源關係。
 
@@ -249,7 +247,7 @@ SearXNG 由 Compose 的 `research-search` 提供，只在 application 網路內�
 
 畫面只在首次建立的來源整理階段顯示頁數，其餘階段與追加更新顯示實際工作計數換算的百分比，不顯示內部區塊或批次。追加更新列出該次工作的新增來源，另列沿用的既有來源數；首次建立保留全部來源清單。首次建立若失敗且缺少當前階段計數，仍保留已處理的來源頁數；追加更新不套用整份教材頁數。底層語意分析仍計來源區塊，檢核仍計通過的批次。OCR 無損修復、檢核容量拆分或接續去重可能更新該階段的分母，因此本階段百分比可能調整，不代表剩餘時間。模型回應、檢核、組裝及 artifact／DB 保存都通過後才發布；`partial` 仍保留 `needs_review`，不是品質驗收通過。
 
-階段工作計數與 `review` 階段定義於 [0002_sources_and_processing.sql](../backend/migrations/0002_sources_and_processing.sql)，未知的工作分母不回填或猜測。前端拒絕更新時間較舊的讀取結果。重新載入、取消、失敗與中斷恢復保留已保存階段與計數；新重試會建立新工作並沿用可驗證 checkpoint，不改寫舊工作。
+階段工作計數與 `review` 階段定義於 [0001_school.sql](../backend/migrations/0001_school.sql)，未知的工作分母不回填或猜測。前端拒絕更新時間較舊的讀取結果。重新載入、取消、失敗與中斷恢復保留已保存階段與計數；新重試會建立新工作並沿用可驗證 checkpoint，不改寫舊工作。
 
 ## 檢索索引與格式相容
 

@@ -1,6 +1,6 @@
 """以隔離 PostgreSQL 驗證 migration 安裝、回滾與現行資料約束。
 
-對象：runtime.storage.migrations 的正式安裝與升級，以及 migration 所建立的資料庫約束。
+對象：runtime.storage.migrations 的交件版安裝與升級，以及 migration 所建立的資料庫約束。
 """
 
 from concurrent.futures import ThreadPoolExecutor
@@ -29,7 +29,7 @@ pytestmark = pytest.mark.integration
             "MIGRATION_CHECKSUM_DRIFT",
         ),
         (
-            "DELETE FROM schema_migrations WHERE version = 2",
+            "DELETE FROM schema_migrations WHERE version = 1",
             "MIGRATION_LEDGER_SEQUENCE_INVALID",
         ),
         (
@@ -38,15 +38,21 @@ pytestmark = pytest.mark.integration
         ),
     ],
 )
-def test_damaged_or_old_ledger_is_rejected(clean_database_dsn, tamper, reason):
-    run_migrations(clean_database_dsn)
+def test_damaged_or_old_ledger_is_rejected(
+    clean_database_dsn, migrations_dir, tmp_path, tamper, reason
+):
+    candidate = tmp_path / "migrations"
+    shutil.copytree(migrations_dir, candidate)
+    next_number = len(load_migrations()) + 1
+    (candidate / f"{next_number:04d}_probe.sql").write_text("SELECT 1;")
+    run_migrations(clean_database_dsn, migrations_dir=candidate)
     with psycopg.connect(clean_database_dsn) as connection:
         connection.execute(tamper)
         before = connection.execute(
             "SELECT * FROM schema_migrations ORDER BY version"
         ).fetchall()
     with pytest.raises(MigrationChecksumError, match=reason):
-        run_migrations(clean_database_dsn)
+        run_migrations(clean_database_dsn, migrations_dir=candidate)
     with psycopg.connect(clean_database_dsn) as connection:
         assert (
             connection.execute(
@@ -59,7 +65,6 @@ def test_damaged_or_old_ledger_is_rejected(clean_database_dsn, tamper, reason):
 def test_next_migration_rolls_back_and_can_retry(
     clean_database_dsn, migrations_dir, tmp_path
 ):
-    run_migrations(clean_database_dsn)
     candidate = tmp_path / "migrations"
     shutil.copytree(migrations_dir, candidate)
     next_number = len(load_migrations()) + 1
@@ -71,6 +76,7 @@ def test_next_migration_rolls_back_and_can_retry(
     with pytest.raises(MigrationSqlError, match="MIGRATION_SQL_FAILED"):
         run_migrations(clean_database_dsn, migrations_dir=candidate)
     with psycopg.connect(clean_database_dsn) as connection:
+        assert baseline.read_marker(connection)[2] == "fresh"
         assert connection.execute(
             "SELECT to_regclass('public.migration_probe')"
         ).fetchone() == (None,)
@@ -93,7 +99,7 @@ def test_concurrent_install_applies_each_version_once(clean_database_dsn):
             connection.execute("SELECT version, sql_sha256 FROM schema_migrations")
         ) == {m.version: m.sql_sha256 for m in load_migrations()}
         assert baseline.read_marker(connection)[:3] == (
-            baseline.BASELINE_ID,
-            baseline.prefix_digest(load_migrations()),
+            "studydy-school-0001",
+            load_migrations()[0].sql_sha256,
             "fresh",
         )

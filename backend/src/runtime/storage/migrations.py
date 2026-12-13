@@ -4,7 +4,7 @@
 - 以跨程序鎖序列化升級，每版 SQL 與帳本在同一交易完成。
 關係：部署啟動時透過 database.py 連線，使用 baseline.py 核對初始化身分。
 流程位置：部署啟動 → 核對基準與帳本 → 逐版套用尚未完成的 SQL。
-修改時要注意：已套用 SQL 的 SHA-256 記在帳本，0001–0007 也受初始化基準摘要保護。
+修改時要注意：已套用 SQL 的 SHA-256 記在帳本，交件版另以 0001 的檢查碼核對初始化身分。
 新增結構變更時須另加 migration，保留既有檔案內容。
 """
 
@@ -143,7 +143,7 @@ def run_migrations(
             raise MigrationSqlError("MIGRATION_LEDGER_READ_FAILED") from None
         marker = read_marker(connection)
         if marker is not None:
-            verify_marker(marker, migrations)
+            verify_marker(marker, migrations[0].sql_sha256)
         elif applied:
             _verify_applied_migrations(migrations, applied)
             raise BaselineError("BASELINE_MARKER_MISSING")
@@ -161,7 +161,7 @@ def run_migrations(
                     connection.execute(migration.sql)
                     if migration.version == 1:
                         # 首版的基準標記與帳本一起提交，中斷後才能依同一基準接續。
-                        record_fresh(connection, migrations)
+                        record_fresh(connection, migration.sql_sha256)
                     connection.execute(
                         """
                         INSERT INTO schema_migrations (
