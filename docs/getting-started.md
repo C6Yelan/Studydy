@@ -198,7 +198,7 @@ docker run --rm --entrypoint python vllm/vllm-openai:v0.28.0@sha256:61fc8a896b0a
 ~~~bash
 docker compose build --no-cache podcast-provider
 docker compose run --rm --no-deps --entrypoint /opt/media/bin/python podcast-provider -c 'from importlib.metadata import version; import ctranslate2; print(*(version(p) for p in ("ctranslate2", "nvidia-cublas-cu12", "nvidia-cudnn-cu12"))); print(ctranslate2.get_cuda_device_count())'
-docker compose run --rm --no-deps --entrypoint /opt/tts/bin/python podcast-provider -c 'import torch, torchaudio; print(torch.__version__, torchaudio.__version__, torch.cuda.is_available())'
+docker compose run --rm --no-deps --entrypoint /opt/tts/bin/python podcast-provider -c 'import torch, torchaudio, torchcodec; print(torch.__version__, torchaudio.__version__, torchcodec.__version__, torch.cuda.is_available())'
 ~~~
 
 ## 本機 Podcast provider
