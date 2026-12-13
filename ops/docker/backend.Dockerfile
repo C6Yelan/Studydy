@@ -39,7 +39,7 @@ RUN --mount=type=cache,target=/root/.cache/uv \
     && uv venv --python 3.12.15 /opt/media \
     && uv pip install --python /opt/media/bin/python \
        -r ops/podcast/stt-requirements.txt -r ops/podcast/video-render-requirements.txt \
-       nvidia-cublas-cu12 'nvidia-cudnn-cu12==9.*' \
+       nvidia-cublas-cu12==12.9.3.13 nvidia-cudnn-cu12==9.29.0.40 \
     && printf '%s\n' /opt/media/lib/python3.12/site-packages/nvidia/*/lib > /etc/ld.so.conf.d/ctranslate2.conf \
     && ldconfig
 COPY backend/src /app/backend/src
