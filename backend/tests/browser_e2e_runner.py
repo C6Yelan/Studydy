@@ -130,8 +130,15 @@ def main(
                 time.sleep(0.1)
         else:
             return 1
-        # api e2e 的 fixture 共用同一個後端與 DB，不能平行；只有 mock 用 4 個 worker。
-        workers = ["--workers=4"] if spec.startswith("e2e/mock") else []
+        # api e2e 的 fixture 共用同一個後端與 DB，不能平行；mock 依程序可用核心數分配，包含 taskset 的限制。
+        workers = []
+        if spec.startswith("e2e/mock"):
+            cores = (
+                len(os.sched_getaffinity(0))
+                if hasattr(os, "sched_getaffinity")
+                else os.cpu_count() or 1
+            )
+            workers = [f"--workers={max(1, cores // 2)}"]
         completed = subprocess.run(
             [str(PLAYWRIGHT), "test", spec, *workers],
             cwd=FRONTEND,

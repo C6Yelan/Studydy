@@ -254,7 +254,7 @@ jobs:
           npx playwright install --with-deps chromium
       - name: All mock browser specs
         # This is the whole-suite process budget, not Playwright's test or expect timeout.
-        # Playwright uses 30s per test, 10s per expect, zero retries and four mock workers.
+        # Playwright uses 30s per test, 10s per expect, zero retries and half the available CPUs (at least one mock worker).
         run: |
           backend/.venv/bin/python - <<'PY' 2>&1 | tee "$RUNNER_TEMP/studydy-mock-browser.log"
           from backend.tests.browser_e2e_runner import main

@@ -165,15 +165,17 @@ test('research history scrolls inside its list and detail actions remain reachab
  await page.route(`**/v1/materials/${materialId}/research`,r=>json(r,{researches:records}));
  await page.route(`**/v1/research/${cid}`,r=>json(r,detail()));
  for(const [width,height] of [[1280,720],[1366,768],[1920,1080]]) {
-  await page.setViewportSize({width,height});await page.goto(`/materials/${materialId}/research`);
+  await page.setViewportSize({width,height});await page.goto(`/materials/${materialId}/research`,{waitUntil:'domcontentloaded'});
   await expect(page.locator('.research-record')).toHaveCount(36);
   const grid=page.getByRole('region',{name:'補充搜尋紀錄',exact:true});
+  await expect(grid).toBeVisible();
   expect(await page.evaluate(()=>document.documentElement.scrollHeight)).toBeLessThanOrEqual(height);
   expect((await page.locator('.research-record').first().boundingBox())!.height).toBeLessThan(230);
   await grid.evaluate(el=>{el.scrollTop=el.scrollHeight;});
-  expect(await grid.evaluate(el=>el.scrollTop)).toBeGreaterThan(0);expect(await page.evaluate(()=>scrollY)).toBe(0);
+  await expect.poll(()=>grid.evaluate(el=>el.scrollTop)).toBeGreaterThan(0);
+  expect(await page.evaluate(()=>scrollY)).toBe(0);
   for(const next of ['selecting','ready','normalizing','submitted']) {
-   status=next;await page.goto(`/materials/${materialId}/research/${cid}`);
+   status=next;await page.goto(`/materials/${materialId}/research/${cid}`,{waitUntil:'domcontentloaded'});
    await expect(page.locator('.research-candidates article')).toHaveCount(10);
    const sources=page.locator('.research-candidates');
    await sources.locator('article').last().scrollIntoViewIfNeeded();
@@ -185,7 +187,7 @@ test('research history scrolls inside its list and detail actions remain reachab
    if(next==='ready') await expect(page.getByLabel('我了解加入後不可逆')).toBeVisible();
   }
  }
- await page.setViewportSize({width:390,height:844});status='selecting';await page.goto(`/materials/${materialId}/research/${cid}`);
+ await page.setViewportSize({width:390,height:844});status='selecting';await page.goto(`/materials/${materialId}/research/${cid}`,{waitUntil:'domcontentloaded'});
  await expect(page.locator('.research-candidates article')).toHaveCount(10);expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBe(390);
 });
 

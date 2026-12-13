@@ -166,8 +166,7 @@ for (const viewport of [
       await expect(
         card.locator(".state-actions").getByRole("button", { name: "刪除教材", exact: true }),
       ).toHaveCount(0);
-      await menu.focus();
-      await page.keyboard.press("Enter");
+      await menu.press("Enter");
       await expect(card.getByRole("button", { name: "重新命名", exact: true })).toBeVisible();
       await expect(card.getByRole("button", { name: "刪除教材", exact: true })).toBeVisible();
       await page.keyboard.press("Escape");
@@ -176,6 +175,7 @@ for (const viewport of [
       await menu.click();
       await card.getByRole("button", { name: "刪除教材", exact: true }).click();
       const confirmation = card.getByRole("group", { name: "刪除教材確認" });
+      await expect(confirmation.getByRole("button", { name: "取消", exact: true })).toBeFocused();
       const text = await confirmation.innerText();
       expect(text).toContain("確定刪除教材與相關資料？");
       expect(text).not.toMatch(/將刪除|會先停止|此操作無法復原/);
@@ -183,7 +183,7 @@ for (const viewport of [
       await expect(actions).toHaveText(before);
       await page.keyboard.press("Escape");
       await expect(menu).toBeFocused();
-      await expect(actions).toHaveText(before);
+      await expect(confirmation).toBeHidden();
       await expect(actions).toHaveText(before);
     }
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(
