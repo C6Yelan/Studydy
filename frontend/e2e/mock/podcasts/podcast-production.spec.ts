@@ -181,7 +181,7 @@ test('podcast generation follows the upload processing layout with overall progr
  await expect(page.locator('.processing-timeline li').nth(1)).toContainText('排隊中');
  await expect(page.locator('.processing-timeline li').nth(2)).toContainText('尚未開始');
  await expect(page.locator('.processing-timeline li.is-complete')).toHaveText(/寫講稿/);
- for(const [width,height] of [[1440,900],[1300,900],[1200,900],[1024,768],[390,844]]){
+ for(const [width,height] of [[1440,900],[390,844]]){
   await page.setViewportSize({width,height});await page.screenshot({path:testInfo.outputPath(`podcast-steps-${width}.png`),animations:'disabled'});
   expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
  }

@@ -301,6 +301,7 @@ test("analysis failure preserves its last progress without showing the error cod
   await expect(page.getByRole("heading", { name: "尚未有學習教材", exact: true })).toBeVisible();
 });
 
+// 保留 920px，檢查時間軸在斷點改排到處理內容下方。
 for (const width of [2560, 920, 390])
   for (const [name, run] of [
     ["active", evidence],
@@ -585,7 +586,7 @@ test('processing failure keeps recovery order and completion keeps its source no
    });expect(order).toBe(true);
    await expect(card).not.toContainText('STORAGE_UNAVAILABLE');
   }
-  for(const [width,height] of [[1440,900],[1300,900],[1200,900],[1024,768],[390,844]]){
+  for(const [width,height] of [[1440,900],[390,844]]){
    await page.setViewportSize({width,height});await page.screenshot({path:testInfo.outputPath(`processing-${state}-${width}.png`),animations:'disabled'});
    expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
   }

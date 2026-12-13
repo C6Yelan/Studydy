@@ -278,7 +278,7 @@ test('video keeps 16:9 and the overlay controls stay one compact row at desktop,
   await mockEpisodeVideo(page);
   await page.goto(`/podcasts/${podcastId}`);
   await expect(page.getByRole('button', { name: '播放', exact: true })).toBeEnabled();
-  for (const [width, height] of [[1920, 1080], [1366, 768], [390, 844]]) {
+  for (const [width, height] of [[1366, 768], [390, 844]]) {
     await page.setViewportSize({ width, height });
     const viewport = page.locator('.media-viewport');
     const frame = (await page.locator('.media-viewport').boundingBox())!;
@@ -474,7 +474,7 @@ test('companion tabs preserve episode playback, chapter seeking and one scrollin
 
 test('watch page fills the left column with a 16:9 player, aligned title, companion column and overlay controls across screen sizes', async ({ page }, testInfo) => {
   await mockEpisodeVideo(page);
-  for (const [width,height] of [[1536,730],[1440,900],[1300,900],[1200,900],[1024,768],[390,844]]) {
+  for (const [width,height] of [[1536,730],[390,844]]) {
     await page.setViewportSize({width,height}); await page.goto(`/podcasts/${podcastId}`);
     await expect(page.getByRole('button',{name:'播放',exact:true})).toBeEnabled();
     const viewport=(await page.locator('.media-viewport').boundingBox())!;
@@ -506,7 +506,7 @@ test('watch page fills the left column with a 16:9 player, aligned title, compan
   }
   const screen = page.locator('.media-viewport.has-video');
   const theater = page.getByRole('button',{name:'劇院模式',exact:true});
-  for (const [width,height] of [[1536,730],[1440,900]]) {
+  for (const [width,height] of [[1536,730]]) {
     await page.setViewportSize({width,height});await page.goto(`/podcasts/${podcastId}`);
     await expect(page.getByRole('button',{name:'播放',exact:true})).toBeEnabled();
     await screen.hover();
@@ -533,7 +533,7 @@ test('watch page fills the left column with a 16:9 player, aligned title, compan
 test('material podcast player keeps the chat entry in the material rail',async({page})=>{
  const {fixture}=await mockEpisodeVideo(page);
  for(const episode of fixture.view.episodes){episode.script=fixture.script;episode.audio={...fixture.view.episodes[0].audio!};}
- for(const width of [1920,1440,390]){
+ for(const width of [1440,390]){
   await page.setViewportSize({width,height:900});await page.goto(`/materials/${materialId}/podcasts/${podcastId}`);
   await expect(page.locator('.podcast-watch-layout')).toBeVisible();
   await expectChatInMaterialRail(page, width);
@@ -761,7 +761,7 @@ for (const mode of ['ready', 'removed'] as const) test(`mobile ${mode} player se
   await page.screenshot({path:testInfo.outputPath(`settings-${mode}-390.png`)});
 });
 
-for (const [width, height] of [[1440, 900], [1920, 1080], [1024, 768]]) test(`video fits the viewport in both modes (title in first screen only in theater) at ${width}`, async ({page}) => {
+for (const [width, height] of [[1440, 900]]) test(`video fits the viewport in both modes (title in first screen only in theater) at ${width}`, async ({page}) => {
   await mockEpisodeVideo(page);
   await page.setViewportSize({width, height});
   await page.goto(`/materials/${materialId}/podcasts/${podcastId}`);

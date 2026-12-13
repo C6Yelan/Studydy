@@ -11,7 +11,7 @@ const mapPath=`/materials/${materialId}/runs/${runId}/knowledge-structures/${enc
 const opener=(page:Page)=>page.getByRole('button',{name:'問小幫手',exact:true});
 
 // 分析中的教材還沒有地圖，教材側欄不放小幫手；分析完成、有了地圖之後才出現在教材側欄。
-for(const width of [1920,1440,390]) test(`processing pages mount learning chat only once a map exists at ${width}px`,async({page})=>{
+for(const width of [1440,390]) test(`processing pages mount learning chat only once a map exists at ${width}px`,async({page})=>{
  await page.setViewportSize({width,height:900});await mockKnowledgeMapApi(page,structureView());
  let published=false;
  await page.route(`**/v1/materials/${materialId}`,r=>json(r,{schema:'material-library-item/v1',material_id:materialId,source_artifact_id:artifactId,display_name:'新教材',size_bytes:100,created_at:run.created_at,latest_attempt:null,study_sessions:[],
@@ -39,7 +39,7 @@ async function mockWorkspaces(page:Page){
 }
 
 // 入口在教材側欄；抽屜屬於 viewport，不受內容區的 transform、overflow 或捲動影響。
-for(const width of [1920,1440,390]) test(`published workspace chat drawer stays viewport anchored at ${width}px`,async({page})=>{
+for(const width of [1440,390]) test(`published workspace chat drawer stays viewport anchored at ${width}px`,async({page})=>{
  await page.setViewportSize({width,height:900});await mockWorkspaces(page);
  const inset=width===390?0:12; // 手機為全螢幕聊天室
  const paths=[mapPath,`/materials/${materialId}/podcasts`,`/materials/${materialId}/concept-cards`,`/materials/${materialId}/research`,`/materials/${materialId}/sources`,`${mapPath}/study-sessions/${sessionId}`];

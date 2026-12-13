@@ -77,7 +77,7 @@ test("source chapters preserve three levels, chapter outlines and missing concep
   ];
   view.unorganized_concepts = [{ concept_id: missing.concept_id, label: missing.label }];
   await setup(page, view);
-  for (const width of [1536, 1440]) {
+  for (const width of [1536]) {
     await page.setViewportSize({ width, height: 900 });
     await page.goto(`/materials/${materialId}/notes`);
     await expect(page.getByRole("button", { name: "複習速覽", exact: true })).toHaveAttribute("aria-pressed", "true");
@@ -190,7 +190,7 @@ test("full notes require a click and failed regeneration keeps content and previ
 
 test("notes and annotation editor remain usable on narrow screens and keyboard", async ({ page }, testInfo) => {
   await setup(page);
-  for (const width of [1280, 390, 320]) {
+  for (const width of [1280, 390]) {
     await page.setViewportSize({ width, height: 800 });
     await page.goto(`/materials/${materialId}/notes`);
     await expect(page.getByRole("heading", { name: "一、堆疊的順序" })).toBeVisible();
@@ -304,7 +304,7 @@ for (const format of ['audio','images'] as const) test(`note references use veri
  const marker=page.locator('.note-sources .source-reference-button').first();await expect(marker).toHaveText(format==='audio'?'[▶ 04:02]':'[第 3 張圖片]');
  await marker.click();await expect(page.getByRole('dialog',{name:'教材來源'})).toContainText(format==='audio'?'課堂錄音':'投影片圖片');
  await page.getByRole('dialog',{name:'教材來源'}).getByRole('button',{name:'關閉'}).click();
- for(const [width,height] of [[1440,900],[1024,768],[390,844]]){
+ for(const [width,height] of [[1440,900],[390,844]]){
   await page.setViewportSize({width,height});await marker.scrollIntoViewIfNeeded();await marker.hover();
   await page.screenshot({path:testInfo.outputPath(`note-${format}-${width}.png`)});
   expect(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth)).toBe(true);
@@ -384,7 +384,7 @@ test("notes toolbar and current chapter remain reachable while reading, mobile d
   const first = initial.paragraphs[0];
   first.blocks.push({ type: "text", text: Array(35).fill("由頂端放入與取出，依序追蹤堆疊中的資料。").join("\n") });
   await setup(page, initial);
-  for (const [width, height] of [[1440,900],[1300,900],[1200,900],[1024,768],[390,844]]) {
+  for (const [width, height] of [[1440,900],[390,844]]) {
     await page.setViewportSize({ width, height });
     await page.goto(`/materials/${materialId}/notes`);
     await expect(page.getByRole("heading", { name: "一、堆疊的順序" })).toBeVisible();

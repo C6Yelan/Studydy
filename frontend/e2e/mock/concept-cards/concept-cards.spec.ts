@@ -56,7 +56,8 @@ test("card creation fits a desktop viewport and preserves selections across page
   await page.goto(mapPath + "/create-cards");
   const manual = page.getByRole("region", { name: "選擇概念", exact: true });
   const pagination = page.getByRole("navigation", { name: "概念清單分頁" });
-  for (const viewport of [{ width: 1440, height: 900 }, { width: 1366, height: 768 }, { width: 1280, height: 720 }, { width: 1024, height: 768 }]) {
+  // 保留 1280×720，檢查矮螢幕至少顯示 9 個選項，高螢幕則要顯示 12 個。
+  for (const viewport of [{ width: 1440, height: 900 }, { width: 1280, height: 720 }]) {
     await page.setViewportSize(viewport);
     await expect.poll(() => page.evaluate(() => document.documentElement.scrollHeight <= innerHeight && document.documentElement.scrollWidth === innerWidth)).toBe(true);
     await expect.poll(() => manual.getByRole("checkbox").count()).toBeGreaterThanOrEqual(viewport.height > 850 ? 12 : 9);

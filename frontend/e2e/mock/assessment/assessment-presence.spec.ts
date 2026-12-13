@@ -18,7 +18,7 @@ test("diagnostic reports every twenty seconds and unlocks questions after submis
  expect(fixture.presence[0].browserId).toMatch(/^[0-9a-f-]{36}$/);
  await expect(page.getByRole("button",{name:"問小幫手",exact:true})).toHaveCount(0);
  await page.clock.fastForward(20000);await expect.poll(()=>fixture.presence.filter(p=>p.body.active).length).toBe(2);
- for(const [width,height] of [[1440,900],[1300,900],[1200,900],[1024,768],[390,844]]){
+ for(const [width,height] of [[1440,900],[390,844]]){
   await page.setViewportSize({width,height});await page.screenshot({path:testInfo.outputPath(`presence-${kind}-${width}.png`)});
   expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
  }

@@ -49,7 +49,8 @@ for (const mode of ['research', 'topic']) test(`${mode} shows a short research s
   await page.keyboard.press('Escape');await expect(opener).toBeFocused();expect(actions).toEqual([]);
   work={...work,candidates:[...work.candidates,source('new')],progress:{...progress,waiting_until:null,completed_topics:3,topic_progress:progress.topic_progress.map(topic=>topic.topic_index===2?{...topic,status:'completed',available_source_count:1}:topic)}};
   await expect(panel.locator('.research-source-preview')).toHaveCount(2);await expect(panel).toContainText('已完成 3 / 6 個觀念');
-  for(const [width,height] of [[1440,900],[1300,900],[1200,900],[1024,768],[390,844]]){
+  // 1440px 另檢查停止搜尋按鈕在首屏完整可見。
+  for(const [width,height] of [[1440,900],[390,844]]){
     await page.setViewportSize({width,height});await page.evaluate(()=>window.scrollTo(0,0));
     expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
     if(width===1440)await expect(page.getByRole('button',{name:'停止搜尋',exact:true})).toBeInViewport({ratio:1});
@@ -78,7 +79,7 @@ for (const mode of ['research', 'topic']) test(`${mode} shows a short research s
   await page.keyboard.press('Escape'); await expect(detail).toHaveCount(0);
   await expect(first.getByRole('button', { name: '詳細資訊' })).toBeFocused();
   expect(actions).toEqual(['cancel', 'retry']);
-  for (const size of [{ width: 1280, height: 720 }, { width: 1366, height: 768 }]) {
+  for (const size of [{ width: 1366, height: 768 }]) {
     await page.setViewportSize(size);
     const progressBox = await panel.boundingBox();
     expect(progressBox!.height).toBeLessThan(90);

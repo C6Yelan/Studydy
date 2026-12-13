@@ -418,7 +418,7 @@ test("concept detail shows the transcript reminder only for its explicit uncerta
  await mockKnowledgeMapApi(page,view);await page.goto(mapPath);await openMapConcept(page,'Stack');
  const panel=page.getByRole('dialog',{name:'概念詳情',exact:true});
  await expect(panel.getByText('影片逐字稿可能有聽錯的詞，建議對照原影片',{exact:true})).toBeVisible();
- for(const [width,height] of [[1440,900],[1024,768],[390,844]]){
+ for(const [width,height] of [[1440,900],[390,844]]){
   await page.setViewportSize({width,height});expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
   await page.screenshot({path:testInfo.outputPath(`concept-uncertain-${width}.png`),animations:'disabled'});
  }

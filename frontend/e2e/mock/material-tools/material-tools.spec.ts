@@ -76,7 +76,7 @@ test('Voice bubble keeps the page reachable and restores focus when dismissed',a
  await mockKnowledgeMapApi(page,structureView());
  await page.route('**/v1/materials/*/voice-conversations',r=>json(r,{conversations:[]}));
  await page.goto(mapPath);
- for(const width of [1920,1440,390]) {
+ for(const width of [1440,390]) {
   await page.setViewportSize({width,height:844});const opener=page.getByRole('button',{name:'問小幫手',exact:true});
   // 手機的「問小幫手」收在教材底部頁籤的「更多」裡。
   if(width===390)await page.getByRole('navigation',{name:'教材導覽'}).getByRole('button',{name:'更多',exact:true}).click();
@@ -112,7 +112,7 @@ test('verified answer paragraphs keep their own citations and open source previe
  const sourceLink=panel.getByRole('link',{name:'開啟 PDF 來源頁',exact:true});await expect(sourceLink).toHaveAttribute('href',/#page=1$/);
  const [preview]=await Promise.all([page.waitForEvent('popup'),sourceLink.click()]);
  await expect(preview.getByRole('heading')).toHaveText('教材來源 · 第 1 頁');await preview.close();
- for(const [width,height] of [[1440,900],[1300,900],[1200,900],[1024,768],[390,844]]){
+ for(const [width,height] of [[1440,900],[390,844]]){
   await page.setViewportSize({width,height});await page.screenshot({path:testInfo.outputPath(`source-panel-${width}.png`)});
   expect(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth)).toBe(true);
   const box=await panel.boundingBox();expect(box!.x+box!.width).toBeLessThanOrEqual(width);

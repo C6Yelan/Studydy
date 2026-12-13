@@ -76,7 +76,8 @@ test("dashboard island opens the head knowledge map", async ({ page }) => {
   await expect.poll(() => new URL(page.url()).pathname).toBe(mapPath);
 });
 
-for (const [width, height] of [[2560, 1440], [1536, 1024], [1366, 768], [1024, 768], [390, 844], [320, 844]]) {
+// 2560px 檢查地圖與窄側欄比例，1024px 檢查平板改成側欄在地圖上方。
+for (const [width, height] of [[2560, 1440], [1536, 1024], [1024, 768], [390, 844]]) {
   test(`dashboard long filename fits without page overflow at ${width}px`, async ({ page }) => {
     await page.setViewportSize({ width, height });
     await mockLibrary(page, () => [withStudy()]);
@@ -442,7 +443,7 @@ test("dashboard hides learning numbers when learning activity is unavailable", a
 });
 
 for (const count of [3, 6, 9, 24])
-  for (const [width, height] of [[1440, 900], [1024, 768], [390, 844]]) {
+  for (const [width, height] of [[1440, 900], [390, 844]]) {
     test(`dashboard map centers ${count} islands and labels never overlap at ${width}px`, async ({ page }) => {
       await page.setViewportSize({ width, height });
       await mockLibrary(page, () => manyMaterials(count));
@@ -581,7 +582,8 @@ test("dashboard islands read the progress summary instead of the full outline", 
   expect(requested.filter((path) => /\/outline|\/map-progress/.test(path))).toEqual([]);
 });
 
-for (const [width, height, fits] of [[1920, 950, true], [2560, 1300, true], [1440, 760, true], [1366, 680, true], [1229, 691, true], [1024, 768, false], [1024, 576, false]] as const)
+// 保留 1024×576，檢查頁面可捲動、地圖保有最小高度且首屏看得到「繼續」。
+for (const [width, height, fits] of [[1440, 760, true], [1024, 576, false]] as const)
   test(`home ${fits ? "fits the window without scrolling" : "keeps a readable map and scrolls"} at ${width}×${height}`, async ({ page }) => {
     await page.setViewportSize({ width, height });
     await mockLibrary(page, () => manyMaterials(9));

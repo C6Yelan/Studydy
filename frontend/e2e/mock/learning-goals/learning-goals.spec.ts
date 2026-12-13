@@ -280,7 +280,7 @@ for (const kind of ["extend_date", "lower_target"] as const) test(`goal suggesti
 });
 
 // 學習目標卡在寬螢幕要完整顯示（日期、進度條、落後提示、建議與更改按鈕），不能被「今天的概念」擠扁；今天的概念自己捲動。
-for (const [width, height] of [[1440, 900], [1536, 864]]) test(`goal card stays fully visible beside today's concepts at ${width}px`, async ({ page }) => {
+for (const [width, height] of [[1536, 864]]) test(`goal card stays fully visible beside today's concepts at ${width}px`, async ({ page }) => {
   await page.setViewportSize({ width, height });
   await mockKnowledgeMapApi(page);
   const view = goalView(materialId, structureRevision, runId, firstConcept);

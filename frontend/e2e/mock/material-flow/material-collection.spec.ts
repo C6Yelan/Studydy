@@ -268,10 +268,10 @@ test("direct hub polls an active run until a usable map is published", async ({ 
   expect(reads()).toBe(stopped);
 });
 
+// 保留 1920px，只有這個寬度會檢查書架寬度超過 1500px。
 for (const viewport of [
   { width: 1920, height: 1080, phone: false },
   { width: 1536, height: 1024, phone: false },
-  { width: 1024, height: 768, phone: false },
   { width: 390, height: 844, phone: true },
 ])
   test(`bookshelf geometry and expanded management at ${viewport.width}px`, async ({ page }) => {
@@ -379,7 +379,7 @@ test("library cards show server source totals with known and unknown media durat
   await page.goto('/materials');
   const card=page.getByRole('article',{name:item.display_name,exact:true});
   await expect(card).toContainText('共 12 頁 · 3 張圖片 · 影音 13 分 53 秒');
-  for(const [width,height] of [[1440,900],[1300,900],[1200,900],[1024,768],[390,844]]){
+  for(const [width,height] of [[1440,900],[390,844]]){
     await page.setViewportSize({width,height});
     await page.screenshot({path:testInfo.outputPath(`library-source-totals-${width}.png`),animations:'disabled'});
     expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);

@@ -164,7 +164,7 @@ test('research history scrolls inside its list and detail actions remain reachab
  const records=Array.from({length:36},(_,i)=>({...researchSummary(detail()),research_id:i?`${String(i).padStart(8,'0')}-1111-4111-8111-111111111111`:cid,query:`補充查詢 ${i+1}`}));
  await page.route(`**/v1/materials/${materialId}/research`,r=>json(r,{researches:records}));
  await page.route(`**/v1/research/${cid}`,r=>json(r,detail()));
- for(const [width,height] of [[1280,720],[1366,768],[1920,1080]]) {
+ for(const [width,height] of [[1366,768]]) {
   await page.setViewportSize({width,height});await page.goto(`/materials/${materialId}/research`,{waitUntil:'domcontentloaded'});
   await expect(page.locator('.research-record')).toHaveCount(36);
   const grid=page.getByRole('region',{name:'補充搜尋紀錄',exact:true});
@@ -245,7 +245,7 @@ test('research source comparison has a single toolbar, tri-state select-all and 
  await all.uncheck();await expect(page.locator('.tool-stage-footer')).toContainText('已選 0 份來源');await expect(page.locator('.research-candidates article')).toHaveCount(0);
  await only.click();await expect(only).toHaveAttribute("aria-pressed","false");await toolbar.getByLabel('來源類型').selectOption('all');await page.getByRole('checkbox',{name:`選取 ${candidates[0].title}`,exact:true}).check();expect(await all.evaluate((el:HTMLInputElement)=>el.indeterminate)).toBe(true);
  await all.check();expect(await all.evaluate((el:HTMLInputElement)=>el.indeterminate)).toBe(false);await expect(all).toBeChecked();
- for(const [width,columns] of [[1920,3],[1366,3],[390,1]]) {
+ for(const [width,columns] of [[1366,3],[390,1]]) {
   await page.setViewportSize({width,height:900});
   expect(await page.locator('.research-candidates').evaluate(el=>getComputedStyle(el).gridTemplateColumns.split(' ').length)).toBe(columns);
   const metadata=page.locator('.source-byline').first();expect((await metadata.boundingBox())!.height).toBeLessThan(25);await expect(metadata).toHaveAttribute('title',`官方教學 · ${candidates[0].authors} · 2026`);

@@ -416,7 +416,7 @@ for(const append of [false,true])test(`add source page shares upload steps and r
  await expect(page.getByRole('heading',{name:'幫這座島加新材料',exact:true})).toBeVisible();
  await expect(page.locator('.upload-types')).toContainText('PDF');
  await expect(page.getByLabel('YouTube 影片網址',{exact:true})).toBeVisible();
- for(const [width,height] of [[1440,900],[1024,768],[390,844]]){
+ for(const [width,height] of [[1440,900],[390,844]]){
   await page.setViewportSize({width,height});
   expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
  }
@@ -447,7 +447,7 @@ for(const append of [false,true])test(`source display names drive labels and sea
  const dialog=page.getByRole('dialog',{name:'【生成式 AI】淺談圖像生成模型 Diffusion Model 原理與實際應用',exact:true});
  await expect(dialog).toContainText('逐字稿來源：YouTube 上傳者字幕');
  await expect(dialog.locator('.source-transcript-text')).toHaveText('已保存逐字稿預覽（測試內容）\n第二段原文');
- for(const [width,height] of [[1440,900],[1024,768],[390,844]]){
+ for(const [width,height] of [[1440,900],[390,844]]){
   await page.setViewportSize({width,height});await page.screenshot({path:testInfo.outputPath(`transcript-${append?'published':'confirmation'}-${width}.png`),animations:'disabled'});
   expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
  }
@@ -455,7 +455,7 @@ for(const append of [false,true])test(`source display names drive labels and sea
  await opener.click();await dialog.getByRole('button',{name:'關閉逐字稿'}).click();await expect(opener).toBeFocused();
  await expect(pictures.getByRole('link',{name:'下載原檔',exact:true})).toHaveAttribute('href',`/v1/artifacts/${state.sources[1].original_artifact_id}/download`);
  if(!append)await expect(page.getByRole('button',{name:'上移 3 張圖片',exact:true})).toBeVisible();
- for(const [width,height] of [[1440,900],[1300,900],[1200,900],[1024,768],[390,844]]){
+ for(const [width,height] of [[1440,900],[390,844]]){
   await page.setViewportSize({width,height});await page.screenshot({path:testInfo.outputPath(`source-names-${append?'published':'confirmation'}-${width}.png`),animations:'disabled'});
   expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
  }

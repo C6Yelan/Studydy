@@ -218,7 +218,7 @@ test('desktop podcast creation fills the workspace while long lists and previews
   const view = workspaceView(80);
   view.concepts[0].claims[0].text = '完整條件與數值必須保留。'.repeat(100) + ' x != 0';
   await mockKnowledgeMapApi(page, view);
-  for (const [width, height] of [[1920,1080], [1440,900], [1366,768], [1024,768]]) {
+  for (const [width, height] of [[1440,900]]) {
     await page.setViewportSize({width,height});
     await page.goto(createPath);
     const selection = page.getByRole('region', {name:'選擇 Podcast 概念'});

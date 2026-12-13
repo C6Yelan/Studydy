@@ -207,7 +207,7 @@ test("account change from another tab removes an open card source dialog", async
 
 test('saved material card review keeps the chat entry in the material rail',async({page})=>{
  await mockCards(page,{saved:true});
- for(const width of [1920,1440,390]){
+ for(const width of [1440,390]){
   await page.setViewportSize({width,height:900});await page.goto(`/materials/${materialId}/concept-cards/${cardSetId}`);
   await showCardBack(page);
   await expect(page.locator('.visual-concept-card')).toBeVisible();

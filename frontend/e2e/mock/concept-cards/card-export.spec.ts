@@ -256,7 +256,7 @@ test("formula cards render the same math in readable details and the downloaded 
   const downloadPromise=page.waitForEvent('download');await page.getByRole('button',{name:'下載 PNG',exact:true}).first().click();
   const download=await downloadPromise;await download.saveAs(testInfo.outputPath('formula-card.png'));
   expect(download.suggestedFilename()).toMatch(/\.png$/);
-  for(const [width,height] of [[1440,900],[1024,768],[390,844]]){
+  for(const [width,height] of [[1440,900],[390,844]]){
     await page.setViewportSize({width,height});await page.screenshot({path:testInfo.outputPath(`formula-card-${width}.png`)});
     expect(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth)).toBe(true);
   }

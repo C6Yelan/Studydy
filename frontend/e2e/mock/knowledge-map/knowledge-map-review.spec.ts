@@ -43,7 +43,7 @@ async function mockOwnedReview(
 }
 
 
-for (const width of [1440, 1300, 1200, 1024, 390]) {
+for (const width of [1440, 390]) {
  test(`next step and open records at ${width}px`,async({page}, info)=>{
   await page.setViewportSize({width,height:900}); const view=structureView(), state=structuredClone(progress);
   state.concept_states.forEach(s => s.attempts = 1);

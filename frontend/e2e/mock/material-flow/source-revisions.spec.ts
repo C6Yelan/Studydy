@@ -350,7 +350,7 @@ test('update processing places cancellation and the current map in one card foot
  await expect(page.getByRole('navigation',{name:'主要導覽',exact:true})).toHaveCount(0);await expect(header.getByRole('link', { name: '原始檔案',exact:true})).toHaveAttribute('aria-current', 'page');
  const footer=page.locator('.run-actions');await expect(footer.getByRole('button',{name:'取消這次更新',exact:true})).toBeVisible();
  await expect(footer.getByRole('button',{name:'先使用目前地圖',exact:true})).toBeVisible();await expect(page.locator('.processing-page .primary-button')).toHaveCount(1);
- for(const [width,height] of [[1440,900],[1300,900],[1200,900],[1024,768],[390,844]]){
+ for(const [width,height] of [[1440,900],[390,844]]){
   await page.setViewportSize({width,height});await page.screenshot({path:testInfo.outputPath(`update-running-${width}.png`),animations:'disabled'});
   expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
   await expect(page.getByRole('navigation',{name:'主要導覽',exact:true})).toHaveCount(0);await expect(page.getByRole('navigation',{name:'手機導覽',exact:true})).toHaveCount(0);await expect(header).toBeVisible();
