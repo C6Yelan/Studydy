@@ -1,3 +1,11 @@
+"""從卡組的跨版本承接記錄找出新版卡組與卡片原始身分。
+
+- 查詢舊卡組對應到的現存新版卡組。
+- 沿承接關係找到卡片最初的卡組及概念。
+關係：卡組列表及複習、XP 等計量流程使用這裡的對應結果。
+流程位置：版本承接記錄 → 新舊卡組與卡片對應 → 顯示及學習計量。
+"""
+
 from sqlalchemy import select
 
 from .tables import CardSetMove, CardSet
@@ -37,6 +45,7 @@ def card_origins(session, owner):
     roots = {}
     for key in parents:
         root, seen = key, set()
+        # 遇到異常的循環承接記錄時停止追溯，避免卡住學習計量。
         while root in parents and root not in seen:
             seen.add(root)
             root = parents[root]

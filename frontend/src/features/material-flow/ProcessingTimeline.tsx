@@ -1,3 +1,11 @@
+/**
+ * 顯示教材分析的階段順序與目前活動。
+ *
+ * 主要內容：已完成、進行中、待處理的步驟、階段計數。
+ * 關係：由 RunView 提供階段資料，狀態由教材處理工作決定。
+ * 流程位置：階段序列與目前位置 → 處理時間軸 → 進度畫面。
+ */
+
 import { Icon, type IconName } from "../../ui/Icon";
 
 /** 依序流程用 currentIndex；各階段同時推進（如 Podcast 多集）時由 stage.state 與 stage.status 指定。 */

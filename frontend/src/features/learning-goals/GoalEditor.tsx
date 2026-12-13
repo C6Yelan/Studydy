@@ -1,3 +1,11 @@
+/**
+ * 提供教材學習目標的編輯欄位與對話框。
+ *
+ * 主要內容：目標日期與比例、表單限制、儲存與錯誤提示。
+ * 關係：由 LearningGoalPanel 呼叫，GoalFields 也供建立教材時使用。
+ * 流程位置：既有或預設目標 → 編輯欄位 → 呼叫端儲存。
+ */
+
 import { useEffect, useRef, useState } from "react";
 import { errorMessage } from "../../api/client";
 import "./styles.css";

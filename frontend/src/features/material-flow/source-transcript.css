@@ -1,3 +1,10 @@
+/*
+ * 定義教材來源逐字稿的閱讀區。
+ *
+ * 主要內容：逐字稿面板與標題、文字捲動、窄螢幕版面。
+ * 關係：由 SourceView 載入，在來源檔詳情內使用。
+ * 流程位置：來源逐字稿 → 閱讀區樣式 → 來源詳情。
+ */
 .source-transcript-panel { position:fixed; inset:1rem 1rem 1rem auto; margin:0; width:min(36rem,calc(100vw - 2rem)); max-width:none; height:calc(100dvh - 2rem); max-height:none; overflow:auto; padding:1.5rem; border:1px solid var(--border); border-radius:1rem; background:var(--surface); box-shadow:0 .5rem 2rem #1d274233; }
 .source-transcript-heading { display:flex; align-items:flex-start; justify-content:space-between; gap:1rem; }
 .source-transcript-heading h2 { margin:0; overflow-wrap:anywhere; }

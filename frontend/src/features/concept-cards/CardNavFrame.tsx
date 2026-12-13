@@ -1,3 +1,11 @@
+/**
+ * 共用卡片翻閱及清單開關的外框。
+ *
+ * 主要內容：卡片舞台、上一張與下一張、可切換的清單欄。
+ * 關係：由卡組瀏覽及需要加強頁使用，搭配 CardList 與卡面。
+ * 流程位置：卡片和清單 → 翻閱外框 → 選卡或換張。
+ */
+
 import { useLayoutEffect, useRef, type ReactNode } from "react";
 import { Icon } from "../../ui/Icon";
 import { Progress } from "../../ui/Progress";

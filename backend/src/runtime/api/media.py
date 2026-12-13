@@ -1,4 +1,10 @@
-"""授權後的私人媒體串流；音訊與影片共用單段 Range 行為。"""
+"""授權後的私人媒體串流；音訊與影片共用單段 Range 行為。
+
+- 判斷請求的位元組區間並設定回應標頭。
+- 回傳記憶體內的音訊，或串流已核對的媒體檔案。
+關係：Podcast、影片、小幫手和原檔媒體路由先確認存取權，再使用本模組。
+流程位置：已授權的音訊或影片 → 範圍回應 → 瀏覽器播放或下載。
+"""
 
 import re
 from fastapi import Response
@@ -20,6 +26,7 @@ def _range_headers(request, size):
                 raise ValueError()
             left, right = match.groups()
             if not left:
+                # 省略起點時，右側表示要從檔尾取多少位元組。
                 length = int(right)
                 if length <= 0:
                     raise ValueError()
@@ -32,6 +39,7 @@ def _range_headers(request, size):
             status = 206
             headers["Content-Range"] = f"bytes {start}-{end}/{size}"
         except ValueError:
+            # 無法提供該區間時仍回傳檔案總長度，供播放端重新定位。
             return 0, -1, 416, {**headers, "Content-Range": f"bytes */{size}"}
     headers["Content-Length"] = str(end - start + 1)
     return start, end, status, headers
@@ -53,6 +61,7 @@ def artifact_response(request, context, media_type=None):
     source = context.__enter__()
     media_type = media_type or source.media_type
     start, end, status, headers = _range_headers(request, source.size_bytes)
+    # 立即回 416 時沒有串流迭代器接手，這裡直接關檔。
     if status == 416:
         context.__exit__(None, None, None)
         return Response(status_code=status, headers=headers)

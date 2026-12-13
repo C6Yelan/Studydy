@@ -1,3 +1,11 @@
+/**
+ * 集中管理介面圖示及其名稱。
+ *
+ * 主要內容：IconName、圖示路徑與 Icon 元件。
+ * 關係：由導覽、狀態提示和按鈕等前端元件共用。
+ * 流程位置：圖示名稱與大小 → Icon → SVG。
+ */
+
 export type IconName =
   | "cards-fan"
   | "trophy"

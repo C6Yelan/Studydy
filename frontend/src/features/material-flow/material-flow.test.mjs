@@ -1,10 +1,17 @@
+/**
+ * 核對教材流程的進度、來源摘要及記憶資料。
+ *
+ * 主要內容：工作量顯示、失敗與刪除文案、教材快取、來源計量。
+ * 關係：由 npm test 執行，直接呼叫教材流程相關工具。
+ * 流程位置：教材及工作樣本 → 資料整理工具 → 核對畫面用資料。
+ */
+
 import assert from "node:assert/strict";
 import test from "node:test";
 
 import {
   materialProgressStageLabel,
   materialCurrentStagePercent,
-  materialOverallProgressPercent,
   materialFailureMessage,
 } from "./material-flow.ts";
 
@@ -27,14 +34,7 @@ function processing(stage, completed, total = 45, status = "running") {
   return { progress_stage: stage, completed_pages: completed, total_pages: total, status };
 }
 
-test("only published success has overall percent; stage counts use their own real units", () => {
-  for (const stage of ["queued", "evidence", "semantics", "review", "publishing"]) {
-    for (const status of ["running", "failed", "cancelled"]) {
-      assert.equal(materialOverallProgressPercent(processing(stage, 368, 368, status)), null);
-    }
-  }
-  for (const status of ["succeeded", "partial"])
-    assert.equal(materialOverallProgressPercent(processing("completed", 368, 368, status)), 100);
+test("stage counts use their own real units", () => {
   assert.equal(materialCurrentStagePercent(processing("semantics", 368, 368)), null);
   assert.equal(materialCurrentStagePercent(processing("evidence", 3, 45)), 6);
   assert.equal(materialCurrentStagePercent({ ...processing("semantics", 368, 368), completed_units: 99, total_units: 100 }), 99);

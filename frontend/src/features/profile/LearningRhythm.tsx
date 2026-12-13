@@ -1,3 +1,11 @@
+/**
+ * 以不同期間呈現學習活動與每日表現。
+ *
+ * 主要內容：期間切換與翻頁、學習節奏圖、選取日期詳情。
+ * 關係：由 ProfilePage 掛載，使用學習節奏 API。
+ * 流程位置：指定期間 → 讀取每日活動 → 節奏圖及明細。
+ */
+
 import { useEffect, useState } from "react";
 import type { StudydyApiClient } from "../../api/client";
 import type { LearningActivityDay, LearningRhythmPeriod, LearningRhythmView } from "../../api/contracts";
@@ -31,6 +39,24 @@ function bucket(days: LearningActivityDay[], today: string, label: string, title
     key: days[0].date, label, title, today: days.some((day) => day.date === today), future: days[0].date > today,
     answers: 0, correct: 0, cards: 0, listened: 0, activeDays: 0, dayCount: days.length,
   });
+}
+
+// 依區間把每日紀錄分組成長條：週與月一天一根，近 3 個月一週一根，近一年依自然月（頭尾的月份可能只含部分天數）。
+function rhythmBuckets(view: LearningRhythmView): Bucket[] {
+  if (view.period === "week")
+    return view.days.map((day) => bucket([day], view.today, weekday(day.date), `星期${weekday(day.date)} ${monthDay(day.date)}`));
+  if (view.period === "month")
+    return view.days.map((day) => bucket([day], view.today, String(Number(day.date.slice(8))), `${monthDay(day.date)}（週${weekday(day.date)}）`));
+  if (view.period === "quarter")
+    return Array.from({ length: view.days.length / 7 }, (_, index) => {
+      const week = view.days.slice(index * 7, index * 7 + 7);
+      return bucket(week, view.today, monthDay(week[0].date), `${monthDay(week[0].date)}–${monthDay(week[6].date)} 這週`);
+    });
+  return Object.values(view.days.reduce<Record<string, LearningActivityDay[]>>((months, day) => {
+    (months[day.date.slice(0, 7)] ??= []).push(day);
+    return months;
+  }, {})).map((days) => bucket(days, view.today, `${Number(days[0].date.slice(5, 7))}月`,
+    `${days[0].date.slice(0, 4)} 年 ${Number(days[0].date.slice(5, 7))} 月`));
 }
 
 function detail(item: Bucket) {
@@ -97,21 +123,7 @@ export function LearningRhythm({ apiClient }: { apiClient: StudydyApiClient }) {
   }, [apiClient, period, offset, retry]);
   // 最早紀錄所在的這一頁之前不能再翻；沒有任何紀錄或已到上限時也不能往前。
   const earlier = !!current && !!current.first_day && current.first_day < current.start && offset < maxOffset[period];
-  const items = !view ? [] : view.period === "week"
-    ? view.days.map((day) => bucket([day], view.today, weekday(day.date), `星期${weekday(day.date)} ${monthDay(day.date)}`))
-    : view.period === "month"
-      ? view.days.map((day) => bucket([day], view.today, String(Number(day.date.slice(8))), `${monthDay(day.date)}（週${weekday(day.date)}）`))
-      : view.period === "quarter"
-        ? Array.from({ length: view.days.length / 7 }, (_, index) => {
-          const week = view.days.slice(index * 7, index * 7 + 7);
-          return bucket(week, view.today, monthDay(week[0].date), `${monthDay(week[0].date)}–${monthDay(week[6].date)} 這週`);
-        })
-        // 近一年：52 週依自然月分組，頭尾的月份可能只含部分天數。
-        : Object.values(view.days.reduce<Record<string, LearningActivityDay[]>>((months, day) => {
-          (months[day.date.slice(0, 7)] ??= []).push(day);
-          return months;
-        }, {})).map((days) => bucket(days, view.today, `${Number(days[0].date.slice(5, 7))}月`,
-          `${days[0].date.slice(0, 4)} 年 ${Number(days[0].date.slice(5, 7))} 月`));
+  const items = view ? rhythmBuckets(view) : [];
   const chosen = items.find((item) => item.key === selected);
   const total = view ? bucket(view.days, view.today, "", "") : null;
   const parts = total ? [

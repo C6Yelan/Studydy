@@ -1,3 +1,11 @@
+/**
+ * 在作答頁提供指定概念的歷史題組入口。
+ *
+ * 主要內容：題組標籤與狀態、目前題組、切換操作。
+ * 關係：由 StudySessionPage 傳入題組紀錄，在學習畫面選擇要回顧的題組。
+ * 流程位置：目前概念的題組 → 歷史側欄 → 回顧指定題組。
+ */
+
 import { useState } from "react";
 import type { AssessmentSetSummary } from "../../api/contracts";
 

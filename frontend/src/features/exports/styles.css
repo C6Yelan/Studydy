@@ -1,3 +1,10 @@
+/*
+ * 統一各匯出功能的操作選單與訊息樣式。
+ *
+ * 主要內容：匯出按鈕、選單位置與格式狀態、錯誤訊息。
+ * 關係：由 ExportControls 載入，供卡片、地圖與 Podcast 共用。
+ * 流程位置：格式清單 → 匯出版面 → 下載控制。
+ */
 .export-entry { position:relative; display:flex; flex-wrap:wrap; align-items:center; gap:var(--space-3); margin-block:var(--space-3); max-width:100%; }
 .export-entry > button { white-space:nowrap; }
 .export-entry > [role="alert"], .export-entry > [role="status"] { flex-basis:100%; margin:0; }

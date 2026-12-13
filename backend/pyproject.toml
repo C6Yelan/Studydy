@@ -34,3 +34,10 @@ test = [
     "soundfile==0.14.0",
     "wordninja==2.0.0",
 ]
+
+[tool.pytest.ini_options]
+addopts = "--strict-markers"
+markers = [
+    "integration: tests from the backend runtime suite",
+    "host_sandbox: sandbox cases run on the host outside the offline test container",
+]

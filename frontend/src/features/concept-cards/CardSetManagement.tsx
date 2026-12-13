@@ -1,3 +1,11 @@
+/**
+ * 在卡組清單項目提供管理操作。
+ *
+ * 主要內容：管理選單、卡組調整入口、刪除確認及失敗訊息。
+ * 關係：由 CardSetLibrary 掛載，透過 API 更新清單資料。
+ * 流程位置：卡組項目 → 管理操作 → 回報清單變更。
+ */
+
 import { useEffect, useRef, useState } from "react";
 import { errorMessage, type StudydyApiClient } from "../../api/client";
 import type { CardSetSummary } from "../../api/contracts";

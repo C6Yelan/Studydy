@@ -1,3 +1,11 @@
+/**
+ * 按教材已有的內容提示刪除影響並要求確認。
+ *
+ * 主要內容：刪除影響提示、確認與提交、通知呼叫端刪除已受理。
+ * 關係：由來源、處理及主題建立介面使用，文案由 material-delete-copy.ts 提供。
+ * 流程位置：教材與工作狀態 → 影響確認 → 刪除結果。
+ */
+
 import { useEffect, useId, useRef, useState } from "react";
 
 import { errorMessage, type StudydyApiClient } from "../../api/client";
@@ -62,6 +70,7 @@ export function MaterialRemoveControl({
       if (mounted.current) setBusy(false);
     }
   };
+  // 伺服器受理後留在移除中狀態，讓清理工作完成前的畫面反映已提交的刪除操作。
   if (removing)
     return (
       <p className="material-remove-message" role="status">

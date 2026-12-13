@@ -1,3 +1,11 @@
+/**
+ * 建立學習活動與學習節奏的測試資料。
+ *
+ * 主要內容：等級、徽章、經驗值、統計期間及上傳頁所需的共用回應。
+ * 關係：供首頁、個人頁與教材流程的 mock 測試使用。
+ */
+
+import { expect, type Page } from "@playwright/test";
 // 學習活動 v3 與學習節奏的 mock 回應；預設為沒有任何紀錄的帳號（頁首顯示第 1 級、0 天）。
 type Day = { date: string; xp: number; answers: number; correct: number; card_reviews: number; listened_seconds: number; active: boolean };
 type Quest = {
@@ -116,3 +124,24 @@ export function learningRhythm(options: {
 }
 
 export const emptyCelebrationClaim = { schema: "celebration-claim/v1", level: null, badge_ids: [] };
+
+export function learnerIdentity(learnerId: string) {
+  return { schema: "learner-identity/v1", learner_id: learnerId } as const;
+}
+
+export const emptyCardReviews = {
+  schema: "card-reviews/v2", forgot_count: 0, sets: [], marks: [], cards: [],
+} as const;
+
+export async function mockUploadShell(page: Page, learnerId: string) {
+  await page.route((url) => url.pathname === "/v1/card-reviews", (route) =>
+    route.fulfill({ json: emptyCardReviews }));
+  await page.route("**/v1/learning-activity/celebrations/claim", (route) => {
+    expect(route.request().method()).toBe("POST");
+    return route.fulfill({ json: emptyCelebrationClaim });
+  });
+  await page.route("**/v1/learning-activity", (route) => route.fulfill({ json: emptyLearningActivity }));
+  for (const path of ["**/v1/session", "**/v1/session/refresh"]) {
+    await page.route(path, (route) => route.fulfill({ json: learnerIdentity(learnerId) }));
+  }
+}

@@ -1,3 +1,11 @@
+/**
+ * 顯示與實際頁面版型相近的載入佔位。
+ *
+ * 主要內容：PageSkeleton 版型、Bone 色塊、載入狀態提示。
+ * 關係：由 StateView 及需獨立佔位的頁面使用，搭配 skeleton.css。
+ * 流程位置：等待資料 → 版型佔位 → 實際內容。
+ */
+
 import { useEffect, useState } from "react";
 import "./skeleton.css";
 

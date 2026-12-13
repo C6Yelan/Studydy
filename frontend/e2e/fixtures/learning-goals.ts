@@ -1,3 +1,10 @@
+/**
+ * 建立教材學習目標及每日階段的測試資料。
+ *
+ * 主要內容：尚未設定目標、每日練習與教材目標摘要。
+ * 關係：供學習目標、首頁和知識地圖的 mock 回應使用。
+ */
+
 import type { GoalStage, LearningGoalView, LearningGoalSummary } from "../../src/api/contracts";
 
 export const goalToday = "2026-10-24";

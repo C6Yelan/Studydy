@@ -1,3 +1,11 @@
+/**
+ * 列出一次教材處理使用的來源。
+ *
+ * 主要內容：本次新增與沿用的來源、來源摘要。
+ * 關係：由 ProcessingProgress 及 RunView 使用，讀取執行工作保存的輸入摘要。
+ * 流程位置：教材執行摘要 → 來源項目 → 進度及結果畫面。
+ */
+
 import type { MaterialProcessingRunView } from "../../api/contracts";
 
 export function ProcessingSources({ run }: { run: MaterialProcessingRunView }) {

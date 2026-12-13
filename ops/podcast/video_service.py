@@ -1,41 +1,47 @@
-"""Podcast 影片 provider：先對齊切頁交後端生成分鏡，再串行渲染；工作檔離開即清除。"""
+"""Podcast 影片 provider：先對齊切頁交後端生成分鏡，再串行渲染；工作檔離開即清除。
+
+主要內容：
+- 核對原音訊，整理教學片段、時間及分頁範圍供後端生成分鏡。
+- 呼叫渲染子程序驗證版面，回傳影片、時間軸與編排資料。
+關係：由 `provider.py` 的 /video 呼叫，使用後端共用的講稿、對齊及渲染程式。
+流程位置：講稿與音訊 → 本模組對齊切頁 → 後端生成分鏡 → 本模組驗證並渲染。
+"""
 
 import base64
 from hashlib import sha256
 import json
 import os
 from pathlib import Path
-import subprocess
 import sys
 import tempfile
 
 PROJECT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(PROJECT / "backend/src"))
-from runtime import podcast_process
-from runtime.podcast_video_plan import validate_cues, merge_cue_groups, POLICY
-from runtime.podcast_video_render import ensure_space
-from runtime.podcast_script import script_input
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from runtime.podcast import podcast_process
+from runtime.podcast.podcast_video_plan import validate_cues, merge_cue_groups, POLICY
+from runtime.podcast.podcast_video_render import ensure_space
+from runtime.podcast.podcast_script import script_input
+from process_environment import worker_environment
 
 
 def _check(cancelled):
     podcast_process.check(cancelled, "VIDEO_CANCELLED")
 
 
-def _process(args, env, timeout, cancelled):
-    try:
-        return podcast_process.run(
-            args,
-            env=env,
-            timeout=timeout,
-            cancelled=cancelled,
-            cancel_code="VIDEO_CANCELLED",
-        ).returncode
-    except subprocess.TimeoutExpired:
-        raise ValueError("VIDEO_RENDER_FAILED") from None
+def _process(args, env, cancelled):
+    return podcast_process.run(
+        args,
+        env=env,
+        timeout=None,
+        cancelled=cancelled,
+        cancel_code="VIDEO_CANCELLED",
+    ).returncode
 
 
 def _audio(body):
     raw = base64.b64decode(body["audio"], validate=True)
+    # 用分集記錄的檢查碼綁定音源，避免拿另一份音訊套用時間軸或渲染。
     if (
         not 0 < len(raw) <= 100 * 1024 * 1024
         or sha256(raw).hexdigest() != body["episode"]["audio"]["sha256"]
@@ -49,8 +55,8 @@ def prepare(body, *, align, asr_lock, cancelled):
     _check(cancelled)
     episode = body["episode"]
     _audio(body)
-    from runtime.podcast_video_plan import source_turns
-    from runtime.podcast_cues import teaching_cues
+    from runtime.podcast.podcast_video_plan import source_turns
+    from runtime.podcast.podcast_cues import teaching_cues
 
     turns = source_turns(episode)
     split = {"cues": teaching_cues(episode)}
@@ -130,14 +136,12 @@ def render(body, *, cancelled):
         request = directory / "request.json"
         result = directory / "result.json"
         audio.write_bytes(raw)
-        env = {
-            k: v for k, v in os.environ.items() if k != "STUDYDY_PODCAST_PROVIDER_TOKEN"
-        }
+        env = worker_environment()
         env["PYTHONPATH"] = str(PROJECT / "backend/src")
         args = [
             python,
             "-m",
-            "runtime.podcast_video_render",
+            "runtime.podcast.podcast_video_render",
             str(request),
             str(audio),
             str(result),
@@ -154,7 +158,7 @@ def render(body, *, cancelled):
                 ensure_ascii=False,
             )
         )
-        checked = _process(args + ["--validate"], env, None, cancelled)
+        checked = _process(args + ["--validate"], env, cancelled)
         if checked:
             code = (
                 json.loads(result.read_text()).get("error", "VIDEO_LAYOUT_INVALID")
@@ -162,6 +166,7 @@ def render(body, *, cancelled):
                 else "VIDEO_LAYOUT_INVALID"
             )
             raise ValueError(code.split(":", 1)[0])
+        # 渲染只使用驗證階段已編譯的版面，沿用其換頁與字幕定位。
         plan = json.loads(result.read_text())["plan"]
         request.write_text(
             json.dumps(
@@ -174,7 +179,7 @@ def render(body, *, cancelled):
                 ensure_ascii=False,
             )
         )
-        rendered = _process(args, env, None, cancelled)
+        rendered = _process(args, env, cancelled)
         if rendered:
             code = (
                 json.loads(result.read_text()).get("error", "VIDEO_RENDER_FAILED")

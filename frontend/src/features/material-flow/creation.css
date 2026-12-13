@@ -1,4 +1,9 @@
 /* 建立卡組／Podcast 與調整卡組：選一座島的畫面樣式在這裡，挑概念的版面在 concept-pick.css。 */
+/*
+ * 主要內容：建立頁框架、教材島嶼選擇和提示。
+ * 關係：由 CreateStudyContent、CreateCardSet 和 CreatePodcast 載入，概念面板使用 concept-pick.css。
+ * 流程位置：教材選擇 → 島嶼卡版面 → 概念設定。
+ */
 .creation-page { width:100%; max-width:none; }
 
 /* 選一座島：機器人發問，下面是島嶼卡（與我的群島同一套外觀）。 */

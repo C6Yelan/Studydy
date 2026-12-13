@@ -1,4 +1,10 @@
 // 全站搜尋只有一個（左側欄）；其他頁面（例如找不到頁面）透過這裡開啟，不模擬鍵盤事件。
+/**
+ * 主要內容：註冊搜尋開啟器、查詢可用性、開啟搜尋。
+ * 關係：SiteSearch 註冊，NotFoundView 透過此模組觸發。
+ * 流程位置：頁面操作 → 共用搜尋開啟器 → SiteSearch。
+ */
+
 let searchOpener: { visible: () => boolean; open: () => void } | null = null;
 
 /** 搜尋元件掛上時註冊開啟器，回傳取消註冊的函式。 */

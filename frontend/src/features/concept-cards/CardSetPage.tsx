@@ -1,10 +1,18 @@
+/**
+ * 瀏覽指定卡組的卡面及學習標記。
+ *
+ * 主要內容：卡組和分批卡片讀取、翻卡與洗牌、詳情及匯出。
+ * 關係：由卡組路由載入，組合 CardNavFrame、VisualConceptCard 等元件。
+ * 流程位置：卡組 ID → 卡片及版本資料 → 翻閱、標記或匯出。
+ */
+
 import { openCardSetUpdate } from "../material-flow/VersionMoveNotice";
 import { cardPngName } from "./card-png-name";
 import { ListBreadcrumb } from "../../ui/Breadcrumb";
 import { Progress } from "../../ui/Progress";
 import { CardExports } from "../exports/CardExports";
 import { useConceptDifficulty } from "../learning-diagnosis/LearningDiagnosis";
-import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState, type KeyboardEvent, type ReactNode, type RefObject } from "react";
 import { errorMessage, isNotFound, type StudydyApiClient } from "../../api/client";
 import { NotFoundView } from "../../ui/NotFoundView";
 import type { CardStudyView, CardBatch, CardReviewRating, CardReviewsView } from "../../api/contracts";
@@ -111,71 +119,13 @@ function CardGenerationProgress({ view, onRetry }: { view: CardStudyView; onRetr
   </section>;
 }
 
-function CardStudy({ view, apiClient, materialId, onReload, marks, onMarked, weak, exports }: {
-  /** 下載整組卡片的入口，與標題同列。 */
-  exports: ReactNode;
-  view: CardStudyView; apiClient: StudydyApiClient; materialId?: string; onReload: () => void;
-  marks?: CardReviewsView["marks"]; onMarked: () => void;
-  /** 這個卡組標成不熟的張數；null 表示不提供標記。 */
-  weak: number | null;
-}) {
-  const { artworkModule, loadFailed } = useConceptArtwork();
-  const difficulty = useConceptDifficulty(apiClient, view.material_id, view.knowledge_structure_revision);
-  const [order, setOrder] = useState(() => view.navigation.map((_, i) => i));
-  const [position, setPosition] = useState(0);
-  const [pageIndex, setPageIndex] = useState(0);
-  const [back, setBack] = useState(false);
-  const [finished, setFinished] = useState(false);
-  const [notice, setNotice] = useState("");
+// 依目前位置讀取該批卡片（每批 8 張）並預取下一批。
+function useCardBatches(apiClient: StudydyApiClient, view: CardStudyView, offset: number, active: RefObject<boolean>) {
   const [error, setError] = useState<string | null>(null);
-  const [countError, setCountError] = useState(false);
-  const [countRetry, setCountRetry] = useState(0);
-  const [counts, setCounts] = useState<Record<string, number>>(() => Object.fromEntries(view.navigation.filter(n => n.page_count !== null).map(n => [n.concept_id, n.page_count!])));
-  const savedCounts = useRef(counts);
   const [batches, setBatches] = useState(() => new Map([[0, view.batch!]]));
   const batchCache = useRef(batches);
   const pending = useRef(new Map<number, Promise<CardBatch>>());
-  const active = useRef(true);
-  useEffect(() => { active.current = true; return () => { active.current = false; }; }, []);
-  const index = order[position];
-  const offset = Math.floor(index / 8) * 8;
   const activeOffset = useRef(offset); activeOffset.current = offset;
-  const batch = batches.get(offset);
-  const card = batch?.cards[index - offset];
-  const layouts = useMemo(() => card && batch && artworkModule ? artworkModule.conceptCardPages(card, batch.context) : [], [card, batch, artworkModule]);
-  const localCount = layouts.length || counts[view.navigation[index].concept_id] || 1;
-  const localPage = pageIndex < 0 ? localCount - 1 : Math.min(pageIndex, localCount - 1);
-  const total = view.navigation.every(n => counts[n.concept_id] !== undefined)
-    ? view.navigation.reduce((n, entry) => n + counts[entry.concept_id], 0) : view.card_count;
-  const preceding = order.slice(0, position).map(i => counts[view.navigation[i].concept_id]);
-  const absolute = preceding.every(n => n !== undefined) ? preceding.reduce((sum, n) => sum + n, 0) + localPage + 1 : null;
-  const stage = useRef<HTMLDivElement>(null);
-  // 瀏覽時直接標記目前這張卡；剛標記的結果先顯示，等重新讀取的標記回來再以伺服器為準。
-  const submitMark = useMarkSubmit(apiClient);
-  const [local, setLocal] = useState<Map<string, { rating: CardReviewRating; review_count: number }>>(new Map());
-  const [marking, setMarking] = useState(false);
-  const [markError, setMarkError] = useState<string | null>(null);
-  const conceptId = view.navigation[index].concept_id;
-  const saved = marks?.find(mark => mark.concept_id === conceptId);
-  const pendingLocal = local.get(conceptId);
-  const currentMark = pendingLocal && (!saved || pendingLocal.review_count > saved.review_count) ? pendingLocal : saved ?? null;
-  const markCard = async (rating: CardReviewRating) => {
-    if (marking || !marks || !back) return;
-    setMarking(true); setMarkError(null);
-    try {
-      const result = await submitMark(view.card_set_id, conceptId, rating, currentMark?.review_count ?? 0);
-      if (!active.current) return;
-      setLocal(previous => new Map(previous).set(conceptId, { rating: result.rating, review_count: result.review_count }));
-      setNotice(`已標成${markLabel(result.rating)}。`);
-      onMarked();
-    } catch (failure) {
-      if (!active.current) return;
-      setMarkError(errorMessage(failure));
-      // 另一個分頁已標記過時，重新讀取最新標記後再標。
-      onMarked();
-    } finally { if (active.current) setMarking(false); }
-  };
-
   const ensure = useCallback((start: number): Promise<CardBatch> => {
     const cached = batchCache.current.get(start);
     if (cached) return Promise.resolve(cached);
@@ -204,31 +154,64 @@ function CardStudy({ view, apiClient, materialId, onReload, marks, onMarked, wea
     if (offset + 8 < view.navigation.length) void ensure(offset + 8).catch(() => {});
     return () => { cancelled = true; };
   }, [offset, ensure, view.navigation.length]);
+  return { batches, error };
+}
 
-  useEffect(() => {
-    if (!artworkModule) return;
-    let cancelled = false;
-    setCountError(false);
-    void (async () => {
-      for (const value of batches.values()) {
-        const updates: Record<string, number> = {};
-        for (const item of value.cards) {
-          if (cancelled) return;
-          if (savedCounts.current[item.concept_id] !== undefined) continue;
-          updates[item.concept_id] = artworkModule.conceptCardPages(item, value.context).length;
-          // 每個觀念間讓出主執行緒，首張與切卡不必等整批張數。
-          await new Promise(resolve => setTimeout(resolve, 0));
-        }
-        if (cancelled || !Object.keys(updates).length) continue;
-        setCounts(previous => ({ ...previous, ...updates }));
-        try {
-          await apiClient.saveConceptCounts(view.card_set_id, view.version, updates);
-          if (!cancelled) savedCounts.current = { ...savedCounts.current, ...updates };
-        } catch { if (!cancelled) setCountError(true); }
-      }
-    })();
-    return () => { cancelled = true; };
-  }, [batches, artworkModule, apiClient, view, countRetry]);
+function CardStudy({ view, apiClient, materialId, onReload, marks, onMarked, weak, exports }: {
+  /** 下載整組卡片的入口，與標題同列。 */
+  exports: ReactNode;
+  view: CardStudyView; apiClient: StudydyApiClient; materialId?: string; onReload: () => void;
+  marks?: CardReviewsView["marks"]; onMarked: () => void;
+  /** 這個卡組標成不熟的張數；null 表示不提供標記。 */
+  weak: number | null;
+}) {
+  const { artworkModule, loadFailed } = useConceptArtwork();
+  const difficulty = useConceptDifficulty(apiClient, view.material_id, view.knowledge_structure_revision);
+  const [order, setOrder] = useState(() => view.navigation.map((_, i) => i));
+  const [position, setPosition] = useState(0);
+  const [pageIndex, setPageIndex] = useState(0);
+  const [back, setBack] = useState(false);
+  const [finished, setFinished] = useState(false);
+  const [notice, setNotice] = useState("");
+  const active = useRef(true);
+  useEffect(() => { active.current = true; return () => { active.current = false; }; }, []);
+  const index = order[position];
+  const offset = Math.floor(index / 8) * 8;
+  const { batches, error } = useCardBatches(apiClient, view, offset, active);
+  const batch = batches.get(offset);
+  const card = batch?.cards[index - offset];
+  const localCount = card?.design.pages.length ?? view.navigation[index].page_count ?? 1;
+  const localPage = pageIndex < 0 ? localCount - 1 : Math.min(pageIndex, localCount - 1);
+  const total = view.card_count;
+  const preceding = order.slice(0, position).map(i => view.navigation[i].page_count);
+  const precedingCount = preceding.reduce<number | null>((sum, count) => sum === null || count === null ? null : sum + count, 0);
+  const absolute = precedingCount === null ? null : precedingCount + localPage + 1;
+  const stage = useRef<HTMLDivElement>(null);
+  // 瀏覽時直接標記目前這張卡；剛標記的結果先顯示，等重新讀取的標記回來再以伺服器為準。
+  const submitMark = useMarkSubmit(apiClient);
+  const [local, setLocal] = useState<Map<string, { rating: CardReviewRating; review_count: number }>>(new Map());
+  const [marking, setMarking] = useState(false);
+  const [markError, setMarkError] = useState<string | null>(null);
+  const conceptId = view.navigation[index].concept_id;
+  const saved = marks?.find(mark => mark.concept_id === conceptId);
+  const pendingLocal = local.get(conceptId);
+  const currentMark = pendingLocal && (!saved || pendingLocal.review_count > saved.review_count) ? pendingLocal : saved ?? null;
+  const markCard = async (rating: CardReviewRating) => {
+    if (marking || !marks || !back) return;
+    setMarking(true); setMarkError(null);
+    try {
+      const result = await submitMark(view.card_set_id, conceptId, rating, currentMark?.review_count ?? 0);
+      if (!active.current) return;
+      setLocal(previous => new Map(previous).set(conceptId, { rating: result.rating, review_count: result.review_count }));
+      setNotice(`已標成${markLabel(result.rating)}。`);
+      onMarked();
+    } catch (failure) {
+      if (!active.current) return;
+      setMarkError(errorMessage(failure));
+      // 另一個分頁已標記過時，重新讀取最新標記後再標。
+      onMarked();
+    } finally { if (active.current) setMarking(false); }
+  };
 
   useEffect(() => { setBack(false); setMarkError(null); }, [position, localPage]);
 
@@ -239,7 +222,7 @@ function CardStudy({ view, apiClient, materialId, onReload, marks, onMarked, wea
   useEffect(() => {
     if (!artworkModule || !nextCard || !nextBatch) return;
     const timer = setTimeout(() => {
-      const pages = artworkModule.conceptCardPages(nextCard, nextBatch.context);
+      const pages = nextCard.design.pages;
       void artworkModule.conceptCardCanvas(nextCard, nextBatch.context, pages[nextPage], nextPage, pages.length, apiClient).catch(() => {});
     }, 0);
     return () => clearTimeout(timer);
@@ -274,7 +257,6 @@ function CardStudy({ view, apiClient, materialId, onReload, marks, onMarked, wea
   };
   const dockCount = loadFailed ? "張數載入失敗" : !card ? "讀取中…" : absolute !== null && total !== null ? <><b>{absolute}</b> / {total}</> : <><b>{position + 1}</b> / {order.length}</>;
   return <section className="cards-page cards-study" onKeyDown={keys}>
-    {countError && <p className="form-error" role="alert">張數尚未保存。<button className="text-button" onClick={() => setCountRetry(n => n + 1)}>重試保存張數</button></p>}
     <header className="cards-study-heading">
       <div className="cards-study-title"><h1>{view.name}</h1>
         <span className="cards-study-meta">{total !== null && <span>{total} 張卡片</span>}{!materialId && <span><Icon name="book" size={15} /> {view.material_name}</span>}
@@ -307,7 +289,7 @@ function CardStudy({ view, apiClient, materialId, onReload, marks, onMarked, wea
             <span className="card-dock-count" aria-live="polite">{dockCount}</span>
             {markError && <p className="form-error" role="alert">標記尚未保存。{markError}</p>}
           </>}>
-          {card && batch ? <Flashcard downloadName={() => cardPngName(view, card.concept_id, localPage, apiClient)} back={back} onFlip={() => setBack(value => !value)} key={`${card.concept_id}:${localPage}`} card={card} difficulty={difficulty.data?.concepts.find(item => item.concept_id === card.concept_id)} pageIndex={localPage} structure={batch.context} materialName={view.material_name} apiClient={apiClient} sourceResolver={view.source_resolver} />
+          {card && batch ? <Flashcard downloadName={() => cardPngName(view, card.concept_id, localPage, localCount)} back={back} onFlip={() => setBack(value => !value)} key={`${card.concept_id}:${localPage}`} card={card} difficulty={difficulty.data?.concepts.find(item => item.concept_id === card.concept_id)} pageIndex={localPage} structure={batch.context} apiClient={apiClient} sourceResolver={view.source_resolver} />
             : <StateView title={error ? "無法讀取這批卡片" : "正在讀取卡片"} description={error ?? "正在取得這個觀念及來源。"} tone={error ? "failure" : "loading"} action={error ? <button className="primary-button" onClick={onReload}>重新讀取卡組</button> : undefined} />}
         </CardNavFrame>}
     </div>

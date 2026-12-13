@@ -1,3 +1,11 @@
+/**
+ * 顯示帳號空間的用量與分類明細。
+ *
+ * 主要內容：用量進度、分類、管理來源入口。
+ * 關係：由 ProfilePage 掛載，資料來自帳號空間 API。
+ * 流程位置：帳號空間回應 → 用量摘要 → 展開明細或前往管理。
+ */
+
 import { useEffect, useId, useState } from "react";
 import { formatBytes, type StudydyApiClient } from "../../api/client";
 import type { AccountStorage } from "../../api/contracts";
@@ -10,7 +18,6 @@ const categories = [
   { key: "podcast_audio_bytes", label: "Podcast 音訊", color: "#0f8278" },
   { key: "podcast_video_bytes", label: "Podcast 影片", color: "#b77900" },
   { key: "analysis_bytes", label: "分析資料", color: "#7c3aed" },
-  { key: "reserved_bytes", label: "預留空間", color: "#c2416c" },
 ] as const;
 
 // 個人檔案的儲存空間卡：已用／上限與進度條，「各教材用量」展開分類與佔用最多的教材。讀不到時整張卡不顯示。
@@ -46,12 +53,7 @@ export function ProfileStorage({ apiClient }: { apiClient: StudydyApiClient }) {
         {categories.map(category => <span key={category.key} aria-hidden="true" style={{ width: `${storage.breakdown[category.key] / Math.max(storage.limit_bytes, storage.used_bytes) * 100}%`, backgroundColor: category.color }} />)}
       </div>
       <dl className="storage-breakdown-legend">{categories.map(category => <div key={category.key}>
-        <dt><span aria-hidden="true" style={{ backgroundColor: category.color }}/>{category.label}
-          {category.key === "reserved_bytes" && storage.reserved_bytes > 0 && <span className="storage-reservation-info">
-            <button type="button" aria-label="預留空間說明" aria-describedby={`${panelId}-reservation`}>ⓘ</button>
-            <span role="tooltip" id={`${panelId}-reservation`}>已用包含 {formatBytes(storage.reserved_bytes)} 預留給上傳中的檔案，以及生成中或生成失敗的 Podcast／影片；刪除生成失敗的 Podcast 會釋放這部分。</span>
-          </span>}
-        </dt>
+        <dt><span aria-hidden="true" style={{ backgroundColor: category.color }}/>{category.label}</dt>
         <dd>{formatBytes(storage.breakdown[category.key])}</dd>
       </div>)}</dl>
       <div className="storage-largest">

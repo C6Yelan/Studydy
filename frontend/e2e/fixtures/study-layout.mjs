@@ -1,4 +1,13 @@
-import { outlineView, conceptsView, readResponse } from "./knowledge-read-views.mjs";
+/**
+ * 模擬學習工作區從準備到作答結果的狀態。
+ *
+ * 主要內容：出題進度與失敗、題組作答、舊結果、補強與下一步。
+ * 關係：供學習工作區的 mock 測試攔截 API。
+ */
+
+import { learnerIdentity } from "./learning-activity";
+import { evidenceSource } from "./evidence-source";
+import { outlineView, conceptsView, readResponse, workspaceView } from "./knowledge-read-views.mjs";
 // 合成資料只驗證版面與公開契約；真實交卷／補強語意由隔離 API browser tests 驗證。
 export async function studyLayoutFixture(page, initialStage = "preparation", scenario = null) {
   const uuid = (seedNumber) => `00000000-0000-4000-8000-${String(seedNumber).padStart(12, "0")}`;
@@ -147,7 +156,7 @@ export async function studyLayoutFixture(page, initialStage = "preparation", sce
       selected_option_id: selectedOptionId,
       ...(scenario?.missingCorrectOption ? {} : { correct_option_id: assessment.options[0].option_id }),
       is_correct: isCorrect,
-      rationale: scenario?.emptyRationale ? "" :
+      rationale:
         "請依照教材描述的通訊角色判斷。" +
         (scenario?.longContent && index === 0
           ? "判斷時要檢查請求的方向及對應服務，不以裝置名稱或硬體外形決定角色。".repeat(6)
@@ -295,13 +304,22 @@ export async function studyLayoutFixture(page, initialStage = "preparation", sce
   const setPath = `${apiSession}/assessment-sets/${setId}`;
   const historyPath = `${apiSession}/assessment-sets/${historySetId}`;
   const mapPath = `/v1/materials/${materialId}/knowledge-structures/${structureRevision}`;
+  const published = { run_id: runId, knowledge_structure_revision: structureRevision, status: "succeeded", created_at: timestamp };
+  const materialRun = {
+    schema: "material-processing-run/v1", ...published, material_id: materialId, source_artifact_id: artifactId,
+    auto_retry_count: 0, auto_retry_reason: null, cancel_requested_at: null, error_code: null,
+    progress_stage: "completed", completed_pages: 1, total_pages: 1, updated_at: timestamp, completed_at: timestamp,
+    output_binding: { schema: "material-run-output-binding/v1", knowledge_structure_revision: structureRevision, page_count: 1 },
+  };
   const methods = new Map([
     ["/v1/session/refresh", "POST"],
     ["/v1/session", "GET"],
     ["/v1/source-capabilities", "GET"],
-    [`${mapPath}/study-sessions/${sessionId}/resume`, "GET"],
+    [`/v1/materials/${materialId}`, "GET"],
+    [`/v1/material-processing-runs/${runId}`, "GET"],
+    [`${apiSession}/map-progress`, "GET"],
+    [`${mapPath}/study-sessions/${sessionId}/workspace`, "GET"],
     [`${apiSession}/guidance/apply`, "POST"],
-    [`${apiSession}/assessment-plan`, "GET"],
     [`${apiSession}/assessment-sets`, "POST"],
     [setPath, "GET"],
     [historyPath, "GET"],
@@ -312,16 +330,15 @@ export async function studyLayoutFixture(page, initialStage = "preparation", sce
   await page.route(/\/v[12]\//, async (route) => {
     const request = route.request();
     const address = new URL(request.url());
-    const actualPath = decodeURIComponent(address.pathname);
-    const path = actualPath.replace(/\/workspace$/, "/resume");
+    const path = decodeURIComponent(address.pathname);
     const query = address.searchParams;
     const send = (body, status = 200) => route.fulfill({ json: readResponse(request.url(), body, runId), status });
-    if (actualPath === `/v1/materials/${materialId}/assessment-presence` && request.method() === "PUT") {
+    if (path === `/v1/materials/${materialId}/assessment-presence` && request.method() === "PUT") {
       const body = request.postDataJSON(); presence.push({ body, browserId: request.headers()["x-studydy-browser-id"] });
       return send({ schema: "assessment-presence/v1", active: body.active, expires_at: body.active ? new Date(Date.now() + 60000).toISOString() : null });
     }
-    if (actualPath === `/v1/materials/${materialId}/study-start`) {
-      requests.push({ path: actualPath, body: request.postData() });
+    if (path === `/v1/materials/${materialId}/study-start`) {
+      requests.push({ path, body: request.postData() });
       const wanted = request.postDataJSON().current_concept_id;
       selectedConceptId = wanted ?? latestProgress?.current_concept_id ?? selectedConceptId;
       if (assessmentStage === "preparation" || wanted && assessmentStage === "completed" || guidanceApplied && nextAction === "advance") {
@@ -334,14 +351,14 @@ export async function studyLayoutFixture(page, initialStage = "preparation", sce
         session: { schema: "study-session/v1", study_session_id: sessionId, material_id: materialId, knowledge_structure_revision: structureRevision,
           current_concept_id: current, deferred_concept_ids: [], no_safe_claim_ids: [], status: sessionFinished ? "completed" : "active", started_at: timestamp, completed_at: sessionFinished ? timestamp : null, event_watermark: 1 } });
     }
-    if (request.method() === "GET" && actualPath === `${mapPath}/learning-diagnosis`) return send({
+    if (request.method() === "GET" && path === `${mapPath}/learning-diagnosis`) return send({
       schema: "learning-diagnosis/v2", material_id: materialId, knowledge_structure_revision: structureRevision,
       source_resolver: `${mapPath}/evidence`,
       scope: "material",
       strengths: [], weaknesses: [], recommendations: [],
     });
-    if (request.method() === "GET" && actualPath === `${mapPath}/outline`) return send(outlineView(knowledgeStructure, materialId, runId));
-    if (request.method() === "GET" && actualPath === `${mapPath}/concepts`) return send(conceptsView(knowledgeStructure, materialId, (query.get("ids") ?? "").split(","), query.get("neighbors") === "true"));
+    if (request.method() === "GET" && path === `${mapPath}/outline`) return send(outlineView(knowledgeStructure, materialId, runId));
+    if (request.method() === "GET" && path === `${mapPath}/concepts`) return send(conceptsView(knowledgeStructure, materialId, (query.get("ids") ?? "").split(","), query.get("neighbors") === "true"));
     const reject = (reason_code, status) =>
       send(
         {
@@ -359,11 +376,18 @@ export async function studyLayoutFixture(page, initialStage = "preparation", sce
     if (!method) return reject("RESOURCE_NOT_FOUND", 404);
     if (request.method() !== method) return reject("METHOD_NOT_ALLOWED", 405);
     if (request.method() !== "GET") requests.push({ path, body: request.postData() });
-    if (path === "/v1/session/refresh")
-      return route.fulfill({
-        json: { schema: "learner-identity/v1", learner_id: uuid(9) },
-      });
-    if (path === "/v1/session") return send({ schema: "learner-identity/v1", learner_id: uuid(9) });
+    if (path === "/v1/session" || path === "/v1/session/refresh") return send(learnerIdentity(uuid(9)));
+    if (path === `/v1/materials/${materialId}`) return send({
+      schema: "material-library-item/v1", material_id: materialId, source_artifact_id: artifactId,
+      display_name: claims[0].evidence[0].source_name, size_bytes: 100, created_at: timestamp,
+      head_revision: structureRevision, latest_attempt: materialRun, available_structures: [published],
+      study_sessions: latestProgress ? [{
+        ...published, study_session_id: sessionId, status: sessionFinished ? "completed" : "active",
+        started_at: timestamp, current_concept_id: latestProgress.current_concept_id,
+      }] : [],
+    });
+    if (path === `/v1/material-processing-runs/${runId}`) return send(materialRun);
+    if (path === `${apiSession}/map-progress`) return send(latestProgress);
     if (path === "/v1/source-capabilities")
       return send({ schema: "source-capabilities/v2", max_request_bytes: 104857600, max_images: 50, max_media_seconds: 7200, youtube: false, quality_notice: "PDF", formats: [] });
     if (isSource) {
@@ -372,19 +396,9 @@ export async function studyLayoutFixture(page, initialStage = "preparation", sce
         .flatMap((claim) => claim.evidence)
         .find((item) => item.evidence_id === evidenceId);
       if (!evidence) return reject("RESOURCE_NOT_FOUND", 404);
-      return send({
-        schema: "evidence-source/v1",
-        format: "pptx",
-        original_name: evidence.source_name,
-        original_url: `/v1/artifacts/${artifactId}/download`,
-        preview_url: `/v1/artifacts/${artifactId}#page=${evidence.normalized_page}`,
-        normalized_page: evidence.normalized_page,
-        accuracy: "exact",
-        origin_locators: [],
-        label: `PDF 第 ${evidence.normalized_page} 頁`,
-      });
+      return send(evidenceSource("pptx", evidence.source_name, artifactId, evidence.normalized_page));
     }
-    if (path.endsWith("/resume")) {
+    if (path.endsWith("/workspace")) {
       const selectedId = query.get("set_id");
       if (selectedId && ![setId, historySetId].includes(selectedId))
         return reject("RESOURCE_NOT_FOUND", 404);
@@ -392,21 +406,25 @@ export async function studyLayoutFixture(page, initialStage = "preparation", sce
         return reject("RESOURCE_NOT_FOUND", 404);
       const active = !["preparation", "no-safe"].includes(assessmentStage);
       const historical = selectedId === historySetId;
+      let currentSnapshot;
+      let historicalSnapshot;
+      const currentSet = () => currentSnapshot ??= buildAssessmentSet();
+      const historicalSet = () => historicalSnapshot ??= buildAssessmentSet(true);
       // 剛開始且沒有指定題組時，與 study_workspace._selection 一致：只恢復進行中的題組。
       const selected = inheritedCheck ? null : historical
-        ? buildAssessmentSet(true)
+        ? historicalSet()
         : active && (!guidanceApplied || nextAction === "complete" || startedNext)
-          ? buildAssessmentSet()
+          ? currentSet()
           : null;
       const current = guidanceApplied && nextAction === "advance" ? nextConceptId : selectedConceptId;
       const sessionCompleted = sessionFinished || guidanceApplied && nextAction === "complete";
       let assessmentCycles = [];
-      if (scenario?.navigation) assessmentCycles = [buildAssessmentSet().cycle];
+      if (scenario?.navigation) assessmentCycles = [currentSet().cycle];
       else if (selected) assessmentCycles = [selected.cycle];
       assessmentCycles = assessmentCycles.filter(Boolean);
       if (inheritedCheck) {
         assessmentCycles = [{
-          ...buildAssessmentSet().cycle,
+          ...currentSet().cycle,
           inherited_from: {
             study_session_id: uuid(21),
             knowledge_structure_revision: makeRevision("knowledge-structure", 21),
@@ -423,7 +441,7 @@ export async function studyLayoutFixture(page, initialStage = "preparation", sce
       if (!scenario?.noHistory && !inheritedCheck) {
         if (scenario?.preparingHistory) {
           assessmentSets.push({
-            ...buildAssessmentSet(),
+            ...currentSet(),
             set_id: uuid(7),
             status: "preparing",
             published_count: 0,
@@ -432,9 +450,9 @@ export async function studyLayoutFixture(page, initialStage = "preparation", sce
             assessment_revisions: [],
           });
         }
-        assessmentSets.push(buildAssessmentSet(true));
+        assessmentSets.push(historicalSet());
       }
-      if (active && !inheritedCheck) assessmentSets.unshift(buildAssessmentSet());
+      if (active && !inheritedCheck) assessmentSets.unshift(currentSet());
 
       const progress = {
         schema: "learner-progress/v2",
@@ -478,8 +496,7 @@ export async function studyLayoutFixture(page, initialStage = "preparation", sce
         guidance_revision: makeRevision("learner-guidance", guidanceVersion),
       };
       latestProgress = progress;
-      return send({
-        schema: "study-resume/v1",
+      return send(workspaceView({
         session: {
           schema: "study-session/v1",
           study_session_id: sessionId,
@@ -500,7 +517,7 @@ export async function studyLayoutFixture(page, initialStage = "preparation", sce
         assessment_sets: assessmentSets,
         selected_set_id: selected?.set_id ?? null,
         selected_set: selected,
-      });
+      }));
     }
     if (path.endsWith("/guidance/apply")) {
       const body = request.postDataJSON();
@@ -513,34 +530,6 @@ export async function studyLayoutFixture(page, initialStage = "preparation", sce
       guidanceApplied = true;
       latestProgress = { ...latestProgress, current_concept_id: nextAction === "advance" ? nextConceptId : conceptId };
       return send(latestProgress);
-    }
-    if (path.endsWith("/assessment-plan")) {
-      const concept = knowledgeStructure.concepts.find(
-        (item) => item.concept_id === query.get("concept_id"),
-      );
-      if (!concept) return reject("RESOURCE_NOT_FOUND", 404);
-      const targets = concept.claims;
-      return send({
-        schema: "assessment-plan/v1",
-        study_session_id: sessionId,
-        knowledge_structure_revision: structureRevision,
-        policy: "single-concept-grounded-points/v1",
-        concept_id: concept.concept_id,
-        point_count: targets.length,
-        requested_count: assessmentStage === "no-safe" ? 0 : targets.length,
-        targets:
-          assessmentStage === "no-safe"
-            ? []
-            : targets.map((claim) => ({
-                claim_id: claim.claim_id,
-                covered_claim_ids: [claim.claim_id],
-                reason: "distinct_grounded_point",
-              })),
-        excluded:
-          assessmentStage === "no-safe"
-            ? targets.map((claim) => ({ claim_id: claim.claim_id, reason: "no_content_evidence" }))
-            : [],
-      });
     }
     if (path.endsWith("/assessment-sets") && request.method() === "POST") {
       const body = request.postDataJSON();
@@ -571,7 +560,6 @@ export async function studyLayoutFixture(page, initialStage = "preparation", sce
       );
       assessmentStage = "completed";
       setVersion++;
-      if (scenario?.lostSubmissionResponse) return route.abort();
       return send(buildAssessmentSet());
     }
     if (path.endsWith(`/assessment-sets/${historySetId}`)) return send(buildAssessmentSet(true));

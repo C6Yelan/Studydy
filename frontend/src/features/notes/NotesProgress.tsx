@@ -1,3 +1,11 @@
+/**
+ * 追蹤筆記生成的背景工作與各章進度。
+ *
+ * 主要內容：階段狀態及計數、輪詢與結果提示。
+ * 關係：由 Notes 使用，向 API 讀取指定教材版本及筆記類型的狀態。
+ * 流程位置：筆記工作 → 輪詢與進度整理 → 完成稿件或失敗提示。
+ */
+
 import { useEffect, useState } from "react";
 import { errorMessage, type StudydyApiClient } from "../../api/client";
 import type { MaterialNotesView, NoteKind } from "../../api/contracts";

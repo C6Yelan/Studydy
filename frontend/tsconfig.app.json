@@ -1,3 +1,11 @@
+/*
+ * 設定前端瀏覽器程式的型別檢查。
+ *
+ * 主要內容：React JSX 與 DOM 型別、嚴格檢查、不輸出 JavaScript。
+ * 關係：由 tsconfig.json 參照，檢查 src，實際打包交給 Vite。
+ * 流程位置：tsc -b → 瀏覽器型別設定 → 應用程式型別檢查。
+ */
+
 {
   "compilerOptions": {
     "tsBuildInfoFile": "./dist/.tsconfig.app.tsbuildinfo",

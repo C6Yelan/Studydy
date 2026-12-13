@@ -1,3 +1,10 @@
+/*
+ * 定義學習診斷與難度標示的外觀。
+ *
+ * 主要內容：診斷重點清單、難度標籤與理由、概念卡內配置。
+ * 關係：由 LearningDiagnosis 載入，供學習與地圖畫面共用。
+ * 流程位置：診斷結果及難度 → 共用樣式 → 重點與標籤。
+ */
 .learning-diagnosis { min-width: 0; }
 .learning-diagnosis h2 { margin: 0 0 16px; font-size: 1.3rem; }
 .learning-diagnosis h3 { margin: 0 0 8px; font-size: 1.05rem; }

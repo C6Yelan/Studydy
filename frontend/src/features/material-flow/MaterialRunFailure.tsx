@@ -1,3 +1,11 @@
+/**
+ * 顯示教材處理失敗後可採取的操作。
+ *
+ * 主要內容：可讀的失敗原因、重試時間提示、重新執行。
+ * 關係：由 RunView 選用，透過 API 重試指定工作。
+ * 流程位置：失敗的處理工作 → 原因與操作 → 重試或返回。
+ */
+
 import type { MaterialProcessingRunView } from "../../api/contracts";
 import type { StudydyApiClient } from "../../api/client";
 import { writeRoute } from "../../app/routes";

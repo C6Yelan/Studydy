@@ -1,3 +1,11 @@
+/**
+ * 統一各類清單的頁首配置。
+ *
+ * 主要內容：清單標題與說明、主要操作入口。
+ * 關係：由教材、卡組和 Podcast 等清單頁使用。
+ * 流程位置：頁首內容與操作 → CollectionHeader → 清單頁首。
+ */
+
 import type { ReactNode, Ref } from "react";
 
 /**

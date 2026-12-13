@@ -1,8 +1,16 @@
+/**
+ * 繪製教材與地圖區域共用的島嶼插畫。
+ *
+ * 主要內容：島嶼配色、樹木地標、IslandArt SVG。
+ * 關係：由首頁和地圖等介面使用，海岸線讀自 island-shape.ts。
+ * 流程位置：教材或區域識別值 → 組合配色與輪廓 → 島嶼插畫。
+ */
+
 import { memo, useMemo } from "react";
 import { islandShape } from "./island-shape";
 
 // 島嶼配色只是視覺識別，依教材 ID 穩定挑選，不代表後端欄位。
-export type IslandPalette = "meadow" | "sakura" | "autumn" | "lagoon" | "sunset" | "lavender";
+type IslandPalette = "meadow" | "sakura" | "autumn" | "lagoon" | "sunset" | "lavender";
 const palettes: Record<IslandPalette, {
   sea1: string; sea2: string; g1: string; g2: string; g3: string; cliff: string; cliff2: string;
   sand: string; c1: string; c2: string; c3: string; roof: string; pine: boolean;

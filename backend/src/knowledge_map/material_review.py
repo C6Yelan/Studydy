@@ -1,4 +1,11 @@
-"""以已保存的來源檢核完整教學單元；產生可審查投影，不改正式 KS／作答。"""
+"""依已保存的來源檢查教材整理提案，並產生可審查的投影與新版候選。
+
+- 準備及合併審查批次，核對提案的範圍與引用。
+- 把教學分組、別名、Claim 和關係的變更整理成投影。
+- 套用通過的內容修正並重算身分，正式發布交給呼叫端。
+關係：runtime/review/material_review.py 分批呼叫模型並使用本檔的審查規則。
+流程位置：已定案的知識地圖 → 教材審查 → 概念合併或發布。
+"""
 
 from __future__ import annotations
 
@@ -11,9 +18,13 @@ import unicodedata
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from content_identity import canonical_sha256
-from .claim_literals import LITERAL_PROJECTION, EXCERPT_PROJECTION, EXCERPT_PROJECTIONS, transcript_evidence_ids
+from .claim_literals import LITERAL_PROJECTION, EXCERPT_PROJECTION, transcript_evidence_ids
 from .semantic_projection import _project_claim
 from .structure_rules import (
+    concept_identity_id,
+    concept_order_key,
+    mark_source_review_required,
+    primary_section_concept_ids,
     RELATION_BASIS,
     _coalesce_relations,
     _id,
@@ -24,6 +35,14 @@ from .structure_validation import validate_knowledge_structure
 
 
 POLICY = "material-review/v1"
+METADATA_ISSUES = ("author", "layout", "scale")
+DIRECTION_RULES = {
+    "prerequisite": "必要先備→後續知識",
+    "part_of": "部分→整體",
+    "application": "概念→具體用途",
+    "example": "抽象概念→具體實例",
+    "contrast": "兩端自身是比較對象",
+}
 
 
 class ReviewError(ValueError):
@@ -69,6 +88,7 @@ class ClaimEdit(_Supported):
 class RelationEdit(_Supported):
     relation: int
     action: Literal["reverse", "remove", "retype"]
+    # 此 Literal 保留回應 schema 的列舉順序，類型須與 structure_rules.RELATION_TYPES 一致。
     relation_type: (
         Literal["prerequisite", "part_of", "application", "example", "contrast"] | None
     )
@@ -79,10 +99,6 @@ class Proposal(_Closed):
     alias_edits: list[AliasEdit]
     claim_edits: list[ClaimEdit]
     relation_edits: list[RelationEdit]
-
-
-def response_schema() -> dict:
-    return Proposal.model_json_schema()
 
 
 def _name(value: str) -> str:
@@ -111,7 +127,8 @@ class ReviewUnit:
 
 
 def _pack_review(
-    view: dict, concepts: list[dict], evidence: list[dict], title: str
+    view: dict, concepts: list[dict], evidence: list[dict], title: str,
+    *, source_digest: str | None = None,
 ) -> ReviewUnit:
     selected = {concept["concept_id"] for concept in concepts}
     claims = list(
@@ -146,13 +163,6 @@ def _pack_review(
             section_title,
             re.sub(r"^\s*\d+(?:\.\d+)*[.．、)]\s*(?=[^\d\s])", "", section_title),
         )
-    }
-    direction_rules = {
-        "prerequisite": "必要先備→後續知識",
-        "part_of": "部分→整體",
-        "application": "概念→具體用途",
-        "example": "抽象概念→具體實例",
-        "contrast": "兩端自身是比較對象",
     }
     payload = {
         "policy": POLICY,
@@ -216,9 +226,10 @@ def _pack_review(
                 "target_label": concepts[
                     concept_handles[relation["target_concept_id"]]
                 ]["label"],
-                "direction_rule": direction_rules[relation["type"]],
+                "direction_rule": DIRECTION_RULES[relation["type"]],
                 "type": relation["type"],
                 "reason": relation["learner_reason"],
+                # 審查批次只帶附近頁面和概念引用的頁面。關係引用若在本批範圍外，就略過該筆引用。
                 "evidence": [
                     evidence_handles[reference]
                     for reference in relation["evidence_refs"]
@@ -235,7 +246,7 @@ def _pack_review(
     if spoken_sources:
         payload["spoken_sources"] = spoken_sources
     return ReviewUnit(
-        canonical_sha256(view),
+        canonical_sha256(view) if source_digest is None else source_digest,
         payload,
         deepcopy(concepts),
         deepcopy(claims),
@@ -250,11 +261,12 @@ def combine_reviews(
     """彙整互不重疊的小節提案；衝突範圍不得以最後一份覆蓋前一份。"""
     selected = set()
     evidence = {}
+    validated_reviews = []
     source_digest = canonical_sha256(view) if reviews else None
     for unit, response in reviews:
         if unit.source_digest != source_digest:
             raise ReviewError("REVIEW_SOURCE_CHANGED")
-        validate_proposal(unit, response)
+        validated_reviews.append((unit, response, validate_proposal(unit, response)))
         concept_ids = {concept["concept_id"] for concept in unit.concepts}
         if selected & concept_ids:
             raise ReviewError("REVIEW_SCOPES_OVERLAP")
@@ -276,6 +288,7 @@ def combine_reviews(
             ),
         ),
         "已檢核小節的整體整理候選",
+        source_digest=source_digest,
     )
     concept_handles = {
         concept["concept_id"]: index for index, concept in enumerate(merged.concepts)
@@ -294,9 +307,9 @@ def combine_reviews(
         key: []
         for key in ["assignments", "alias_edits", "claim_edits", "relation_edits"]
     }
-    for unit, response in reviews:
-        validated = validate_proposal(unit, response)
+    for unit, response, validated in validated_reviews:
         merged.blocked_changes.extend(deepcopy(unit.blocked_changes))
+        # 分組決定使用驗證後的 assignments，以保留降為 keep 的結果。其餘 edits 轉換索引後交給整批驗證，讓跨批衝突一起處理。
         for kind, rows in {**response, "assignments": [
             row.model_dump() for row in validated.assignments
         ]}.items():
@@ -370,7 +383,7 @@ def validate_proposal(unit: ReviewUnit, value: dict) -> Proposal:
     def support(edit):
         if not set(edit.evidence) <= evidence_handles or not edit.reason.strip():
             raise ReviewError("REVIEW_EVIDENCE_INVALID")
-        # 重複引用不增加來源語意；只在已解析提案中保序去重，保留原始模型回應供稽核。
+        # 就地去除已解析提案中的重複引用，後續核對與套用都能沿用這個順序。原始模型回應留供稽核。
         edit.evidence = list(dict.fromkeys(edit.evidence))
         return {unit.evidence[handle]["evidence_id"] for handle in edit.evidence}
 
@@ -378,6 +391,7 @@ def validate_proposal(unit: ReviewUnit, value: dict) -> Proposal:
         refs = support(a)
         if not refs & owned[a.concept]:
             raise ReviewError("REVIEW_CONCEPT_SUPPORT_INVALID")
+        # group 與 example 要指向同批另一個非 metadata 概念，其餘動作不應指定目標。不合法時保留原概念並留下診斷。
         invalid_target = (
             a.target not in assignments
             or a.target == a.concept
@@ -393,7 +407,7 @@ def validate_proposal(unit: ReviewUnit, value: dict) -> Proposal:
             if blocked not in unit.blocked_changes:
                 unit.blocked_changes.append(blocked)
             a.action, a.target = "keep", None
-        if a.action == "metadata" and a.issue not in {"author", "layout", "scale"}:
+        if a.action == "metadata" and a.issue not in METADATA_ISSUES:
             raise ReviewError("REVIEW_METADATA_REASON_INVALID")
     # 模型偶爾提出多層歸屬。循環無法解釋，拒絕；非循環的父節點則在投影時保留，
     # 不把整個章節沿著鏈條壓成一個過大的學習點。
@@ -412,6 +426,7 @@ def validate_proposal(unit: ReviewUnit, value: dict) -> Proposal:
         seen = set()
         for edit in changes:
             handle = getattr(edit, key)
+            # 別名與 Claim 不得對同一索引提出多筆不同修改。關係可先接受多筆候選，再把互相衝突的提案整組捨棄。
             if handle not in range(limit) or (handle in seen and key != "relation"):
                 raise ReviewError("REVIEW_EDIT_ID_INVALID")
             seen.add(handle)
@@ -476,6 +491,7 @@ def _corrected_claim(edit: ClaimEdit, sources: list[dict]) -> str | None:
     text = " ".join(item["quote"] for item in sources)
     meaning = " ".join(edit.meaning.split())
     words = lambda value: set(re.findall(r"[A-Za-z][A-Za-z0-9_]*", value))
+    # 改寫使用的英文字詞須能在引用原文中找到，避免引入原文沒有的識別字。
     if not words(meaning) <= words(text):
         return None
     evidence = {
@@ -519,12 +535,7 @@ def transcript_restore_text(unit: ReviewUnit, claim: int, meaning: str) -> str |
     return original
 
 
-def project_review(view: dict, unit: ReviewUnit, value: dict) -> dict:
-    """保留完整來源與原 IDs；投影是整理提案，不冒充原 revision 的新內容。"""
-    if canonical_sha256(view) != unit.source_digest:
-        raise ReviewError("REVIEW_SOURCE_CHANGED")
-    proposal = validate_proposal(unit, value)
-    concepts = {c["concept_id"]: c for c in view["concepts"]}
+def _project_learning_units(view, unit, proposal, concepts):
     teaching_root = {key: key for key in concepts}
     roles = {key: "keep" for key in concepts}
     blocked = deepcopy(unit.blocked_changes) + [
@@ -542,7 +553,7 @@ def project_review(view: dict, unit: ReviewUnit, value: dict) -> dict:
         if relation["type"] == "prerequisite"
         for endpoint in ["source_concept_id", "target_concept_id"]
     }
-    # 檢核新提出的先備關係也必須保留兩端，不能同時把端點合併成同一個學習點。
+    # 既有或提案中新設的先備關係都須保留兩端。這些概念不能歸入別的概念，也不能標為 metadata。
     for edit in proposal.relation_edits:
         if edit.action == "retype" and edit.relation_type == "prerequisite":
             relation = unit.relations[edit.relation]
@@ -554,42 +565,29 @@ def project_review(view: dict, unit: ReviewUnit, value: dict) -> dict:
         for assignment in proposal.assignments
         if assignment.action in {"group", "example"}
     }
+
+    def _block_assignment(key, reason, action):
+        blocked.append(
+            {"concept_id": key, "reason": reason, "proposed_action": action}
+        )
+        return "needs_review"
+
     for a in proposal.assignments:
         key = unit.concepts[a.concept]["concept_id"]
         action = a.action
         if a.concept in parents and action in {"group", "example"}:
-            blocked.append(
-                {
-                    "concept_id": key,
-                    "reason": "PARENT_KEPT_AS_LEARNING_UNIT",
-                    "proposed_action": action,
-                }
-            )
-            action = "needs_review"
+            action = _block_assignment(key, "PARENT_KEPT_AS_LEARNING_UNIT", action)
         if key in prerequisites and action in {"group", "example"}:
-            blocked.append(
-                {
-                    "concept_id": key,
-                    "reason": "PREREQUISITE_ENDPOINT_KEPT",
-                    "proposed_action": action,
-                }
-            )
-            action = "needs_review"
+            action = _block_assignment(key, "PREREQUISITE_ENDPOINT_KEPT", action)
         if action == "metadata" and (
             unit.payload["concepts"][a.concept]["is_section_topic"]
             or key in prerequisites
         ):
-            blocked.append(
-                {
-                    "concept_id": key,
-                    "reason": "PROTECTED_TOPIC_OR_PREREQUISITE",
-                    "proposed_action": action,
-                }
-            )
-            action = "needs_review"
+            action = _block_assignment(key, "PROTECTED_TOPIC_OR_PREREQUISITE", action)
         roles[key] = action
         if action in {"group", "example"}:
             teaching_root[key] = unit.concepts[a.target]["concept_id"]
+        # 記下需要複核的決定。標為 uncertain 的項目只有在含口語 Claim 時才另列入。
         if action == "needs_review" or (
             a.issue == "uncertain"
             and any(is_spoken_claim(claim) for claim in unit.concepts[a.concept]["claims"])
@@ -655,6 +653,10 @@ def project_review(view: dict, unit: ReviewUnit, value: dict) -> dict:
                 ),
             }
         )
+    return units, teaching_root, roles, assignments, blocked, findings
+
+
+def _project_alias_changes(unit, proposal, units):
     by_unit = {u["concept_id"]: u for u in units}
     alias_changes = []
     for edit in proposal.alias_edits:
@@ -673,6 +675,10 @@ def project_review(view: dict, unit: ReviewUnit, value: dict) -> dict:
             by_unit[original["concept_id"]]["aliases"] = [
                 alias for alias in original["aliases"] if alias not in edit.remove
             ]
+    return alias_changes
+
+
+def _project_claim_changes(unit, proposal, blocked):
     # 改寫須通過字面值檢查；保留原文不算修正成功。
     claim_changes = []
     for edit in proposal.claim_edits:
@@ -694,6 +700,7 @@ def project_review(view: dict, unit: ReviewUnit, value: dict) -> dict:
         if uncertain and restored is None:
             blocked.append({"claim_id": claim_id, "reason": "TRANSCRIPT_UNCERTAIN_PRESERVED_ORIGINAL"})
             continue
+        # 若改寫引入本批其他概念的名稱，但這筆 Claim 的引用沒有提及，就保留原敘述。
         introduced = [
             concept["label"]
             for concept in unit.concepts
@@ -726,6 +733,10 @@ def project_review(view: dict, unit: ReviewUnit, value: dict) -> dict:
                     "reason": edit.reason,
                 }
             )
+    return claim_changes
+
+
+def _project_relation_changes(view, unit, proposal, roles, teaching_root, blocked, findings):
     relation_changes = {
         unit.relations[edit.relation]["relation_id"]: edit
         for edit in proposal.relation_edits
@@ -735,6 +746,7 @@ def project_review(view: dict, unit: ReviewUnit, value: dict) -> dict:
         row = deepcopy(original)
         evidence_ids = []
         edit = relation_changes.get(row["relation_id"])
+        # 先備關係不能刪除或改成其他型別。兩種提案都留下 PREREQUISITE_REMOVAL_REQUIRES_REVIEW。
         if edit:
             applied = True
             if edit.action == "remove":
@@ -798,6 +810,13 @@ def project_review(view: dict, unit: ReviewUnit, value: dict) -> dict:
                 "evidence_ids": evidence_ids,
             }
         )
+    return relations, excluded
+
+
+def _assemble_review_projection(
+    view, unit, concepts, units, roles, assignments, relations, excluded,
+    alias_changes, claim_changes, blocked, findings,
+):
     try:
         path = _path(units, relations)
     except ValueError:
@@ -844,24 +863,33 @@ def project_review(view: dict, unit: ReviewUnit, value: dict) -> dict:
                 for item in claim["evidence"]
             }
         ),
-        "checks": {
-            "all_concepts_accounted_for": True,
-            "source_unchanged": canonical_sha256(view) == unit.source_digest,
-            "path_covers_all_learning_units": len(path) == len(units),
-            "dangling_relations": 0,
-        },
     }
+
+
+def project_review(view: dict, unit: ReviewUnit, value: dict) -> dict:
+    """保留完整來源與原 IDs；投影是整理提案，不冒充原 revision 的新內容。"""
+    if canonical_sha256(view) != unit.source_digest:
+        raise ReviewError("REVIEW_SOURCE_CHANGED")
+    proposal = validate_proposal(unit, value)
+    concepts = {c["concept_id"]: c for c in view["concepts"]}
+    units, teaching_root, roles, assignments, blocked, findings = _project_learning_units(
+        view, unit, proposal, concepts
+    )
+    alias_changes = _project_alias_changes(unit, proposal, units)
+    claim_changes = _project_claim_changes(unit, proposal, blocked)
+    relations, excluded = _project_relation_changes(
+        view, unit, proposal, roles, teaching_root, blocked, findings
+    )
+    return _assemble_review_projection(
+        view, unit, concepts, units, roles, assignments, relations, excluded,
+        alias_changes, claim_changes, blocked, findings,
+    )
 
 
 def apply_review(
     document: dict, view: dict, unit: ReviewUnit, response: dict
 ) -> tuple[dict, dict]:
     """建立內容 hash 已重算的候選；呼叫端保存修正前後對照。"""
-    if (
-        not validate_knowledge_structure(document)
-        or view["knowledge_structure_revision"] != document["revision"]
-    ):
-        raise ReviewError("REVIEW_SOURCE_CHANGED")
     projection = project_review(view, unit, response)
     result = deepcopy(document)
     evidence = {e["evidence_id"]: e for e in document["evidence"]}
@@ -885,7 +913,8 @@ def apply_review(
                 refs = list(
                     dict.fromkeys(claim["evidence_refs"] + edit["evidence_ids"])
                 )
-                excerpts = claim["projection"] in EXCERPT_PROJECTIONS
+                excerpts = claim["projection"] == EXCERPT_PROJECTION
+                # 逐字稿節錄保留原有片段，再補上新引用。一般引用則按全部引用重建完整來源區塊。
                 spans = deepcopy(claim["source_spans"]) if excerpts else []
                 spans.extend([
                     {"evidence_id": ref, "quote": evidence[ref]["exact_text"]}
@@ -921,13 +950,8 @@ def apply_review(
         aliases = sorted(
             set(concept["aliases"]) - alias_removals.get(concept["concept_id"], set())
         )
-        identity = {
-            "label": concept["label"],
-            "aliases": aliases,
-            "claim_ids": list(claims),
-            "evidence_refs": refs,
-        }
-        key = _id("concept", identity)
+        # Claim 文字或來源一改就重算 Claim ID，概念也依內容重算 ID。兩層對照用來把投影和關係指回新的身分。
+        key = concept_identity_id(concept["label"], aliases, list(claims), refs)
         remap[concept["concept_id"]] = key
         concepts.append(
             {
@@ -943,9 +967,7 @@ def apply_review(
             }
         )
     order = {e: i for i, e in enumerate(evidence)}
-    concepts.sort(
-        key=lambda c: (min(order[e] for e in c["evidence_refs"]), c["concept_id"])
-    )
+    concepts.sort(key=lambda concept: concept_order_key(concept, order))
     original_relations = {r["relation_id"]: r for r in document["relations"]}
     relations = []
     for proposed in projection["relations"]:
@@ -988,19 +1010,9 @@ def apply_review(
         and edit["original_claim_id"] in claim_remap
     ]
     for section in result["document_tree"]["sections"]:
-        section["concept_ids"] = [
-            concept["concept_id"]
-            for concept in concepts
-            if concept["section_ids"][0] == section["section_id"]
-        ]
+        section["concept_ids"] = primary_section_concept_ids(concepts, section["section_id"])
     if projection["findings"] or projection["blocked_changes"]:
-        result["source_review_required"] = True
-        reasons = result["status"]["reason_codes"]
-        if "SOURCE_REVIEW_SUGGESTED" not in reasons:
-            reasons.append("SOURCE_REVIEW_SUGGESTED")
-        result["status"].update(
-            processing="partial", quality="needs_review", decision="review"
-        )
+        mark_source_review_required(result)
     result["revision"] = _revision(result)
     if not validate_knowledge_structure(result):
         raise ReviewError("REVIEW_STRUCTURE_INVALID")

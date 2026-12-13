@@ -1,3 +1,11 @@
+/*
+ * 設定 Node 環境下 Vite 設定檔的型別檢查。
+ *
+ * 主要內容：ES2023 與模組處理、嚴格檢查、不輸出 JavaScript。
+ * 關係：由 tsconfig.json 參照，檢查 vite.config.ts。
+ * 流程位置：tsc -b → 建置設定專案 → Vite 設定型別檢查。
+ */
+
 {
   "compilerOptions": {
     "tsBuildInfoFile": "./dist/.tsconfig.node.tsbuildinfo",

@@ -1,4 +1,10 @@
 // 海岸線只由教材 ID 決定；主圖與小地圖共用相同座標。
+/**
+ * 主要內容：海岸線控制點、SVG 路徑與座標投影。
+ * 關係：IslandArt 與首頁島嶼地圖共用此幾何資料。
+ * 流程位置：教材 ID → 固定輪廓 → 插畫與地圖。
+ */
+
 export function islandShape(materialId: string) {
   let seed = 2166136261;
   for (const char of materialId) seed = Math.imul(seed ^ char.charCodeAt(0), 16777619) >>> 0;

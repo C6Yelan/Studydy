@@ -1,3 +1,11 @@
+/**
+ * 核對知識地圖的分區、關係、導覽與鏡頭。
+ *
+ * 主要內容：兩跳鄰接與大小限制、分區覆蓋和路線順序、鏡頭與節點取捨。
+ * 關係：由 npm test 執行，直接測試 knowledge-map.ts。
+ * 流程位置：地圖樣本與焦點 → 版面計算 → 核對節點、連線及鏡頭結果。
+ */
+
 import assert from "node:assert/strict";
 import test from "node:test";
 import { learningNavigationItems, initialFocusConceptId, focusGraph, navigatorRange, groupSlices, NAVIGATOR_WINDOW, relationVisibility, routeSegments, routeFrameIds, routeStationIds, frameRouteCamera, ROUTE_FRAME_MIN_ZOOM } from "./knowledge-map.ts";

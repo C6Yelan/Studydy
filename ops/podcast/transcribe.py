@@ -1,4 +1,13 @@
-"""獨立辨識程序：PyAV 有界解碼，完成即釋放記憶體與暫存錄音。"""
+"""獨立辨識程序：PyAV 有界解碼，完成即釋放記憶體與暫存錄音。
+
+主要內容：
+- 將短錄音解碼成 16 kHz 單聲道取樣，限制解碼長度。
+- 以本機 Whisper 辨識教材提問，輸出文字、時間與辨識指標。
+關係：由 `provider.py` 啟動，`align.py` 也使用同一個音訊解碼函式。
+流程位置：問答錄音 → 解碼及辨識（本腳本）→ 後端取得提問文字。
+用法：以 STT 環境的 Python 執行 transcribe.py <輸出 JSON>，從標準輸入讀取音訊，
+可用 STUDYDY_STT_HINTS 提供辨識詞彙。
+"""
 
 import io
 import json
@@ -16,6 +25,7 @@ def decode_audio(data, max_seconds=121):
         if not container.streams.audio:
             raise ValueError("VOICE_TRANSCRIPT_INVALID")
         resampler = av.AudioResampler(format="s16", layout="mono", rate=16000)
+        # 按實際解碼後的取樣數限制時長，避免只信任容器宣告的長度。
         for frame in container.decode(audio=0):
             for sample in resampler.resample(frame):
                 value = sample.to_ndarray().reshape(-1)

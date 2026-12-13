@@ -1,3 +1,11 @@
+/**
+ * 共用從教材或概念開始學習的操作。
+ *
+ * 主要內容：建立學習流程、處理提交狀態、導向工作區。
+ * 關係：由 Dashboard、知識地圖等學習入口使用，透過 API 啟動。
+ * 流程位置：教材版本與概念 → 啟動學習 → 學習工作區。
+ */
+
 import { useEffect, useRef, useState } from "react";
 import { errorMessage, type StudydyApiClient } from "../../api/client";
 import { writeRoute } from "../../app/routes";
@@ -18,6 +26,7 @@ export function useStudyStart(api: StudydyApiClient, scope = "") {
   }, [api, scope]);
   const start = async (destination: StudyDestination) => {
     if (busy) return;
+    // 同一目的地重試時沿用原請求識別碼，避免第一次請求已成功卻又建立新會話。
     const signature = JSON.stringify(destination);
     if (intent.current?.signature !== signature) intent.current = { signature, key: crypto.randomUUID() };
     const path = window.location.pathname;

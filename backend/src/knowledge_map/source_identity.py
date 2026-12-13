@@ -1,4 +1,12 @@
-"""以原檔與 normalized 來源辨識跨版本不變的 Evidence 與 Claim。"""
+"""比對教材不同版本中仍相同的來源、Claim 與概念。
+
+- 計算跨版本的 Evidence 身分與 Claim 簽章。
+- 依引用或名稱建立概念承接對照。
+- 重建增量分析所需的概念狀態，換回新版的 Evidence 引用。
+關係：runtime/materials/knowledge_publication.py 保存 Claim 簽章，教材更新和增量分析使用本檔的比對結果。
+流程位置：新舊來源與分析結果 → 身分比對 → 新版承接或增量分析。
+修改時要注意：Evidence 與 Claim 的身分公式會影響資料庫的 claim_signatures。Evidence 雜湊輸入中的 normalized_sha256 實際上是原檔與轉檔 PDF 的組合檢查碼。欄位名或公式一變，既有簽章便可能對不上。
+"""
 
 from collections import defaultdict
 from copy import deepcopy
@@ -7,49 +15,42 @@ import unicodedata
 from content_identity import canonical_sha256
 
 from .semantic_projection import SemanticState
-from .claim_literals import EXCERPT_PROJECTIONS
+from .claim_literals import EXCERPT_PROJECTION
 
 
-def page_source(document, page):
-    """將集合閱讀頁碼對回原來源與該來源的 normalized 頁碼。"""
-    binding = document["input_binding"]
-    location = binding["bundle"]["pages"][page - 1]
-    source = next(
-        item
-        for item in binding["manifest"]["items"]
-        if item["source_id"] == location["source_id"]
-    )
-    source_digest = canonical_sha256(
-        {
-            "original": source["original_sha256"],
-            "normalized": source["normalized_sha256"],
-        }
-    )
-    return source_digest, location["normalized_page"]
-
-
-def evidence_identity(document, evidence):
-    source_digest, source_page = page_source(document, evidence["page"])
-    return canonical_sha256(
-        {
-            "normalized_sha256": source_digest,
-            "page": source_page,
-            "kind": evidence["kind"],
-            "text": evidence["exact_text"],
-            "order": evidence["block_order"],
-            "region": evidence["source_locator"]["region"],
-        }
-    )
+def _evidence_identities(evidence, binding):
+    """用來源檢查碼及來源內的頁碼辨識 Evidence。"""
+    # 同時核對原檔與轉檔 PDF，兩個檢查碼合起來才代表同一來源。
+    source_digests = {
+        source["source_id"]: canonical_sha256(
+            {"original": source["original_sha256"], "normalized": source["normalized_sha256"]}
+        )
+        for source in binding["manifest"]["items"]
+    }
+    pages = binding["bundle"]["pages"]
+    identities = {}
+    for item in evidence:
+        location = pages[item["page"] - 1]
+        # 追加來源會重建 Evidence ID 與集合頁碼。以來源內頁碼搭配文字和範圍辨識，讓承接仍能找到同一區塊。
+        identities[item["evidence_id"]] = canonical_sha256(
+            {
+                "normalized_sha256": source_digests[location["source_id"]],
+                "page": location["normalized_page"],
+                "kind": item["kind"],
+                "text": item["exact_text"],
+                "order": item["block_order"],
+                "region": item["source_locator"]["region"],
+            }
+        )
+    return identities
 
 
 def _claims(document):
-    evidence = {
-        item["evidence_id"]: evidence_identity(document, item)
-        for item in document["evidence"]
-    }
+    evidence = _evidence_identities(document["evidence"], document["input_binding"])
     result = defaultdict(list)
     for concept in document["concepts"]:
         for claim in concept["claims"]:
+            # 只有節錄型 Claim 的身分包含實際引用的節錄文字，用來區分同一區塊內的不同摘錄。
             identity = canonical_sha256(
                 {
                     "text": claim["text"],
@@ -59,7 +60,7 @@ def _claims(document):
                     **({"quotes": sorted(
                         (evidence[span["evidence_id"]], span["quote"])
                         for span in claim["source_spans"]
-                    )} if claim["projection"] in EXCERPT_PROJECTIONS else {}),
+                    )} if claim["projection"] == EXCERPT_PROJECTION else {}),
                 }
             )
             result[identity].append((concept["concept_id"], claim["claim_id"]))
@@ -97,10 +98,7 @@ def map_concepts(before, after):
     """
 
     def blocks(document):
-        identities = {
-            item["evidence_id"]: evidence_identity(document, item)
-            for item in document["evidence"]
-        }
+        identities = _evidence_identities(document["evidence"], document["input_binding"])
         return {
             concept["concept_id"]: {
                 identities[span["evidence_id"]]
@@ -152,10 +150,7 @@ def unchanged_concepts(before, after):
     """增補時只略過內容、章節脈絡及相連關係皆不變的概念；不是新的品質驗收。"""
 
     def identities(document):
-        evidence = {
-            item["evidence_id"]: evidence_identity(document, item)
-            for item in document["evidence"]
-        }
+        evidence = _evidence_identities(document["evidence"], document["input_binding"])
         titles = {
             section["section_id"]: section["title"]
             for section in document["document_tree"]["sections"]
@@ -204,6 +199,7 @@ def unchanged_concepts(before, after):
             )
             for endpoint in ("source_concept_id", "target_concept_id"):
                 relations[relation[endpoint]].append(signature)
+        # 概念簽章包含相連關係。關係一改，即使 Claim 一樣也要重新審查。
         return {
             identity: canonical_sha256(
                 {"content": signature, "relations": sorted(relations[identity])}
@@ -218,6 +214,7 @@ def unchanged_concepts(before, after):
     counts = defaultdict(int)
     for signature in new.values():
         counts[signature] += 1
+    # 同一簽章在新舊版本都恰有一個概念才算未變，避免把多個概念誤認成同一個。
     return {
         identity
         for identity, signature in new.items()
@@ -227,22 +224,24 @@ def unchanged_concepts(before, after):
 
 def seed_incremental_state(before, context, binding):
     """依來源綁定重建語意狀態與集合頁碼。"""
-    current = {"input_binding": binding}
+    current = _evidence_identities(context["evidence"], binding)
     by_identity = {
-        evidence_identity(current, item): item for item in context["evidence"]
+        current[item["evidence_id"]]: item for item in context["evidence"]
     }
     if len(by_identity) != len(context["evidence"]):
         raise ValueError("INCREMENTAL_SOURCE_AMBIGUOUS")
 
     references = {}
-    for item in before["evidence"]:
-        matched = by_identity.get(evidence_identity(before, item))
+    previous = _evidence_identities(before["evidence"], before["input_binding"])
+    for evidence_id, identity in previous.items():
+        matched = by_identity.get(identity)
         if matched is None:
             raise ValueError("INCREMENTAL_SOURCE_CHANGED")
-        references[item["evidence_id"]] = matched
+        references[evidence_id] = matched
 
     state = SemanticState()
     state.source_review_required = before.get("source_review_required", False)
+    # saved_{index} 只作為重建語意狀態時的暫時 key，正式概念 ID 仍由組裝時的內容算出。
     keys = {
         concept["concept_id"]: f"saved_{index}"
         for index, concept in enumerate(before["concepts"])

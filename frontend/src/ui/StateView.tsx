@@ -1,3 +1,11 @@
+/**
+ * 統一頁面載入與失敗時的呈現。
+ *
+ * 主要內容：載入佔位、狀態訊息、重試或其他操作。
+ * 關係：由各功能頁使用，依狀態顯示 Skeleton 或圖示和文字。
+ * 流程位置：功能頁狀態 → StateView → 載入或提示畫面。
+ */
+
 import { Icon, type IconName } from "./Icon";
 import { PageSkeleton, type SkeletonVariant } from "./Skeleton";
 import "./styles.css";

@@ -1,3 +1,11 @@
+/**
+ * 讓使用者重新執行未完成的教材分析。
+ *
+ * 主要內容：重試分析、處理按鈕狀態、提交錯誤提示。
+ * 關係：由 MaterialRunFailure 使用，發送 API 請求並導向進度頁。
+ * 流程位置：原分析工作 → 請求重試 → 新工作進度。
+ */
+
 import { useEffect, useRef, useState } from "react";
 import { errorMessage, type StudydyApiClient } from "../../api/client";
 import { writeRoute } from "../../app/routes";
@@ -34,6 +42,7 @@ export function MaterialRunStartControl({
     setFailure(null);
     intent.current ??= crypto.randomUUID();
     try {
+      // 由伺服器根據原工作保存狀態決定能否接續，前端沿用相同工作 ID 來重試。
       const next = await apiClient.retryRevision(retryRun.runId, intent.current);
       if (!mounted.current) return;
       intent.current = null;

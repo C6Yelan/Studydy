@@ -1,3 +1,11 @@
+/**
+ * 呈現單題作答與交卷後的解說。
+ *
+ * 主要內容：選項、答案結果、解析及 Evidence。
+ * 關係：由 AssessmentPaper 提供題目和作答資料，來源由 SourceButton 開啟。
+ * 流程位置：題目與答案 → 單題面板 → 作答或查看解說。
+ */
+
 import { MathText } from "../../ui/MathText";
 import { SourceButton, evidencePlace, sourceLinks } from "../../ui/SourceButton";
 import type { StudydyApiClient } from "../../api/client";
@@ -31,8 +39,6 @@ export function AssessmentPanel({
   const selection = answerSelection.value;
   const canAnswer = !completed && record.can_submit;
   if (feedback && completed) {
-    const claim = view.concepts.flatMap(item => item.claims).find(item => item.claim_id === assessment.target_claim_id);
-    const rationale = feedback.rationale || claim?.text;
     const evidence = view.concepts
       .flatMap((item) => item.claims)
       .flatMap((claim) => claim.evidence)
@@ -57,7 +63,7 @@ export function AssessmentPanel({
             {!correct && selectedText && (
               <span className="feedback-pick">你選了「<MathText text={selectedText}/>」{correctText && <>，正確是「<MathText text={correctText}/>」</>}</span>
             )}
-            {rationale && <span className="feedback-brief"><MathText text={rationale}/></span>}
+            <span className="feedback-brief"><MathText text={feedback.rationale}/></span>
           </span>
           {evidenceLinks[0] && <span className="feedback-page">教材{evidencePlace(evidenceLinks[0])}</span>}
           <span className="feedback-chevron" aria-hidden="true"><Icon name="chevron-right" size={16} /></span>
@@ -73,7 +79,7 @@ export function AssessmentPanel({
           </section>
           <section className="feedback-section feedback-evidence">
             <h3>解析</h3>
-            {rationale && <p><MathText text={rationale}/></p>}
+            <p><MathText text={feedback.rationale}/></p>
             {evidenceLinks.map((item) => (
               <SourceButton
                 apiClient={apiClient}

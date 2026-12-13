@@ -1,3 +1,11 @@
+"""核對教材歸屬及編修資格，整理教材庫的顯示資料。
+
+- 依操作鎖住教材，檢查是否仍可讀取或變更來源。
+- 組合來源總數、最新工作嘗試、已發布版本與學習紀錄。
+關係：由教材庫路由及來源、卡組、Podcast 等服務呼叫。
+流程位置：教材查詢或編修 → 歸屬與鎖定核對 → 教材摘要或領域操作。
+"""
+
 from __future__ import annotations
 
 from uuid import UUID
@@ -97,6 +105,7 @@ def read_material_library(
             if not materials:
                 return []
             ids = [row["material_id"] for row in materials]
+            # 最新分析嘗試可能尚未發布，與讀者能開啟的地圖版本分開查詢。
             runs = (
                 session.execute(
                     select(
@@ -220,7 +229,7 @@ def read_material_library(
                 )
                 .order_by(MaterialSource.source_id)
             ).all()
-            from ..source_display import source_display
+            from ..sources.source_display import source_display
             presentation = {source.source_id: source_display(learner_id, source, job, session)
                             for source, job, _ in source_rows}
     except (DatabaseConfigurationError, SQLAlchemyError):
@@ -246,6 +255,7 @@ def read_material_library(
     original_sizes = {identity: 0 for identity in ids}
     counts = {identity: 0 for identity in ids}
     totals = {identity: {"page_count": 0, "image_count": 0, "media_seconds": 0} for identity in ids}
+    # 依來源類型累計頁數、圖片數或時間。有一段音訊長度未知時，總時長也標為未知。
     for source, normalization, size in source_rows:
         display = presentation[source.source_id]
         total = totals[source.material_id]
@@ -257,7 +267,7 @@ def read_material_library(
             duration = display["duration_seconds"]
             total["media_seconds"] = None if duration is None else total["media_seconds"] + duration
         sources[source.material_id] = {
-            **presentation[source.source_id],
+            **display,
             "source_id": source.source_id,
             "normalization_id": normalization.normalization_id,
             "original_artifact_id": source.original_artifact_id,
@@ -278,7 +288,6 @@ def read_material_library(
             "source_count": counts[row["material_id"]],
             "source_totals": totals[row["material_id"]],
             "source": sources.get(row["material_id"]),
-            "display_name": row["display_name"],
             "latest_attempt": latest.get(row["material_id"]),
             "available_structures": published[row["material_id"]],
             "study_sessions": sessions[row["material_id"]],

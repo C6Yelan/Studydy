@@ -1,7 +1,16 @@
 // 僅用於開發比較；目標來自固定樣本，IP 由 Python 全數驗證並固定。
+//
+// 主要內容：
+// - 以 Chromium 逐一開啟樣本，在隔離的瀏覽器工作階段限制請求。
+// - 留存原始回應、渲染後的 HTML 及抽取文字，供來源比較。
+// 關係：由 benchmark.py 提供樣本與閘道設定，依賴 Playwright 和 egress.py。
+// 流程位置：固定樣本與已核對位址 → Chromium 取樣（本腳本）→ 比較報告。
+// 用法：由 benchmark.py 呼叫 node ops/research/browser.mjs <輸入 JSON> <結果 JSON>。
 import { chromium } from '../../frontend/node_modules/playwright/index.mjs';
 import { readFile, writeFile } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
+const MAX_PAGE_BYTES = 8 * 1024 * 1024;
+const MAX_TEXT_LENGTH = 200000;
 const [input, output] = process.argv.slice(2);
 const { samples, pins, directory, proxy } = JSON.parse(await readFile(input, 'utf8'));
 const sha = value => createHash('sha256').update(value).digest('hex');
@@ -20,6 +29,7 @@ try {
     const stop = reason => { budgetFailure = reason; void context.close(); };
     const timer = setTimeout(() => stop('TIME_LIMIT'), 30000);
     await context.routeWebSocket('**/*', socket => socket.close());
+    // 對每次請求與轉址重新套用樣本範圍，避免頁面載入時把抓取擴展到其他主機。
     await context.route('**/*', async route => {
       const request = route.request();
       const url = new URL(request.url());
@@ -35,12 +45,13 @@ try {
     const page = await context.newPage();
     const cdp = await context.newCDPSession(page);
     await cdp.send('Network.enable');
-    cdp.on('Network.dataReceived', event => { wireBytes += event.dataLength; if (wireBytes > 8*1024*1024) stop('BYTE_LIMIT'); });
+    // 宣告大小可能缺漏，另外累計實際收到的資料，超出預算就關閉這個樣本的工作階段。
+    cdp.on('Network.dataReceived', event => { wireBytes += event.dataLength; if (wireBytes > MAX_PAGE_BYTES) stop('BYTE_LIMIT'); });
     page.on('popup', popup => void popup.close());
     page.on('response', response => {
       if (response.request().isNavigationRequest()) row.chain.push({url:response.url(),status:response.status(),content_type:response.headers()['content-type'] ?? ''});
       const length = Number(response.headers()['content-length'] ?? 0);
-      if (length > 8*1024*1024) stop('BYTE_LIMIT');
+      if (length > MAX_PAGE_BYTES) stop('BYTE_LIMIT');
     });
     try {
       const response = await page.goto(sample.url,{waitUntil:'domcontentloaded',timeout:20000});
@@ -53,12 +64,12 @@ try {
       if (/just a moment|access denied|verify.*human|captcha/i.test(row.title)) throw new Error('CHALLENGE_STOP');
       const body = await response.body();
       const dom = await page.content();
-      const extracted = await page.evaluate(selector => {
+      const extracted = await page.evaluate(({selector, textLimit}) => {
         const nodes = selector ? [...document.querySelectorAll(selector)] : [...document.querySelectorAll('main,[role="main"]')];
-        return (nodes.length ? nodes.map(n => n.innerText ?? n.textContent).join('\n') : (document.body?.innerText ?? document.documentElement.textContent)).slice(0,200001);
-      }, sample.selector ?? null);
-      if (extracted.length > 200000 || Buffer.byteLength(dom) > 8*1024*1024) throw new Error('TEXT_LIMIT');
-      if (body.length>8*1024*1024) throw new Error('BYTE_LIMIT');
+        return (nodes.length ? nodes.map(n => n.innerText ?? n.textContent).join('\n') : (document.body?.innerText ?? document.documentElement.textContent)).slice(0,textLimit + 1);
+      }, {selector:sample.selector ?? null, textLimit:MAX_TEXT_LENGTH});
+      if (extracted.length > MAX_TEXT_LENGTH || Buffer.byteLength(dom) > MAX_PAGE_BYTES) throw new Error('TEXT_LIMIT');
+      if (body.length > MAX_PAGE_BYTES) throw new Error('BYTE_LIMIT');
       row.content_length = body.length;
       row.body_sha256 = sha(body); row.dom_sha256 = sha(dom); row.text_sha256 = sha(extracted);
       row.text_length = extracted.length;

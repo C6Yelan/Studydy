@@ -1,3 +1,11 @@
+/**
+ * 核對前端路由與網址的契約。
+ *
+ * 主要內容：有效路由往返、不合法網址、全站與教材內清單路徑。
+ * 關係：由 npm test 執行，直接測試 routes.ts。
+ * 流程位置：測試網址 → 路由解析與序列化 → 核對頁面和正式路徑。
+ */
+
 import assert from "node:assert/strict";
 import test from "node:test";
 

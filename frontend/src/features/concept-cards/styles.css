@@ -1,3 +1,10 @@
+/*
+ * 定義卡組清單、翻卡內容及詳情的共用外觀。
+ *
+ * 主要內容：卡組頁和完成狀態、版本提示、卡片與詳情面板。
+ * 關係：由 MaterialFlow 載入，與卡片翻閱外框和複習樣式一起使用。
+ * 流程位置：卡組與卡片結構 → 共用樣式 → 卡組、詳情及複習。
+ */
 .cards-page { max-width: 1180px; color: var(--text-primary); }
 .cards-page button { touch-action: manipulation; }
 .cards-page h1 { margin: 7px 0 10px; font-size: clamp(25px, 2.5vw, 34px); letter-spacing: -.035em; overflow-wrap: anywhere; }

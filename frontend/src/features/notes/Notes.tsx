@@ -1,3 +1,11 @@
+/**
+ * 呈現教材筆記並提供生成及閱讀操作。
+ *
+ * 主要內容：查詢不同筆記類型、章節與公式呈現、筆記生成與註記。
+ * 關係：由 MaterialContent 載入，透過 NotesProgress 和 NoteMarkup 組合工作與正文。
+ * 流程位置：教材版本及筆記種類 → 讀取或生成筆記 → 閱讀、定位與標記。
+ */
+
 import { Icon } from "../../ui/Icon";
 import { Progress } from "../../ui/Progress";
 import { MathText } from "../../ui/MathText";
@@ -5,7 +13,7 @@ import { mathPlainText } from "../../ui/math-text";
 import { ExportControls } from "../exports/ExportControls";
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { errorMessage, type StudydyApiClient } from "../../api/client";
-import type { MaterialNotesView, NoteBlock, NoteCalloutStyle, NoteItem, NoteKind, NoteOutlineEntry, NoteParagraph } from "../../api/contracts";
+import type { MaterialNotesView, NoteBlock, NoteCalloutStyle, NoteItem, NoteKind, NoteSourceSection, NoteParagraph } from "../../api/contracts";
 import { MarkupParagraph, NoteMarkup, NoteText } from "./NoteMarkup";
 import { writeRoute } from "../../app/routes";
 import { SourceButton, sourceLinks } from "../../ui/SourceButton";
@@ -16,12 +24,6 @@ import "./styles.css";
 const calloutLabels: Record<NoteCalloutStyle, string> = {
   case_study: "案例研究", discussion: "討論問題", reminder: "重要提醒", lesson: "重要教訓",
 };
-
-/** 「一、標題」與「1.1 標題」：章節編號後不空格，小節編號後空一格。 */
-export function numberedHeading(entry: NoteOutlineEntry) {
-  if (!entry.number) return entry.heading;
-  return entry.number + (entry.level === 1 ? "" : " ") + entry.heading;
-}
 
 function Items({ items, tail, path }: { items: NoteItem[]; tail?: ReactNode; path: (string | number)[] }) {
   return <ul className="note-bullets">{items.map((item, i) => <li key={i}><NoteText text={item.text} path={[...path, i, "text"]}/>{item.children?.length ? <Items items={item.children} path={[...path, i, "children"]} tail={i === items.length - 1 ? tail : undefined}/> : i === items.length - 1 ? tail : null}</li>)}</ul>;
@@ -50,22 +52,14 @@ function Block({ block, heading, tail, path }: { block: NoteBlock; heading: stri
   }
 }
 
-function ParagraphBody({ paragraph: p, number, sources, sourceLevel }: { paragraph: NoteParagraph; number?: NoteOutlineEntry; sources?: ReactNode; sourceLevel?: 1 | 2 | 3 }) {
-  if (!("blocks" in p)) {
-    // v11 以前的段落格式，重新生成前仍可閱讀。
-    return <>{p.heading && <h3><NoteText text={p.heading} path={["heading"]}/></h3>}<p className="note-prose"><NoteText text={p.text} path={["text"]}/>{!p.formula && !p.table && sources}</p>
-      {p.formula && <p className="note-formula-text"><NoteText text={p.formula} path={["formula"]} formula/>{!p.table && sources}</p>}
-      {p.table && <Table label={`${p.heading}表格`} caption={null} headers={p.table.headers} rows={p.table.rows} path={["table"]} tail={sources}/>}
-    </>;
-  }
-  const level = number?.level ?? p.level;
-  const Heading = sourceLevel === 3 ? "h5" : sourceLevel === 2 ? "h4" : sourceLevel === 1 ? "h3" : level === 1 ? "h2" : level === 2 ? "h3" : "h4";
-  return <>{p.heading && <Heading><NoteText text={number ? numberedHeading(number) : p.heading} path={[number ? "display_heading" : "heading"]}/></Heading>}
+function ParagraphBody({ paragraph: p, sources, sourceLevel }: { paragraph: NoteParagraph; sources?: ReactNode; sourceLevel?: 1 | 2 | 3 }) {
+  const Heading = sourceLevel === 3 ? "h5" : sourceLevel === 2 ? "h4" : sourceLevel === 1 ? "h3" : p.level === 1 ? "h2" : p.level === 2 ? "h3" : "h4";
+  return <>{p.heading && <Heading><NoteText text={p.heading} path={["heading"]}/></Heading>}
     {p.blocks.map((block, i) => <Block key={i} block={block} path={["blocks", i]} heading={p.heading} tail={i === p.blocks.length - 1 ? sources : undefined}/>)}
   </>;
 }
 
-function Outline({ entries, active, jump }: { entries: NoteOutlineEntry[]; active: string; jump: (id: string) => void }) {
+function Outline({ entries, active, jump }: { entries: NoteSourceSection[]; active: string; jump: (id: string) => void }) {
   const navigation = useRef<HTMLElement>(null);
   useEffect(() => {
     const container = navigation.current;
@@ -77,11 +71,35 @@ function Outline({ entries, active, jump }: { entries: NoteOutlineEntry[]; activ
     else if (item.bottom > bounds.bottom) container.scrollTop += item.bottom - bounds.bottom;
   }, [active]);
   return <nav ref={navigation} className="note-outline" aria-label="章節大綱">
-    <ul>{entries.map(o => <li key={o.paragraph_id} className={`note-outline-${o.level}`}>
-      <button type="button" className="text-button" aria-current={active === o.paragraph_id ? "location" : undefined}
-        title={mathPlainText(numberedHeading(o))} onClick={() => jump(o.paragraph_id)}><MathText text={numberedHeading(o)} notation={false}/></button>
+    <ul>{entries.map(o => <li key={o.section_id} className={`note-outline-${o.level}`}>
+      <button type="button" className="text-button" aria-current={active === o.section_id ? "location" : undefined}
+        title={mathPlainText(o.heading)} onClick={() => jump(o.section_id)}><MathText text={o.heading} notation={false}/></button>
     </li>)}</ul>
   </nav>;
+}
+
+/** 筆記正文：依章節排出段落。隱藏中的那一種筆記 sectionId 回傳 undefined，不輸出重複的 id。 */
+function NoteSections({ api, view, sectionId, jump }: { api: StudydyApiClient; view: MaterialNotesView; sectionId: (id: string) => string | undefined; jump: (id: string) => void }) {
+  const paragraph = (p: NoteParagraph, sourceLevel: 1 | 2 | 3) => <MarkupParagraph key={`${view.content_revision}:${view.content_generation}:${p.id}`} paragraph={p}><section id={sectionId(p.id)} data-note-target={p.id} tabIndex={-1}
+    className="note-paragraph note-source-paragraph" aria-label={mathPlainText(p.heading)}>
+    <ParagraphBody paragraph={p} sourceLevel={sourceLevel} sources={<span className="note-sources" aria-label="段落來源">{sourceLinks(p.evidence).map(e => <SourceButton key={e.evidence_id} apiClient={api} resolver={view.source_resolver} evidence={e} reference={{quote:e.quote}}/>)}</span>}/>
+  </section></MarkupParagraph>;
+  return <>
+    {view.sections.map(section => {
+      const Heading = section.level === 1 ? "h2" : section.level === 2 ? "h3" : "h4";
+      const target = { target_type: "section" as const, id: `section:${section.section_id}`, anchor: `section:${section.section_id}`, heading: section.heading, level: section.level };
+      return <section key={section.section_id} id={sectionId(section.section_id)} data-note-target={target.id} tabIndex={-1}
+        className={`note-source-section note-source-level-${section.level}`} aria-label={mathPlainText(section.heading)}>
+        <MarkupParagraph paragraph={target}><Heading><NoteText text={section.heading} path={["heading"]}/></Heading></MarkupParagraph>
+        {!!section.outline.length && <nav className="note-chapter-outline" aria-label={`${mathPlainText(section.heading)}章節大綱`}>
+          <p>章節大綱</p><ul>{section.outline.map(entry => <li key={entry.section_id} className={`note-outline-${entry.level}`}>
+            <button type="button" className="text-button" onClick={() => jump(entry.section_id)}><MathText text={entry.heading} notation={false}/></button>
+          </li>)}</ul>
+        </nav>}
+        {section.paragraph_ids.map(id => paragraph(view.paragraphs.find(p => p.id === id)!, section.level))}
+      </section>;
+    })}
+  </>;
 }
 
 const failureMessages: Record<string, string> = {
@@ -95,13 +113,6 @@ const failureMessages: Record<string, string> = {
   NOTE_REFERENCE_INVALID: "筆記的來源引用未通過驗證，尚未發布。可重試生成。",
   NOTE_SOURCE_EMPTY: "這份教材目前沒有可用來寫筆記的重點來源。",
 };
-
-/** 目錄用的大綱：有原教材章節時用章節，否則用筆記段落大綱。 */
-function noteOutline(view: MaterialNotesView | null | undefined): NoteOutlineEntry[] {
-  return view?.sections.length
-    ? view.sections.map(s => ({ paragraph_id: s.section_id, heading: s.heading, level: s.level, number: "" }))
-    : view?.outline ?? [];
-}
 
 /** 一種筆記的內容區。看過之後保持掛著，換種類時只隱藏，切回來不重讀；隱藏時不輸出段落 id，段落查找只會找到看得到的那一種。 */
 function NoteKindPanel({ api, materialId, revision, kind, active, view, showView, target, openProgress, outlineExpanded, drawerOpen, closeDrawer }: {
@@ -125,7 +136,7 @@ function NoteKindPanel({ api, materialId, revision, kind, active, view, showView
   const pending = view?.status === "pending" || view?.status === "running";
   // 隱藏時傳 null：等這一種被切到、段落 id 出現後才定位。
   useLocateParagraph(active ? view : null, target);
-  const outline = noteOutline(view);
+  const outline = view?.sections ?? [];
   const sectionId = (id: string) => active ? `note-section-${id}` : undefined;
   useEffect(() => {
     if (!pending || !view?.started_at) return;
@@ -140,13 +151,13 @@ function NoteKindPanel({ api, materialId, revision, kind, active, view, showView
     if (!body || !active) return;
     const track = () => {
       const boundary = body.getBoundingClientRect().top + 32;
-      let current = entries[0]?.paragraph_id ?? "";
+      let current = entries[0]?.section_id ?? "";
       for (const entry of entries) {
-        const section = document.getElementById(`note-section-${entry.paragraph_id}`);
-        if (section && section.getBoundingClientRect().top <= boundary) current = entry.paragraph_id;
+        const section = document.getElementById(`note-section-${entry.section_id}`);
+        if (section && section.getBoundingClientRect().top <= boundary) current = entry.section_id;
       }
       if (body.scrollTop > 0 && body.scrollTop + body.clientHeight >= body.scrollHeight - 1) {
-        current = entries.at(-1)?.paragraph_id ?? current;
+        current = entries.at(-1)?.section_id ?? current;
       }
       setActiveSection(current);
     };
@@ -158,7 +169,7 @@ function NoteKindPanel({ api, materialId, revision, kind, active, view, showView
     body.addEventListener("scroll", read, { passive: true });
     window.addEventListener("resize", track);
     return () => { body.removeEventListener("scroll", read); window.removeEventListener("resize", track); };
-  }, [view?.outline, view?.sections, positionKey, active]);
+  }, [view?.sections, positionKey, active]);
   const jump = (id: string) => {
     const target = document.getElementById(`note-section-${id}`);
     target?.scrollIntoView({ block: "start" });
@@ -189,7 +200,6 @@ function NoteKindPanel({ api, materialId, revision, kind, active, view, showView
     try { update(await api.generateNotes(materialId, revision, kind, view.generation)); }
     catch (e) { setError(errorMessage(e)); } finally { setBusy(false); }
   };
-  const numbers = new Map((view?.outline ?? []).map(o => [o.paragraph_id, o]));
   const elapsed = view?.started_at ? Math.max(0, Math.floor((now - Date.parse(view.started_at)) / 1000)) : null;
   const openConcept = async (concept: string) => {
     if (!view?.content_revision) return;
@@ -200,14 +210,6 @@ function NoteKindPanel({ api, materialId, revision, kind, active, view, showView
       writeRoute({ name: "knowledge-map", materialId, runId, structureRevision: contentRevision }, false,
         { knowledgeMap: { revision: contentRevision, concept, detail: concept } });
     } catch (e) { setError(errorMessage(e)); }
-  };
-  const paragraph = (p: NoteParagraph, sourceLevel?: 1 | 2 | 3) => {
-    if (!view) return null;
-    const number = sourceLevel ? undefined : numbers.get(p.id);
-    return <MarkupParagraph key={`${view.content_revision}:${view.content_generation}:${p.id}`} paragraph={p}><section id={sectionId(p.id)} data-note-target={p.id} tabIndex={-1}
-      className={`note-paragraph${sourceLevel ? " note-source-paragraph" : (number?.level ?? 1) > 1 ? " note-subsection" : ""}`} aria-label={mathPlainText(number ? numberedHeading(number) : p.heading)}>
-      <ParagraphBody paragraph={p} number={number} sourceLevel={sourceLevel} sources={<span className="note-sources" aria-label="段落來源">{sourceLinks(p.evidence).map(e => <SourceButton key={e.evidence_id} apiClient={api} resolver={view.source_resolver} evidence={e} reference={{quote:e.quote}}/>)}</span>}/>
-    </section></MarkupParagraph>;
   };
   return <div className="note-kind-panel" hidden={!active}>
     <div className={`note-reading-layout${outlineExpanded && outline.length ? " has-outline" : ""}`}>
@@ -234,20 +236,7 @@ function NoteKindPanel({ api, materialId, revision, kind, active, view, showView
       </section>}
       {view.status === "failed" && view.progress && view.progress.completed_parts > 0 && <p>已完成部分已保存，重試時會從未完成部分接續。</p>}
       <NoteMarkup api={api} view={view} saved={update} openConcept={id => void openConcept(id)} renderPrevious={(paragraph, originalRevision) => "target_type" in paragraph ? <p>{paragraph.heading}</p> : <ParagraphBody paragraph={paragraph} sources={<span className="note-sources">{sourceLinks(paragraph.evidence).map(e => <SourceButton key={e.evidence_id} apiClient={api} evidence={e} reference={{ quote: e.quote }} resolver={`/v1/materials/${materialId}/knowledge-structures/${originalRevision}/evidence`}/>)}</span>}/> }>
-      {view.sections.length ? view.sections.map(section => {
-        const Heading = section.level === 1 ? "h2" : section.level === 2 ? "h3" : "h4";
-        const target = { target_type: "section" as const, id: `section:${section.section_id}`, anchor: `section:${section.section_id}`, heading: section.heading, level: section.level };
-        return <section key={section.section_id} id={sectionId(section.section_id)} data-note-target={target.id} tabIndex={-1}
-          className={`note-source-section note-source-level-${section.level}`} aria-label={mathPlainText(section.heading)}>
-          <MarkupParagraph paragraph={target}><Heading><NoteText text={section.heading} path={["heading"]}/></Heading></MarkupParagraph>
-          {!!section.outline.length && <nav className="note-chapter-outline" aria-label={`${mathPlainText(section.heading)}章節大綱`}>
-            <p>章節大綱</p><ul>{section.outline.map(entry => <li key={entry.section_id} className={`note-outline-${entry.level}`}>
-              <button type="button" className="text-button" onClick={() => jump(entry.section_id)}><MathText text={entry.heading} notation={false}/></button>
-            </li>)}</ul>
-          </nav>}
-          {section.paragraph_ids.map(id => paragraph(view.paragraphs.find(p => p.id === id)!, section.level))}
-        </section>;
-      }) : view.paragraphs.map(p => paragraph(p))}
+      <NoteSections api={api} view={view} sectionId={sectionId} jump={jump}/>
       </NoteMarkup>
       {!!view.unorganized_concepts.length && <section className="note-unorganized" aria-labelledby={unorganizedTitle}>
         <h2 id={unorganizedTitle}>以下概念暫未整理</h2>
@@ -282,7 +271,7 @@ function NotesWorkspace({ api, materialId, revision, kind, changeKind, target, o
   const [outlineCollapsed, setOutlineCollapsed] = useState<Record<NoteKind, boolean>>({ summary: false, full: false });
   const [outlineDrawerOpen, setOutlineDrawerOpen] = useState(false);
   const view = views[kind];
-  const outline = noteOutline(view);
+  const outline = view?.sections ?? [];
   const outlineExpanded = !outlineCollapsed[kind];
   // 讀取中也先佔位（停用），避免第一次切到未讀種類時切換列左移
   const outlineSlot = !!outline.length || !view;
