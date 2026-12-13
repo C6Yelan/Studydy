@@ -51,7 +51,7 @@ env -u STUDYDY_TEST_POSTGRES_DSN -u STUDYDY_DATABASE_DSN \
 - `frontend/e2e/mock` 攔截 API，驗證公開契約與介面；`frontend/e2e/api` 由 Python fixture 啟動真 API、隔離 DB 與必要 worker，模型回應受控。
 - 兩套 spec 各依 `frontend/src/features/` 的功能名稱分一層。全站導覽與工具的 spec 放在 `app/`，共用測試資料與媒體在 `frontend/e2e/fixtures/`。
 - **前端 UI 改版時，同步更新 `frontend/e2e/api` 對應 spec。** 導覽角色、可存取名稱或流程改變時（全站側欄與教材側欄的項目、手機底部頁籤、答題專注模式的「離開作答」×），定位要跟著現行 UI 調整，原有內容、權限、持久化與呼叫次數斷言仍須保留。
-- 同一 checkout 的 api Playwright 案例串行執行（mock 在單一 runner 內以 4 個 worker 平行）；多個 runner 會共用並清理 `frontend/test-results`，可能造成 trace／network 檔案 `ENOENT`，不同 ports 不會隔離這個目錄。
+- 同一 checkout 的 api Playwright 案例串行執行；多個 runner 會共用並清理 `frontend/test-results`，可能造成 trace／network 檔案 `ENOENT`，不同 ports 不會隔離這個目錄。
 - fixture 負責啟用旗標；不要手動設旗標或把 skip 當作通過。
 
 headless 開新分頁若未進入 hidden 狀態，不能當成背景凍結／恢復證據。手機鎖屏與跨瀏覽器的背景恢復仍須實機驗證。
@@ -85,7 +85,7 @@ npm --prefix frontend run build
 PYTHONPATH=local_ai/src backend/.venv/bin/python -m pytest -q local_ai/tests
 ~~~
 
-mock browser 沿用前述 build 與 ports。下例執行整套。只跑單檔時，可將 `e2e/mock/` 改為 `e2e/mock/podcasts/podcast-player.spec.ts`，也可用正規表示式選檔。mock e2e 以 4 個 worker 平行執行；api e2e 共用後端與 DB，維持一個 worker。
+mock browser 沿用前述 build 與 ports。下例執行整套。只跑單檔時，可將 `e2e/mock/` 改為 `e2e/mock/podcasts/podcast-player.spec.ts`，也可用正規表示式選檔。mock e2e 的 worker 數取可用核心數的一半，無條件捨去，至少一個；api e2e 共用後端與 DB，維持一個 worker。
 
 ~~~bash
 backend/.venv/bin/python - <<'PYTEST'

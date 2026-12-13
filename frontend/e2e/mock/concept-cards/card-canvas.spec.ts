@@ -566,7 +566,6 @@ for (const [layout, count] of [['focus', 1], ['compare', 2], ['grid', 4], ['flow
     await page.goto(`/materials/${materialId}/concept-cards/${cardSetId}`);
     await showCardBack(page);
     await expectCardTextFits(page);
-    await showCardBack(page);
     const text = await drawnText(page);
     expect(text).toContain(design.pages[0].title);
     expect(text).toContain(design.pages[0].takeaway.text);
@@ -584,9 +583,10 @@ for (const [layout, count] of [['focus', 1], ['compare', 2], ['grid', 4], ['flow
       }
     }
     await openSources(page);
+    const download = page.getByRole('button', { name: '下載 PNG', exact: true });
+    await expect(download).toBeEnabled();
     const downloading = page.waitForEvent('download');
-    await openSources(page);
-    await page.getByRole('button', { name: '下載 PNG', exact: true }).click();
+    await download.click();
     expect(await (await downloading).failure()).toBeNull();
   });
 }

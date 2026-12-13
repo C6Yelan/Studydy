@@ -504,11 +504,14 @@ test('watch page fills the left column with a 16:9 player, aligned title, compan
     expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBe(width);
     await page.screenshot({path:testInfo.outputPath(`podcast-${width}.png`)});
   }
+  const screen = page.locator('.media-viewport.has-video');
+  const theater = page.getByRole('button',{name:'劇院模式',exact:true});
   for (const [width,height] of [[1536,730],[1440,900]]) {
     await page.setViewportSize({width,height});await page.goto(`/materials/${materialId}/podcasts/${podcastId}`);
     await expect(page.getByRole('button',{name:'播放',exact:true})).toBeEnabled();
-    await page.getByRole('button',{name:'劇院模式',exact:true}).click();
-    await expect(page.getByRole('button',{name:'劇院模式',exact:true})).toHaveAttribute('aria-pressed','true');
+    await screen.hover();
+    await theater.click();
+    await expect(theater).toHaveAttribute('aria-pressed','true');
     const theaterBox = (await page.locator('.media-viewport').boundingBox())!;
     const theaterLayout = (await page.locator('.podcast-watch-layout').boundingBox())!;
     const theaterInfo = (await page.locator('.podcast-watch-info').boundingBox())!;
@@ -517,8 +520,11 @@ test('watch page fills the left column with a 16:9 player, aligned title, compan
     expect(theaterInfo.y+theaterInfo.height).toBeLessThanOrEqual(height);
     await page.screenshot({path:testInfo.outputPath(`podcast-theater-${width}.png`)});
   }
-  await page.getByRole('button',{name:'劇院模式',exact:true}).click();
-  await page.locator('.media-viewport').focus();await page.keyboard.press('f');
+  // 切換版面後滑鼠可能落在播放器外，移回影片才會重新顯示控制列。
+  await screen.hover();
+  await theater.click();
+  await expect(theater).toHaveAttribute('aria-pressed','false');
+  await screen.focus();await page.keyboard.press('f');
   await expect.poll(()=>page.evaluate(()=>document.fullscreenElement?.className)).toContain('media-viewport');
   await page.keyboard.press('f');
   await expect.poll(()=>page.evaluate(()=>document.fullscreenElement)).toBeNull();
