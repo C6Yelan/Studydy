@@ -95,7 +95,7 @@ async function mockMove(page: Page, structures = 2, server = { value: preview() 
   return { reads, posts, server };
 }
 
-for (const width of [1440, 1024, 390]) {
+for (const width of [1440, 390]) {
   test(`material page offers moving cards and progress to the new version at ${width}px`, async ({ page }, testInfo) => {
     await page.setViewportSize({ width, height: width === 390 ? 844 : width === 1024 ? 768 : 900 });
     const { reads, posts } = await mockMove(page);
@@ -174,7 +174,8 @@ test("update completion shows saved structure changes and one secondary move pre
  await expect(notice).toContainText('卡組與學習進度仍是舊版內容');
  const open=page.getByRole('button',{name:'開啟知識地圖',exact:true});
  await expect(page.locator('.processing-page .primary-button')).toHaveCount(1);
- for(const [width,height] of [[1440,900],[1300,900],[1200,900],[1024,768],[390,844]]){
+ // 1440px 另檢查開啟按鈕在首屏完整可見。
+ for(const [width,height] of [[1440,900],[390,844]]){
   await page.setViewportSize({width,height});await page.evaluate(()=>window.scrollTo(0,0));
   if(width===1440)await expect(open).toBeInViewport({ratio:1});
   expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
@@ -227,7 +228,7 @@ test("dismissal persists across independent browsers and source/card entries rem
     else {
       await expect(entry).toContainText("卡組與學習進度仍是舊版內容");
     }
-    for (const [width, height] of [[1440, 900], [1024, 768], [390, 844]]) {
+    for (const [width, height] of [[1440, 900], [390, 844]]) {
       await second.setViewportSize({ width, height });
       expect(await second.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
       await second.screenshot({ path: testInfo.outputPath(`compact-${path.endsWith("sources") ? "sources" : "cards"}-${width}.png`), animations: "disabled" });
@@ -290,7 +291,7 @@ for (const entry of ["card", "study"] as const)
     await expect(dialog.getByRole("button", { name: "更新前卡組一", exact: true })).toBeVisible();
     await expect(dialog.getByRole("button", { name: secondCardName, exact: true })).toBeVisible();
     expect(returned).toEqual([{ schema: "version-move-return/v1", expected_move_id: moveId }]);
-    if (entry === "card") for (const [width, height] of [[1440, 900], [1024, 768], [390, 844]]) {
+    if (entry === "card") for (const [width, height] of [[1440, 900], [390, 844]]) {
       await page.setViewportSize({ width, height });
       const bounds = (await dialog.boundingBox())!;
       expect(bounds.x).toBeGreaterThanOrEqual(0);

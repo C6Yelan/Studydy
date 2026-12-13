@@ -33,6 +33,7 @@ test.beforeEach(async ({ page }) => {
 });
 
 test("site pages share the left rail and phones use the bottom tab bar", async ({ page }) => {
+  // 保留 1024px，檢查網站側欄在斷點縮到 76px。
   for (const width of [1536, 1024, 390]) {
     await page.setViewportSize({ width, height: 844 });
     for (const [path, selector, current] of [
@@ -109,6 +110,7 @@ test("rail marks the current page, opens every entry and shows the forgotten car
 });
 
 test("inside a material the material rail replaces the site rail and phone tab bar", async ({ page }) => {
+  // 保留 1024px，檢查教材側欄在斷點縮到 76px。
   for (const width of [1536, 1024, 390]) {
     await page.setViewportSize({ width, height: 844 });
     for (const { path, selector, current } of [
@@ -232,6 +234,7 @@ test("the rail only changes with the toggle, keeps the choice across pages and n
   await expect(page.locator(".rail-tip")).toHaveText("學習進度");
 });
 
+// 320px 是本組唯一手機寬度，1366 與 1920 放大兩倍後分別落在 720px 斷點兩側。
 for (const width of [320, 1366, 1920]) {
   test(`workspace navigation remains usable from ${width}px`, async ({ page }) => {
     for (const { path, selector } of workspaces) {

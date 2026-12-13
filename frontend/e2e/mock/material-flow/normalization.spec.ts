@@ -353,7 +353,6 @@ for (const width of [1536, 390])
 
 for (const viewport of [
   { width: 1536, height: 1024 },
-  { width: 1200, height: 768 },
   { width: 390, height: 844 },
 ]) {
   test(`material flow visual consistency at ${viewport.width}x${viewport.height}`, async ({

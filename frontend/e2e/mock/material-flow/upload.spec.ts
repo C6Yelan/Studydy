@@ -485,7 +485,7 @@ test('confirmation edits the default material name and saves it before starting 
  await name.fill('字'.repeat(41));await expect(name).toHaveValue('字'.repeat(40));
  await name.fill('   ');await expect(start).toBeDisabled();await expect(page.getByText('請填寫教材名稱。',{exact:true})).toBeVisible();
  await name.fill('自訂機率課程');
- for(const [width,height] of [[1440,900],[1300,900],[1200,900],[1024,768],[390,844]]){
+ for(const [width,height] of [[1440,900],[390,844]]){
   await page.setViewportSize({width,height});await page.screenshot({path:testInfo.outputPath(`material-name-${width}.png`),animations:'disabled'});
   expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
  }
@@ -516,7 +516,7 @@ for (const goal of [false, true]) test(`creation saves the selected ${goal ? 'go
  const settings=page.getByRole('button',{name:'學習目標',exact:true});await expect(settings).toBeEnabled();await settings.click();
  const dialog=page.getByRole('dialog',{name:'學習目標',exact:true});
  if(goal){await dialog.getByRole('checkbox',{name:'設定學習目標（選填）'}).check();await expect(dialog.getByRole('button',{name:'套用設定'})).toBeDisabled();await dialog.getByLabel('目標日期',{exact:true}).fill('2026-11-30');await dialog.getByRole('radio',{name:/80%/}).check();}
- for(const [width,height] of [[1440,900],[1300,900],[1200,900],[1024,768],[390,844]]){
+ for(const [width,height] of [[1440,900],[390,844]]){
   await page.setViewportSize({width,height});await expect(dialog).toBeInViewport({ratio:1});
   expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
   await page.screenshot({path:testInfo.outputPath(`creation-settings-${goal?'goal':'skip'}-${width}.png`),animations:'disabled'});

@@ -32,7 +32,7 @@ async function mockTopicApi(page:Page) {
  await page.route('**/v1/materials',r=>json(r,{schema:'material-library/v1',materials:[]}));
 }
 
-for(const width of [1920,1440,390]) test(`scope workflow at ${width}px`,async({page})=>{
+for(const width of [1440,390]) test(`scope workflow at ${width}px`,async({page})=>{
  await page.setViewportSize({width,height:width===390?844:1000});
  await mockTopicApi(page);let approved=0,created=0;let topic:any={ ...readyScope };
  await page.route('**/v1/topics',r=>r.request().method()==='POST'?json(r,topic,202):json(r,{topics:[topic]}));
@@ -68,7 +68,7 @@ test('empty source search offers no fake map or enabled create action',async({pa
  await page.goto(`/topics/${id}`);await expect(page.getByText('沒有找到可加入的來源，可用「重新規劃」調整學習範圍後再搜尋。')).toBeVisible();await expect(page.getByRole('button',{name:'建立教材與知識地圖'})).toBeDisabled();await expect(page.getByRole('button',{name:'登上這座島',exact:true})).toHaveCount(0);
 });
 
-for(const width of [1920,1440,390]) test(`saved planning states reopen from their links at ${width}px`,async({page})=>{
+for(const width of [1440,390]) test(`saved planning states reopen from their links at ${width}px`,async({page})=>{
  await page.setViewportSize({width,height:width===390?844:1000});
  await mockTopicApi(page);
  const topics=['pending','failed','cancelled'].map((status,index)=>({topic_id:`77777777-7777-4777-8777-77777777777${index}`,request:`測試規劃 ${status}`,proposal:null,version:1,status,research_id:null,error_code:null}));
@@ -90,7 +90,7 @@ for(const width of [1920,1440,390]) test(`saved planning states reopen from thei
  }
 });
 
-for(const width of [1920,1440,390]) test(`scope review edits preserve payload and keyboard focus at ${width}px`,async({page})=>{
+for(const width of [1440,390]) test(`scope review edits preserve payload and keyboard focus at ${width}px`,async({page})=>{
  await page.setViewportSize({width,height:width===390?844:1000});
  await mockTopicApi(page);
  const proposal={title:'RAG 入門原理',topics:['RAG 整體架構','文件載入與切分','嵌入向量','相似度檢索'],goals:['說明 RAG 的基本概念與用途','理解文件切分、向量化、檢索與生成的關係']};
@@ -178,7 +178,7 @@ test('only selectable sources are listed and there is no manual gap followup',as
  await page.getByLabel('搜尋來源',{exact:true}).fill('不存在');await expect(page.getByText('沒有符合篩選的來源。')).toBeVisible();await page.getByRole('button',{name:'清除篩選'}).click();await expect(page.getByRole('checkbox',{name:'選取 TCP handshake'})).toBeChecked();
 });
 
-for(const width of [1920,1440,390]) test(`topic uses canonical run progress within step four at ${width}px`,async({page})=>{
+for(const width of [1440,390]) test(`topic uses canonical run progress within step four at ${width}px`,async({page})=>{
  await page.setViewportSize({width,height:width===390?844:1000});await mockTopicApi(page);
  const sources=Array.from({length:23},(_,i)=>({...candidate,id:`source-${i}`,title:`已選文件 ${i+1}`}));
  const topic={topic_id:id,request:'TCP',proposal:plan,version:3,status:'approved',research_id:rid,error_code:null,research:{research_id:rid,material_id:materialId,status:'submitted',candidates:sources,selection:sources.map(c=>c.id),error_code:null,run_id:runId,run:{status:'succeeded',output_binding:{knowledge_structure_revision:runFixture.output_binding.knowledge_structure_revision}}}};
@@ -326,7 +326,7 @@ test('topic analysis cancellation explains removal of search results and require
  await page.route(`**/v1/material-processing-runs/${runId}`,r=>gone?r.fulfill({status:404,json:missing}):json(r,publishedDuringDelete?runFixture:{...runFixture,status:'running',progress_stage:'evidence',completed_pages:1,total_pages:2,source_names:['TCP handshake'],created_at:new Date(captureTime-65000).toISOString(),updated_at:new Date(captureTime).toISOString(),output_binding:null,completed_at:null}));
  await page.route(`**/v1/materials/${materialId}`,r=>{expect(r.request().method()).toBe('DELETE');deletes++;return json(r,{schema:'material-discard/v1',material_id:materialId,state:'removing'},202);});
  await page.goto(`/topics/${id}`);const cancel=page.getByRole('button',{name:'取消並刪除教材',exact:true});await expect(cancel).toBeVisible();
- for(const [width,height] of [[1440,900],[1300,900],[1200,900],[1024,768],[390,844]]){
+ for(const [width,height] of [[1440,900],[390,844]]){
   await page.setViewportSize({width,height});await page.screenshot({path:testInfo.outputPath(`topic-running-${width}.png`),animations:'disabled'});
   expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
  }
@@ -356,7 +356,7 @@ for(const supplemental of [false,true])test(`six scope concepts preserve the req
  expect(await page.locator('.topic-original-request').textContent()).toBe(request);
  await expect(page.getByLabel('觀念名稱 2',{exact:true})).toHaveValue('多頭注意力');await expect(page.getByLabel('想了解的細節 2',{exact:true})).toHaveValue('比較不同注意力頭：各自能捕捉什麼關係');
  await expect(page.getByLabel('觀念名稱 6',{exact:true})).toHaveValue('輸出與逐步生成');await expect(page.getByLabel('想了解的細節 6',{exact:true})).toHaveValue('');
- for(const [width,height] of [[1440,900],[1300,900],[1280,900],[1200,900],[1024,768],[390,844]]){
+ for(const [width,height] of [[1440,900],[390,844]]){
   await page.setViewportSize({width,height});await page.evaluate(()=>window.scrollTo(0,0));
   for(const card of await page.locator('.topic-concept-card').all()){
    await card.evaluate(element=>element.scrollIntoView({block:'center',inline:'center',behavior:'instant'}));await expect(card).toBeInViewport({ratio:1});

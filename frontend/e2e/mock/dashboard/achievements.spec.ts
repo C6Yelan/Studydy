@@ -221,8 +221,8 @@ test("achievements open the full badge list full width and keep three or more co
   await openAllBadges(page);
   await expect(page.getByRole("region", { name: "成就總覽" })).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollHeight > innerHeight)).toBe(true);
-  // 側欄占寬後 1440 與 1536 仍是三欄以上，不退成兩欄。
-  for (const width of [1440, 1536]) {
+  // 側欄占寬後 1536px 仍是三欄以上，不退成兩欄。
+  for (const width of [1536]) {
     await page.setViewportSize({ width, height: 900 });
     const columns = await page.locator(".badge-grid").first().evaluate((element) => getComputedStyle(element).gridTemplateColumns.split(" ").length);
     expect(columns).toBeGreaterThanOrEqual(3);

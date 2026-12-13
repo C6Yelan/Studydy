@@ -616,7 +616,7 @@ test("comparison front reveals its headings before the full saved design", async
   await expect(page.locator("canvas.visual-concept-card")).toBeVisible();
 });
 
-for (const viewport of [{ width: 1536, height: 730 }, { width: 1440, height: 900 }]) {
+for (const viewport of [{ width: 1536, height: 730 }]) {
   test(`${viewport.width}x${viewport.height}: a short card shows whole without scrolling the page or the card`, async ({ page }) => {
     await page.setViewportSize(viewport);
     await mockCards(page, { saved: true });

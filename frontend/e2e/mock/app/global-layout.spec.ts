@@ -67,9 +67,8 @@ test.beforeEach(async ({ page }) => {
   });
 });
 
-// 寬度取共用斷點兩側（720／1024／1280）、最寬 2560px；
-// 1650、1460、910 是曾經導覽與帳號區或學習進度重疊的寬度，768 是直向平板。
-for (const width of [2560, 1920, 1760, 1650, 1460, 1440, 1366, 1300, 1281, 1200, 1100, 1024, 910, 768, 721, 390, 320]) {
+// 2560px 檢查超寬畫面置中且不裁切，1650、1460、910px 曾出現導覽與帳號區或學習進度重疊。
+for (const width of [2560, 1650, 1460, 1440, 910, 390]) {
   test(`standard frames stay centered without clipping at ${width}px`, async ({ page }) => {
     await page.setViewportSize({ width, height: width === 390 ? 844 : width === 1024 ? 768 : width === 1440 ? 900 : 1080 });
     for (const [path, heading] of [

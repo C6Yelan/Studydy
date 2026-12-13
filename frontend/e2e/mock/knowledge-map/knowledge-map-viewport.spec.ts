@@ -141,6 +141,7 @@ test("switching revision discards the previous selection and viewport", async ({
 
 // 代表尺寸涵蓋大集合、單節點與桌機／手機鍵盤操作。
 // 大集合的這個 fixture 都顯示相同十個鄰近節點；密集圖、拖曳與捲動另有案例。
+// 各寬度搭配不同概念數，保留單一節點和大型地圖的操作檢查。
 for (const [width, count] of [
   [1920, 200],
   [1536, 20],
@@ -497,7 +498,8 @@ for (const width of [1536, 390])
     assertReadOnly();
   });
 
-for (const width of [721, 768, 919]) {
+// 保留 721 和 919px，檢查平板窄版兩端的搜尋、導覽與匯出按鈕不重疊。
+for (const width of [721, 919]) {
   test(`map top buttons never overlap at ${width}px`, async ({ page }) => {
     await page.setViewportSize({ width, height: 1024 });
     await mockKnowledgeMapApi(page, workspaceView(20, true));

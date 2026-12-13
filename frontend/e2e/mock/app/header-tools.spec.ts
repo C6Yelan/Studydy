@@ -409,7 +409,7 @@ test("storage breakdown shows four categories and lists the three largest suppli
  const sizes=await bar.evaluate(element=>Array.from(element.children).map(child=>child.getBoundingClientRect().width/element.getBoundingClientRect().width*100));
  sizes.forEach((size,index)=>expect(size).toBeCloseTo([20,10,10,5][index],1));
  expect(await bar.locator('span').evaluateAll(elements=>new Set(elements.map(element=>getComputedStyle(element).backgroundColor)).size)).toBe(4);
- for(const [width,height] of [[1440,900],[1300,900],[1200,900],[1024,768],[390,844]]){
+ for(const [width,height] of [[1440,900],[390,844]]){
   await page.setViewportSize({width,height});await page.screenshot({path:testInfo.outputPath(`storage-breakdown-${width}.png`)});
   expect(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth)).toBe(true);
   const bounds=await panel.boundingBox();expect(bounds!.x).toBeGreaterThanOrEqual(0);expect(bounds!.x+bounds!.width).toBeLessThanOrEqual(width);

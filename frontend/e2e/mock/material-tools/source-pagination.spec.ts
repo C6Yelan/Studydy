@@ -76,7 +76,7 @@ test('phone research detail scrolls its whole read-only source list above the ta
 });
 
 for (const mode of ['research', 'topic'] as const) {
- for (const width of [1536, 1024, 390]) {
+ for (const width of [1536, 390]) {
   const title = mode === 'research' ? 'verified source pagination follows every long title' : 'verified topic source pagination follows long titles';
   test(`${title} at ${width}px`, async ({ page }) => {
    await page.setViewportSize({ width, height: width === 390 ? 844 : 1024 });

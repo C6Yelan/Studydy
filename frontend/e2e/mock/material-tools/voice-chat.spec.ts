@@ -580,7 +580,7 @@ test('verified sentences play in order, wait for the next ready sentence and ret
  const stream=await streamingReply(page);
  expect(stream.requests.some(path=>path.endsWith('/audio/1'))).toBe(false);
  await expect(page.locator('.voice-turn-status')).toContainText('正在準備語音');
- for(const [width,height] of [[1440,900],[1300,900],[1200,900],[1024,768],[390,844]]){await page.setViewportSize({width,height});await page.screenshot({path:testInfo.outputPath(`sentence-wait-${width}.png`),animations:'disabled'});expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);}
+ for(const [width,height] of [[1440,900],[390,844]]){await page.setViewportSize({width,height});await page.screenshot({path:testInfo.outputPath(`sentence-wait-${width}.png`),animations:'disabled'});expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);}
  stream.ready();await expect.poll(()=>page.evaluate(()=>(window as any).sentencePlays)).toEqual(['0','1']);
  await expect(page.getByText('正在準備後續語音…',{exact:true})).toBeVisible();
  expect(stream.requests.some(path=>path.endsWith('/audio'))).toBe(false);

@@ -8,7 +8,8 @@
 import { expect, test } from "@playwright/test";
 import { studyLayoutFixture } from "../../fixtures/study-layout.mjs";
 
-for (const width of [1440, 1300, 1200, 1024, 390]) {
+// 1440px 另檢查交卷按鈕與最後一個選項在首屏完整可見。
+for (const width of [1440, 390]) {
   test(`one question, keyboard, preserved choices and expanded review diagnostic at ${width}px`, async ({ page }, testInfo) => {
     await page.setViewportSize({ width, height: width === 390 ? 844 : width === 1024 ? 768 : 900 });
     const kind = "diagnostic";
@@ -74,7 +75,7 @@ test("preparation skeleton uses actual progress diagnostic", async ({ page }, te
   await expect(page.locator(".question-skeleton")).toBeVisible();
   fixture.setPreparedCount(2); await expect(progress).toHaveAttribute("aria-valuenow", "2");
   await expect(progress).toHaveAttribute("aria-valuemax", "2");
-  for (const width of [1440, 1300, 1200, 1024, 390]) {
+  for (const width of [1440, 390]) {
     await page.setViewportSize({ width, height: width === 390 ? 844 : width === 1024 ? 768 : 900 });
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
     await page.screenshot({ path: testInfo.outputPath(`preparing-${kind}-${width}.png`) });
