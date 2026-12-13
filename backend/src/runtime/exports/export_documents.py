@@ -132,9 +132,9 @@ def pdf(html, images=(), *, keep_headings=False, footnotes=None):
 
 
 def source_text(e):
-    unit = '段' if TIMED_SOURCE.search(e.get('source_name') or '') else '頁'
-    position = f'第 {e.get("normalized_page") or e["page"]} {unit}'
-    return f'{e.get("source_name") or (e.get("source_id") or "來源")[:8]} · {position}' + (
+    unit = '段' if TIMED_SOURCE.search(e['source_name']) else '頁'
+    position = f'第 {e["normalized_page"]} {unit}'
+    return f'{e["source_name"]} · {position}' + (
         f' · 區塊 {e["block_order"]}' if 'block_order' in e else '')
 
 
@@ -156,7 +156,7 @@ def _note_sources(evidence):
     """同檔同頁合併顯示，仍保留所有被引用的區塊，且不改保存的 Evidence。"""
     groups = {}
     for e in evidence:
-        key = (e.get('source_id'), e.get('source_name'), e.get('normalized_page') or e['page'])
+        key = (e['source_id'], e['source_name'], e['normalized_page'])
         sample, orders = groups.setdefault(key, (e, set()))
         if 'block_order' in e:
             orders.add(e['block_order'])

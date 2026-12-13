@@ -62,7 +62,7 @@ def _state(concept_id: str, status: str) -> ConceptLearningState:
 
 
 def _session(
-    context: MapContext, current: str, *, no_safe=(), deferred=()
+    context: MapContext, current: str, *, deferred=()
 ) -> StoredStudySession:
     return StoredStudySession(
         uuid4(),
@@ -70,7 +70,6 @@ def _session(
         context.material_id,
         context.knowledge_structure_revision,
         current,
-        tuple(no_safe),
         tuple(deferred),
         "active",
         datetime.now(UTC),

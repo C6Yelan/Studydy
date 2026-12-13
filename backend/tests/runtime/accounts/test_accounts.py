@@ -1,7 +1,7 @@
 """驗證 runtime.accounts.learner_session 的帳密與續期流程。
 
 測試情境：
-- 檢查密碼雜湊更新、註冊原子性與登入狀態。
+- 檢查註冊原子性與登入狀態。
 - 拒絕過期或已撤銷的更新憑證，無效帳密在儲存前擋下。
 環境：帳號儲存案例需隔離 PostgreSQL；輸入檢查使用替身。
 """
@@ -9,7 +9,6 @@
 from __future__ import annotations
 
 from concurrent.futures import ThreadPoolExecutor
-from hashlib import scrypt
 
 from fastapi.testclient import TestClient
 import psycopg
@@ -71,47 +70,6 @@ def test_credentials_are_salted_unique_and_registration_is_atomic(clean_database
         assert connection.execute(
             "SELECT count(*) FROM learner_sessions"
         ).fetchone() == (4,)
-
-
-def test_existing_scrypt_hash_is_upgraded_after_login(clean_database_dsn):
-    run_migrations(clean_database_dsn)
-    created = register_account("existing@example.com", PASSWORD, dsn=clean_database_dsn)
-    salt = bytes(range(16))
-    digest = scrypt(
-        PASSWORD.encode(),
-        salt=salt,
-        n=2**17,
-        r=8,
-        p=1,
-        maxmem=256 * 1024 * 1024,
-        dklen=32,
-    )
-    # 先寫入舊版參數產生的雜湊，才會走登入時的升級路徑。
-    previous_hash = f"scrypt$131072$8$1${salt.hex()}${digest.hex()}"
-    with psycopg.connect(clean_database_dsn) as connection:
-        connection.execute(
-            "UPDATE learners SET password_hash=%s WHERE learner_id=%s",
-            (previous_hash, created.learner_id),
-        )
-
-    assert (
-        login_account(
-            "existing@example.com", PASSWORD, dsn=clean_database_dsn
-        ).learner_id
-        == created.learner_id
-    )
-    with psycopg.connect(clean_database_dsn) as connection:
-        upgraded = connection.execute(
-            "SELECT password_hash FROM learners WHERE learner_id=%s",
-            (created.learner_id,),
-        ).fetchone()[0]
-    assert upgraded.startswith("scrypt$16384$8$5$") and upgraded != previous_hash
-    assert (
-        login_account(
-            "existing@example.com", PASSWORD, dsn=clean_database_dsn
-        ).learner_id
-        == created.learner_id
-    )
 
 
 def test_refresh_never_revives_expired_or_revoked_tokens(clean_database_dsn):

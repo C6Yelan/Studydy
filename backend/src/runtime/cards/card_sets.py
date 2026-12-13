@@ -15,7 +15,6 @@ from ..storage.materials import (
     MaterialLibraryError,
 )
 
-from copy import deepcopy
 from datetime import UTC, datetime
 from uuid import uuid4
 
@@ -189,7 +188,7 @@ def update_card_set(
                 row.page_counts = {}
                 results = {
                     identity: item
-                    for identity, item in row.generation.get("results", {}).items()
+                    for identity, item in row.generation["results"].items()
                     if identity in ordered
                 }
                 row.generation = card_generation.initial(
@@ -243,11 +242,7 @@ def generation_status(owner, card_set_id, *, retry=False, dsn=None):
     with database_session(dsn) as session:
         row, _ = _owned_card(session, owner, card_set_id, read=not retry)
         if retry and row.status == "failed":
-            state = deepcopy(row.generation)
-            # 舊流程可能停在尚未略過的核對失敗概念，重試時照現行規則處理該概念。
-            if state.get("error_code") == "CARD_DESIGN_REVIEW_FAILED":
-                card_generation.skip_rejected(state, row.concept_ids)
-            row.generation = {**state, "error_code": None, "luna_attempt": str(uuid4())}
+            row.generation = {**row.generation, "error_code": None, "luna_attempt": str(uuid4())}
             row.status = "pending"
             restarted = True
         result = card_generation.progress(row)

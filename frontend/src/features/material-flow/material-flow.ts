@@ -33,15 +33,13 @@ export function materialProgressStageLabel(
 
 type ProcessingProgress = Pick<
   MaterialProcessingRunView,
-  "base_revision" | "status" | "progress_stage" | "completed_pages" | "total_pages" | "completed_units" | "total_units"
+  "base_revision" | "status" | "progress_stage" | "completed_units" | "total_units"
 >;
 
 function materialStageCount(run: ProcessingProgress): { completed: number; total: number } | null {
   const stage = run.progress_stage;
   if (!["evidence", "semantics", "review", "indexing"].includes(stage)) return null;
-  // 舊工作的區塊／檢核分母無法從頁數重建，保持未定量。
-  const completed = run.completed_units ?? (stage === "evidence" && !run.base_revision ? run.completed_pages : null);
-  const total = run.total_units ?? (stage === "evidence" && !run.base_revision ? run.total_pages : null);
+  const { completed_units: completed, total_units: total } = run;
   if (completed == null || total == null || !Number.isSafeInteger(completed) ||
       !Number.isSafeInteger(total) || total <= 0 || completed < 0 || completed > total) return null;
   return { completed, total };

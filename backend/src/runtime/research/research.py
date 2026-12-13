@@ -116,16 +116,16 @@ def _view(row, db):
         eligible = (
             item.get("eligible", False)
             and research_workflow.source_allowed(item)
-            and not (row.search_state and item.get("review", {}).get("phase") != "body")
+            and item.get("review", {}).get("phase") == "body"
         )
         if not eligible or item.get("duplicate_of"):
             continue
         candidates.append({**_candidate_view(item), "eligible": eligible})
     value["candidates"] = candidates
-    scope = db.get(TopicScope, row.topic_id).proposal if row.topic_id else None
+    scope = db.get(TopicScope, row.topic_id).proposal
     value["progress"] = research_workflow.progress(
         row.search_state, row.candidates, running=row.status == "searching",
-        topics=scope['topics'] if scope else [], started_at=row.created_at,
+        topics=scope['topics'], started_at=row.created_at,
     )
     return value
 
@@ -181,11 +181,7 @@ def read(owner, identity, *, dsn=None, allow_deleted=False):
         value["is_current_revision"] = (
             row.base_revision == material.head_revision if material else None
         )
-        value["approved_scope"] = (
-            deepcopy(db.get(TopicScope, row.topic_id).proposal)
-            if row.topic_id and row.search_state.get("schema") == "material-research/v3"
-            else None
-        )
+        value["approved_scope"] = deepcopy(db.get(TopicScope, row.topic_id).proposal)
         if row.deleted_at is not None:
             value["deleted"] = True
         if row.run_id:
@@ -227,13 +223,8 @@ def delete(owner, identity, *, dsn=None):
 def action(owner, identity, action, selected=None, *, dsn=None):
     with database_session(dsn) as db:
         row, material = _owned(db, owner, identity)
-        if row.topic_id and db.get(TopicScope, row.topic_id).status != "approved":
+        if db.get(TopicScope, row.topic_id).status != "approved":
             raise SourceError("TOPIC_CONFLICT")
-        if (
-            not row.topic_id
-            or (row.search_state or {}).get("schema") != "material-research/v3"
-        ) and action == "retry" and not row.selection:
-            raise SourceError("RESEARCH_SCOPE_REQUIRED")
         if action == "acquire":
             if not row.material_id:
                 raise SourceError("REQUEST_INVALID")
@@ -395,17 +386,16 @@ def claim(*, dsn=None):
         row = db.scalar(
             select(Research)
             .outerjoin(Material, Material.material_id == Research.material_id)
-            .outerjoin(TopicScope, TopicScope.topic_id == Research.topic_id)
+            .join(TopicScope, TopicScope.topic_id == Research.topic_id)
             .where(
                 or_(
                     Research.status.in_(ACTIVE),
                     and_(
                         Research.status == "ready",
-                        Research.topic_id.is_not(None),
                         TopicScope.material_id.is_(None),
                     ),
                 ),
-                or_(Research.topic_id.is_(None), TopicScope.status == "approved"),
+                TopicScope.status == "approved",
                 or_(
                     Research.material_id.is_(None),
                     and_(
@@ -452,9 +442,7 @@ def claim(*, dsn=None):
             "material_title": db.get(Material, row.material_id).display_name
             if row.material_id
             else db.get(TopicScope, row.topic_id).proposal["title"],
-            "approved_scope": deepcopy(db.get(TopicScope, row.topic_id).proposal)
-            if row.topic_id
-            else None,
+            "approved_scope": deepcopy(db.get(TopicScope, row.topic_id).proposal),
             "search_state": deepcopy(row.search_state),
             "staged_content": bytes(row.staged_content) if row.staged_content else None,
             "staged_metadata": deepcopy(row.staged_metadata),

@@ -110,8 +110,8 @@ def segment_request(script, index, claims, pages, *, hosts, series, related_indi
                 if key in blocks:
                     identity, page, block = blocks[key]
                     cited_pages.append(identity)
-                    add(key, {"cited": True, "source": page.get("source_name", ""),
-                        "page": page.get("normalized_page"), "block_order": block.get("block_order"),
+                    add(key, {"cited": True, "source": page["source_name"],
+                        "page": page["normalized_page"], "block_order": block.get("block_order"),
                         "region": _region(block), "text": block["text"]})
                 else:
                     # 原文沒有放入講稿 context 時，用 claim 保存的節錄核對。
@@ -125,8 +125,8 @@ def segment_request(script, index, claims, pages, *, hosts, series, related_indi
         page = pages[identity]
         for block in page["blocks"]:
             if block["evidence_id"] not in evidence_refs:
-                add(block["evidence_id"], {"cited": False, "source": page.get("source_name", ""),
-                    "page": page.get("normalized_page"), "block_order": block.get("block_order"),
+                add(block["evidence_id"], {"cited": False, "source": page["source_name"],
+                    "page": page["normalized_page"], "block_order": block.get("block_order"),
                     "region": _region(block), "text": block["text"]})
 
     def turns(beat, prefix=""):

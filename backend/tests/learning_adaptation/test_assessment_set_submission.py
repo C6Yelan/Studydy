@@ -1,4 +1,4 @@
-"""整組交卷的原子保存、重播、範圍及舊作答保護。
+"""整組交卷的原子保存、重播、範圍及並行交卷。
 
 對象：learning_adaptation.assessment_sets 的交卷交易與學習進度。
 環境：需隔離 PostgreSQL。
@@ -13,7 +13,7 @@ from fastapi.testclient import TestClient
 
 from learning_adaptation import assessment_state
 from learning_adaptation import answer_events, assessment_sets as sets
-from runtime.storage.tables import Assessment, StudySession
+from runtime.storage.tables import StudySession
 from runtime.storage.database import database_session
 from backend.tests.product_fixtures import (
     HEADERS,
@@ -211,51 +211,6 @@ def test_concurrent_set_submissions_cannot_double_score(closed_loop, same_key):
         dsn=fixture["dsn"],
     )
     assert [event.event_number for event in events] == [1, 2, 3]
-
-
-def test_previously_saved_individual_answer_is_preserved_when_finishing_set(
-    closed_loop,
-):
-    fixture = concept_fixture(closed_loop, 3)
-    set_id = create(fixture)
-    finish_set(fixture)
-    answers = answers_for(fixture, set_id)
-
-    # 模擬已有部分答案的題組，驗證單題 API 不得新增題組答案。
-    with database_session(fixture["dsn"]) as session:
-        study, _, _ = assessment_state._scope(
-            session,
-            fixture["learner"],
-            fixture["study"].study_session_id,
-            lock=True,
-        )
-        assessment = session.get(Assessment, answers[0]["assessment_revision"])
-        answer_events.record_answer(
-            session,
-            study,
-            assessment,
-            answers[0]["selected_option_id"],
-            "pre-existing-answer",
-        )
-
-    saved = read(fixture, set_id)["items"][0]
-    saved_event_id = saved["feedback"]["answer_event_id"]
-    conflicting_answers = deepcopy(answers)
-    public = saved["assessment"]
-    conflicting_answers[0]["selected_option_id"] = next(
-        option["option_id"]
-        for option in public["options"]
-        if option["option_id"] != answers[0]["selected_option_id"]
-    )
-    with pytest.raises(assessment_state.AssessmentSetError, match="CONFLICT"):
-        send(fixture, set_id, conflicting_answers)
-    assert read(fixture, set_id)["answered_count"] == 1
-
-    send(fixture, set_id, answers)
-    result = read(fixture, set_id)
-    assert result["answered_count"] == 3
-    assert result["items"][0]["feedback"]["answer_event_id"] == saved_event_id
-    assert result["status"] == "completed"
 
 
 @pytest.mark.parametrize(

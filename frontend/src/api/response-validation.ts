@@ -174,9 +174,6 @@ function materialAttempt(value: unknown): boolean {
       item.total_pages === null ||
       (Number.isInteger(item.total_pages) && Number(item.total_pages) > 0)
     ) ||
-    !((item.completed_units == null && item.total_units == null) ||
-      (Number.isSafeInteger(item.completed_units) && Number.isSafeInteger(item.total_units) &&
-       Number(item.completed_units) >= 0 && Number(item.completed_units) <= Number(item.total_units))) ||
     !(item.cancel_requested_at === null || timestamp(item.cancel_requested_at)) ||
     !timestamp(item.created_at)
   )
@@ -234,14 +231,19 @@ export function materialRun(value: unknown): value is MaterialProcessingRunView 
   if ((item.auto_retry_count !== 0 && item.auto_retry_count !== 1) || (item.auto_retry_reason !== null && typeof item.auto_retry_reason !== "string")) return false;
   if (item.base_revision !== undefined && !revision(item.base_revision, "knowledge-structure"))
     return false;
-  if (item.analysis_saved !== undefined && typeof item.analysis_saved !== "boolean") return false;
-  if (item.source_names !== undefined && !strings(item.source_names)) return false;
-  if (item.added_sources !== undefined && (!Array.isArray(item.added_sources) || !item.added_sources.every(value => {
+  if (
+    !((item.completed_units === null && item.total_units === null) ||
+      (Number.isSafeInteger(item.completed_units) && Number.isSafeInteger(item.total_units) &&
+       Number(item.completed_units) >= 0 && Number(item.completed_units) <= Number(item.total_units))) ||
+    typeof item.analysis_saved !== "boolean" || !isUuid(item.input_source_set_id) ||
+    !strings(item.source_names) || !Array.isArray(item.added_sources) ||
+    !Number.isInteger(item.existing_source_count) || Number(item.existing_source_count) < 0
+  ) return false;
+  if (!item.added_sources.every(value => {
     const source = object(value);
     return !!source && isUuid(source.source_id) && typeof source.display_name === "string";
-  }))) return false;
-  if (item.existing_source_count !== undefined && (!Number.isInteger(item.existing_source_count) || Number(item.existing_source_count) < 0)) return false;
-  if (item.structure_changes != null) {
+  })) return false;
+  if (item.structure_changes !== null) {
     const changes = object(item.structure_changes);
     if (!changes || ![changes.before, changes.after].every(value => {
       const counts = object(value);
@@ -275,13 +277,17 @@ function sourceView(value: unknown): value is SourceView {
   return (
     !!item &&
     [item.source_id, item.normalization_id, item.original_artifact_id].every(isUuid) &&
-    (item.included === undefined || typeof item.included === "boolean") &&
-    typeof item.original_name === "string" &&
-    (item.display_name === undefined || typeof item.display_name === "string") &&
-    (item.source_kind === undefined || ["document", "image", "audio", "video", "youtube"].includes(String(item.source_kind))) &&
-    (item.duration_seconds == null || (typeof item.duration_seconds === "number" && Number.isFinite(item.duration_seconds) && item.duration_seconds >= 0)) &&
-    (item.image_count == null || (Number.isInteger(item.image_count) && Number(item.image_count) >= 0)) &&
-    (item.transcript_display_name == null || typeof item.transcript_display_name === "string") &&
+    typeof item.included === "boolean" &&
+    ["upload", "research"].includes(String(item.origin)) &&
+    ["full", "selected"].includes(String(item.analysis_mode)) &&
+    (item.analysis_page_count === null || Number.isInteger(item.analysis_page_count) && Number(item.analysis_page_count) > 0) &&
+    typeof item.original_name === "string" && typeof item.display_name === "string" &&
+    ["document", "image", "audio", "video", "youtube"].includes(String(item.source_kind)) &&
+    (item.duration_seconds === null || (typeof item.duration_seconds === "number" && Number.isFinite(item.duration_seconds) && item.duration_seconds >= 0)) &&
+    (item.image_count === null || (Number.isInteger(item.image_count) && Number(item.image_count) >= 0)) &&
+    (item.status === "ready" && ["audio", "video", "youtube"].includes(String(item.source_kind))
+      ? (item.transcript_source === "whisper" || item.transcript_source === "uploader_subtitles") && typeof item.transcript_display_name === "string"
+      : item.transcript_source === null && item.transcript_display_name === null) &&
     typeof item.media_type === "string" &&
     ["pending", "running", "ready", "failed"].includes(String(item.status)) &&
     (item.normalized_artifact_id === null || isUuid(item.normalized_artifact_id)) &&
@@ -361,7 +367,7 @@ export function evidenceSource(value: unknown): value is EvidenceSourceView {
   return (
     !!item &&
     item.schema === "evidence-source/v1" &&
-    (item.display_name === undefined || typeof item.display_name === "string") &&
+    typeof item.display_name === "string" &&
     ["pdf", "docx", "pptx", "doc", "ppt", "txt", "md", "images", "audio", "video", "youtube"].includes(String(item.format)) &&
     typeof item.original_name === "string" &&
     typeof item.label === "string" &&
@@ -467,10 +473,9 @@ function cardEvidence(value: unknown): boolean {
           const evidence = object(value);
           return !!evidence && revision(evidence.evidence_id, "evidence")
             && Number.isInteger(evidence.page) && Number(evidence.page) > 0
-            && (evidence.source_id === undefined || isUuid(evidence.source_id))
-            && (evidence.source_name === undefined || typeof evidence.source_name === "string")
-            && (evidence.normalized_page === undefined ||
-              (Number.isInteger(evidence.normalized_page) && Number(evidence.normalized_page) > 0))
+            && isUuid(evidence.source_id)
+            && typeof evidence.source_name === "string"
+            && Number.isInteger(evidence.normalized_page) && Number(evidence.normalized_page) > 0
             && ["native_text", "unlimited_ocr"].includes(String(evidence.source))
             && typeof evidence.quote === "string" && locator(evidence.source_locator);
 }
@@ -493,8 +498,8 @@ export function cardSetSummary(value: unknown): value is CardSetSummary {
     && revision(item.knowledge_structure_revision, "knowledge-structure")
     && typeof item.name === "string" && item.name.trim().length > 0
     && typeof item.material_name === "string" && timestamp(item.created_at)
-    && (item.card_count === null || Number.isInteger(item.card_count) && Number(item.card_count) > 0)
     && cardGeneration(item.generation)
+    && (item.generation.status === "ready" ? Number.isInteger(item.card_count) && Number(item.card_count) > 0 : item.card_count === null)
     && typeof item.is_current_revision === "boolean";
 }
 
@@ -627,13 +632,6 @@ export function cardReview(value: unknown): value is CardReviewView {
     && timestamp(item.reviewed_at);
 }
 
-function cardEdits(value: unknown): boolean {
-  return Array.isArray(value) && value.every(edit => {
-    const item = object(edit);
-    return item && typeof item.source === "string" && typeof item.text === "string";
-  });
-}
-
 function cardDesign(value: unknown, card: ConceptCard, context: CardBatch["context"]): boolean {
   const design = object(value), provider = object(design?.provider);
   if (!design || design.schema !== "concept-card-design/v1" || !revision(design.revision, "card-design")
@@ -675,7 +673,7 @@ export function cardBatch(value: unknown): value is CardBatch {
     || !Number.isInteger(item.offset) || Number(item.offset) < 0 || Number(item.offset) % 8 !== 0
     || !Number.isInteger(item.total) || Number(item.total) <= Number(item.offset)
     || !Array.isArray(item.cards) || item.cards.length !== Math.min(8, Number(item.total) - Number(item.offset))
-    || !item.cards.every(card => conceptCard(card) && card.claims.length > 0 && cardEdits(object(card)?.display_edits))
+    || !item.cards.every(card => conceptCard(card) && card.claims.length > 0)
     || new Set(item.cards.map(c => c.concept_id)).size !== item.cards.length
     || !context || typeof context.source_resolver !== "string"
     || !status || !["accepted", "needs_review"].includes(String(status.quality))
@@ -705,7 +703,7 @@ export function cardStudy(value: unknown): value is CardStudyView {
     || !item.navigation.every(value => {
       const entry = object(value);
       return entry && revision(entry.concept_id, "concept") && typeof entry.label === "string"
-        && (entry.page_count === null || Number.isInteger(entry.page_count) && Number(entry.page_count) > 0);
+        && (generation.status === "ready" ? Number.isInteger(entry.page_count) && Number(entry.page_count) > 0 : entry.page_count === null);
     }) || new Set(item.navigation.map(c => c.concept_id)).size !== item.navigation.length) return false;
   const navigation = item.navigation;
   const status = object(item.status);
@@ -723,7 +721,7 @@ export function cardGeneration(value: unknown): value is CardGeneration {
   const item = object(value);
   return !!item && ["pending", "running", "ready", "failed"].includes(String(item.status))
     && ["preparing", "compacting", "designing", "checking", "complete"].includes(String(item.stage))
-    && [item.completed, item.total, item.retained_original, item.cached].every(n => Number.isInteger(n) && Number(n) >= 0)
+    && [item.completed, item.total, item.cached].every(n => Number.isInteger(n) && Number(n) >= 0)
     && Number(item.completed) <= Number(item.total)
     && (item.error_code === null || typeof item.error_code === "string");
 }
@@ -928,10 +926,9 @@ export function knowledgeRegions(value: unknown): value is KnowledgeRegionsView 
   if (!item || item.schema !== "knowledge-regions/v1" || !isUuid(item.material_id)
     || !revision(item.knowledge_structure_revision, "knowledge-structure")
     || !["chapters", "source", "learning_order"].includes(String(item.basis)) || !Array.isArray(item.regions)
-    || (item.groups !== undefined && !Array.isArray(item.groups))
-    || (item.partial !== undefined && typeof item.partial !== "boolean")) return false;
+    || !Array.isArray(item.groups) || typeof item.partial !== "boolean") return false;
   const groupIds = new Set<unknown>();
-  for (const value of (item.groups ?? []) as unknown[]) {
+  for (const value of item.groups) {
     const group = object(value);
     if (!group || typeof group.group_id !== "string" || typeof group.label !== "string" || !group.label
       || !(group.source_id === null || isUuid(group.source_id)) || groupIds.has(group.group_id)) return false;
@@ -942,8 +939,8 @@ export function knowledgeRegions(value: unknown): value is KnowledgeRegionsView 
     return region && typeof region.region_id === "string" && typeof region.label === "string" && region.label
       && (region.source_id === null || isUuid(region.source_id)) && strings(region.concept_ids)
       && region.concept_ids.length > 0 && region.concept_ids.every(id => revision(id, "concept"))
-      // 有島群時每章都要指向存在的島群；沒有島群時不得帶 group_id。
-      && (groupIds.size ? groupIds.has(region.group_id) : region.group_id === undefined || region.group_id === null)
+      // 有島群時每章都要指向存在的島群；沒有島群時 group_id 為 null。
+      && (groupIds.size ? groupIds.has(region.group_id) : region.group_id === null)
       ? region.concept_ids : [null];
   });
   // 每個概念只能屬於一個區域。
@@ -1047,8 +1044,8 @@ export function learningDiagnosis(value: unknown): value is LearningDiagnosisVie
           && Array.isArray(point.evidence) && point.evidence.every(value => {
             const source = object(value);
             return !!source && revision(source.evidence_id, "evidence") && Number.isSafeInteger(source.page) && Number(source.page) >= 1
-              && (source.source_name == null || typeof source.source_name === "string")
-              && (source.normalized_page == null || Number.isSafeInteger(source.normalized_page) && Number(source.normalized_page) >= 1);
+              && isUuid(source.source_id) && typeof source.source_name === "string"
+              && Number.isSafeInteger(source.normalized_page) && Number(source.normalized_page) >= 1;
           });
       });
   });
@@ -1154,7 +1151,6 @@ export function studySession(value: unknown): value is StudySessionView {
     revision(item.knowledge_structure_revision, "knowledge-structure") &&
     (item.current_concept_id === null || revision(item.current_concept_id, "concept")) &&
     strings(item.deferred_concept_ids) &&
-    strings(item.no_safe_claim_ids) &&
     Number.isInteger(item.event_watermark) &&
     ["active", "no_safe", "completed"].includes(String(item.status))
   );
@@ -1204,7 +1200,7 @@ function feedback(value: unknown): value is AnswerFeedbackView {
     revision(item.assessment_revision, "assessment") &&
     revision(item.question_id, "question") &&
     revision(item.selected_option_id, "option") &&
-    (item.correct_option_id === undefined || revision(item.correct_option_id, "option")) &&
+    revision(item.correct_option_id, "option") &&
     typeof item.is_correct === "boolean" &&
     typeof item.rationale === "string" &&
     strings(item.source_evidence_ids) &&
@@ -1435,15 +1431,15 @@ export function assessmentSet(value: unknown): value is AssessmentSetView {
     revisions.add(row.assessment.assessment_revision);
     published += 1;
     if (row.feedback === null)
-      return !row.can_submit || ["ready", "in_progress"].includes(item.status);
+      return item.status !== "completed" && (!row.can_submit || ["ready", "in_progress"].includes(item.status));
     if (
       !feedback(row.feedback) ||
       row.can_submit ||
       row.feedback.assessment_revision !== row.assessment.assessment_revision ||
       row.feedback.study_session_id !== item.study_session_id ||
       row.feedback.question_id !== row.assessment.question_id ||
-      (row.feedback.correct_option_id !== undefined && (item.status !== "completed" ||
-        !row.assessment.options.map(option => option.option_id).includes(row.feedback.correct_option_id)))
+      item.status !== "completed" ||
+      !row.assessment.options.map(option => option.option_id).includes(row.feedback.correct_option_id)
     )
       return false;
     answered += 1;

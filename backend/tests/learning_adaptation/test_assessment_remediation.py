@@ -9,14 +9,13 @@ import pytest
 from fastapi.testclient import TestClient
 
 from learning_adaptation import assessment_state
-from learning_adaptation import answer_events, assessment_sets as sets
+from learning_adaptation import assessment_sets as sets
 from backend.tests.product_fixtures import read_answer_events
 from learning_adaptation.learner_progress import derive_learner_progress
 from runtime.materials.material_discard import request_material_discard
-from runtime.storage.tables import Assessment, AssessmentSet
+from runtime.storage.tables import AssessmentSet
 from runtime.storage.database import database_session
 from backend.tests.assessment_fixtures import (
-    answers_for,
     concept_fixture,
     create,
     model_for,
@@ -380,47 +379,6 @@ def test_material_removal_purges_diagnostic_and_remediation_and_fences_late_resu
         assert session.get(AssessmentSet, child) is None
 
 
-def test_unanswered_is_not_wrong_and_remains_assessable(closed_loop):
-    fixture = concept_fixture(closed_loop, 2)
-    root = create(fixture)
-    finish(fixture)
-    answers = answers_for(fixture, root)
-
-    # 建立「題組已結束、只作答一題」的狀態，驗證未答不算答錯。
-    with database_session(fixture["dsn"]) as session:
-        study, _, _ = assessment_state._scope(
-            session,
-            fixture["learner"],
-            fixture["study"].study_session_id,
-            lock=True,
-        )
-        assessment = session.get(Assessment, answers[0]["assessment_revision"])
-        answer_events.record_answer(
-            session,
-            study,
-            assessment,
-            answers[0]["selected_option_id"],
-            "saved-answer",
-        )
-        group = session.get(AssessmentSet, root)
-        group.status = "completed"
-        group.completed_at = sets._now()
-
-    cycle = read(fixture, root)["cycle"]
-    assert cycle["outcome"] == "incomplete"
-    assert cycle["unanswered_count"] == 1
-    assert cycle["pending_count"] == 0
-    assert not cycle["can_create_remediation"]
-    progress = derive_learner_progress(
-        fixture["learner"],
-        fixture["study"].study_session_id,
-        dsn=fixture["dsn"],
-    )
-    assert progress.next_action.action == "assess"
-    with pytest.raises(assessment_state.AssessmentSetError, match="CONFLICT"):
-        supplement(fixture, root)
-
-
 def test_preparing_and_provider_failure_are_not_unavailable_but_no_safe_is(closed_loop):
     fixture = concept_fixture(closed_loop, 1)
     root = create(fixture)
@@ -449,23 +407,3 @@ def test_preparing_and_provider_failure_are_not_unavailable_but_no_safe_is(close
     assert not no_safe.assessable_claim_ids and len(no_safe.unavailable_claim_ids) == 1
     assert no_safe.status == "not_started" and not no_safe.weak_claim_ids
     assert progress.next_action.action == "advance"
-
-
-def test_verified_new_question_overrides_legacy_no_safe_flag(closed_loop):
-    fixture = concept_fixture(closed_loop, 1)
-    root = create(fixture)
-    with database_session(fixture["dsn"]) as db:
-        study, _, _ = assessment_state._scope(
-            db, fixture["learner"], fixture["study"].study_session_id
-        )
-        study.no_safe_claim_ids = [fixture["concept"]["claims"][0]["claim_id"]]
-    finish(fixture)
-    progress = derive_learner_progress(
-        fixture["learner"], fixture["study"].study_session_id, dsn=fixture["dsn"]
-    )
-    state = next(
-        s
-        for s in progress.concept_states
-        if s.concept_id == fixture["concept"]["concept_id"]
-    )
-    assert len(state.assessable_claim_ids) == 1 and not state.unavailable_claim_ids

@@ -21,10 +21,10 @@ async function mockVoice(page:Page) {
  const passageId='passage:sha256:'+'a'.repeat(64);
  const text='堆疊採用後進先出。最後放入的資料會最先取出。';
  const answer:NonNullable<VoiceTurn['answer']>={schema:'material-answer/v3',text,supported:true,paragraphs:[{text,citation_ids:[passageId]}],citations:[{passage_id:passageId,text:structure.concepts[0].claims[0].text,evidence:structure.concepts[0].claims[0].evidence}]};
- const finishAudio=(c:VoiceView,t:VoiceTurn)=>{t.status='ready';t.error_code=null;t.audio_url=`/v1/voice-conversations/${c.conversation_id}/turns/${t.turn_id}/audio`;};
+ const finishAudio=(c:VoiceView,t:VoiceTurn)=>{t.status='ready';t.error_code=null;t.audio_url=`/v1/voice-conversations/${c.conversation_id}/turns/${t.turn_id}/audio`;t.audio_sentences=[{index:0,text,status:"ready",audio_url:t.audio_url+"/0",duration_seconds:.3}];};
  const reply=(c:VoiceView,t:VoiceTurn)=>{t.answer={...answer};t.status=t.mode==='text'?'ready':behavior.status;t.error_code=t.status==='failed'?'VOICE_PROVIDER_FAILED':null;if(t.mode!=='text'&&behavior.audio&&t.status==='ready')finishAudio(c,t);};
  const add=()=>{const c:VoiceView={conversation_id:next(),material_id:materialId,knowledge_structure_revision:structureRevision,title:`已保存的對話 ${counter}`,created_at:'2026-10-06T00:00:00Z',is_current_revision:true,source_resolver:structure.source_resolver,turns:[]};conversations.push(c);return c;};
- const turn=(c:VoiceView,question:string,status='ready',audio=false,mode:VoiceTurn['mode']=null)=>{const id=next();const t:VoiceTurn={turn_id:id,mode,question,status,answer:status==='ready'?{...answer}:null,error_code:null,audio_url:audio?`/v1/voice-conversations/${c.conversation_id}/turns/${id}/audio`:null};c.turns.push(t);return t;};
+ const turn=(c:VoiceView,question:string,status='ready',audio=false,mode:VoiceTurn['mode']='voice')=>{const id=next();const t:VoiceTurn={turn_id:id,mode,question,status,answer:status==='ready'?{...answer}:null,error_code:null,audio_url:null,audio_sentences:[]};if(audio)finishAudio(c,t);c.turns.push(t);return t;};
  await page.route(`**/v1/materials/${materialId}/voice-conversations`,r=>{
   if(r.request().method()==='POST'){expect(r.request().headers()['idempotency-key']).toBeTruthy();return json(r,add(),201);}
   return json(r,{conversations:conversations.map(({turns,is_current_revision,source_resolver,...c})=>c)});
@@ -573,7 +573,7 @@ async function streamingReply(page:Page) {
  ]});
  await expect.poll(()=>page.evaluate(()=>(window as any).sentencePlays)).toEqual(['0']);
  await expect(page.getByText('正在準備後續語音…',{exact:true})).toBeVisible();
- return {mock,turn,base,requests,ready:()=>{turn.audio_sentences![1]={...turn.audio_sentences![1],status:'ready',audio_url:base+'/audio/1',duration_seconds:.3};},complete:()=>{turn.status='ready';turn.stage='completed';turn.audio_url=base+'/audio';}};
+ return {mock,turn,base,requests,ready:()=>{turn.audio_sentences[1]={...turn.audio_sentences[1],status:'ready',audio_url:base+'/audio/1',duration_seconds:.3};},complete:()=>{turn.status='ready';turn.stage='completed';turn.audio_url=base+'/audio';}};
 }
 
 test('verified sentences play in order, wait for the next ready sentence and retain the full player after completion',async({page},testInfo)=>{
@@ -597,20 +597,20 @@ test('switching to text during a sentence gap prevents late autoplay and manual 
 });
 
 test('failed sentence generation keeps verified text and retry resumes after the already played prefix',async({page})=>{
- const stream=await streamingReply(page);stream.turn.status='failed';stream.turn.stage='failed';stream.turn.error_code='VOICE_PROVIDER_FAILED';stream.turn.audio_sentences![1].status='failed';
+ const stream=await streamingReply(page);stream.turn.status='failed';stream.turn.stage='failed';stream.turn.error_code='VOICE_PROVIDER_FAILED';stream.turn.audio_sentences[1].status='failed';
  await expect(page.getByText(/語音製作未完成，文字與來源已保留/)).toBeVisible();
  expect(await page.evaluate(()=>(window as any).sentencePlays)).toEqual(['0']);
  await page.getByRole('button',{name:'播放回答語音',exact:true}).click();await expect.poll(()=>page.evaluate(()=>(window as any).sentencePlays)).toEqual(['0','0']);
  await expect(page.getByRole('button',{name:'播放回答語音',exact:true})).toBeVisible();
  await page.getByRole('button',{name:'重試語音',exact:true}).click();await expect.poll(()=>stream.mock.actions.length).toBe(1);
- stream.turn.stage='tts_queued';stream.turn.audio_sentences![1].status='pending';stream.ready();stream.complete();
+ stream.turn.stage='tts_queued';stream.turn.audio_sentences[1].status='pending';stream.ready();stream.complete();
  await expect.poll(()=>page.evaluate(()=>(window as any).sentencePlays)).toEqual(['0','0','1']);
  await expect(page.locator('.voice-answer-text')).toHaveText(stream.mock.answer.text);
 });
 
 test('cancelling while waiting for a sentence keeps the answer and stops automatic continuation',async({page})=>{
  const stream=await streamingReply(page);await page.getByRole('button',{name:'取消這次提問',exact:true}).click();
- await expect.poll(()=>stream.mock.actions.some(action=>action.action==='cancel')).toBe(true);stream.turn.stage='cancelled';stream.turn.audio_sentences![1].status='cancelled';
+ await expect.poll(()=>stream.mock.actions.some(action=>action.action==='cancel')).toBe(true);stream.turn.stage='cancelled';stream.turn.audio_sentences[1].status='cancelled';
  await expect(page.locator('.voice-turn-status')).toContainText('已取消');
  await expect(page.locator('.voice-answer-text')).toHaveText(stream.mock.answer.text);
  expect(await page.evaluate(()=>(window as any).sentencePlays)).toEqual(['0']);

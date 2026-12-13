@@ -1,7 +1,7 @@
 /**
  * 驗證作答結果與歷史紀錄的顯示。
  *
- * 涵蓋情境：分數、完整答案、來源、舊版回饋、接續歷史題組與經驗值。
+ * 涵蓋情境：分數、完整答案、來源、接續歷史題組與經驗值。
  * 測試環境：以 mock API 回應驅動前端。
  */
 
@@ -34,18 +34,12 @@ for (const width of [1440, 390]) test(`result summary, full answers, source and 
 
 for (const [name, scenario, expected] of [
   ["all correct", { wrong: [] }, "答對 4／4 題 · 0 個重點要再練"],
-  ["unanswered", { wrong: [1], unanswered: 1 }, "未作答 1 個重點"],
+  ["unanswered", { kind: "remediation", wrong: [1], unanswered: 1 }, "未作答 1 個重點"],
   ["unavailable", { wrong: [1], unavailable: 1 }, "未檢測 1 個重點"],
   ["remediation", { kind: "remediation", wrong: [3] }, "答對 3／4 題 · 1 個重點要再練"],
 ] as const) test(`result metrics: ${name}`, async ({ page }) => {
   const fixture = await studyLayoutFixture(page, "completed", scenario); await fixture.open();
   await expect(page.locator(".assessment-cycle")).toContainText(expected);
-});
-
-test("older feedback without a correct option remains readable", async ({ page }) => {
-  const fixture = await studyLayoutFixture(page, "completed", { missingCorrectOption: true }); await fixture.open();
-  await expect(page.locator(".feedback-card").first()).toContainText("這份作答紀錄尚未提供正確答案。");
-  await expect(page.locator(".feedback-evidence").first()).toContainText("請依照教材描述的通訊角色判斷。");
 });
 
 test("history includes published results and resumes selected group", async ({ page }) => {

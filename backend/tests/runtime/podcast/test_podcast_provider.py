@@ -26,7 +26,7 @@ def body():
                 "label": "非空檢查",
                 "text": "空堆疊不可 pop。",
                 "evidence": [
-                    {"evidence_id": "e0", "page_ref": "p0", "quote": "空堆疊不可 pop。"}
+                    {"evidence_id": "e0", "page_ref": "p0", "source_id": "s0", "quote": "空堆疊不可 pop。"}
                 ],
             }
         ],
@@ -155,7 +155,7 @@ def test_same_claim_ids_keep_distinct_source_positions(monkeypatch):
         {
             **deepcopy(request["claims"][0]),
             "concept_id": "c1",
-            "evidence": [{"evidence_id": "e1"}],
+            "evidence": [{**request["claims"][0]["evidence"][0], "evidence_id": "e1"}],
         }
     )
     monkeypatch.setattr(provider, "generate", fake_model(candidate(sources=[0, 1]))[0])
@@ -210,7 +210,7 @@ def show():
             "claim_id": "rate",
             "label": "學習率",
             "text": "學習率 0.1 時損失 0.16。",
-            "evidence": [{"evidence_id": "e1", "page_ref": "p1", "quote": "0.1 0.16"}],
+            "evidence": [{"evidence_id": "e1", "page_ref": "p1", "source_id": "s1", "quote": "0.1 0.16"}],
         }
     )
     request["source_context"] = {
@@ -401,7 +401,7 @@ def test_uncited_claim_goes_to_the_last_body_segment_of_its_concept(monkeypatch)
             "label": "非空檢查",
             "text": "pop 前先確認非空。",
             "evidence": [
-                {"evidence_id": "e2", "page_ref": "p0", "quote": "pop 前先確認非空。"}
+                {"evidence_id": "e2", "page_ref": "p0", "source_id": "s0", "quote": "pop 前先確認非空。"}
             ],
         }
     )
@@ -922,6 +922,7 @@ def test_context_does_not_guess_a_header_from_another_column_or_distant_page_tex
     request = body()
     pages = {
         "p0": {
+            "source_id": "s0", "source_name": "講義.pdf", "normalized_page": 1,
             "blocks": [
                 {
                     "evidence_id": "e0",
@@ -950,7 +951,7 @@ def test_context_does_not_guess_a_header_from_another_column_or_distant_page_tex
 def test_retrieved_original_is_not_repeated_in_claim_and_quote(monkeypatch):
     request = body()
     request["source_context"] = {
-        "p0": {"blocks": [{"evidence_id": "e0", "text": "空堆疊不可 pop。"}]}
+        "p0": {"source_id": "s0", "source_name": "講義.pdf", "normalized_page": 1, "blocks": [{"evidence_id": "e0", "text": "空堆疊不可 pop。"}]}
     }
     model, calls = fake_model(candidate())
     monkeypatch.setattr(provider, "generate", model)

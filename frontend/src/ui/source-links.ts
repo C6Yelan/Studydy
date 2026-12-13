@@ -14,14 +14,7 @@ export function sourceLinks<T extends Pick<EvidenceView, "evidence_id" | "page" 
   // 僅合併同教材同 PDF 頁的入口，保留代表 Evidence 供 resolver 回查；不修改 Evidence。
   const links = new Map<string, SourceLink<T>>();
   for (const item of evidence) {
-    const key = JSON.stringify([
-      item.source_id
-        ? ["id", item.source_id]
-        : item.source_name
-          ? ["name", item.source_name]
-          : ["evidence", item.evidence_id],
-      item.normalized_page ?? item.page,
-    ]);
+    const key = JSON.stringify([item.source_id, item.normalized_page]);
     const link = links.get(key);
     if (link) {
       link.citation_count++;

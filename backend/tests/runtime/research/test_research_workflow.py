@@ -223,37 +223,6 @@ def test_covered_topic_can_read_missing_methods_and_keeps_partial_support_select
     assert result["candidates"][0]["reading_focus"] == ["Agent memory"]
 
 
-def test_resuming_after_evidence_rule_change_rechecks_saved_quotes_without_rereading(
-    monkeypatch,
-):
-    monkeypatch.setattr(
-        flow.research_sources, "search", lambda *a, **kw: ([candidate()], None, [])
-    )
-    monkeypatch.setattr(flow, "inspect_candidate", inspect)
-    done, _ = drive(state())
-    saved = deepcopy(done["candidates"][0]["review"])
-    done["search_state"].update(stage="following_up", evidence_policy="previous-rule")
-    called = []
-
-    def check(path, body):
-        assert body["request"]["task"] == "follow_up"
-        assert body["request"]["coverage_topics"] == [0]
-        assert body["request"]["items"][0]["evidence"]
-        called.append(body)
-        return review_provider(path, body)
-
-    result = flow.advance(done, check)
-    assert (
-        len(called) == 1
-        and result["search_state"]["evidence_policy"] == flow.EVIDENCE_POLICY
-    )
-    assert (
-        result["candidates"][0]["review"] == saved
-        and result["candidates"][0]["eligible"]
-    )
-    assert result["search_state"]["coverage"][0]["status"] == "covered"
-
-
 def test_missing_topic_triggers_another_round_without_user_pagination(monkeypatch):
     queries = []
     rounds = []
@@ -484,28 +453,6 @@ def test_resuming_previously_completed_research_reads_remaining_candidates(monke
     value["search_state"].update(stage="following_up", topics=["queue"])
     monkeypatch.setattr(flow, "inspect_candidate", inspect)
     done, _ = drive(value)
-    assert done["candidates"][0]["review"]["phase"] == "body"
-
-
-def test_saved_state_with_removed_manual_follow_up_keys_runs_automatic_flow(
-    monkeypatch,
-):
-    # 已移除的手動補查曾在研究狀態留下這兩個鍵；舊資料照常走自動流程，不再送給模型。
-    value = state()
-    value["candidates"] = [candidate("unread")]
-    value["search_state"].update(
-        stage="following_up",
-        topics=["queue"],
-        continue_requested=True,
-        followup_guidance="focus",
-    )
-    monkeypatch.setattr(flow, "inspect_candidate", inspect)
-
-    def provider(path, body):
-        assert not {"continue_requested", "followup_guidance"} & set(body["request"])
-        return review_provider(path, body)
-
-    done, _ = drive(value, provider)
     assert done["candidates"][0]["review"]["phase"] == "body"
 
 
@@ -1102,12 +1049,12 @@ def test_version_alias_reuses_selected_review_only_when_bytes_match(
     )
 
 
-def test_old_workflow_is_not_silently_upgraded_or_sent_to_model():
+def test_missing_workflow_schema_is_rejected_before_calling_model():
     value = state()
     value["search_state"].pop("schema")
 
     def forbidden(*args, **kwargs):
-        raise AssertionError("old workflow must not call a model")
+        raise AssertionError("invalid workflow must not call a model")
 
     with pytest.raises(SourceError, match="RESEARCH_SCOPE_REQUIRED"):
         flow.advance(value, forbidden)
@@ -2789,7 +2736,7 @@ def test_semantic_body_location_can_find_different_wording_beyond_lexical_top_wi
         "A generic overview. " * 4000
         + "\nSelective prediction uses a reject option to defer uncertain decisions to an expert."
     )
-    windows = flow._windows(source, value["search_state"])
+    windows = flow._windows(source)
     assert len(windows) > flow.READ_WINDOW_CANDIDATES
     assert (
         "reject option"
@@ -2845,13 +2792,6 @@ def test_no_new_evidence_budget_does_not_discard_a_newly_selected_reference():
     assert result["search_state"]["read_queue"] == ["unread-reference"]
     assert result["candidates"][0]["screening"]["decision"] == "read"
     assert "RESEARCH_NO_NEW_EVIDENCE" not in result["search_state"]["warnings"]
-
-
-def test_previous_search_workflow_cannot_continue_without_new_confirmation():
-    value = state()
-    value["search_state"]["schema"] = "material-research/v2"
-    with pytest.raises(SourceError, match="RESEARCH_SCOPE_REQUIRED"):
-        flow.advance(value, lambda *a: pytest.fail("old search workflow must not run"))
 
 
 def test_partial_delivery_preserves_partial_status_without_chasing_optional_details():
@@ -3191,20 +3131,11 @@ def test_reader_receives_verified_type_and_versions_its_evidence():
     assert result["candidates"][0]["review"]["quotes"] == [{"topic": 0, "quote": text}]
 
 
-def test_selected_old_reading_can_recheck_previously_read_text_but_current_reading_does_not_repeat_it():
+def test_selected_reading_skips_previously_read_text():
     text = "First passage.\n\nSecond passage."
     c = candidate()
-    c.update(
-        _reading_text=text,
-        _prior_review={
-            "read_ranges": [[0, len(text)]],
-            "evidence_policy": "research-evidence/old",
-        },
-    )
-    data = flow.new_state()
-    assert flow._windows(c, data)
-    c["_prior_review"]["evidence_policy"] = flow.EVIDENCE_POLICY
-    assert flow._windows(c, data) == []
+    c.update(_reading_text=text, _prior_review={"read_ranges": [[0, len(text)]]})
+    assert flow._windows(c) == []
 
 
 def test_coverage_keeps_each_fitting_topic_together_instead_of_splitting_it_across_batches(

@@ -47,7 +47,7 @@ export function AssessmentPanel({
     const correct = feedback.is_correct;
     const optionText = (id: string) => assessment.options.find(option => option.option_id === id)?.text;
     const selectedText = feedback.selected_option_id ? optionText(feedback.selected_option_id) : undefined;
-    const correctText = feedback.correct_option_id ? optionText(feedback.correct_option_id) : undefined;
+    const correctText = optionText(feedback.correct_option_id)!;
     // 一題一列：對錯、題目、一句解析、教材頁碼；完整的答案與解析在展開區。
     return (
       <details
@@ -61,7 +61,7 @@ export function AssessmentPanel({
           <span className="feedback-line">
             <b className="feedback-prompt">{number}. <MathText text={assessment.prompt}/></b>
             {!correct && selectedText && (
-              <span className="feedback-pick">你選了「<MathText text={selectedText}/>」{correctText && <>，正確是「<MathText text={correctText}/>」</>}</span>
+              <span className="feedback-pick">你選了「<MathText text={selectedText}/>」，正確是「<MathText text={correctText}/>」</span>
             )}
             <span className="feedback-brief"><MathText text={feedback.rationale}/></span>
           </span>
@@ -75,7 +75,7 @@ export function AssessmentPanel({
           </section>
           <section className="feedback-section feedback-correct">
             <h3>正確答案</h3>
-            <p><MathText text={correctText ?? "這份作答紀錄尚未提供正確答案。"}/></p>
+            <p><MathText text={correctText}/></p>
           </section>
           <section className="feedback-section feedback-evidence">
             <h3>解析</h3>

@@ -17,8 +17,8 @@ def _sources(concept):
     pages = {}
     for claim in concept['claims']:
         for evidence in claim['evidence']:
-            name = evidence.get('source_name') or (evidence.get('source_id') or '來源')[:8]
-            pages.setdefault(name, set()).add(evidence.get('normalized_page') or evidence['page'])
+            name = evidence['source_name']
+            pages.setdefault(name, set()).add(evidence['normalized_page'])
     return '；'.join(
         f'{md_text(name)} 第 {"、".join(str(page) for page in sorted(found))} {"段" if TIMED_SOURCE.search(name) else "頁"}'
         for name, found in pages.items())

@@ -9,7 +9,6 @@
 及 research_reading.py。
 流程位置：批准範圍 → 分批搜尋與閱讀 → 依已核對引用補查缺口 → 可選取候選。
 修改時要注意：這裡的流程狀態與候選欄位由 research.py 持久保存。
-變更階段或閱讀、涵蓋政策時，要核對舊工作如何接續及何時重做判斷。
 """
 
 from copy import deepcopy
@@ -478,16 +477,11 @@ def _ordered_reading(workflow, candidates):
     )
 
 
-def _windows(candidate, workflow):
+def _windows(candidate):
     text = candidate["_reading_text"]
     windows = reading_windows(text, size=READ_CHARS)
     prior = candidate.get("_prior_review", {})
-    # 閱讀規則更新後，明確選來覆核的來源可以重看已讀區段，避免沿用曾漏取的證據。
-    read = (
-        prior.get("read_ranges", [])
-        if prior.get("evidence_policy") == workflow.get("evidence_policy")
-        else []
-    )
+    read = prior.get("read_ranges", [])
     available = [
         w
         for w in windows
@@ -1126,7 +1120,7 @@ def _locate_sections(workflow, candidates, context, call):
             target["eligible"] = False
         _finish_reading(workflow, candidates, target)
     else:
-        windows = _windows(target, workflow)
+        windows = _windows(target)
         if not windows:
             if target.get("_prior_review"):
                 target["review"] = target.pop("_prior_review")
@@ -1606,11 +1600,8 @@ def _follow_up(workflow, candidates, context, call):
                 and c.get("review", {}).get("phase") != "body"
                 or c.get("eligible")
                 and c.get("review", {}).get("phase") == "body"
-                and (
-                    c["review"].get("evidence_policy") != EVIDENCE_POLICY
-                    or c["review"].get("scope") == "sections"
-                    and c["review"].get("skipped_sections")
-                )
+                and c["review"].get("scope") == "sections"
+                and c["review"].get("skipped_sections")
             )
         ]
         # 候選線索也會超出上下文；按需求排序後分批提供，沒有採用時可接著查看下一批。
@@ -1667,8 +1658,6 @@ def _follow_up(workflow, candidates, context, call):
                 "verified_type": c.get("source_type_review", {}).get("type")
                 if source_allowed(c)
                 else None,
-                "reading_policy_current": c.get("review", {}).get("evidence_policy")
-                == EVIDENCE_POLICY,
                 "fulltext_location_known": bool(
                     c.get("download_locations") or c.get("eligible")
                 ),
@@ -1778,7 +1767,6 @@ def _follow_up(workflow, candidates, context, call):
             "同樣能補足缺口時，優先核對 fulltext_location_known=true 的來源；沒有已知取得位置不代表內容偏題，也不能以能下載代替正文支持。"
             "unread.skipped_sections 是尚未閱讀區段中較相關的定位線索與略過理由；skipped_section_count 是完整數量，不保證線索列出全部。只有區段可能補足具體缺口時才選 read_next；不要僅因 scope=sections 就重讀全文。"
             "已選定的 read_next 工作必須處理。"
-            "reading_policy_current=false 表示舊閱讀規則可能漏取原文；有具體缺口或覆核要求時，可選 read_next 重看該來源已讀區段，不限於 skipped_sections。不要為更新標記而重讀所有來源。"
             "unread 是按需求排序的一批候選線索；unread_more=true 表示還有下一批。若本批沒有需要讀的來源，read_next 留空，系統可接續查看其他候選，不能宣稱已檢查全部。"
             "若略過的只是參考文獻或明確偏題內容，應補查其他來源，不重讀已核對的正文。"
             "若有具體缺口，提出不同角度的新關鍵詞，或使用已有查詢（有 next_page 才能接續）補查；"
@@ -2011,60 +1999,17 @@ def _follow_up(workflow, candidates, context, call):
     return _step_result(workflow, candidates)
 
 
-def _prepare_workflow_step(state):
+def advance(state, call, *, read_document=None, retrieve_existing=None):
+    """一次處理一個可保存步驟；呼叫者核對租約後才寫入，避免取消後發布。"""
     workflow = deepcopy(state["search_state"])
     if (
         not isinstance(workflow, dict)
         or workflow.get("schema") != "material-research/v3"
+        or workflow.get("evidence_policy") != EVIDENCE_POLICY
+        or workflow.get("coverage_policy") != COVERAGE_POLICY
     ):
         raise SourceError("RESEARCH_SCOPE_REQUIRED")
-    policy_changed = workflow.get("evidence_policy") != EVIDENCE_POLICY
-    if policy_changed or workflow.get("coverage_policy") != COVERAGE_POLICY:
-        # 涵蓋核對紀錄與游標按新規則重建；候選是否需要重讀由後面的來源政策分支決定。
-        for field in (
-            "checked_topic_evidence",
-            "checked_evidence_signature",
-            "coverage_assessment",
-            "evidence_offset",
-            "coverage_offset",
-            "last_evidence_signature",
-            "stalled_checks",
-            "unread_offset",
-        ):
-            workflow.pop(field, None)
-        workflow["evidence_policy"] = EVIDENCE_POLICY
-        workflow["coverage_policy"] = COVERAGE_POLICY
     candidates = deepcopy(state["candidates"])
-    if policy_changed:
-        # 只有來源政策改變才轉換舊搜尋管道，並重核已讀卻不符合現行來源條件的候選。
-        for search in workflow.get("searches", []):
-            if search["channel"] == "web":
-                search.update(
-                    channel="wikipedia",
-                    cursor=None,
-                    status="pending",
-                    pages=0,
-                    seen_ids=[],
-                )
-        for candidate in candidates:
-            if candidate.get("review", {}).get(
-                "phase"
-            ) == "body" and not source_allowed(candidate):
-                candidate["_prior_review"] = deepcopy(candidate["review"])
-                candidate["review"]["phase"] = "metadata"
-                candidate["screening"] = {
-                    "decision": "read",
-                    "basis": "source_policy",
-                    "reason": "重新核對論文／Wikipedia 來源類型。",
-                }
-        if any(c.get("_prior_review") for c in candidates):
-            workflow["stage"] = "reading"
-    return workflow, candidates
-
-
-def advance(state, call, *, read_document=None, retrieve_existing=None):
-    """一次處理一個可保存步驟；呼叫者核對租約後才寫入，避免取消後發布。"""
-    workflow, candidates = _prepare_workflow_step(state)
     provider_call = call
 
     for candidate in candidates:

@@ -21,7 +21,7 @@ from runtime.sources.source_normalization import normalize_next
 from runtime.infra.local_ai_config import configured_lock
 from runtime.errors import SourceError
 from runtime.materials.material_discard import request_material_discard
-from runtime.storage.tables import TopicScope, MaterialResearch, Material
+from runtime.storage.tables import MaterialResearch, Material
 from runtime.storage.database import database_session
 
 
@@ -389,27 +389,7 @@ def test_topic_api_requires_identity_and_exact_scope(closed_loop, monkeypatch):
         client.get("/v1/topics/" + identity).headers["cache-control"]
         == "private, no-store"
     )
-    # 已保存的舊研究可讀取，但不能跳過新確認流程再啟動搜尋。
-    from uuid import UUID
-
-    with database_session(dsn) as db:
-        work = db.get(MaterialResearch, UUID(r.json()["research_id"]))
-        material = db.get(Material, closed_loop[1].material_id)
-        work.material_id = material.material_id
-        work.base_revision = material.head_revision
-        work.topic_id = None
-        work.status = "failed"
-        work.selection = None
-        research_id = str(work.research_id)
-    rejected = client.post(
-        "/v1/research/" + research_id + "/actions",
-        headers=headers,
-        json={"action": "retry"},
-    )
-    assert (
-        rejected.status_code == 409
-        and rejected.json()["reason_code"] == "RESEARCH_SCOPE_REQUIRED"
-    )
+    research_id = r.json()["research_id"]
     # 研究會自動依缺口補查；手動補查動作與補查方向已移除。
     for body in ({"action": "more"}, {"action": "retry", "guidance": "focus"}):
         removed = client.post(

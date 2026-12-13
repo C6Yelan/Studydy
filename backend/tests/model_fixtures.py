@@ -44,7 +44,7 @@ def _lock() -> dict:
     lock = json_module.loads(
         (Path(__file__).parents[2] / "local_ai/runtime-lock.json").read_text()
     )
-    # 原有邊界案例刻意驗證仍支援的 32K 設定。
+    # 用較小的合成視窗測試模型請求預算，不用於教材綁定。
     lock["semantic_service"]["max_model_len"] = 32768
     return lock
 

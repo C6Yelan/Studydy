@@ -100,9 +100,7 @@ Gemma 的專案預設 context 為 65,536 tokens，包含輸入與輸出；服務
 
 init 建立資料目錄及權限；後端依序核對 migration checksum、套用待執行版本，再啟動 API 與 worker。重跑不重建已有帳號或清空資料。登入、已保存資料讀取、上傳與轉檔不需語意模型。
 
-0001–0007 為初始化 baseline，後續以 [migration 目錄](../backend/migrations/) 為準。
-
-新初始化 prefix 一經發布便固定，後續 Schema 變更繼續追加 SQL。
+交件版以 [0001_school.sql](../backend/migrations/0001_school.sql) 初始化空資料庫。基準發布後固定，後續變更從 0002 起追加 SQL。
 
 查看日誌與停止試用服務的 Compose 指令**待步 14 實測**。
 
@@ -203,7 +201,7 @@ PYTHON
 
 問答分為文字與語音模式。新文字問題在教材回答完成後即可閱讀，不產生 TTS；新錄音辨識完成後自動回答、產生語音，無須再次送出，辨識文字保留在對話中。新回答整份核對完成才切句配音；第一句完成即可播放，完整音訊等全部句子完成後才提供。失敗或取消不跳過句子假裝完成。畫面顯示實際工作階段；只有本次錄音或明確重試的語音回答會嘗試自動播放。瀏覽器阻擋播放時保留完成的文字與音訊，提示「語音回答已完成，點擊播放」。切換模式、路由、帳號或取消會停止播放及清除自動播放意圖；重新載入不自動播放歷史回答。
 
-[0005_cards_and_media.sql](../backend/migrations/0005_cards_and_media.sql) 建立語音對話、問答與 nullable `voice_turns.mode`／`context` 欄位，新問題由文字／錄音入口決定模式。工程測試不代表真實 STT／TTS、麥克風或各裝置播放品質已驗收。
+[0001_school.sql](../backend/migrations/0001_school.sql) 建立語音對話、問答與 nullable `voice_turns.mode`／`context` 欄位，新問題由文字／錄音入口決定模式。工程測試不代表真實 STT／TTS、麥克風或各裝置播放品質已驗收。
 
 ## 後端專用 UID
 

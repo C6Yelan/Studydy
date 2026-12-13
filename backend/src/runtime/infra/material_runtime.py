@@ -118,7 +118,7 @@ def _validate_semantic_contract(semantic):
         or (not semantic["revision"].strip())
         or semantic["api_protocol"] != "openai-chat-completions/v1"
         or semantic["base_url"] != "http://127.0.0.1:18000"
-        or semantic["max_model_len"] not in (32768, 65536)
+        or semantic["max_model_len"] != 65536
         or semantic["max_num_seqs"] != 1
         or semantic["server"] != {
             "package": "vllm",
@@ -489,14 +489,12 @@ def runtime_binding_is_valid(value: Any) -> bool:
         service = value["semantic_service"]
         if not isinstance(service, dict):
             return False
-        if service.get("max_model_len") not in (32768, 65536):
-            return False
         return all(
             isinstance(value[k], str) and value[k].strip()
             for k in ("model_id", "model_revision")
         ) and service == {
             "base_url": "http://127.0.0.1:18000",
-            "max_model_len": service["max_model_len"],
+            "max_model_len": 65536,
             "server": {
                 "package": "vllm",
                 "version": "0.28.0",
@@ -545,20 +543,8 @@ def same_material_runtime(first_lock, first_binding, second_lock, second_binding
         for key in fields
     ):
         return False
-    first_service, second_service = (
-        first_lock["semantic_service"],
-        second_lock["semantic_service"],
-    )
-    if first_service != second_service:
-        # 同模型、同 provider 擴大容量時可接續，舊 hash 保持原值。
-        if not (
-            first_service.get("api_protocol") == second_service.get("api_protocol")
-            == "openai-chat-completions/v1"
-            and first_service["max_model_len"] <= second_service["max_model_len"]
-            and {k: v for k, v in first_service.items() if k != "max_model_len"}
-            == {k: v for k, v in second_service.items() if k != "max_model_len"}
-        ):
-            return False
+    if first_lock["semantic_service"] != second_lock["semantic_service"]:
+        return False
     # 額度調整不作廢已驗證的批次；各工作仍保留原始 lock 與 hash。
     for task in ("material_semantics", "material_review"):
         first, second = first_lock.get(task), second_lock.get(task)

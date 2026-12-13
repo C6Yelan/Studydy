@@ -71,10 +71,6 @@ def stop(db, turn, status):
 
 
 def retry(db, turn):
-    # 重試若找不到句列，就從已核對的回答重建配音工作，不再生成答案。
-    if db.scalar(select(VoiceSentence.index).where(VoiceSentence.turn_id==turn.turn_id).limit(1)) is None:
-        enqueue(db, turn)
-        return
     db.execute(update(VoiceSentence).where(VoiceSentence.turn_id==turn.turn_id,VoiceSentence.status=='failed').values(status='pending'))
     first=db.scalar(select(VoiceSentence).where(VoiceSentence.turn_id==turn.turn_id,VoiceSentence.status=='pending').order_by(VoiceSentence.index).limit(1))
     if first:

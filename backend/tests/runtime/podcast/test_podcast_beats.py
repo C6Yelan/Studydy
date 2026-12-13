@@ -117,7 +117,3 @@ def test_script_does_not_require_review_or_exhaustive_coverage():
     from runtime.podcast.podcast_script import validate_script
 
     assert validate_script(script, episode) == script
-    script["review"] = {
-        "teaching_quality": {"passed": False, "reason": "評分不阻擋讀取"}
-    }
-    assert validate_script(script, episode) == script

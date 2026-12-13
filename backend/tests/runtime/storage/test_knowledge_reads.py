@@ -8,15 +8,13 @@ from uuid import UUID, uuid4
 
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import delete, select, text
+from sqlalchemy import delete, text
 
 from backend.tests.product_fixtures import ORIGIN, _app, closed_loop
 from backend.tests.assessment_fixtures import answer, concept_fixture, create, finish
 from runtime.storage import knowledge_reads
 from runtime.materials.knowledge_publication import backfill
 from runtime.storage.tables import (
-    CardSet,
-    CardSourceConcept,
     CardSourceIndex,
     KnowledgeReadIndex,
     KnowledgeStructure,
@@ -135,7 +133,7 @@ def test_readonly_index_lookup_never_repairs_missing_indexes(closed_loop, missin
         assert db.get(KnowledgeStructure, key).document == document
 
 
-def test_relation_only_evidence_survives_read_projection_and_existing_index_repair(
+def test_relation_only_evidence_survives_read_projection(
     closed_loop,
 ):
     from io import BytesIO
@@ -256,8 +254,9 @@ def test_relation_only_evidence_survives_read_projection_and_existing_index_repa
         "relation-only-deck",
         dsn=dsn,
     )
-    with database_session(dsn) as db:
-        db.get(CardSet, deck["card_set_id"]).status = "ready"
+    from backend.tests.cards_test_support import finish, response
+
+    finish(dsn, response)
     batch = card_sets.read_card_study(owner.learner_id, deck["card_set_id"], dsn=dsn)[
         "batch"
     ]
@@ -266,23 +265,6 @@ def test_relation_only_evidence_survives_read_projection_and_existing_index_repa
         knowledge_reads.concept_context(
             db, uuid4(), source.material_id, document["revision"], ids
         )
-
-    # 重現舊索引合法雜湊下的漏引用，不改 canonical KnowledgeStructure。
-    with database_session(dsn) as db:
-        rows = db.scalars(
-            select(CardSourceConcept).where(
-                CardSourceConcept.material_id == source.material_id
-            )
-        ).all()
-        for row in rows:
-            row.payload = {**row.payload, "relation_evidence": []}
-            row.content_sha256 = canonical_sha256(row.payload)
-    assert backfill(dsn=dsn) == 1
-    assert backfill(dsn=dsn) == 0
-    with database_session(dsn) as db:
-        assert db.get(KnowledgeStructure, key).document == document
-        assert knowledge_reads.concept_context(db, *key, ids) == detail
-
 
 def test_progress_summary_returns_counts_without_outline_or_concept_states(
     closed_loop, monkeypatch, tmp_path

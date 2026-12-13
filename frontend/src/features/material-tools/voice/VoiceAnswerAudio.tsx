@@ -11,7 +11,7 @@ import { AnswerAudio } from './AnswerAudio';
 import type { VoiceSentence } from './types';
 
 type Props = {
-  src: string | null; sentences?: VoiceSentence[]; status: string;
+  src: string | null; sentences: VoiceSentence[]; status: string;
   activeAudio: HTMLMediaElement | null;
   register: (element: HTMLAudioElement) => void; onPlay: (element: HTMLAudioElement) => void;
   autoPlay: boolean; onAutoPlayAttempt: () => void;
@@ -19,17 +19,16 @@ type Props = {
 
 export function VoiceAnswerAudio(props: Props) {
   const [started, setStarted] = useState(false), [finished, setFinished] = useState(false);
-  const whole = props.src && (!props.sentences?.length || props.status === 'ready' && (!started || finished));
+  const whole = props.src && props.status === 'ready' && (!started || finished);
   // 串播進行中不切成整段，避免中途重播；完成後仍用原本的完整音訊播放軸。
   if (whole) return <AnswerAudio src={props.src!} register={props.register} onPlay={props.onPlay}
     autoPlay={props.autoPlay} onAutoPlayAttempt={props.onAutoPlayAttempt}/>;
-  if (!props.sentences?.length) return null;
-  return <SentenceAudio {...props} sentences={props.sentences} onStarted={() => setStarted(true)} onFinished={() => setFinished(true)}/>;
+  return <SentenceAudio {...props} onStarted={() => setStarted(true)} onFinished={() => setFinished(true)}/>;
 }
 
 // 合成音訊會分批抵達，播放器依句序接續，等待目前該播的句子就緒。
 function SentenceAudio({ sentences, status, activeAudio, autoPlay, register, ...actions }: Props & {
-  sentences: VoiceSentence[]; onStarted: () => void; onFinished: () => void;
+  onStarted: () => void; onFinished: () => void;
 }) {
   const audio = useRef<HTMLAudioElement>(null), alive = useRef(false);
   const [index, setIndex] = useState(0), [desired, setDesired] = useState(false), [playing, setPlaying] = useState(false);

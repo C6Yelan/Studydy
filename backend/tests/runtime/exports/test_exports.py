@@ -30,7 +30,7 @@ from runtime.api.export_routes import CardImage
 def note():
     evidence = {
         "page": 13,
-        "normalized_page": 3,
+        "source_id": "source-a", "normalized_page": 3,
         "source_name": "錄音.MP3",
         "block_order": 2,
     }
@@ -173,7 +173,7 @@ def test_note_pdf_keeps_heading_with_body_start_and_preserves_long_body(kind):
 def structured_note():
     evidence = {
         "page": 3,
-        "normalized_page": 3,
+        "source_id": "source-a", "normalized_page": 3,
         "source_name": "經濟.pdf",
         "block_order": 2,
     }
@@ -393,7 +393,7 @@ def test_diagnosis_overflow_is_explicit_and_stays_one_page():
         "title": "需要複習的內容" * 8,
         "correct_count": 1,
         "answer_count": 3,
-        "evidence": [{"page": 2, "source_name": "課程.youtube"}],
+        "evidence": [{"page": 2, "normalized_page": 2, "source_id": "source-a", "source_name": "課程.youtube"}],
     }
     view = {
         "scope": "material",
@@ -430,7 +430,7 @@ def test_mp3_is_decodable_and_transcript_uses_saved_names_and_time():
                 "label": "主題",
                 "text": "本集重點",
                 "evidence": [
-                    {"page": 9, "normalized_page": 4, "source_name": "錄音.wav"}
+                    {"page": 9, "normalized_page": 4, "source_id": "source-a", "source_name": "錄音.wav"}
                 ],
             }
         ],
@@ -470,7 +470,7 @@ def test_map_covers_all_regions_and_cross_region_relations():
                 "claims": [
                     {
                         "text": f"完整重點{i}",
-                        "evidence": [{"page": i + 1, "source_name": "原文.pdf"}],
+                        "evidence": [{"page": i + 1, "normalized_page": i + 1, "source_id": "source-a", "source_name": "原文.pdf"}],
                     }
                 ],
             }
@@ -513,7 +513,7 @@ def test_card_package_has_all_images_full_text_sources_and_stable_ids(
             "claims": [
                 {
                     "text": f"完整背面{i}",
-                    "evidence": [{"page": i + 1, "source_name": "錄音.mp3"}],
+                    "evidence": [{"page": i + 1, "normalized_page": i + 1, "source_id": "source-a", "source_name": "錄音.mp3"}],
                 }
             ],
         }
@@ -642,7 +642,7 @@ def test_long_summary_pdf_flows_onto_more_pages_without_shrinking_or_dropping_te
 )
 def test_source_format_selects_page_or_transcript_segment(name, unit):
     assert (
-        documents.source_text({"source_name": name, "page": 14, "normalized_page": 4})
+        documents.source_text({"source_id": "source-a", "source_name": name, "page": 14, "normalized_page": 4})
         == f"{name} · 第 4 {unit}"
     )
 
@@ -817,8 +817,8 @@ def test_note_word_sources_are_real_footnotes_with_the_pdf_source_grouping():
     view = note()
     view["paragraphs"][0]["evidence"] = [
         *view["paragraphs"][0]["evidence"],
-        {"page": 13, "normalized_page": 3, "source_name": "錄音.MP3", "block_order": 3},
-        {"page": 4, "normalized_page": 4, "source_name": "課堂.pdf", "block_order": 1},
+        {"page": 13, "normalized_page": 3, "source_id": "source-a", "source_name": "錄音.MP3", "block_order": 3},
+        {"page": 4, "normalized_page": 4, "source_id": "source-b", "source_name": "課堂.pdf", "block_order": 1},
     ]
     data = documents.note_docx(view)
     assert "我的想法" in "\n".join(

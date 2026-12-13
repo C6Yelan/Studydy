@@ -1,13 +1,13 @@
-"""以隔離 PostgreSQL 驗證初始化標記、非空資料庫保護與中斷續跑。
+"""以隔離 PostgreSQL 驗證初始化標記、基準身分與非空資料庫保護。
 
-對象：runtime.storage.migrations 的基準版本採用及失敗接續。
+對象：runtime.storage.migrations 的交件版初始化。
 """
 
 import psycopg
 import pytest
 
 from runtime.storage import baseline
-from runtime.storage.migrations import load_migrations, run_migrations
+from runtime.storage.migrations import run_migrations
 
 
 pytestmark = pytest.mark.integration
@@ -23,40 +23,16 @@ def test_existing_unledgered_database_is_not_initialized(clean_database_dsn):
         assert connection.execute("SELECT * FROM retained_data").fetchall() == [(42,)]
 
 
-def test_interrupted_fresh_prefix_resumes_in_the_same_generation(
-    clean_database_dsn, monkeypatch
-):
-    from runtime.storage import migrations as loader
-
-    real_connect = loader.connect_database
-    fail_sql = load_migrations()[2].sql
-
-    class InterruptedConnection:
-        def __init__(self, connection):
-            self.connection = connection
-
-        def __getattr__(self, name):
-            return getattr(self.connection, name)
-
-        def execute(self, statement, *args, **kwargs):
-            if statement == fail_sql:
-                raise psycopg.OperationalError("synthetic interruption")
-            return self.connection.execute(statement, *args, **kwargs)
-
-    monkeypatch.setattr(
-        loader,
-        "connect_database",
-        lambda *args, **kwargs: InterruptedConnection(real_connect(*args, **kwargs)),
-    )
-    with pytest.raises(loader.MigrationSqlError):
-        run_migrations(clean_database_dsn)
+@pytest.mark.parametrize(
+    "tamper",
+    [
+        "UPDATE schema_baseline SET baseline_id = 'another-schema'",
+        "UPDATE schema_baseline SET prefix_sha256 = repeat('0', 64)",
+    ],
+)
+def test_rejects_different_initial_schema(clean_database_dsn, tamper):
+    run_migrations(clean_database_dsn)
     with psycopg.connect(clean_database_dsn) as connection:
-        assert baseline.read_marker(connection)[2] == "fresh"
-        assert connection.execute(
-            "SELECT version FROM schema_migrations ORDER BY version"
-        ).fetchall() == [(1,), (2,)]
-    monkeypatch.setattr(loader, "connect_database", real_connect)
-    assert run_migrations(clean_database_dsn) == tuple(
-        m.version for m in load_migrations()[2:]
-    )
-    assert run_migrations(clean_database_dsn) == ()
+        connection.execute(tamper)
+    with pytest.raises(baseline.BaselineError, match="BASELINE_IDENTITY_MISMATCH"):
+        run_migrations(clean_database_dsn)

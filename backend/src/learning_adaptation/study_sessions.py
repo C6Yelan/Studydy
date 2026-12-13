@@ -47,7 +47,6 @@ class StoredStudySession:
     material_id: UUID
     knowledge_structure_revision: str
     current_concept_id: str | None
-    no_safe_claim_ids: tuple[str, ...]
     deferred_concept_ids: tuple[str, ...]
     status: str
     started_at: datetime
@@ -118,27 +117,21 @@ def _validate(session, row: StudySession) -> MapContext:
 
 def _validate_context(row, context):
     concept_ids = {concept.concept_id for concept in context.concepts}
-    claim_ids = {
-        claim.claim_id for concept in context.concepts for claim in concept.claims
-    }
-    _validate_ids(row, concept_ids, claim_ids)
+    _validate_ids(row, concept_ids)
 
 
 def _validate_plan(row, plan):
     _validate_ids(
         row,
         {c["concept_id"] for c in plan["concepts"]},
-        {claim for c in plan["concepts"] for claim in c["claim_ids"]},
     )
 
 
-def _validate_ids(row, concept_ids, claim_ids):
-    no_safe = set(row.no_safe_claim_ids)
+def _validate_ids(row, concept_ids):
     deferred = set(row.deferred_concept_ids)
     if (
         row.current_concept_id is not None
         and row.current_concept_id not in concept_ids
-        or not no_safe <= claim_ids
         or not deferred <= concept_ids
     ):
         raise StudySessionError("STUDY_SESSION_UNAVAILABLE")
@@ -151,7 +144,6 @@ def _stored(row: StudySession) -> StoredStudySession:
         row.material_id,
         row.knowledge_structure_revision,
         row.current_concept_id,
-        tuple(row.no_safe_claim_ids),
         tuple(row.deferred_concept_ids),
         row.status,
         row.started_at,
@@ -234,7 +226,6 @@ def ensure_study_session_in_transaction(
             material_id=material_id,
             knowledge_structure_revision=knowledge_structure_revision,
             current_concept_id=selected,
-            no_safe_claim_ids=[],
             deferred_concept_ids=[],
             last_applied_guidance_revision=None,
             status="active",

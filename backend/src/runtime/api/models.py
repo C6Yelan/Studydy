@@ -199,22 +199,18 @@ MaterialProgressStage = Literal[
 
 
 class MaterialProcessingRunView(_Closed):
-    auto_retry_count: Literal[0, 1] = 0
-    auto_retry_reason: str | None = None
-    added_sources: list[AddedRunSource] = Field(default_factory=list)
-    existing_source_count: int = 0
-    structure_changes: StructureChanges | None = None
-    analysis_saved: bool = False
+    auto_retry_count: Literal[0, 1]
+    auto_retry_reason: str | None
+    added_sources: list[AddedRunSource]
+    existing_source_count: int
+    structure_changes: StructureChanges | None
+    analysis_saved: bool
     base_revision: str | None = Field(
         default=None, exclude_if=lambda value: value is None
     )
-    source_names: list[str] | None = Field(
-        default=None, exclude_if=lambda value: value is None
-    )
+    source_names: list[str]
     schema_: Literal["material-processing-run/v1"] = Field(alias="schema")
-    input_source_set_id: UUID | None = Field(
-        default=None, exclude_if=lambda value: value is None
-    )
+    input_source_set_id: UUID
     run_id: UUID
     material_id: UUID
     source_artifact_id: UUID
@@ -222,8 +218,8 @@ class MaterialProcessingRunView(_Closed):
     progress_stage: MaterialProgressStage
     completed_pages: int
     total_pages: int | None
-    completed_units: int | None = None
-    total_units: int | None = None
+    completed_units: int | None
+    total_units: int | None
     output_binding: MaterialOutputBindingView | None
     error_code: str | None
     cancel_requested_at: datetime | None
@@ -338,13 +334,9 @@ class SourceLocatorView(_Closed):
 
 
 class EvidenceView(_Closed):
-    source_id: str | None = Field(default=None, exclude_if=lambda value: value is None)
-    source_name: str | None = Field(
-        default=None, exclude_if=lambda value: value is None
-    )
-    normalized_page: int | None = Field(
-        default=None, exclude_if=lambda value: value is None
-    )
+    source_id: str
+    source_name: str
+    normalized_page: int
     evidence_id: str
     page_ref: str
     page: int
@@ -628,7 +620,6 @@ class CardGenerationView(_Closed):
     completed: int
     total: int
     error_code: str | None
-    retained_original: int
     cached: int
 
 
@@ -657,11 +648,6 @@ class ConceptCardView(_Closed):
     concept_id: str
     label: str
     claims: list[ClaimView]
-
-
-class CardTextEdit(_Closed):
-    source: str
-    text: str
 
 
 class PodcastProgressUpdate(_Closed):
@@ -783,8 +769,7 @@ class CardDesignView(_Closed):
 
 
 class StudyCardView(ConceptCardView):
-    display_edits: list[CardTextEdit]
-    design: CardDesignView | None = None
+    design: CardDesignView
 
 
 class CardContextView(_Closed):
@@ -841,7 +826,6 @@ class StudySessionView(_Closed):
     knowledge_structure_revision: str
     current_concept_id: str | None
     deferred_concept_ids: list[str]
-    no_safe_claim_ids: list[str]
     status: Literal["active", "no_safe", "completed"]
     started_at: datetime
     completed_at: datetime | None
@@ -874,7 +858,7 @@ class AnswerFeedbackView(_Closed):
     assessment_revision: str
     question_id: str
     selected_option_id: str
-    correct_option_id: str | None = Field(default=None, exclude_if=lambda value: value is None)
+    correct_option_id: str
     is_correct: bool
     rationale: str
     source_evidence_ids: list[str]
@@ -1100,9 +1084,7 @@ def project_material_run(run: Any) -> MaterialProcessingRunView:
             "schema": "material-processing-run/v1",
             "input_source_set_id": run.input_source_set_id,
             "base_revision": run.base_revision,
-            "source_names": list(run.source_names)
-            if run.source_names
-            else None,
+            "source_names": list(run.source_names),
             "output_binding": (
                 {
                     "schema": run.output_binding["schema"],
@@ -1179,7 +1161,6 @@ def project_study_session(session: Any) -> StudySessionView:
             "knowledge_structure_revision": session.knowledge_structure_revision,
             "current_concept_id": session.current_concept_id,
             "deferred_concept_ids": list(session.deferred_concept_ids),
-            "no_safe_claim_ids": list(session.no_safe_claim_ids),
             "status": session.status,
             "started_at": session.started_at,
             "completed_at": session.completed_at,

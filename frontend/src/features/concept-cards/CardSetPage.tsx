@@ -180,12 +180,12 @@ function CardStudy({ view, apiClient, materialId, onReload, marks, onMarked, wea
   const { batches, error } = useCardBatches(apiClient, view, offset, active);
   const batch = batches.get(offset);
   const card = batch?.cards[index - offset];
-  const localCount = card?.design.pages.length ?? view.navigation[index].page_count ?? 1;
+  const localCount = view.navigation[index].page_count!;
   const localPage = pageIndex < 0 ? localCount - 1 : Math.min(pageIndex, localCount - 1);
   const total = view.card_count;
   const preceding = order.slice(0, position).map(i => view.navigation[i].page_count);
-  const precedingCount = preceding.reduce<number | null>((sum, count) => sum === null || count === null ? null : sum + count, 0);
-  const absolute = precedingCount === null ? null : precedingCount + localPage + 1;
+  const precedingCount = preceding.reduce<number>((sum, count) => sum + count!, 0);
+  const absolute = precedingCount + localPage + 1;
   const stage = useRef<HTMLDivElement>(null);
   // 瀏覽時直接標記目前這張卡；剛標記的結果先顯示，等重新讀取的標記回來再以伺服器為準。
   const submitMark = useMarkSubmit(apiClient);
@@ -255,7 +255,7 @@ function CardStudy({ view, apiClient, materialId, onReload, marks, onMarked, wea
     const savedMark = marks?.find(mark => mark.concept_id === conceptId), localMark = local.get(conceptId);
     return localMark && (!savedMark || localMark.review_count > savedMark.review_count) ? localMark.rating : savedMark?.rating ?? null;
   };
-  const dockCount = loadFailed ? "張數載入失敗" : !card ? "讀取中…" : absolute !== null && total !== null ? <><b>{absolute}</b> / {total}</> : <><b>{position + 1}</b> / {order.length}</>;
+  const dockCount = loadFailed ? "張數載入失敗" : !card ? "讀取中…" : <><b>{absolute}</b> / {total}</>;
   return <section className="cards-page cards-study" onKeyDown={keys}>
     <header className="cards-study-heading">
       <div className="cards-study-title"><h1>{view.name}</h1>
@@ -274,7 +274,7 @@ function CardStudy({ view, apiClient, materialId, onReload, marks, onMarked, wea
       </div>
     </header>
     {!view.is_current_revision && view.moved_to_card_set_id && <p className="cards-notice">這個卡組已更新，這裡保留更新前的卡面與來源；學習標記由更新後的卡組沿用。<button className="text-button" type="button" onClick={() => writeRoute({ name: "card-set", cardSetId: view.moved_to_card_set_id!, materialId: view.material_id })}>前往更新後卡組</button></p>}
-    <div ref={stage} tabIndex={-1} className="cards-study-stage" aria-label={finished ? "本輪瀏覽完成" : `第 ${absolute ?? localPage + 1} 張概念卡`}>
+    <div ref={stage} tabIndex={-1} className="cards-study-stage" aria-label={finished ? "本輪瀏覽完成" : `第 ${absolute} 張概念卡`}>
       {finished ? <div className="cards-complete"><h2>已瀏覽全部卡片</h2><p>{total !== null ? `這一輪看過了 ${total} 張概念卡。想再回顧一次嗎？` : "已瀏覽全部觀念與卡片，想再回顧一次嗎？"}</p><div className="state-actions"><button className="primary-button" onClick={() => restart(false)}>再看一次</button></div></div>
         : <CardNavFrame onPrev={() => move(-1)} onNext={() => move(1)} prevDisabled={!card || (!position && !localPage)} nextDisabled={!card || !artworkModule && !loadFailed}
           nextLabel={position === order.length - 1 && localPage === localCount - 1 ? "完成本輪" : "下一張"}

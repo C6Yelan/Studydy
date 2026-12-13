@@ -84,7 +84,7 @@ export async function mockCards(page: Page, { saved = false, long = false, many 
   const designFor = (card: ConceptCard) => designs[card.concept_id] ?? sourceDesign(card,
     long && card.claims[0].text.startsWith("保留所有必要條件與符號。".repeat(2)) ? ["保留所有必要條件與符號。"] : undefined);
   const selectedCards = () => selection.map(id => view.concepts.find(card => card.concept_id === id)!);
-  const readyGeneration = (): CardGeneration => ({ status: "ready", stage: "complete", completed: selection.length, total: selection.length, error_code: null, retained_original: 0, cached: 0 });
+  const readyGeneration = (): CardGeneration => ({ status: "ready", stage: "complete", completed: selection.length, total: selection.length, error_code: null, cached: 0 });
   await page.route(`**/v1/card-sets/${cardSetId}/generation`, route => json(route, generation ?? readyGeneration()));
   await page.route(`**/v1/card-sets/${cardSetId}/generation/retry`, route => {
     generation = { ...(generation ?? readyGeneration()), status: "pending", error_code: null };
@@ -108,7 +108,7 @@ export async function mockCards(page: Page, { saved = false, long = false, many 
     const ids = new Set([...selected, ...relations.flatMap(r => [r.source_concept_id, r.target_concept_id])]);
     const allEvidence = new Map(view.concepts.flatMap(c => c.claims.flatMap(claim => claim.evidence)).map(e => [e.evidence_id, e]));
     return { schema: 'card-batch/v1', card_set_id: cardSetId, version, offset, total: selection.length,
-      cards: selected.map(id => { const { concept_id, label, claims } = view.concepts.find(c => c.concept_id === id)!; return { concept_id, label, claims, display_edits: [], design: designFor({ concept_id, label, claims }) }; }),
+      cards: selected.map(id => { const { concept_id, label, claims } = view.concepts.find(c => c.concept_id === id)!; return { concept_id, label, claims, design: designFor({ concept_id, label, claims }) }; }),
       context: { source_resolver: decodeURIComponent(view.source_resolver), status: view.status,
         concepts: view.concepts.filter(c => ids.has(c.concept_id)), relations,
         relation_evidence: [...new Set(relations.flatMap(r => r.evidence_refs))].flatMap(id => allEvidence.has(id) ? [allEvidence.get(id)!] : []) } };

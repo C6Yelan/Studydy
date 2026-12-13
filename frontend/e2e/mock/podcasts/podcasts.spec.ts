@@ -75,7 +75,7 @@ test("material collections filter both products while outer navigation opens the
   const card = { version: 1, card_set_id: "55555555-5555-4555-8555-555555555555", material_id: materialId,
     material_name: fixture.view.material_name, knowledge_structure_revision: structureRevision,
     name: "此教材卡組", card_count: 2, created_at: fixture.view.created_at, is_current_revision: true, moved_to_card_set_id: null,
-    generation: { status: "ready", stage: "complete", completed: 2, total: 2, error_code: null, retained_original: 0, cached: 0 } };
+    generation: { status: "ready", stage: "complete", completed: 2, total: 2, error_code: null, cached: 0 } };
   await page.route("**/v1/card-sets", route => json(route, { schema: "card-set-list/v1", card_sets: [card, { ...card, card_set_id: secondPodcast, material_id: otherMaterial, name: "別的教材卡組" }] }));
   await page.goto('/');
   await page.getByRole('navigation', { name: '主要導覽' }).getByRole('link', { name: 'Podcast', exact: true }).click();
@@ -188,9 +188,9 @@ for (const regions of ["chapters", "unreadable"] as const) {
     const ids = view.concepts.map(concept => concept.concept_id);
     await page.route(`**/v1/materials/${materialId}/knowledge-structures/*/regions`, route => regions === "unreadable"
       ? route.fulfill({ status: 500, json: { schema: "api-error/v1", request_id: sessionId, reason_code: "INTERNAL_ERROR", retryable: true, message: "Request could not be completed." } })
-      : json(route, { schema: "knowledge-regions/v1", material_id: materialId, knowledge_structure_revision: view.knowledge_structure_revision, basis: "chapters", regions: [
-        { region_id: "chapter:1", label: "第一章 基本結構", source_id: null, concept_ids: ids.slice(0, 5) },
-        { region_id: "chapter:2", label: "第二章 進階操作", source_id: null, concept_ids: ids.slice(5) },
+      : json(route, { schema: "knowledge-regions/v1", groups: [], partial: false, material_id: materialId, knowledge_structure_revision: view.knowledge_structure_revision, basis: "chapters", regions: [
+        { group_id: null, region_id: "chapter:1", label: "第一章 基本結構", source_id: null, concept_ids: ids.slice(0, 5) },
+        { group_id: null, region_id: "chapter:2", label: "第二章 進階操作", source_id: null, concept_ids: ids.slice(5) },
       ] }));
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.goto(createPath);

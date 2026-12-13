@@ -104,10 +104,10 @@ def script_context(claims, pages):
             else set()
         )
         for evidence in claim["evidence"]:
-            selected.setdefault(evidence.get("page_ref"), set()).add(
+            selected.setdefault(evidence["page_ref"], set()).add(
                 evidence["evidence_id"]
             )
-            key = evidence.get("source_id") or evidence.get("page_ref")
+            key = evidence["source_id"]
             symbols.setdefault(key, set()).update(variables)
     context = {}
     for identity, page in pages.items():
@@ -120,7 +120,7 @@ def script_context(claims, pages):
             if block["evidence_id"] in selected[identity]
         }
         # 公式的正確／錯誤機率等定義可能隔著小標題；只保留同來源近鄰中與已用符號相符的定義。
-        variables = symbols.get(page.get("source_id") or identity, set())
+        variables = symbols.get(page["source_id"], set())
         anchors = tuple(kept)
         for i, block in enumerate(blocks):
             if variables and re.search(

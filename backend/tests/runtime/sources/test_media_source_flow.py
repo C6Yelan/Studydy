@@ -637,7 +637,7 @@ def test_artifact_constraints_allow_larger_audio_originals_only(closed_loop):
         ),
         (
             "podcast_audio",
-            "audio/wav",
+            "audio/flac",
             100 * 1024 * 1024 + 1,
             "artifacts_size_bytes_check",
         ),

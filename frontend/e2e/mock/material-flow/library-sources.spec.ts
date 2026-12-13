@@ -20,6 +20,8 @@ const initialSources: SourceView[] = [
   {
     source_id: uuid(10),
     normalization_id: uuid(20),
+    display_name: "第一章.pdf", analysis_mode: "full", analysis_page_count: 12, origin: "upload",
+    duration_seconds: null, image_count: null, transcript_source: null, transcript_display_name: null,
     original_artifact_id: uuid(30),
     source_kind: "document",
     original_name: "第一章.pdf",
@@ -33,6 +35,8 @@ const initialSources: SourceView[] = [
   {
     source_id: uuid(11),
     normalization_id: uuid(21),
+    display_name: officeName, analysis_mode: "full", analysis_page_count: null, origin: "upload",
+    duration_seconds: null, image_count: null, transcript_source: null, transcript_display_name: null,
     original_artifact_id: uuid(31),
     source_kind: "document",
     original_name: officeName,
@@ -46,6 +50,8 @@ const initialSources: SourceView[] = [
   {
     source_id: uuid(12),
     normalization_id: uuid(22),
+    display_name: "補充.docx", analysis_mode: "full", analysis_page_count: null, origin: "upload",
+    duration_seconds: null, image_count: null, transcript_source: null, transcript_display_name: null,
     original_artifact_id: uuid(32),
     source_kind: "document",
     original_name: "補充.docx",

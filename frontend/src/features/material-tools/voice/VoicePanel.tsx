@@ -200,7 +200,7 @@ export function VoicePanel({api,materialId,revision,podcastContext,podcastMedia,
  useLayoutEffect(()=>{
   if(followLatest.current&&transcript.current)transcript.current.scrollTop=transcript.current.scrollHeight;
   else if(lastTurn)setBehind(true);
- },[id,lastTurn?.turn_id,lastTurn?.status,lastTurn?.answer?.text,lastTurn?.audio_url,lastTurn?.stage,lastTurn?.audio_sentences?.map(sentence=>sentence.status).join(','),showOutgoing]);
+ },[id,lastTurn?.turn_id,lastTurn?.status,lastTurn?.answer?.text,lastTurn?.audio_url,lastTurn?.stage,lastTurn?.audio_sentences.map(sentence=>sentence.status).join(','),showOutgoing]);
  const statusText=listening==='permission'?'等待麥克風權限…':listening==='loading'?'正在載入人聲辨識…':recording?'正在聆聽你的問題，說完稍停即可送出':busy?'正在送出…':working?(view?.turns.some(turn=>turn.status==='transcribing')?'正在辨識':'正在整理回答'):mode==='voice'?'正在聆聽':<span className="keyboard-hint">Enter 送出 · Shift+Enter 換行</span>;
  const renderTurn=(turn:(typeof turns)[number])=>{
   const answer=turn.answer;
@@ -217,7 +217,7 @@ export function VoicePanel({api,materialId,revision,podcastContext,podcastMedia,
      {turn.answer&&<>
       {turn.answer.paragraphs.map((paragraph,index)=><p key={index} className="voice-answer"><span className="voice-answer-text"><MathText text={paragraph.text}/></span>{paragraph.citation_ids.map(id=>{const number=citations.findIndex(c=>c.passage_id===id)+1;const citation=citations[number-1];return citation?.evidence.map(evidence=><SourceButton key={`${id}:${evidence.evidence_id}`} apiClient={api} resolver={view!.source_resolver} evidence={evidence} reference={{number,quote:evidence.quote}}/>);})}</p>)}
       <div className="voice-reference-sources" aria-label="回答來源"><strong>來源</strong><AnswerSourceList apiClient={api} resolver={view!.source_resolver} citations={turn.answer.citations}/>{!citations.length&&<small>教材沒有足夠依據。</small>}</div>
-      {(turn.audio_url||!!turn.audio_sentences?.length)&&<div className="voice-answer-actions"><VoiceAnswerAudio src={turn.audio_url} sentences={turn.audio_sentences} status={turn.status} activeAudio={activeAnswer} autoPlay={mode==='voice'&&autoPlayTurnId===turn.turn_id} onAutoPlayAttempt={()=>setAutoPlayTurnId(previous=>previous===turn.turn_id?null:previous)} register={element=>audios.current.add(element)} onPlay={element=>pauseMedia(element)}/></div>}
+      {!!turn.audio_sentences.length&&<div className="voice-answer-actions"><VoiceAnswerAudio src={turn.audio_url} sentences={turn.audio_sentences} status={turn.status} activeAudio={activeAnswer} autoPlay={mode==='voice'&&autoPlayTurnId===turn.turn_id} onAutoPlayAttempt={()=>setAutoPlayTurnId(previous=>previous===turn.turn_id?null:previous)} register={element=>audios.current.add(element)} onPlay={element=>pauseMedia(element)}/></div>}
      </>}
      {waiting&&!turn.answer&&<p className="voice-typing"><span aria-hidden="true"><i/><i/><i/></span>{waitingLabel}</p>}
     </div>

@@ -36,7 +36,7 @@ function activeRun(run: MaterialProcessingRunView | null): boolean {
 
 // 步驟列依教材來源決定：上傳的教材與從主題建立的教材流程不同；來源混合或讀不到時不顯示步驟列。
 function flowSteps(sources: SourceView[]): string[] | null {
-  const origins = new Set(sources.map((source) => source.origin ?? "upload"));
+  const origins = new Set(sources.map((source) => source.origin));
   if (origins.size !== 1) return null;
   return origins.has("research") ? topicSteps : uploadSteps;
 }
@@ -439,7 +439,7 @@ function renderCompletedRun(run: MaterialProcessingRunView, back: React.ReactNod
       </section>
       <ul className="flow-mini-row">
         <li><i aria-hidden="true"><Icon name="file" size={20} /></i><b>{binding.page_count} 頁</b><span>已處理的教材頁數</span></li>
-        {run.source_names && <li><i aria-hidden="true"><Icon name="book" size={20} /></i><b>{run.source_names.length} 份來源</b><span>都已放進這座群島</span></li>}
+        <li><i aria-hidden="true"><Icon name="book" size={20} /></i><b>{run.source_names.length} 份來源</b><span>都已放進這座群島</span></li>
         <li><i aria-hidden="true"><Icon name="clock" size={20} /></i><b>可以先離開</b><span>分析在伺服器進行，關掉頁面也不會中斷</span></li>
       </ul>
     </section>
@@ -515,7 +515,7 @@ function RevisionRun({
           {run.structure_changes && <section aria-label="這次更新改了什麼">
             <h2>這次更新改了什麼</h2>
             <p>{[
-              run.added_sources && `新增 ${run.added_sources.length} 份來源`,
+              `新增 ${run.added_sources.length} 份來源`,
               `概念 ${run.structure_changes.before.concepts} → ${run.structure_changes.after.concepts} 個`,
               `關係 ${run.structure_changes.before.relations} → ${run.structure_changes.after.relations} 條`,
             ].filter(Boolean).join(" · ")}</p>

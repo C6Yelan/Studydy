@@ -2,11 +2,10 @@
 
 測試情境：
 - 逐句按序提供音訊，取消時停止後續項目。
-- 失敗句可重試並保留已完成音訊，涵蓋舊格式工作及耗時紀錄。
+- 失敗句可重試並保留已完成音訊，涵蓋耗時紀錄。
 環境：需隔離 PostgreSQL，合成服務由測試提供。
 """
 
-from copy import deepcopy
 from uuid import uuid4
 
 import pytest
@@ -131,32 +130,3 @@ def test_worker_records_five_actual_timings_and_only_sends_verified_sentence(
     assert ready["timings"]["tts_queue_ms"] >= 24
     assert ready["timings"]["tts_synthesis_ms"] == 68
     assert ready["stage"] == "completed"
-
-
-def test_legacy_verified_audio_failure_can_retry_without_blocking_queue(
-    closed_loop, monkeypatch
-):
-    from sqlalchemy import delete
-    from runtime.storage.database import database_session
-    from runtime.storage.tables import VoiceSentence, VoiceTurn
-
-    owner, cid, turn, dsn = prepare(closed_loop, "舊回答。")
-    voice.finish(voice.claim(dsn=dsn), error="VOICE_PROVIDER_FAILED", dsn=dsn)
-    with database_session(dsn) as db:
-        db.execute(delete(VoiceSentence).where(VoiceSentence.turn_id == turn))
-        saved = db.get(VoiceTurn, turn)
-        saved.stage = saved.timings = None
-    before = deepcopy(voice.read(owner, cid, dsn=dsn)["turns"][0]["answer"])
-    voice.action(owner, cid, turn, "retry", dsn=dsn)
-    calls = []
-
-    def provider(path, body, **kwargs):
-        calls.append(path)
-        return audio_fixture()
-
-    monkeypatch.setattr(voice, "provider", provider)
-    assert voice.step(dsn=dsn) and not voice.step(dsn=dsn)
-    ready = voice.read(owner, cid, dsn=dsn)["turns"][0]
-    assert (
-        ready["status"] == "ready" and ready["answer"] == before and calls == ["/audio"]
-    )

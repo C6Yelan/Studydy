@@ -23,8 +23,8 @@ export function MaterialRunFailure({apiClient,run}:{apiClient:StudydyApiClient;r
       <div><dt>最近更新</dt><dd><time dateTime={run.updated_at}>{new Date(run.updated_at).toLocaleTimeString("zh-TW")}</time></dd></div>
     </dl>
     {run.analysis_saved ? <p role="status">已完成的處理進度已保存；使用相同來源與設定重試，會接續未完成的部分。</p>
-      : run.input_source_set_id && <p role="status">這次沒有已保存的分析進度；重試將重新分析原來源。</p>}
-    <div className="run-failure-actions"><MaterialRunStartControl apiClient={apiClient} materialId={run.material_id} retryRun={{runId:run.run_id,saved:!!run.analysis_saved}}/></div>
-    {run.input_source_set_id && <button className="text-button" onClick={()=>writeRoute({name:"material-sources",materialId:run.material_id})}>修改來源與重新分析</button>}
+      : <p role="status">這次沒有已保存的分析進度；重試將重新分析原來源。</p>}
+    <div className="run-failure-actions"><MaterialRunStartControl apiClient={apiClient} materialId={run.material_id} retryRun={{runId:run.run_id,saved:run.analysis_saved}}/></div>
+    <button className="text-button" onClick={()=>writeRoute({name:"material-sources",materialId:run.material_id})}>修改來源與重新分析</button>
   </section>;
 }

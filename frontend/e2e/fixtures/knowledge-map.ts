@@ -58,6 +58,7 @@ export function structureView(revision = structureRevision) {
         evidence: [
           {
             evidence_id: label === "Stack" ? evidenceId : `evidence:sha256:${"6".repeat(64)}`,
+            source_id: artifactId, source_name: "Synthetic.pdf", normalized_page: page,
             page_ref: `page:sha256:${String(page).repeat(64)}`,
             page,
             block_order: 0,
@@ -122,6 +123,10 @@ export function structureView(revision = structureRevision) {
 
 export const run = {
   schema: "material-processing-run/v1",
+  input_source_set_id: artifactId, analysis_saved: false,
+  added_sources: [], existing_source_count: 0, structure_changes: null,
+  completed_units: null, total_units: null,
+  source_names: ["Synthetic.pdf"],
   auto_retry_count: 0,
   auto_retry_reason: null,
   cancel_requested_at: null,
@@ -151,7 +156,6 @@ export function session(status = "active") {
     knowledge_structure_revision: structureRevision,
     current_concept_id: firstConcept,
     deferred_concept_ids: [],
-    no_safe_claim_ids: [],
     status,
     started_at: "2026-09-05T00:01:00Z",
     completed_at: status === "completed" ? "2026-09-05T00:02:00Z" : null,
@@ -362,8 +366,8 @@ export async function mockKnowledgeMapApi(
         .flatMap((concept) => concept.claims.flatMap((claim) => claim.evidence))
         .find((item) => item.evidence_id === identity) as EvidenceView | undefined;
       if (!evidence) return apiError(route, "RESOURCE_NOT_FOUND", 404);
-      const pageNumber = evidence.normalized_page ?? evidence.page;
-      return json(route, evidenceSource("pdf", evidence.source_name ?? "Synthetic.pdf", artifactId, pageNumber));
+      const pageNumber = evidence.normalized_page;
+      return json(route, evidenceSource("pdf", evidence.source_name, artifactId, pageNumber));
     },
   );
   await mockGet(page, `/v1/study-sessions/${sessionId}/map-progress`, getProgress);

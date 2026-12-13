@@ -5,7 +5,7 @@
 - 列出本人的登入裝置，支援撤銷其他登入，並限制修改密碼時的錯誤嘗試。
 關係：由 api/app.py 的帳號路由與 api/request_context.py 的身分檢查呼叫，讀寫 learners 和 learner_sessions。
 流程位置：帳密或登入 cookie → 核對帳號與登入狀態 → 簽發登入 cookie 或把已確認的身分交給 API 路由。
-修改時要注意：舊密碼雜湊須能核對後再升級。密碼長度由 api/models.py 共用，調整時也要同步
+修改時要注意：密碼長度由 api/models.py 共用，調整時也要同步
 前端 AccountPage.tsx（註冊與登入）和 AccountSettings.tsx（修改密碼）的長度限制與提示。
 """
 
@@ -21,7 +21,7 @@ from threading import Lock
 from uuid import UUID, uuid4
 
 from pydantic import EmailStr, TypeAdapter, ValidationError
-from sqlalchemy import func, or_, select, update
+from sqlalchemy import select, update
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from sqlalchemy.orm import Session
 
@@ -38,10 +38,6 @@ LAST_USED_INTERVAL = timedelta(minutes=5)
 _TOKEN_PATTERN = re.compile(r"^[A-Za-z0-9_-]{43}$")
 _EMAIL_ADDRESS = TypeAdapter(EmailStr)
 _CURRENT_SCRYPT = (2**14, 8, 5)
-_SCRYPT_MAXMEM = {
-    _CURRENT_SCRYPT: 32 * 1024 * 1024,
-    (2**17, 8, 1): 256 * 1024 * 1024,
-}
 
 
 class SessionError(RuntimeError):
@@ -164,18 +160,15 @@ def _credentials(email: str, password: str) -> str:
     return email
 
 
-def _password_digest(
-    password: str, salt: bytes, profile: tuple[int, int, int] = _CURRENT_SCRYPT
-) -> bytes:
-    # 預設雜湊約使用 16 MiB；驗證依雜湊記錄的參數，密碼不截斷。
-    n, r, p = profile
+def _password_digest(password: str, salt: bytes) -> bytes:
+    n, r, p = _CURRENT_SCRYPT
     return scrypt(
         password.encode("utf-8"),
         salt=salt,
         n=n,
         r=r,
         p=p,
-        maxmem=_SCRYPT_MAXMEM[profile],
+        maxmem=32 * 1024 * 1024,
         dklen=32,
     )
 
@@ -218,8 +211,8 @@ def register_account(
     return created
 
 
-def _password_profile(stored: str | None, password: str) -> tuple[int, int, int] | None:
-    """常數時間核對密碼，相符時回傳雜湊參數。
+def _password_matches(stored: str | None, password: str) -> bool:
+    """常數時間核對密碼。
 
     沒有雜湊（如帳號不存在）時仍以預設參數計算一次，避免以回應時間洩露帳號狀態；
     已存雜湊格式不符直接視為不相符。
@@ -228,16 +221,14 @@ def _password_profile(stored: str | None, password: str) -> tuple[int, int, int]
     try:
         profile = tuple(map(int, parts[1:4])) if parts else _CURRENT_SCRYPT
         if parts and (
-            len(parts) != 6 or parts[0] != "scrypt" or profile not in _SCRYPT_MAXMEM
+            len(parts) != 6 or parts[0] != "scrypt" or profile != _CURRENT_SCRYPT
         ):
             raise ValueError
         salt = bytes.fromhex(parts[4]) if parts else bytes(16)
     except (TypeError, ValueError):
-        return None
-    digest = _password_digest(password, salt, profile)
-    if stored is None or not secrets.compare_digest(digest.hex(), parts[5]):
-        return None
-    return profile
+        return False
+    digest = _password_digest(password, salt)
+    return bool(parts) and secrets.compare_digest(digest.hex(), parts[5])
 
 
 def login_account(
@@ -253,13 +244,11 @@ def login_account(
         with database_session(dsn) as session:
             learner = session.scalar(select(Learner).where(Learner.email == email))
             # 不存在的帳號也執行雜湊，避免以回應時間洩露帳號是否存在。
-            profile = _password_profile(
+            matches = _password_matches(
                 learner.password_hash if learner is not None else None, password
             )
-            if learner is None or profile is None:
+            if learner is None or not matches:
                 raise SessionError("INVALID_CREDENTIALS")
-            if profile != _CURRENT_SCRYPT:
-                learner.password_hash = _password_hash(password)
             created = _add_session(session, learner.learner_id, label)
     except (DatabaseConfigurationError, SQLAlchemyError):
         raise SessionError("SESSION_STORAGE_FAILED") from None
@@ -280,10 +269,7 @@ def resolve_session(
     if token_digest is None:
         return None
     now = _utc_now()
-    stale = or_(
-        LearnerSession.last_used_at.is_(None),
-        LearnerSession.last_used_at < now - LAST_USED_INTERVAL,
-    )
+    stale = LearnerSession.last_used_at < now - LAST_USED_INTERVAL
     try:
         with database_session(dsn) as session:
             found = session.execute(
@@ -382,17 +368,13 @@ def _active(stored: LearnerSession | None, now: datetime) -> bool:
 def _active_sessions(
     session: Session, current: LearnerSession, now: datetime
 ) -> list[ActiveSession]:
-    """本人仍有效的登入：目前這個排第一，其餘依最後使用時間由新到舊。
-
-    0013 之前建立的 session 沒有最後使用時間，以 updated_at（建立或上次 refresh）代替。
-    """
-    last_used = func.coalesce(LearnerSession.last_used_at, LearnerSession.updated_at)
+    """本人仍有效的登入，目前這個排第一，其餘依最後使用時間由新到舊。"""
     rows = session.execute(
         select(
             LearnerSession.session_id,
             LearnerSession.device_label,
             LearnerSession.created_at,
-            last_used,
+            LearnerSession.last_used_at,
         )
         .where(
             LearnerSession.learner_id == current.learner_id,
@@ -402,7 +384,7 @@ def _active_sessions(
         )
         .order_by(
             (LearnerSession.session_id == current.session_id).desc(),
-            last_used.desc(),
+            LearnerSession.last_used_at.desc(),
             LearnerSession.created_at.desc(),
         )
     ).all()
@@ -549,7 +531,7 @@ def change_password(
     try:
         with database_session(dsn) as session:
             learner, current = _lock_current(session, token_digest)
-            if _password_profile(learner.password_hash, current_password) is None:
+            if not _password_matches(learner.password_hash, current_password):
                 raise SessionError("CURRENT_PASSWORD_INVALID")
             now = _utc_now()
             learner.password_hash = _password_hash(new_password)

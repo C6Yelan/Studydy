@@ -378,10 +378,7 @@ def test_add_remove_concepts_and_concurrent_edit_conflict(closed_loop):
         dsn=dsn,
     )
     identity = saved["card_set_id"]
-    with database_session(dsn) as db:
-        row = db.get(CardSet, identity)
-        row.status = "ready"
-        row.card_count = 7
+    finish_cards(dsn, card_response)
     updated = card_sets.update_card_set(
         owner.learner_id, identity, "兩張", 1, ids, dsn=dsn
     )

@@ -28,7 +28,7 @@ export type MapRegions = {
 // 區域必須剛好涵蓋這份地圖的全部概念；版本或內容不一致時不分區，維持原本呈現。
 export function mapRegions(view: Pick<MapView, "concepts">, value: KnowledgeRegionsView | null): MapRegions | null {
   if (!value) return null;
-  const sourceGroups = value.groups ?? [];
+  const sourceGroups = value.groups;
   const twoLevel = sourceGroups.length >= 2 && value.regions.length > TWO_LEVEL_MIN_REGIONS;
   const groupIndex = new Map(sourceGroups.map((group, index) => [group.group_id, index]));
   const ordered = twoLevel
@@ -53,7 +53,7 @@ export function mapRegions(view: Pick<MapView, "concepts">, value: KnowledgeRegi
       })
       .filter((group) => group.regionIndexes.length > 0)
     : [];
-  return { basis: value.basis, partial: value.partial ?? false, regions, groups, byConcept };
+  return { basis: value.basis, partial: value.partial, regions, groups, byConcept };
 }
 
 /** 島嶼配色：兩層時同一島群同色，一層時依區域。 */
