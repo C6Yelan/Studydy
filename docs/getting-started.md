@@ -8,18 +8,18 @@ Docker 映像提供應用、Python、Node、LibreOffice、字型與 Bubblewrap�
 
 1. 用全新 checkout 依[主機需求](#主機需求)備妥 Docker、Compose、NVIDIA 驅動與 CDI。執行 `nvidia-smi` 和 `nvidia-ctk cdi list`，記錄 GPU 型號、驅動版本並確認 Compose 使用的 `nvidia.com/gpu=all`。**待步 14 實測。**
 2. 依[設定](#設定)選唯一的 Compose 專案名稱、未被占用的 loopback 埠、對應 origin、全新資料根及新 DB 密碼。由主機資料管理者建立資料根，見[後端專用 UID](#後端專用-uid)。
-3. 依[建置與服務管理](#建置與服務管理)建置映像、初始化、下載 OCR 權重並啟動，再執行[獨立 OCR 載入檢查](#驗證與排錯)。**待步 14 實測。**
+3. 依[建置與服務管理](#建置與服務管理)建置映像、初始化、備妥模型與參考錄音並啟動，再執行[獨立 OCR 載入檢查](#驗證與排錯)。**待步 14 實測。**
 4. 開啟設定的網址，在網址後加上 `/register` 建立試用帳號，註冊成功後會自動登入。在「新增教材」上傳[合成 sample.docx](../backend/tests/fixtures/sample.docx)，按「上傳並確認來源」，檢查 PDF 預覽及來源頁碼。也可把合成教材的一段清晰文字截成 PNG，上傳檢查預覽。這兩項操作驗證來源轉換。**待步 14 實測。**
 5. 媒體服務就緒後，用合成講稿[檢查配音](#本機-podcast-provider)。
-6. 設備足夠時依[啟動語意模型](#啟動語意模型)接上 Gemma 並執行整合模型檢查。按「開始分析教材」，從地圖概念回查原文或圖片頁，送出一組練習答案並重開教材核對紀錄。若有部分結果或需複核，照畫面記錄。建立純音訊與含影片的 Podcast，分別檢查播放、逐字稿與影片字幕。**Gemma 真機流程未驗證。**
+6. 依[驗證與排錯](#驗證與排錯)執行整合模型檢查。按「開始分析教材」，從地圖概念回查原文或圖片頁，送出一組練習答案並重開教材核對紀錄。若有部分結果或需複核，照畫面記錄。建立純音訊與含影片的 Podcast，分別檢查播放、逐字稿與影片字幕。**Gemma 真機流程未驗證。**
 
-沒有 GPU 時，base Compose 仍要求 CDI 裝置，可改跑[隔離測試](testing.md#交件驗收證據)。有 GPU 且尚未接語意服務時，可核對登入、來源上傳、轉檔、OCR 載入、獨立配音及既有資料的讀取。新分析、出題、Podcast 講稿與分鏡需語意服務。直連服務允許無認證時可留空 `VLLM_API_KEY`。合成文件試用不需研究服務的選用金鑰。
+沒有 GPU 時，base Compose 仍要求 CDI 裝置，可改跑[隔離測試](testing.md#交件驗收證據)。有 GPU 且尚未接語意服務時，可核對登入、來源上傳、轉檔、OCR 載入、獨立配音及既有資料的讀取。新分析、出題、Podcast 講稿與分鏡需語意服務。合成文件試用不需研究服務的選用金鑰。
 
 ## 主機需求
 
 - Linux 容器、Docker Engine 28.3 以上與 Docker Compose；適用環境為 x86_64 Linux／WSL2。
 - Kernel 允許 unprivileged user namespaces，資料檔案系統支援 Linux owner 與 mode。
-- NVIDIA GPU、驅動及 CDI 容器整合，供本機 OCR 使用。Compose 使用 nvidia.com/gpu=all。
+- 單卡 64 GiB 級 NVIDIA GPU、64 GiB RAM、150 GiB SSD。48 GiB 顯存同時跑文字、OCR 和語音偏緊。驅動需支援 CUDA 13.0 與 CDI 容器整合。Compose 使用 nvidia.com/gpu=all。
 
 GPU 設定依 [NVIDIA CDI 指引](https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/cdi-support.html) 與 [Docker CDI 文件](https://docs.docker.com/reference/cli/dockerd/#configure-cdi-devices) 核對。WSL2 使用 Windows GPU 驅動，不另裝 Linux GPU 驅動。
 
@@ -32,7 +32,7 @@ cp .env.example .env
 chmod 600 .env
 ~~~
 
-填妥 `POSTGRES_PASSWORD`。請將 .env 及持久資料留在主機。
+填妥 `POSTGRES_PASSWORD`、`VLLM_API_KEY` 和 `STUDYDY_PODCAST_PROVIDER_TOKEN`。後兩項各用一次 `openssl rand -hex 32` 產生不同的值。請將 .env 及持久資料留在主機。
 
 | 變數 | 用途 |
 | --- | --- |
@@ -43,8 +43,8 @@ chmod 600 .env
 | STUDYDY_UID／STUDYDY_GID | 主機資料管理者與 下載工具身分，預設 1000／1000；依本機資料根的管理帳號設定 |
 | STUDYDY_BACKEND_UID | 後端與 OCR 子程序的專用 UID，預設 20001 |
 | POSTGRES_DB／POSTGRES_USER／POSTGRES_PASSWORD | 本部署資料庫與認證 |
-| STUDYDY_SEMANTIC_BASE_URL | 模型 origin，不含 /v1、帳密、query 或 fragment |
-| VLLM_API_KEY | 選用模型 Bearer token；空值不送 Authorization |
+| STUDYDY_PODCAST_PROVIDER_TOKEN | 後端與媒體服務的共用憑證，至少 32 字元 |
+| VLLM_API_KEY | 後端與 vLLM 共用的 Bearer token |
 | STUDYDY_MATERIAL_WORKERS | 教材處理執行緒數，正整數，預設 1 |
 | STUDYDY_NOTES_CHAPTER_CONCURRENCY | 一份完整筆記同時生成的一級章數，正整數，預設 1（逐批依序） |
 | STUDYDY_CARD_WORKERS、STUDYDY_PODCAST_WORKERS、STUDYDY_RESEARCH_WORKERS | 卡組、主題研究的背景執行緒數及 Podcast 製作並行數，正整數，預設 1 |
@@ -69,6 +69,23 @@ docker compose run --rm --no-deps download-ocr
 ~~~
 
 download-ocr 下載 runtime lock 指定的 Unlimited-OCR snapshot，不載入模型或覆寫未知目錄。權重保存在資料根的 `models/unlimited-ocr`。啟動前依[後端專用 UID](#後端專用-uid)補後端的穿越與讀取 ACL，例如由模型檔擁有者執行 `setfacl -R -m u:20001:rX "$STUDYDY_DATA_DIR/models/unlimited-ocr"`，其中 shell 變數須指向實際的資料根，UID 須與設定一致。ACL 與唯讀掛載**待步 14 實測**。
+
+**啟動前先備妥其餘模型。** 以下使用預設資料根，請依 `STUDYDY_DATA_DIR` 調整。用有 Gemma 存取權的帳號登入 Hugging Face CLI。模型服務只讀本機檔案。
+
+~~~bash
+hf auth login
+hf download google/gemma-4-31B-it-qat-w4a16-ct --revision 52f3f65bc7a02d555763bc923bd1d9094898219d --local-dir data/models/gemma
+~~~
+
+| 主機路徑 | 容器內唯讀路徑與內容 |
+| --- | --- |
+| `data/models/gemma` | vLLM 的 `/models/gemma` |
+| `data/models/podcast/CosyVoice` | `/models/podcast/CosyVoice`，含 `third_party/Matcha-TTS` |
+| `data/models/podcast/cosyvoice3` | `/models/podcast/cosyvoice3`，放 `FunAudioLLM/Fun-CosyVoice3-0.5B-2512` 和相符的 `llm.rl.pt` |
+| `data/models/podcast/whisper` | `/models/podcast/whisper`，放 faster-whisper large-v3-turbo 的 CTranslate2 快照 |
+| `ops/podcast/voices/host.wav`、`ops/podcast/voices/guest.wav` | `/voices/host.wav`、`/voices/guest.wav` |
+
+媒體服務帳號須能讀取掛載的檔案與穿越目錄。vLLM 映像摘要與媒體模型版本尚待核定，現階段無法從空白環境重現完整推論。可先執行 `docker compose config --quiet` 檢查設定。
 
 啟動及查看 Compose 狀態**待步 14 實測**。預期 init 正常退出，PostgreSQL 與 backend 通過健康檢查，frontend 持續運行。
 
@@ -146,7 +163,7 @@ docker compose run --rm --no-deps backend prepare-read-indexes
 
 ## 本機 Podcast provider
 
-設定 `STUDYDY_PODCAST_PROVIDER_URL` 與 `STUDYDY_PODCAST_PROVIDER_TOKEN`。後端與語音服務使用相同的 token。影片暫存目錄的最低可用容量由 `STUDYDY_VIDEO_MIN_FREE_BYTES` 指定。
+Compose 將後端接到 `http://podcast-provider:18010`。媒體容器以 `podcast-work` 磁碟卷保存快取、工作日誌與影音暫存。`/health` 只檢查 HTTP 服務。
 
 從 backend 容器送合成講稿檢查連線、token 和 TTS。成功時開啟輸出的 WAV 聽兩段聲音。字幕、播放與影片由完整流程另外驗收。**待步 14 實測。**
 

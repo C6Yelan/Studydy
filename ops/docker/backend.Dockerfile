@@ -23,6 +23,36 @@ RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates
     && rm -rf /var/lib/apt/lists/*
 ENV UV_PYTHON_INSTALL_DIR=/opt/python
 RUN uv python install 3.12.15 && chmod -R a+rX /opt/python
+
+FROM runtime-base AS podcast
+RUN apt-get update --snapshot "$UBUNTU_SNAPSHOT" \
+    && apt-get install -y --no-install-recommends --snapshot "$UBUNTU_SNAPSHOT" \
+       build-essential ffmpeg libsndfile1 libsox-fmt-all sox \
+    && rm -rf /var/lib/apt/lists/*
+WORKDIR /app
+COPY ops/podcast/*requirements.txt /app/ops/podcast/
+# CosyVoice 使用獨立的 torch 環境，避免和 faster-whisper 的 CUDA 依賴互相覆蓋。
+RUN --mount=type=cache,target=/root/.cache/uv \
+    uv venv --python 3.12.15 /opt/tts \
+    && uv pip install --python /opt/tts/bin/python --no-deps -r ops/podcast/requirements.txt \
+    && uv venv --python 3.12.15 /opt/media \
+    && uv pip install --python /opt/media/bin/python \
+       -r ops/podcast/stt-requirements.txt -r ops/podcast/video-render-requirements.txt \
+       nvidia-cublas-cu12 'nvidia-cudnn-cu12==9.*' \
+    && printf '%s\n' /opt/media/lib/python3.12/site-packages/nvidia/*/lib > /etc/ld.so.conf.d/ctranslate2.conf \
+    && ldconfig
+COPY backend/src /app/backend/src
+COPY ops/podcast/*.py /app/ops/podcast/
+RUN useradd --home-dir /work --no-create-home --shell /usr/sbin/nologin media \
+    && install -d -m 700 -o media /work /work/tmp /work/normalizer \
+    && chmod -R a+rX /app /opt/media /opt/tts
+ENV HOME=/work TMPDIR=/work/tmp PYTHONDONTWRITEBYTECODE=1 \
+    STUDYDY_PODCAST_TTS_PYTHON=/opt/tts/bin/python \
+    STUDYDY_STT_PYTHON=/opt/media/bin/python \
+    STUDYDY_VIDEO_PYTHON=/opt/media/bin/python
+USER media
+ENTRYPOINT ["/opt/media/bin/python", "/app/ops/podcast/provider.py"]
+
 # 正式 lxml 6.1.3 wheel 仍內含舊 libxml2；暫時自建並動態連結 Ubuntu 系統庫。
 # 安全修補由上述套件快照提供；上游 wheel 內含 libxml2 >=2.15.4 時移除此階段。
 FROM runtime-base AS lxml-build

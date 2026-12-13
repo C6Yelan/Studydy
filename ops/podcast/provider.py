@@ -34,7 +34,7 @@ from process_environment import worker_environment
 
 LOCK = Lock()
 ASR_LOCK = Lock()
-# 與後端影片 worker 數一致；同時渲染的集數各自使用 NVENC。
+# 與後端影片 worker 數一致。
 VIDEO_LOCK = BoundedSemaphore(int(os.environ.get("STUDYDY_VIDEO_WORKERS", "1")))
 DEFAULT_REQUEST_MIB = 18
 REQUEST_MIB = {"/align": 140, "/video": 140, "/media-transcribe": 66}
@@ -214,6 +214,13 @@ def align_audio(body, *, cancelled=None, max_texts=12):
 class Handler(BaseHTTPRequestHandler):
     def log_message(self, *_):
         pass
+
+    def do_GET(self):
+        if self.path != "/health":
+            self.send_error(404)
+            return
+        self.send_response(204)
+        self.end_headers()
 
     def do_POST(self):
         expected = "Bearer " + os.environ["STUDYDY_PODCAST_PROVIDER_TOKEN"]

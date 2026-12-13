@@ -62,7 +62,7 @@ services:
       STUDYDY_PUBLIC_ORIGIN: ${STUDYDY_PUBLIC_ORIGIN:-http://127.0.0.1:4173}
       STUDYDY_UPLOAD_MAX_BYTES: ${STUDYDY_UPLOAD_MAX_BYTES:-104857600}
       STUDYDY_SECURE_COOKIE: ${STUDYDY_SECURE_COOKIE:-false}
-      STUDYDY_SEMANTIC_BASE_URL: ${STUDYDY_SEMANTIC_BASE_URL:-http://vllm:8000}
+      STUDYDY_SEMANTIC_BASE_URL: http://vllm:8000
       VLLM_API_KEY: ${VLLM_API_KEY:-}
       STUDYDY_MATERIAL_WORKERS: ${STUDYDY_MATERIAL_WORKERS:-1}
       STUDYDY_NOTES_CHAPTER_CONCURRENCY: ${STUDYDY_NOTES_CHAPTER_CONCURRENCY:-1}
@@ -71,7 +71,7 @@ services:
       STUDYDY_PODCAST_WORKERS: ${STUDYDY_PODCAST_WORKERS:-1}
       STUDYDY_VIDEO_WORKERS: ${STUDYDY_VIDEO_WORKERS:-1}
       STUDYDY_RESEARCH_WORKERS: ${STUDYDY_RESEARCH_WORKERS:-1}
-      STUDYDY_PODCAST_PROVIDER_URL: ${STUDYDY_PODCAST_PROVIDER_URL:-}
+      STUDYDY_PODCAST_PROVIDER_URL: http://podcast-provider:18010
       STUDYDY_PODCAST_PROVIDER_TOKEN: ${STUDYDY_PODCAST_PROVIDER_TOKEN:-}
       STUDYDY_OPENALEX_API_KEY: ${STUDYDY_OPENALEX_API_KEY:-}
       STUDYDY_SEMANTIC_SCHOLAR_API_KEY: ${STUDYDY_SEMANTIC_SCHOLAR_API_KEY:-}
@@ -96,7 +96,70 @@ services:
       retries: 12
       start_period: 10s
     restart: unless-stopped
-    networks: [database, application]
+    networks: [database, application, models]
+
+  vllm:
+    image: vllm/vllm-openai:v0.28.0-cu130
+    devices: [nvidia.com/gpu=all]
+    shm_size: 8g
+    environment:
+      VLLM_API_KEY: ${VLLM_API_KEY:-}
+      HF_HUB_OFFLINE: "1"
+    command:
+      - /models/gemma
+      - --served-model-name
+      - google/gemma-4-31B-it-qat-w4a16-ct
+      - --host
+      - 0.0.0.0
+      - --port
+      - "8000"
+      - --max-model-len
+      - "65536"
+      - --max-num-seqs
+      - "1"
+      - --language-model-only
+      - --gpu-memory-utilization
+      - "0.62"
+    volumes:
+      - ${STUDYDY_DATA_DIR:-./data}/models/gemma:/models/gemma:ro
+    healthcheck:
+      test: ["CMD", "python3", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=3).close()"]
+      interval: 10s
+      timeout: 5s
+      start_period: 10m
+    restart: unless-stopped
+    networks: [models]
+
+  podcast-provider:
+    build:
+      context: .
+      dockerfile: ops/docker/backend.Dockerfile
+      target: podcast
+    init: true
+    devices: [nvidia.com/gpu=all]
+    environment:
+      STUDYDY_PODCAST_BIND: 0.0.0.0
+      STUDYDY_PODCAST_PROVIDER_TOKEN: ${STUDYDY_PODCAST_PROVIDER_TOKEN:-}
+      STUDYDY_VIDEO_WORKERS: ${STUDYDY_VIDEO_WORKERS:-1}
+      STUDYDY_COSYVOICE_SOURCE_DIR: /models/podcast/CosyVoice
+      STUDYDY_COSYVOICE_MODEL_DIR: /models/podcast/cosyvoice3
+      STUDYDY_COSYVOICE_VOICES_DIR: /voices
+      STUDYDY_STT_MODEL_DIR: /models/podcast/whisper
+      STUDYDY_COSYVOICE_NORMALIZER_CACHE: /work/normalizer
+      STUDYDY_VIDEO_WORK_DIR: /work/video
+      STUDYDY_PODCAST_JOB_LOG: /work/log/job-events.jsonl
+    volumes:
+      - ${STUDYDY_DATA_DIR:-./data}/models/podcast:/models/podcast:ro
+      - ./ops/podcast/voices:/voices:ro
+      - podcast-work:/work
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    healthcheck:
+      test: ["CMD", "/opt/media/bin/python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:18010/health', timeout=3).close()"]
+      interval: 10s
+      timeout: 5s
+    restart: unless-stopped
+    networks: [models]
 
   research-search:
     image: searxng/searxng@sha256:76b0bf285aca014c7191fc4d9234c4bfb358624ac33d8883833d496c059ec072
@@ -172,7 +235,12 @@ services:
     security_opt: [no-new-privileges:true]
     networks: [application]
 
+volumes:
+  podcast-work:
+
 networks:
+  models:
+    internal: true
   database:
     internal: true
   application:

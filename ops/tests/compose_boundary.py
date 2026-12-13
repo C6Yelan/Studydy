@@ -17,7 +17,9 @@ def validate(config, *, port):
     services = config["services"]
     expected = {
         "frontend": {"application"},
-        "backend": {"application", "database"},
+        "backend": {"application", "database", "models"},
+        "vllm": {"models"},
+        "podcast-provider": {"models"},
         "postgres": {"database"},
         "research-search": {"application"},
     }
@@ -39,7 +41,17 @@ def validate(config, *, port):
         8080,
     )
     assert config["networks"]["database"]["internal"] is True
+    assert config["networks"]["models"]["internal"] is True
+    for name, targets in {
+        "backend": {"/opt/studydy/models/unlimited-ocr"},
+        "vllm": {"/models/gemma"},
+        "podcast-provider": {"/models/podcast", "/voices"},
+    }.items():
+        readonly = {v["target"] for v in services[name]["volumes"] if v.get("read_only")}
+        assert targets <= readonly, name
     backend = services["backend"]["environment"]
+    assert backend["STUDYDY_SEMANTIC_BASE_URL"] == "http://vllm:8000"
+    assert backend["STUDYDY_PODCAST_PROVIDER_URL"] == "http://podcast-provider:18010"
     assert backend["STUDYDY_PUBLIC_ORIGIN"] == "http://127.0.0.1:4173"
     assert str(backend["STUDYDY_SECURE_COOKIE"]).lower() == "false"
     assert str(backend["STUDYDY_UPLOAD_MAX_BYTES"]) == str(
