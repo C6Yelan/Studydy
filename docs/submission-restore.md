@@ -14,7 +14,8 @@
 DB_DUMP='待填入資料庫匯出檔路徑'
 ARTIFACT_ARCHIVE='待填入教材與成品壓縮檔路徑'
 
-docker compose run --rm --no-deps -T --user 20001:1000 --entrypoint tar init \
+docker compose build backend
+docker compose run --rm --no-deps -T --user 20001:1000 --entrypoint tar backend \
   --extract --gzip --file=- --directory=/data/artifacts --no-same-owner < "$ARTIFACT_ARCHIVE"
 
 docker compose up -d --wait postgres

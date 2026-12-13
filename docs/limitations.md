@@ -18,12 +18,11 @@
 
 Gemma 分析、出題及 Podcast 生成全流程需 64 GiB 級硬體，完整真機驗收待補。可查看[交件驗收證據](testing.md#交件驗收證據)，區分已保存 demo 成果、受控測試和真機生成。
 
-以下依賴對照與乾淨環境實測仍待核定。下載、雜湊與查版本的指令見[安裝與啟動](getting-started.md#啟動語意模型)。
+已驗證 Matcha-TTS 子模組指向 `dd9105b34bf2be2230f4aa1e4769fb586a3c824e`，與上游相符，空快取建置後 CTranslate2 4.9.3 搭配 cuBLAS 12.9.3.13 和 cuDNN 9.29.0.40 偵測到 1 張 GPU，torch／torchaudio 可共同載入且 CUDA 可用，權重與參考聲音的 SHA-256 也核對通過。依[本機 Podcast provider](getting-started.md#本機-podcast-provider)與[語音辨識](getting-started.md#語音辨識)實測，GPU 辨識正確轉出測試錄音，雙角色講稿可合成並以辨識回讀出原句。
+
+以下項目仍待核定。下載、雜湊與查版本的指令見[安裝與啟動](getting-started.md#啟動語意模型)。
 
 - vLLM 映像內的 Python、vLLM、torch、Transformers 版本與執行設定鎖檔是否一致。
-- 指定 CosyVoice commit 的 Git 子模組記錄是否為上游列出的 Matcha-TTS commit `dd9105b34bf2be2230f4aa1e4769fb586a3c824e`。
-- 媒體映像內 CTranslate2、CUDA 12 cuBLAS、cuDNN 9 的精確版號，以及 torch／torchaudio 共同載入、GPU 辨識與實際配音。
-- 在空快取環境核對權重、參考聲音與容器掛載，再實測載入。
 
 ## 連網研究
 

@@ -4,7 +4,10 @@
 
 ## 乾淨環境試用
 
-以交件提供的 Git 網址執行 `git clone --branch v1.0.0 "交件程式庫網址"`，再進入下載的程式庫根目錄執行下列指令。首次下載容器映像、依賴與模型需要連網。主機需備妥 Git 和 OpenSSL。模型下載與權限工具列在各自的準備步驟。
+以交件提供的 Git 網址執行 `git clone --branch v1.0.0 "交件程式庫網址"`，再進入下載的程式庫根目錄執行下列指令。首次下載容器映像、依賴與模型需要連網。主機需備妥 Git 和 OpenSSL。
+
+- 下載 Hugging Face 模型需 `hf`（`huggingface_hub` 命令列工具）。也可將下方的 `hf` 換成 `uvx --from huggingface_hub==0.36.2 hf`，無須主機系統管理員權限。
+- 設定 OCR 權限需 `setfacl`（`acl` 套件）。也可用[臨時容器設定權限](#建置與下載-ocr)，無須在主機安裝套件。
 
 1. 依[主機需求](limitations.md#主機需求)安裝驅動、Docker 和 NVIDIA Container Toolkit。執行下列命令，確認 Docker 可連線且列出 `nvidia.com/gpu=all`。後端容器在瀏覽 demo 時也需要此裝置。表列的顯存、記憶體與磁碟容量適用於完整生成。
 2. 完成[設定](#設定)及[初始化資料目錄](#初始化資料目錄)。
@@ -18,6 +21,8 @@ docker compose version
 nvidia-ctk --version
 nvidia-ctk cdi list
 ~~~
+
+在 WSL 上，若 `nvidia-smi` 不在 `PATH`，請執行 `/usr/lib/wsl/lib/nvidia-smi`。
 
 ## 設定
 
@@ -68,7 +73,7 @@ Compose 也會執行一次性的 `init`。以 `docker compose ps -a` 核對選�
 
 ## 建置與下載 OCR
 
-以下使用預設資料目錄 `./data` 和後端 UID 20001。若改過設定，用實際值取代。主機需備妥 `setfacl`。
+以下使用預設資料目錄 `./data` 和後端 UID 20001。若改過設定，用實際值取代。
 
 ~~~bash
 docker compose build backend
@@ -77,6 +82,13 @@ setfacl -R -m u:20001:rX data/models/unlimited-ocr
 ~~~
 
 下載工具依[執行設定鎖檔](../local_ai/runtime-lock.json)取得 Unlimited-OCR，後端以唯讀方式載入。最後一行授予後端瀏覽模型目錄與讀取檔案的權限。
+
+若主機沒有 `setfacl`，可用下列臨時容器取代上方的 `setfacl` 指令。
+
+~~~bash
+docker run --rm --mount "type=bind,source=$PWD/data/models/unlimited-ocr,target=/models" \
+  alpine:3.22 sh -c 'apk add --no-cache acl && setfacl -R -m u:20001:rX /models'
+~~~
 
 ## 啟動語意模型
 
