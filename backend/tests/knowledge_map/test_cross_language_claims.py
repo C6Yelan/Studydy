@@ -197,3 +197,43 @@ def test_persisted_projection_rejects_numeric_loss():
     changed["revision"] = _revision(changed)
     assert not validate_knowledge_structure(changed)
     assert original["evidence"] == changed["evidence"]
+
+
+@pytest.mark.parametrize(
+    "source,meaning,expected",
+    [
+        (
+            "講義.pdf [S1] 快取可縮短延遲。 快取可縮短延遲。",
+            "講義.pdf [S1] 快取可縮短延遲。 快取可縮短延遲。",
+            "快取可縮短延遲。",
+        ),
+        (
+            "第 12 頁 1.(A) 快取可縮短延遲。",
+            "講義.pdf 第 12 頁 [S1] 1.(A) 答：快取可縮短延遲。",
+            "第 12 頁 1.(A) 快取可縮短延遲。",
+        ),
+        (
+            "呼叫 f(x) 後等待 250 ms，讀取 values[0]。",
+            "呼叫 f(x) 後等待 250 ms，讀取 values[0]。",
+            "呼叫 f(x) 後等待 250 ms，讀取 values[0]。",
+        ),
+        (
+            "Cache reduces latency.",
+            "第 12 頁 1.(A) 答案：快取可縮短延遲",
+            "快取可縮短延遲",
+        ),
+        (
+            "快取可縮短延遲\n\n快取可縮短延遲",
+            "快取可縮短延遲\n\n快取可縮短延遲",
+            "快取可縮短延遲",
+        ),
+    ],
+    ids=["source_noise", "protected_numbers", "technical", "added_numbers", "paragraphs"],
+)
+def test_claim_cleanup_preserves_source_literals(source, meaning, expected):
+    evidence = {"e1": {"exact_text": source, "kind": "paragraph"}}
+    spans = [{"evidence_id": "e1", "quote": source}]
+    projected = _project_claim({"meaning": meaning, "source_spans": spans}, evidence)
+    assert projected["text"] == expected
+    assert preserves_literals(projected["text"], [evidence["e1"]])
+    assert projected["source_spans"] == spans

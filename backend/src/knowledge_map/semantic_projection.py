@@ -317,6 +317,14 @@ def _unsupported_null_meaning(text: str, source_text: str) -> bool:
     )
 
 
+_CLAIM_PREFIX = re.compile(
+    r"\S+\.(?:pdf|docx?|pptx?|txt|md)(?=\s|$)"
+    r"|(?P<numbered>第\s*\d+\s*頁(?=\s|$)|\d+[.．、](?!\d)(?:\s*[（(][A-D][）)])?)"
+    r"|(?:答案|答)\s*[:：]",
+    re.IGNORECASE,
+)
+
+
 def _project_claim(
     claim: Any, evidence: dict[str, dict[str, Any]], *, excerpts=False, excerpt_evidence_ids=None
 ) -> dict[str, Any] | None:
@@ -339,10 +347,33 @@ def _project_claim(
         if span not in projected:
             projected.append(span)
     source_text = " ".join(span["quote"] for span in projected)
-    needs_literal_repair = not preserves_literals(
-        meaning,
-        sources,
-    )
+    normalized_source = " ".join(source_text.split())
+    # _text 已合併換行，從模型原始輸出取回段落邊界。
+    seen = set()
+    paragraphs = []
+    for paragraph in dict.fromkeys(re.split(r"\n\s*\n", claim["meaning"])):
+        paragraph = teaching_text(" ".join(paragraph.split()))
+        paragraph = re.sub(r"(?<![A-Za-z0-9_])\[S\d+\]\s*", "", paragraph)
+        retained = []
+        while marker := _CLAIM_PREFIX.match(paragraph):
+            if marker["numbered"] and marker[0] in normalized_source:
+                retained.append(marker[0])
+            paragraph = paragraph[marker.end():].lstrip()
+        sentences = []
+        for sentence in re.split(r"(?<=[。！？])|(?<=[.!?])(?=\s)", paragraph):
+            key = sentence.strip()
+            if key and key not in seen:
+                seen.add(key)
+                sentences.append(sentence)
+        paragraphs.extend(retained)
+        if sentences:
+            paragraphs.append("".join(sentences).strip())
+    cleaned = " ".join(paragraphs)
+    if cleaned and cleaned != meaning and preserves_literals(cleaned, sources):
+        meaning = cleaned
+        needs_literal_repair = False
+    else:
+        needs_literal_repair = not preserves_literals(meaning, sources)
     # 逐字稿不能以整段原文冒充整理結果；拒收後沿用既有待核對流程。
     if needs_literal_repair and (excerpts or teaching_text(source_text) != source_text):
         return None
