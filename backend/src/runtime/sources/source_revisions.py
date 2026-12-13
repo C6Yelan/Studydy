@@ -4,7 +4,7 @@
 - 選取已轉檔的來源，保存成員、順序及對應的教材頁碼。
 - 建立分析工作，保存當時的執行設定及追加意圖。
 - 重試時沿用原工作封存的來源順序及基底版本。
-關係：api/app.py 受理追加與重試；research/research.py 提交研究結果；materials/maintenance_reanalysis.py 啟動維護性重新分析。
+關係：api/app.py 受理追加與重試；research/research.py 提交研究結果。
 流程位置：就緒來源或先前分析工作 → 封存輸入並排入分析（本模組）→ materials/material_processing.py。
 修改時要注意：來源與頁碼的封存格式由 source_resolver.py 核對，pdf_evidence/source_set.py 依此分析，knowledge_map/structure_validation.py 驗證知識地圖的來源綁定。
 """
@@ -93,7 +93,7 @@ def retry_revision(owner, run_id, key, config, *, dsn=None):
         )
         if run is None:
             raise SourceError("RESOURCE_NOT_FOUND")
-        if run.status != "failed" or run.input_source_set_id is None or run.maintenance:
+        if run.status != "failed" or run.input_source_set_id is None:
             raise SourceError("REQUEST_INVALID")
         require_source_material(session, owner, run.material_id)
         source_set = session.get(MaterialSourceSet, run.input_source_set_id)
@@ -266,12 +266,8 @@ def create_revision(
     research_id=None,
     research_retry_of=None,
     research_token=None,
-    full_reanalysis=False,
 ):
     from ..materials.material_processing import _row
-
-    if full_reanalysis and (normalization_ids or base_revision is None):
-        raise SourceError("REQUEST_INVALID")
 
     def link_retry(session, result):
         if research_retry_of is not None:
@@ -406,7 +402,6 @@ def create_revision(
             request_fingerprint=_fingerprint(
                 material_id, normalization_ids, runtime, base_revision
             ),
-            maintenance={"mode": "demo-full-reanalysis/v1", "limit": 300, "reserved_calls": 0} if full_reanalysis else None,
             runtime_binding=runtime,
             runtime_lock_document=deepcopy(config["runtime_lock"]),
             status="pending",

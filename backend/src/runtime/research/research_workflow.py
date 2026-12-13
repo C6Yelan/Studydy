@@ -6,7 +6,7 @@
 - 提供畫面進度和新舊教材共用的選取驗證。
 關係：research.py 推進與保存步驟，topics.py 建立初態並核對選取。
 搜尋、預覽及正文讀取使用 research_sources.py、research_web.py、research_preview.py
-及 research_reading.py；ops/research/qualify_scope.py 也執行此工作流程。
+及 research_reading.py。
 流程位置：批准範圍 → 分批搜尋與閱讀 → 依已核對引用補查缺口 → 可選取候選。
 修改時要注意：這裡的流程狀態與候選欄位由 research.py 持久保存。
 變更階段或閱讀、涵蓋政策時，要核對舊工作如何接續及何時重做判斷。

@@ -16,7 +16,7 @@ from runtime.storage.migrations import run_migrations
 
 pytestmark = pytest.mark.integration
 
-ORIGIN = "https://studydy.net"
+ORIGIN = "https://study.example"
 
 
 def app(tmp_path, monkeypatch, dsn=None, limit=104857600):

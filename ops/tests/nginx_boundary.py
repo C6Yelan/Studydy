@@ -91,11 +91,11 @@ HTTPServer(('0.0.0.0',8001),Handler).serve_forever()
 
 def check_nginx(name):
     run("exec", name + "-frontend", "nginx", "-t", "-c", "/tmp/nginx.conf")
-    for host in ["studydy.net", "127.0.0.1:4183", "localhost:4183"]:
+    for host in ["127.0.0.1:4183", "localhost:4183"]:
         assert request("GET", "/materials/deep/link", host)[0] == 200
     for path in ["/", "/topics", "/index.html"]:
         connection = http.client.HTTPConnection("127.0.0.1", 4183, timeout=5)
-        connection.request("GET", path, headers={"Host": "studydy.net"})
+        connection.request("GET", path, headers={"Host": "localhost:4183"})
         response = connection.getresponse()
         assert (
             response.status == 200
@@ -103,11 +103,11 @@ def check_nginx(name):
         )
         assert b"<html" in response.read()
         connection.close()
-    for host in ["evil.example", "studydy.net.evil.example", ""]:
+    for host in ["evil.example", "localhost.evil.example", ""]:
         for path in ["/", "/v1/session"]:
             assert request("GET", path, host)[0] == 400
     connection = http.client.HTTPConnection("127.0.0.1", 4183, timeout=5)
-    connection.request("GET", "/assets", headers={"Host": "studydy.net"})
+    connection.request("GET", "/assets", headers={"Host": "localhost:4183"})
     redirect = connection.getresponse()
     assert redirect.status == 301 and redirect.getheader("Location") == "/assets/"
     redirect.read()
@@ -138,7 +138,7 @@ def check_nginx(name):
             "X-Material-Name": "synthetic.pdf",
         }
     )
-    status, body = request("GET", "/v1/echo", "studydy.net", headers=headers)
+    status, body = request("GET", "/v1/echo", "localhost:4183", headers=headers)
     assert status == 200
     received = {k.lower(): v for k, v in json.loads(body).items()}
     for h in headers:
@@ -147,7 +147,7 @@ def check_nginx(name):
         else:
             assert received[h.lower()] == headers[h]
     for size in [1023, 1024, 1025]:
-        assert request("POST", "/v1/upload", "studydy.net", body=b"x" * size)[
+        assert request("POST", "/v1/upload", "localhost:4183", body=b"x" * size)[
             0
         ] == (413 if size > 1024 else 200)
     print(

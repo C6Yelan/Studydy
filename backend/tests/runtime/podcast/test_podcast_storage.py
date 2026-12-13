@@ -1,9 +1,9 @@
 """驗證 Podcast 音訊與影片的保存、轉檔及帳號空間上限。
 
 - 合成 WAV 與 FLAC 的編解碼案例可獨立離線執行。
-- 分集播放、選擇是否生成影片、刪除影片與既有 WAV 轉檔使用隔離的 PostgreSQL。
+- 分集播放、選擇是否生成影片與刪除影片使用隔離的 PostgreSQL。
 - 帳號用量、分段上傳與超額拒絕也使用隔離的 PostgreSQL。
-流程：API 或轉檔工具 → runtime.podcast 的媒體處理與 runtime.accounts.storage_usage 的用量管理 → 資料庫及暫存檔案。
+流程：API → runtime.podcast 的媒體處理與 runtime.accounts.storage_usage 的用量管理 → 資料庫及暫存檔案。
 測試使用合成音訊，無須呼叫真實模型。
 """
 
@@ -25,16 +25,12 @@ from backend.tests.product_fixtures import closed_loop  # noqa: F401
 from backend.tests.podcast_test_support import bundle, complete, create, script
 from runtime.sources import media_sources
 from runtime.podcast import (
-    podcast_audio_flac,
     podcast_progress,
-    podcast_scenes as scenes,
     podcast_videos as videos,
     podcasts,
 )
 from runtime.accounts import storage_usage
-from runtime.audio import episode_wav, flac_to_wav, wav_to_flac
-from runtime.podcast.podcast_script import SCHEMA
-from runtime.podcast.scene_alignment import normalized
+from runtime.audio import flac_to_wav, wav_to_flac
 from runtime.storage import artifacts
 from runtime.storage.database import database_session
 from runtime.storage.tables import Artifact, Podcast, PodcastVideo
@@ -214,7 +210,7 @@ def test_video_worker_receives_original_wav_and_delete_keeps_audio(
             )
             is None
         )
-    # 舊版講稿的時間軸只在影片 manifest：刪影片後逐字稿時間軸仍相同。
+    # 刪影片後仍能讀取影片綁定的逐字稿時間軸。
     assert (
         client.get(f"/v1/podcasts/{identity}/episodes/0/timeline").json()
         == timeline_before.json()
@@ -496,208 +492,6 @@ def test_full_account_blocks_new_files_but_replays_reading_and_deletion_continue
     assert storage(client)["used_bytes"] < files
 
 
-def legacy_wav_podcast(fixture, monkeypatch, *, key):
-    """以舊版保存方式（audio/wav）建立已完成影片與分鏡對齊的節目。"""
-    owner, _, _, _, dsn, _ = fixture
-    encode, media = podcasts.wav_to_flac, podcasts.FLAC_MEDIA_TYPE
-    monkeypatch.setattr(podcasts, "wav_to_flac", lambda audio: audio)
-    monkeypatch.setattr(podcasts, "FLAC_MEDIA_TYPE", "audio/wav")
-    identity = create(fixture, video=True, key=key)["podcast_id"]
-    wav = ffmpeg_wav()
-    while state := podcasts.claim_step(dsn=dsn):
-        if not state["episode"]["script"]:
-            claims = state["episode"]["claims"]
-            turns = [
-                {
-                    "speaker": "host",
-                    "text": c["text"],
-                    "parts": [
-                        {
-                            "text": c["text"],
-                            "source_refs": [
-                                {
-                                    "source_index": i,
-                                    "evidence_ids": [
-                                        e["evidence_id"] for e in c["evidence"]
-                                    ],
-                                }
-                            ],
-                        }
-                    ],
-                }
-                for i, c in enumerate(claims)
-            ]
-            podcasts.finish_step(
-                state,
-                script={
-                    "schema": SCHEMA,
-                    "provider": "synthetic",
-                    "segments": [
-                        {"beat_id": "beat-0", "title": "整合教學重點", "turns": turns}
-                    ],
-                    "review": {
-                        k: {"passed": True, "reason": "synthetic"}
-                        for k in ("correctness", "teaching_quality")
-                    },
-                },
-                dsn=dsn,
-            )
-        else:
-            podcasts.finish_step(state, audio=wav, audio_provider="synthetic", dsn=dsn)
-    monkeypatch.setattr(podcasts, "wav_to_flac", encode)
-    monkeypatch.setattr(podcasts, "FLAC_MEDIA_TYPE", media)
-    monkeypatch.setattr(videos, "provider", lambda state, audio: bundle(state))
-    assert videos.step(dsn=dsn)
-    state = scenes.claim(dsn=dsn)
-    quote = normalized(
-        " ".join(t["text"] for t in state["episode"]["script"]["segments"][0]["turns"])
-    )[:12]
-    scenes.finish(
-        state,
-        {
-            "starts": [0],
-            "anchors": [
-                {
-                    "script_offset": 0,
-                    "text": quote,
-                    "audio_start": 0,
-                    "boundary_script_offset": 0,
-                    "boundary_text": quote,
-                    "boundary_audio_start": 0,
-                }
-            ],
-            "duration": 2,
-            "method": "synthetic",
-            "producer": "fixture",
-        },
-        dsn=dsn,
-    )
-    podcast_progress.save_progress(owner.learner_id, identity, 0, 1.25, 1, dsn=dsn)
-    return identity, wav
-
-
-def snapshot(fixture, identity):
-    owner, _, _, _, dsn, _ = fixture
-    client = client_for(fixture)
-    return {
-        "podcast": client.get(f"/v1/podcasts/{identity}").json(),
-        "video": client.get(f"/v1/podcasts/{identity}/episodes/0/video").json(),
-        "timeline": client.get(f"/v1/podcasts/{identity}/episodes/0/timeline").json(),
-        "scenes": scenes.read(owner.learner_id, identity, dsn=dsn),
-        "progress": podcast_progress.read_progress(owner.learner_id, identity, dsn=dsn),
-    }
-
-
-def test_wav_to_flac_maintenance_keeps_video_alignment_and_progress(
-    closed_loop, monkeypatch, tmp_path
-):
-    owner, _, _, _, dsn, _ = closed_loop
-    identity, wav = legacy_wav_podcast(closed_loop, monkeypatch, key="legacy")
-    broken, _ = legacy_wav_podcast(closed_loop, monkeypatch, key="legacy-broken")
-    episode = podcasts.read_podcast(owner.learner_id, identity, dsn=dsn)["episodes"][0]
-    audio_id = episode["audio"]["artifact_id"]
-    broken_id = podcasts.read_podcast(owner.learner_id, broken, dsn=dsn)["episodes"][0][
-        "audio"
-    ]["artifact_id"]
-    root = artifacts._root()
-    obj = lambda identity: root / "objects" / identity.replace("-", "")
-    before = snapshot(closed_loop, identity)
-    assert (
-        before["video"]["status"] == "ready"
-        and before["timeline"]["audio_sha256"] == sha256(wav).hexdigest()
-    )
-    with database_session(dsn) as db:
-        rows = {
-            str(a.artifact_id): (a.media_type, bytes(a.sha256), a.size_bytes)
-            for a in db.scalars(select(Artifact))
-        }
-    assert rows[audio_id][0] == "audio/wav"
-    # 第二檔的實體檔案損毀：轉檔必須保留原狀並回報。
-    os.chmod(obj(broken_id), 0o600)
-    damaged = bytearray(obj(broken_id).read_bytes())
-    damaged[100] ^= 0xFF
-    obj(broken_id).write_bytes(bytes(damaged))
-
-    lines = []
-    dry = podcast_audio_flac.convert(dry_run=True, dsn=dsn, report=lines.append)
-    assert dry["candidates"] == 2 and dry["converted"] == 1 and dry["failed"] == 1
-    assert (
-        0 < dry["flac_bytes"] < dry["wav_bytes"]
-        and dry["saved_bytes"] == dry["wav_bytes"] - dry["flac_bytes"]
-    )
-    assert obj(audio_id).read_bytes() == wav
-    with database_session(dsn) as db:
-        assert {
-            str(a.artifact_id): (a.media_type, bytes(a.sha256), a.size_bytes)
-            for a in db.scalars(select(Artifact))
-        } == rows
-
-    backup = tmp_path / "backup"
-    summary = podcast_audio_flac.convert(
-        backup_dir=backup, dsn=dsn, report=lines.append
-    )
-    assert summary["converted"] == 1 and summary["failed"] == 1
-    assert [line for line in lines[-3:] if '"failed"' in line and broken_id in line]
-    assert (backup / f"{audio_id.replace('-', '')}.wav").read_bytes() == wav
-    flac = obj(audio_id).read_bytes()
-    assert flac[:4] == b"fLaC" and flac_to_wav(flac) == wav
-    with database_session(dsn) as db:
-        row = db.get(Artifact, podcasts.UUID(audio_id))
-        assert (row.media_type, bytes(row.sha256), row.size_bytes) == (
-            "audio/flac",
-            sha256(flac).digest(),
-            len(flac),
-        )
-        assert db.get(Artifact, podcasts.UUID(broken_id)).media_type == "audio/wav"
-    assert obj(broken_id).read_bytes() == bytes(damaged)
-    assert not [
-        p for p in (root / ".staging").iterdir() if not p.name.endswith(".pending")
-    ]
-    # artifact ID 與分集保存的 WAV 雜湊不變：影片、對齊、時間軸與進度照樣有效。
-    assert snapshot(closed_loop, identity) == before
-    assert episode_wav(owner.learner_id, episode, dsn=dsn) == wav
-    played = client_for(closed_loop).get(f"/v1/podcasts/{identity}/episodes/0/audio")
-    assert played.headers["content-type"] == "audio/flac" and played.content == flac
-    # 已轉換的不再處理；修好的檔案下一輪才轉。
-    assert (
-        podcast_audio_flac.convert(backup_dir=backup, dsn=dsn, report=lines.append)[
-            "converted"
-        ]
-        == 0
-    )
-
-
-def test_failed_database_update_restores_wav_and_interrupted_run_recovers(
-    closed_loop, monkeypatch, tmp_path
-):
-    owner, _, _, _, dsn, _ = closed_loop
-    identity, wav = legacy_wav_podcast(closed_loop, monkeypatch, key="legacy-restore")
-    audio_id = podcasts.read_podcast(owner.learner_id, identity, dsn=dsn)["episodes"][
-        0
-    ]["audio"]["artifact_id"]
-    path = artifacts._root() / "objects" / audio_id.replace("-", "")
-    before = snapshot(closed_loop, identity)
-    # DB 約束拒絕更新（替換已發生）：必須還原原 WAV。
-    monkeypatch.setattr(podcast_audio_flac, "FLAC_MEDIA_TYPE", "audio/ogg")
-    summary = podcast_audio_flac.convert(
-        backup_dir=tmp_path / "backup", dsn=dsn, report=lambda _: None
-    )
-    assert summary["failed"] == 1 and path.read_bytes() == wav
-    monkeypatch.setattr(podcast_audio_flac, "FLAC_MEDIA_TYPE", "audio/flac")
-    assert snapshot(closed_loop, identity) == before
-    # 模擬程序在替換後、提交前被終止：下次執行先還原，再正常轉換。
-    staging = artifacts._root() / ".staging"
-    os.link(path, staging / f"{audio_id.replace('-', '')}.wav-before-flac")
-    path.unlink()
-    path.write_bytes(wav_to_flac(wav))
-    summary = podcast_audio_flac.convert(
-        backup_dir=tmp_path / "backup", dsn=dsn, report=lambda _: None
-    )
-    assert summary["recovered"] == 1 and summary["converted"] == 1
-    assert flac_to_wav(path.read_bytes()) == wav
-    assert snapshot(closed_loop, identity) == before
-
-
 def test_flac_constraint_is_limited_to_podcast_audio(closed_loop):
     owner, source, _, _, dsn, _ = closed_loop
     with psycopg.connect(dsn) as connection:
@@ -713,105 +507,6 @@ def test_flac_constraint_is_limited_to_podcast_audio(closed_loop):
                 "VALUES (gen_random_uuid(),%s,%s,'original','audio/flac',%s,10,now())",
                 (owner.learner_id, source.material_id, b"0" * 32),
             )
-
-
-def test_conversion_run_lock_cleans_temporaries_and_checks_peak_space(
-    closed_loop, monkeypatch, tmp_path
-):
-    from types import SimpleNamespace
-    from sqlalchemy import text
-
-    owner, _, _, _, dsn, _ = closed_loop
-    identity, wav = legacy_wav_podcast(closed_loop, monkeypatch, key="legacy-lock")
-    audio_id = podcasts.read_podcast(owner.learner_id, identity, dsn=dsn)["episodes"][
-        0
-    ]["audio"]["artifact_id"]
-    root = artifacts._root()
-    path = root / "objects" / audio_id.replace("-", "")
-    backup = tmp_path / "backup"
-    quiet = lambda _: None
-    # 另一個轉檔程序持有執行鎖時不得開始，也不得收尾別人的暫存。
-    staging = root / ".staging"
-    leftovers = [
-        staging / f"{audio_id.replace('-', '')}.old.flac-new",
-        staging / f"{audio_id.replace('-', '')}.old.flac-new.old.tmp",
-    ]
-    for leftover in leftovers:
-        leftover.write_bytes(b"partial")
-    backup.mkdir()
-    (backup / "stale.wav.old.tmp").write_bytes(b"partial")
-    with database_session(dsn) as other:
-        other.execute(
-            text("SELECT pg_advisory_xact_lock(:key)"),
-            {"key": podcast_audio_flac._RUN_LOCK},
-        )
-        with pytest.raises(
-            podcast_audio_flac.ConversionError, match="ANOTHER_CONVERSION_RUNNING"
-        ):
-            podcast_audio_flac.convert(backup_dir=backup, dsn=dsn, report=quiet)
-        assert all(leftover.exists() for leftover in leftovers)
-    # 峰值空間：同一個檔案系統時備份＋FLAC 暫存合併計算；分開時兩邊各自核對。
-    candidates = [(None, None, 500), (None, None, 300)]
-    peak = 800 + 500 + podcast_audio_flac._FLAC_OVERHEAD
-    monkeypatch.setattr(
-        podcast_audio_flac.shutil,
-        "disk_usage",
-        lambda _: SimpleNamespace(free=peak - 1),
-    )
-    with pytest.raises(
-        podcast_audio_flac.ConversionError, match="DISK_SPACE_INSUFFICIENT"
-    ):
-        podcast_audio_flac._require_space(root, backup, candidates)
-    monkeypatch.setattr(
-        podcast_audio_flac.shutil, "disk_usage", lambda _: SimpleNamespace(free=peak)
-    )
-    podcast_audio_flac._require_space(root, backup, candidates)
-    real_stat = os.stat
-    monkeypatch.setattr(
-        podcast_audio_flac.os,
-        "stat",
-        lambda p, *a, **k: SimpleNamespace(st_dev=1 if str(p) == str(backup) else 2)
-        if str(p) in (str(backup), str(root))
-        else real_stat(p, *a, **k),
-    )
-    free = {str(backup): 800, str(root): 500 + podcast_audio_flac._FLAC_OVERHEAD - 1}
-    monkeypatch.setattr(
-        podcast_audio_flac.shutil,
-        "disk_usage",
-        lambda p: SimpleNamespace(free=free[str(p)]),
-    )
-    with pytest.raises(
-        podcast_audio_flac.ConversionError, match="ARTIFACT_SPACE_INSUFFICIENT"
-    ):
-        podcast_audio_flac._require_space(root, backup, candidates)
-    free[str(root)] += 1
-    free[str(backup)] -= 1
-    with pytest.raises(
-        podcast_audio_flac.ConversionError, match="BACKUP_SPACE_INSUFFICIENT"
-    ):
-        podcast_audio_flac._require_space(root, backup, candidates)
-    monkeypatch.undo()
-    monkeypatch.setenv("STUDYDY_ARTIFACT_ROOT", str(root))
-    # fsync 失敗：該檔保留原狀、不留下 .tmp；下次執行先清掉中斷的暫存再正常轉換。
-    real_fsync = os.fsync
-
-    def failing(descriptor):
-        # 只讓暫存檔（*.tmp）的 fsync 失敗，目錄同步照常。
-        if os.readlink(f"/proc/self/fd/{descriptor}").endswith(".tmp"):
-            raise OSError("synthetic fsync failure")
-        return real_fsync(descriptor)
-
-    monkeypatch.setattr(podcast_audio_flac.os, "fsync", failing)
-    summary = podcast_audio_flac.convert(backup_dir=backup, dsn=dsn, report=quiet)
-    assert summary["failed"] == 1 and path.read_bytes() == wav
-    assert not list(backup.glob("*.tmp")) and not list(staging.glob("*.tmp"))
-    monkeypatch.setattr(podcast_audio_flac.os, "fsync", real_fsync)
-    summary = podcast_audio_flac.convert(backup_dir=backup, dsn=dsn, report=quiet)
-    assert summary["converted"] == 1 and flac_to_wav(path.read_bytes()) == wav
-    assert not any(leftover.exists() for leftover in leftovers)
-    assert not list(backup.glob("*.tmp")) and not [
-        p for p in staging.iterdir() if not p.name.endswith(".pending")
-    ]
 
 
 def test_slow_upload_allows_another_material_to_finish(closed_loop, monkeypatch):
@@ -940,46 +635,6 @@ def test_retry_checks_unfinished_audio_and_both_new_and_failed_videos(
     assert storage_usage.account_usage(owner.learner_id, dsn=dsn)["used_bytes"] == files
     assert podcasts.read_podcast(owner.learner_id, identity, dsn=dsn)["status"] == "cancelled"
     assert videos.read(owner.learner_id, identity, 0, dsn=dsn)["status"] == "cancelled"
-
-
-def test_conversion_stops_before_a_flac_that_no_longer_fits(
-    closed_loop, monkeypatch, tmp_path
-):
-    from types import SimpleNamespace
-
-    owner, _, _, _, dsn, _ = closed_loop
-    first, wav = legacy_wav_podcast(closed_loop, monkeypatch, key="grow-1")
-    second, _ = legacy_wav_podcast(closed_loop, monkeypatch, key="grow-2")
-    ids = [
-        podcasts.read_podcast(owner.learner_id, p, dsn=dsn)["episodes"][0]["audio"][
-            "artifact_id"
-        ].replace("-", "")
-        for p in (first, second)
-    ]
-    root = artifacts._root()
-    staging = root / ".staging"
-    checks = []
-    real = podcast_audio_flac.shutil.disk_usage
-
-    def usage(path):
-        # 第二檔落地前，artifact 盤只剩不到一份 FLAC 的空間（多檔累積膨脹）。
-        if str(path) == str(staging):
-            checks.append(path)
-            if len(checks) >= 2:
-                return SimpleNamespace(free=10)
-        return real(path)
-
-    monkeypatch.setattr(podcast_audio_flac.shutil, "disk_usage", usage)
-    summary = podcast_audio_flac.convert(
-        backup_dir=tmp_path / "backup", dsn=dsn, report=lambda _: None
-    )
-    assert summary["converted"] == 1 and summary["failed"] == 1
-    assert summary["stopped"] == "ARTIFACT_SPACE_INSUFFICIENT"
-    assert (root / "objects" / ids[0]).read_bytes()[:4] == b"fLaC"
-    assert (root / "objects" / ids[1]).read_bytes() == wav
-    with database_session(dsn) as db:
-        assert db.get(Artifact, podcasts.UUID(ids[1])).media_type == "audio/wav"
-    assert not [p for p in staging.iterdir() if not p.name.endswith(".pending")]
 
 
 def test_unfinished_chunk_does_not_exempt_single_upload_from_quota(closed_loop, monkeypatch):

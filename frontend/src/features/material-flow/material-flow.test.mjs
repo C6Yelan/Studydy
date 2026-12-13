@@ -16,12 +16,11 @@ import {
 } from "./material-flow.ts";
 
 test("failure messages are plain language and never contain the error code", () => {
-  for (const code of ["REVIEW_GROUPING_CYCLE", "SEMANTIC_SERVICE_TIMEOUT", "MATERIAL_MODEL_BUDGET_EXHAUSTED", "SEMANTIC_INPUT_TOO_LARGE", "KNOWLEDGE_STRUCTURE_STORE_FAILED", "UNKNOWN_CODE"]) {
+  for (const code of ["REVIEW_GROUPING_CYCLE", "SEMANTIC_SERVICE_TIMEOUT", "SEMANTIC_INPUT_TOO_LARGE", "KNOWLEDGE_STRUCTURE_STORE_FAILED", "UNKNOWN_CODE"]) {
     const message = materialFailureMessage(code);
     assert.ok(!message.includes(code), code);
     assert.doesNotMatch(message, /模型|額度|開發測試|prompt|錯誤代碼/, code);
   }
-  assert.match(materialFailureMessage("MATERIAL_MODEL_BUDGET_EXHAUSTED"), /這次重新分析沒有完成.*維持原樣/);
   assert.match(materialFailureMessage("SEMANTIC_SERVICE_UNAVAILABLE"), /暫時忙碌.*稍後重新分析/);
 });
 

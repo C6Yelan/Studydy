@@ -1,15 +1,15 @@
 #!/usr/bin/env python3
 """本機 Podcast provider：CosyVoice 自架語音，不接產品資料庫。
 
-以專用 token 保護，只在本機／Docker gateway 監聽。教材不寫一般 log；
+以專用 token 保護。教材不寫一般 log；
 文字模型由後端直接呼叫 Gemma。
 
 主要內容：
 - 提供語音合成、語音與教材音訊辨識、講稿對齊及影片處理入口。
 - 依工作類型限制並行，提供進度與取消，記錄工作耗時及結果。
-關係：由 studydy-podcast.service 啟動，接收後端請求並派給各媒體子程序。
+關係：接收後端請求並派給各媒體子程序。
 流程位置：後端媒體請求 → 驗證及派工（本服務）→ 本機媒體程序 → 結果回傳後端。
-用法：由 studydy-podcast.service 以指定 Python 環境執行 provider.py，無位置參數。
+用法：以指定 Python 環境執行 provider.py，無位置參數。
 """
 
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -346,7 +346,6 @@ class Handler(BaseHTTPRequestHandler):
 
 
 def main():
-    # 程式碼可由核准分支部署，持久日誌仍由正式環境指定位置。
     job_log = Path(
         os.environ.get(
             "STUDYDY_PODCAST_JOB_LOG",

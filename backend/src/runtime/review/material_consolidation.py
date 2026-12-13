@@ -229,7 +229,7 @@ def _plan_consolidation_batches(document, preserved_claim_ids, request, progress
 
 def consolidate_structure(
     document, lock, archive, check_cancel, progress, *, wait_cancellation_check=None,
-    preserved_claim_ids=frozenset(), semantic_call=None,
+    preserved_claim_ids=frozenset(),
 ):
     started = time.monotonic()
     calls, responses, new_proposals = 0, 0, 0
@@ -279,7 +279,7 @@ def consolidate_structure(
         schema = _response_schema(operation, payload, model)
         with semantic_client() as client:
             try:
-                value = (semantic_call or request_semantics)(
+                value = request_semantics(
                     client,
                     runtime_lock=lock,
                     task="material_review",

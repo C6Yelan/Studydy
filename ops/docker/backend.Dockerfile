@@ -56,7 +56,7 @@ RUN uv build --python /build/venv/bin/python --no-build-isolation --wheel --out-
 FROM runtime-base AS dependencies
 WORKDIR /app
 COPY backend/pyproject.toml backend/uv.lock /app/backend/
-# app-only／test 同步也須重用此 wheel，避免退回 PyPI 內含的舊 libxml2。
+# test 同步也須重用此 wheel，避免退回 PyPI 內含的舊 libxml2。
 COPY --from=lxml-build /wheels /opt/studydy/lxml
 RUN --mount=type=cache,target=/root/.cache/uv \
     uv sync --project backend --locked --no-dev --no-install-package lxml --python 3.12.15 \
@@ -112,19 +112,10 @@ RUN --mount=type=cache,target=/root/.cache/uv \
     && uv pip install --python /app/backend/.venv/bin/python --no-deps /opt/studydy/lxml/lxml-*.whl
 COPY backend/tests /app/backend/tests
 COPY ops/podcast /app/ops/podcast
-COPY ops/research /app/ops/research
 COPY local_ai/src /app/local_ai/src
 COPY local_ai/tests /app/local_ai/tests
 RUN chmod -R a+rX /app
 ENV PYTHONPATH=/app:/app/backend/src:/app/local_ai/src
 USER ${STUDYDY_BACKEND_UID}:1000
 ENTRYPOINT ["/app/backend/.venv/bin/pytest"]
-CMD ["-c", "backend/pyproject.toml", "--rootdir=.", "-q", "-o", "cache_dir=/tmp/pytest-cache", "-m", "not integration and not host_sandbox", "backend/tests", "local_ai/tests", "ops/research/test_egress.py", "ops/research/test_benchmark.py"]
-
-FROM dependencies AS ssh-bridge
-RUN apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends openssh-client \
-    && rm -rf /var/lib/apt/lists/*
-COPY backend/src/runtime/infra/ssh_bridge.py /app/ssh_bridge.py
-RUN chmod 644 /app/ssh_bridge.py
-USER 1000:1000
-ENTRYPOINT ["/app/backend/.venv/bin/python", "/app/ssh_bridge.py"]
+CMD ["-c", "backend/pyproject.toml", "--rootdir=.", "-q", "-o", "cache_dir=/tmp/pytest-cache", "-m", "not integration and not host_sandbox", "backend/tests", "local_ai/tests"]

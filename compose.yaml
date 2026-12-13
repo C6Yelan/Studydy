@@ -62,7 +62,7 @@ services:
       STUDYDY_PUBLIC_ORIGIN: ${STUDYDY_PUBLIC_ORIGIN:-http://127.0.0.1:4173}
       STUDYDY_UPLOAD_MAX_BYTES: ${STUDYDY_UPLOAD_MAX_BYTES:-104857600}
       STUDYDY_SECURE_COOKIE: ${STUDYDY_SECURE_COOKIE:-false}
-      STUDYDY_SEMANTIC_BASE_URL: ${STUDYDY_SEMANTIC_BASE_URL:-http://host.docker.internal:18000}
+      STUDYDY_SEMANTIC_BASE_URL: ${STUDYDY_SEMANTIC_BASE_URL:-http://vllm:8000}
       VLLM_API_KEY: ${VLLM_API_KEY:-}
       STUDYDY_MATERIAL_WORKERS: ${STUDYDY_MATERIAL_WORKERS:-1}
       STUDYDY_NOTES_CHAPTER_CONCURRENCY: ${STUDYDY_NOTES_CHAPTER_CONCURRENCY:-1}
@@ -83,7 +83,6 @@ services:
     tmpfs:
       - /tmp:rw,nosuid,nodev,size=1g,mode=1777
       - /opt/studydy/runtime:rw,nosuid,nodev,size=16m,mode=0700,uid=${STUDYDY_BACKEND_UID:-20001},gid=${STUDYDY_GID:-1000}
-    extra_hosts: ["host.docker.internal:host-gateway"]
     read_only: true
     cap_drop: [ALL]
     security_opt:
@@ -147,42 +146,6 @@ services:
     tmpfs: [/tmp]
     cap_drop: [ALL]
     security_opt: [no-new-privileges:true]
-    restart: unless-stopped
-    networks: [application]
-
-  model-bridge:
-    profiles: [ssh]
-    build:
-      context: .
-      dockerfile: ops/docker/backend.Dockerfile
-      target: ssh-bridge
-    user: "${STUDYDY_UID:-1000}:${STUDYDY_GID:-1000}"
-    environment:
-      STUDYDY_SSH_HOST: ${STUDYDY_SSH_HOST:-}
-      STUDYDY_SSH_PORT: ${STUDYDY_SSH_PORT:-22}
-      STUDYDY_SSH_MODEL_PORT: ${STUDYDY_SSH_MODEL_PORT:-18000}
-    volumes:
-      - type: bind
-        source: ${STUDYDY_SSH_KEY_FILE:-${STUDYDY_DATA_DIR:-./data}/ssh/model_key}
-        target: /run/secrets/model_key
-        read_only: true
-        bind:
-          create_host_path: false
-      - type: bind
-        source: ${STUDYDY_SSH_KNOWN_HOSTS_FILE:-${STUDYDY_DATA_DIR:-./data}/ssh/known_hosts}
-        target: /run/secrets/known_hosts
-        read_only: true
-        bind:
-          create_host_path: false
-    read_only: true
-    tmpfs: [/tmp]
-    cap_drop: [ALL]
-    security_opt: [no-new-privileges:true]
-    healthcheck:
-      test: ["CMD", "/app/backend/.venv/bin/python", "-c", "import socket; socket.create_connection(('127.0.0.1',18000),timeout=2).close()"]
-      interval: 5s
-      timeout: 3s
-      retries: 6
     restart: unless-stopped
     networks: [application]
 

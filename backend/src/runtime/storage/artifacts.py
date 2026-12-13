@@ -45,7 +45,6 @@ class VerifiedArtifact:
     sha256: str
     size_bytes: int
     file: BinaryIO = field(repr=False, compare=False)
-    media_type: str = ""
 
 
 def _root() -> Path:
@@ -307,7 +306,6 @@ def open_verified_artifact(
             Artifact.material_id,
             Artifact.sha256,
             Artifact.size_bytes,
-            Artifact.media_type,
         ).where(
             Artifact.learner_id == learner_id,
             Artifact.artifact_id == artifact_id,
@@ -337,7 +335,6 @@ def open_verified_artifact(
             digest.hex(),
             row.size_bytes,
             opened,
-            row.media_type,
         )
     finally:
         opened.close()

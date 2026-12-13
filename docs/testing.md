@@ -12,8 +12,8 @@
 | 模擬瀏覽器。不需模型，沿用[其他測試入口](#其他測試入口)的 runner，可選 `e2e/mock/material-flow/upload.spec.ts`。 | 用模擬 PDF 與文字來源，看到上傳確認、來源清單及啟動分析後的頁面跳轉。 | 可核對畫面與 API 契約。 |
 | 真 API 與隔離 PostgreSQL。不需模型，依[完整後端套件與瀏覽器](#完整後端套件與瀏覽器)準備環境，pytest 只選 `backend/tests/runtime/sources/test_source_revisions_browser.py`。 | 驅動程式建立合成 PDF，瀏覽器上傳多個來源並發布知識結構。測試核對來源證據頁碼及未發出對外模型請求。 | 可核對瀏覽器、API、worker 與 DB 的整合。模型回應由測試控制。 |
 | 真機基礎。[乾淨環境試用](getting-started.md#乾淨環境試用)與[獨立 OCR 載入檢查](getting-started.md#驗證與排錯)。 | 記錄 GPU、驅動、Compose 狀態及 OCR 載入結果。用合成 DOCX 與 PNG 檢查來源預覽。 | **待步 14 實測。** |
-| 獨立配音。[主機 provider](getting-started.md#本機-podcast-provider)。 | 從容器送合成講稿，核對連線及輸出音訊。 | **待步 14 實測。** |
-| 完整真機。[Gemma 安裝](getting-started.md#啟動語意模型)及[乾淨環境試用](getting-started.md#乾淨環境試用)。 | 執行整合模型檢查。用合成教材核對分析、地圖回查、練習與重開後的作答紀錄。用生成的 Podcast 驗收播放、逐字稿、影片字幕及匯出。相關工程測試見 [Podcast 現行驗證範圍](#podcast-現行驗證範圍)。 | **待 64 GiB 級環境補驗。** |
+| 獨立配音。[本機 provider](getting-started.md#本機-podcast-provider)。 | 從容器送合成講稿，核對連線及輸出音訊。 | **待步 14 實測。** |
+| 完整真機。[Gemma 設定](getting-started.md#啟動語意模型)及[乾淨環境試用](getting-started.md#乾淨環境試用)。 | 執行整合模型檢查。用合成教材核對分析、地圖回查、練習與重開後的作答紀錄。用生成的 Podcast 驗收播放、逐字稿、影片字幕及匯出。相關工程測試見 [Podcast 現行驗證範圍](#podcast-現行驗證範圍)。 | **Gemma 真機流程未驗證。** |
 
 ## 環境與執行入口
 
@@ -70,9 +70,9 @@ backend/.venv/bin/python -B ops/tests/office_container.py
 
 後端使用 CPython 3.12.15。正式 lxml 6.1.3 wheel 仍內含舊 libxml2，映像以 lock 中的 sdist／SHA-256 自行建置，動態連結 Ubuntu 的 `libxml2-16`／`libxslt1.1`（後者也提供 libexslt）。編譯用的 `libxml2-dev`／`libxslt1-dev` 與執行階段套件固定於同一安全快照版本；安全修補由 Ubuntu 套件的 backport 提供，之後更新安全快照與套件定版並重建映像即可套用，不能只用上游版號判斷是否已修補。
 
-生成的 wheel 保留於 `/opt/studydy/lxml`，完整、test 與 app-only 建置都使用同一份。`ops/docker/backend-app.Dockerfile` 必須以包含此 wheel 與對應系統庫的新完整 runtime 為基底。驗證時核對 `lxml.etree.LIBXML_VERSION`、`LIBXSLT_VERSION`、`LIBXML_COMPILED_VERSION` 與 `ldd`，確認 extension 動態連結系統庫。上游正式 wheel 內含 libxml2 ≥2.15.4 時，刪除 `lxml-build` 階段、自建 wheel 複製，以及 dependencies、test、app-only 三處 `--no-install-package lxml`／wheel 安裝，恢復一般 locked sync。
+生成的 wheel 保留於 `/opt/studydy/lxml`，完整與 test 建置使用同一份。驗證時核對 `lxml.etree.LIBXML_VERSION`、`LIBXSLT_VERSION`、`LIBXML_COMPILED_VERSION` 與 `ldd`，確認 extension 動態連結系統庫。上游正式 wheel 內含 libxml2 ≥2.15.4 時，刪除 `lxml-build` 階段、自建 wheel 複製，以及 dependencies、test 兩處 `--no-install-package lxml`／wheel 安裝，恢復一般 locked sync。
 
-CA 驗收依 [USN-8944-1](https://ubuntu.com/security/notices/USN-8944-1) 與 certifi 公告的官方修補範圍，確認 `emSign ECC Root CA - G3` 已移除；其他 G1／C1／C3 根仍可能保留，不額外變更上游信任政策。OCR 的 certifi 在 Dockerfile 明確固定為 2026.10.19。cloudflared 2026.11.1 以 Go 1.27.4 建置（讀自映像內執行檔的內嵌版本字串），其受損憑證拒絕修補不能用來宣稱其系統信任庫已移除全部 emSign 根。
+CA 驗收依 [USN-8944-1](https://ubuntu.com/security/notices/USN-8944-1) 與 certifi 公告的官方修補範圍，確認 `emSign ECC Root CA - G3` 已移除；其他 G1／C1／C3 根仍可能保留，不額外變更上游信任政策。OCR 的 certifi 在 Dockerfile 明確固定為 2026.10.19。
 
 ## 其他測試入口
 
@@ -114,7 +114,7 @@ PYTEST
 
 `backend/tests/runtime/podcast/test_podcasts.py` 驗證多種音訊、影片及分鏡狀態組合的清單摘要與順序。
 
-- `backend/tests/runtime/podcast/test_podcast_storage.py` 驗證 WAV 無損轉 FLAC、整檔核對失敗後拒絕 Range 讀取、播放與 MP3 匯出，以及影片端收到還原後的原 WAV。維護腳本測試涵蓋唯讀試轉、備份、空間不足、中斷收尾與失敗回滾。轉換後固定分集身分、來源及收聽進度仍可使用。
+- `backend/tests/runtime/podcast/test_podcast_storage.py` 驗證 WAV 無損轉 FLAC、整檔核對失敗後拒絕 Range 讀取、播放，以及影片端收到還原後的原 WAV。MP3 匯出見 `backend/tests/runtime/exports/test_exports.py`。
 - 同檔的隔離 DB 測試核對已保存成品的實際用量、上傳整檔宣告和生成估值的超額拒絕、手動重試的音訊與影片合計。同鍵並行上傳測試核對相同請求只建立一筆來源，內容不同時回傳衝突。分段重開遭拒後，原上傳可從既有位移續傳。
 - `frontend/e2e/mock/podcasts/podcasts.spec.ts` 驗證建立時的影片選項。`frontend/e2e/mock/podcasts/podcast-production.spec.ts` 核對刪除單集影片後仍保留音訊及其他分集、並可接續尚可重試的影片。`frontend/e2e/api/podcasts/podcast-interaction.spec.ts` 驗證真 API 的 FLAC 播放。
 
@@ -130,7 +130,7 @@ PYTEST
 
 `backend/tests/runtime/notes/test_material_notes.py` 另覆蓋同檔同頁核對上下文、獨立規範詞漏引、異檔／異頁排除、未知／重複／與支持判定矛盾的來源 ref 拒絕，以及容量不足時仍保留獨立規範詞。明示的條列標籤或表頭若只存在於未引用的同欄上方原文，程式仍會拒絕對應內容，即使模型回覆支持也直接移除不符位置。回歸保護最近的匹配表頭、無關來源排除與其餘正文保留；不再補引用後重核或局部重寫。
 
-`backend/tests/runtime/notes/test_notes_browser.py`／`e2e/api/notes/notes.spec.ts` 使用隔離 DB 與受控模型走真 UI：在複習速覽與完整筆記各自保存註記並重新開啟確認，另驗證速覽標記保存、查來源、匯出及按需生成完整筆記。`backend/tests/runtime/notes/test_note_highlights.py` 驗證標記 CRUD、owner、錯誤範圍與格式回 400、公式整條範圍（行內公式不得部分保存）、Unicode code point、重生唯一／重複／缺失對應、整段註記以及三種匯出樣式與被註記原句。`e2e/mock/notes/notes.spec.ts` 涵蓋進度頁（批次數、步驟、完成後返回筆記、?view=progress）、知識地圖「在筆記中查看」跳段落、原教材三級章節與章節大綱、複習速覽分頁、末尾未整理概念的地圖連結，以及章節／段落標題、表頭、caption、空章節註記、整條公式的鍵盤選取與重載保存、含行內公式的單區塊選取、選取工具列、標記保存與移除、跨區塊標記及註記限制、BOT 預填不送出、Word 式旁註卡片、手機與鍵盤、失配快照、舊稿寫入、大綱跳轉、巢狀條列、多表格、KaTeX 公式與醒目區塊。修改共用 client 或共用教材側欄時另跑完整 mock，含 `e2e/mock/app/global-layout.spec.ts` 與 `e2e/mock/app/shell-layout.spec.ts`。部署後用專用測試帳號在正式站 1536／1440 實際選取、保存、重載、開啟 BOT 草稿與註記，並檢查 PDF／Word 匯出。這些介面與合成案例不代表模型內容品質。
+`backend/tests/runtime/notes/test_notes_browser.py`／`e2e/api/notes/notes.spec.ts` 使用隔離 DB 與受控模型走真 UI：在複習速覽與完整筆記各自保存註記並重新開啟確認，另驗證速覽標記保存、查來源、匯出及按需生成完整筆記。`backend/tests/runtime/notes/test_note_highlights.py` 驗證標記 CRUD、owner、錯誤範圍與格式回 400、公式整條範圍（行內公式不得部分保存）、Unicode code point、重生唯一／重複／缺失對應、整段註記以及三種匯出樣式與被註記原句。`e2e/mock/notes/notes.spec.ts` 涵蓋進度頁（批次數、步驟、完成後返回筆記、?view=progress）、知識地圖「在筆記中查看」跳段落、原教材三級章節與章節大綱、複習速覽分頁、末尾未整理概念的地圖連結，以及章節／段落標題、表頭、caption、空章節註記、整條公式的鍵盤選取與重載保存、含行內公式的單區塊選取、選取工具列、標記保存與移除、跨區塊標記及註記限制、BOT 預填不送出、Word 式旁註卡片、手機與鍵盤、失配快照、舊稿寫入、大綱跳轉、巢狀條列、多表格、KaTeX 公式與醒目區塊。修改共用 client 或共用教材側欄時另跑完整 mock，含 `e2e/mock/app/global-layout.spec.ts` 與 `e2e/mock/app/shell-layout.spec.ts`。用試用帳號在本機 1536／1440 實際選取、保存、重載、開啟 BOT 草稿與註記，並檢查 PDF／Word 匯出。這些介面與合成案例不代表模型內容品質。
 
 ## 選擇範圍
 
@@ -161,12 +161,12 @@ PYTEST
 
 ## GitHub Actions CI
 
-CI 使用 Python 3.12.14、Node 24 與 lock file；uv、npm、Docker build cache 只加速依賴取得，不略過測試。工作權限限於讀取 repository，不使用私人設定、secret、產品資料或外部生成模型；Compose／Nginx 邊界使用合成設定與隔離 echo upstream。quick runner 較舊的 kernel 不允許在 Docker 遮蔽的 `/proc` 上掛載新的 proc，正式主機的 6.18 kernel 則允許；因此六個真實 Office 轉檔案例與一個沙箱隔離案例標為 `host_sandbox`，交由 full 主機執行。quick 容器保留現有隔離設定，full 主機沿用 runner 的預設 user namespace 設定。
+CI 使用 Python 3.12.14、Node 24 與 lock file；uv、npm、Docker build cache 只加速依賴取得，不略過測試。工作權限限於讀取 repository，不使用私人設定、secret、產品資料或外部生成模型；Compose／Nginx 邊界使用合成設定與隔離 echo upstream。quick runner 較舊的 kernel 不允許在 Docker 遮蔽的 `/proc` 上掛載新的 proc；因此六個真實 Office 轉檔案例與一個沙箱隔離案例標為 `host_sandbox`，交由 full 主機執行。quick 容器保留現有隔離設定，full 主機沿用 runner 的預設 user namespace 設定。
 
 | Job | 觸發 | 設定範圍 |
 | --- | --- | --- |
-| quick | 每次 push、pull_request，以及手動與排程執行 | 無網路 test 容器以 `-m "not integration and not host_sandbox"` 選取後端、local_ai 與兩個 ops/research 測試檔中的案例。另跑 npm ci／test／typecheck／build，以及 Compose、Nginx 邊界腳本。 |
-| full | 對 dev／main 的 pull_request、workflow_dispatch、每日台北時間 02:17（排程由預設分支執行） | 先跑 `-m host_sandbox` 的七項，再跑 `-m integration`，包含 12 個真 API 瀏覽器 spec 的驅動測試與三個 Office 案例。主機使用 Ubuntu 26.04 與 Dockerfile 相同 snapshot 的 LibreOffice 26.2.5.2。 |
+| quick | 每次 push、pull_request，以及手動與排程執行 | 無網路 test 容器以 `-m "not integration and not host_sandbox"` 選取後端與 local_ai 的案例。另跑 npm ci／test／typecheck／build，以及 Compose、Nginx 邊界腳本。 |
+| full | 對預設分支的 pull_request、workflow_dispatch、每日台北時間 02:17（排程由預設分支執行） | 先跑 `-m host_sandbox` 的七項，再跑 `-m integration`，包含 12 個真 API 瀏覽器 spec 的驅動測試與三個 Office 案例。主機使用 Ubuntu 26.04 與 Dockerfile 相同 snapshot 的 LibreOffice 26.2.5.2。 |
 | mock-browser | 與 full 相同，needs quick 後與 full 並行 | 獨立 checkout／build／Chromium 執行全部 mock specs；外層整套程序預算 1800 秒、job 上限 40 分鐘，Playwright 每案例 30 秒、expect 10 秒、零 retry 均不變 |
 
 [CI workflow](../.github/workflows/ci.yml) 檢查 quick、主機沙箱及整合測試的 JUnit 報告均為零 skipped。quick 混跑多個目錄時明確透過 `-c backend/pyproject.toml` 載入嚴格標記設定。從 checkout 根目錄可重跑 quick 的離線 Python 步驟。
@@ -204,7 +204,7 @@ Podcast 的可重跑入口為 `backend/tests/runtime/podcast/test_podcasts.py`�
 
 語音問答與研究：`backend/tests/runtime/voice/test_voice.py`、`backend/tests/runtime/research/test_research.py` 驗證真 DB、權限、重送、取消晚到結果、來源追加與版本衝突；`backend/tests/runtime/research/test_research_sources.py` 驗證下載目標與授權邊界。`frontend/e2e/mock/material-tools/material-tools.spec.ts` 涵蓋文字問答、回查來源及錄音權限晚到取消，`frontend/e2e/mock/material-tools/research.spec.ts` 涵蓋超過三份來源的選取與不可逆確認。這些合成測試不代表實體麥克風、跨瀏覽器或教材回答品質已驗收。
 
-主題建立：`backend/tests/runtime/research/test_topics.py` 驗證確認前無研究工作、選取前無空教材、批准重送、過期版本、跨帳號、取消晚到及刪除後不復活，並使用隔離 DB 沿原 publisher 建立地圖。`frontend/e2e/mock/topics/topics.spec.ts` 驗證可修改範圍、選取後才建立、重開與零來源處理；這些替身測試與公開站真實模型／來源流程的證據分開記錄。
+主題建立：`backend/tests/runtime/research/test_topics.py` 驗證確認前無研究工作、選取前無空教材、批准重送、過期版本、跨帳號、取消晚到及刪除後不復活，並使用隔離 DB 沿原 publisher 建立地圖。`frontend/e2e/mock/topics/topics.spec.ts` 驗證可修改範圍、選取後才建立、重開與零來源處理；這些替身測試與真實模型與來源流程的證據分開記錄。
 場景對齊：`backend/tests/runtime/podcast/test_scene_alignment.py` 驗證測得時間點、同音字不改稿、不可杜撰時間及流程條件；`backend/tests/runtime/podcast/test_podcast_scenes.py` 驗證真 DB 的依賴身分、自動排隊、已取消場景遇到修正版音訊時重新對齊、刪除後拒收晚到結果與保留音訊。`frontend/e2e/mock/podcasts/podcast-player.spec.ts` 的同步案例使用測試 WAV 的實際 media clock，檢查暫停、seek、2× 倍速及版面；媒體時鐘與畫格同步量測只驗證播放器呈現，不能代替 ASR 精度、實際對齊或真人聽評。
 
 Podcast 影片另由 `backend/tests/runtime/podcast/test_podcast_video_plan.py`、`backend/tests/runtime/podcast/test_podcast_video_layout.py`（anchor 換算與退回、段內拆頁與退回、頁數上限、重點詞驗證與丟棄、字幕帶上緣）、`backend/tests/runtime/podcast/test_podcast_video_motion.py`（聚焦時間窗、章節列、重點詞像素、往返 seek）、`backend/tests/runtime/podcast/test_podcast_video_render.py`、`backend/tests/runtime/podcast/test_podcast_video_service.py` 及 `backend/tests/runtime/podcast/test_podcast_videos.py`（v4 結果保存與讀取）覆蓋。回歸包含單人與雙人節目的音訊完成自動排隊；長對談逐字還原、角色與 Evidence 關係；短問答合併 cue；來源核對失敗後重做仍須再驗證。`frontend/e2e/mock/podcasts/podcast-player.spec.ts` 另驗證雙人共用 cue 的角色標籤與跳轉。這些合成測試不代表真實音質或分鏡品質。
@@ -277,7 +277,7 @@ Podcast 影片另由 `backend/tests/runtime/podcast/test_podcast_video_plan.py`�
 
 ## 概念卡整理、版面設計與持久進度
 
-`backend/tests/runtime/cards/test_card_design.py` 核對來源編號、整卡合併與詳情分流、容量及有向連線限制，以及 Gemma／既有 Pod endpoint 的請求契約；Gemma 的這項檢查使用 HTTP 替身，不宣稱遠端模型品質通過。Runtime 的 `backend/tests/runtime/cards/test_card_generation.py` 使用隔離 DB 驗證分步保存、同版本與模型快取、定向修正、部分概念核對失敗時其餘卡發布、略過記錄及原選取保存、舊版失敗接續不重做已通過卡、全數不符仍失敗、重新整理的版本衝突、租約回收與刪除後不得發布。瀏覽器檢查各設計版型的實際文字邊界、引用入口、原文保留、Canvas 顯示與 PNG 下載；真實模型的整理品質另以授權教材生成後人工檢查，不把 JSON 合法或模型核對結果單獨當成品質通過。
+`backend/tests/runtime/cards/test_card_design.py` 核對來源編號、整卡合併與詳情分流、容量及有向連線限制，以及 Gemma／vLLM endpoint 的請求契約；Gemma 的這項檢查使用 HTTP 替身，不宣稱模型品質通過。Runtime 的 `backend/tests/runtime/cards/test_card_generation.py` 使用隔離 DB 驗證分步保存、同版本與模型快取、定向修正、部分概念核對失敗時其餘卡發布、略過記錄及原選取保存、舊版失敗接續不重做已通過卡、全數不符仍失敗、重新整理的版本衝突、租約回收與刪除後不得發布。瀏覽器檢查各設計版型的實際文字邊界、引用入口、原文保留、Canvas 顯示與 PNG 下載；真實模型的整理品質另以授權教材生成後人工檢查，不把 JSON 合法或模型核對結果單獨當成品質通過。
 
 大型教材讀取的回歸包含 JSONB 的 NUL 無損還原、來源驗證邊界，以及同一工作階段內目前地圖與舊版卡組的兩份不可變結構快取。登出、帳號失效與刪除教材會清除快取，失敗請求可重試；快取不寫入瀏覽器持久儲存。以實際網路回應與功能可用狀態量測，不能把固定等待時間當成完成時間。
 
@@ -321,11 +321,9 @@ Podcast 影片另由 `backend/tests/runtime/podcast/test_podcast_video_plan.py`�
 
 單次模型涵蓋判定不能視為穩定滿分；搜尋與模型輸出會變動，不能僅以涵蓋結果差異推定單一改動的效果。原檔保存與引用定位通過不等於搜尋或學術內容品質通過，仍須區分直接觀察、作者解釋及研究適用範圍。
 
-`ops/research/qualify_scope.py` 使用已確認範圍驗證真實流程，部分涵蓋以非零結束碼回報。原始結果、失敗與中斷嘗試、來源核對及必要原檔只留本機私人紀錄，不加入 Git／CI。
-
 ## 專用 UID 的隔離驗證
 
-以獨立 Compose project 與暫存資料驗證 `STUDYDY_BACKEND_UID=20001`：新 artifact 由後端擁有且維持私有權限，init 不重設既有資料根／PostgreSQL／模型目錄。假模型只授目錄穿越與檔案讀取 ACL，重跑 init 後仍須有效；不讀真模型或真金鑰。bridge 的假金鑰依其保留的1000身分驗證。
+以獨立 Compose project 與暫存資料驗證 `STUDYDY_BACKEND_UID=20001`：新 artifact 由後端擁有且維持私有權限，init 不重設既有資料根／PostgreSQL／模型目錄。假模型只授目錄穿越與檔案讀取 ACL，重跑 init 後仍須有效；不讀真模型或真金鑰。
 
 以一般開發帳號核對無法直接存取私有產物，再以 API 或服務 UID 核對讀取。驗證沿用 0700／0400、NPROC 1024 與容器 pids 512。
 

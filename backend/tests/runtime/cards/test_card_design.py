@@ -136,14 +136,14 @@ def lock():
     return value
 
 
-def test_gemma_uses_existing_pod_endpoint(monkeypatch):
-    monkeypatch.setenv("STUDYDY_SEMANTIC_BASE_URL", "http://model-bridge:18000")
+def test_gemma_uses_configured_endpoint(monkeypatch):
+    monkeypatch.setenv("STUDYDY_SEMANTIC_BASE_URL", "http://vllm:8000")
     calls = []
     runtime_lock = lock()
 
     def respond(request):
         calls.append(request.url.path)
-        assert request.url.host == "model-bridge"
+        assert request.url.host == "vllm"
         body = json.loads(request.content)
         assert body["model"] == runtime_lock["semantic_service"]["model_id"]
         if request.url.path == "/tokenize":

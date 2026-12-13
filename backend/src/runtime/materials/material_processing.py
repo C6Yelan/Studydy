@@ -84,7 +84,6 @@ class MaterialProcessingRun:
     completed_units: int | None = None
     total_units: int | None = None
     learning_scopes: dict = field(default_factory=dict, repr=False)
-    full_reanalysis: bool = False
     auto_retry_count: int = 0
     auto_retry_reason: str | None = None
     display_summary: dict = field(default_factory=dict)
@@ -202,7 +201,6 @@ def _row(row: RunRow) -> MaterialProcessingRun:
         row.completed_units,
         row.total_units,
         deepcopy(row.learning_scopes),
-        full_reanalysis=bool(row.maintenance),
         auto_retry_count=row.auto_retry_count,
         auto_retry_reason=row.auto_retry_reason,
         display_summary=deepcopy(row.display_summary or {}),
@@ -334,7 +332,7 @@ def _retry_or_fail(row, reason, now):
         "SOURCE_BUSY", "SEMANTIC_OUTPUT_TRUNCATED",
     }
     row.updated_at = now
-    if retryable and row.auto_retry_count == 0 and row.maintenance is None:
+    if retryable and row.auto_retry_count == 0:
         row.worker_token = row.lease_expires_at = None
         row.auto_retry_count = 1
         row.auto_retry_reason = reason
@@ -600,9 +598,6 @@ def _execute_claimed_material_processing_run(claim, local_config, *, dsn, check_
 
     try:
         check_cancel()
-        from .maintenance_reanalysis import semantic_call_for_run
-        maintenance_call = semantic_call_for_run(run.run_id, dsn=dsn)
-        full_reanalysis = maintenance_call is not None
         archive = AnalysisArchive(claim, dsn=dsn)
         model_calls.set_archive_writer(archive.save_provider_failure)
         if not same_material_runtime(
@@ -632,7 +627,6 @@ def _execute_claimed_material_processing_run(claim, local_config, *, dsn, check_
         )
         review_only = bool(
             base
-            and not full_reanalysis
             and binding
             and binding.get("source_set_digest") == base.get("source_set_sha256")
         )
@@ -672,8 +666,7 @@ def _execute_claimed_material_processing_run(claim, local_config, *, dsn, check_
                     binding,
                     deepcopy(local_config),
                     run_id=str(run.run_id),
-                    base_structure=None if full_reanalysis else base,
-                    **({"semantic_call": maintenance_call} if full_reanalysis else {}),
+                    base_structure=base,
                     progress_callback=progress,
                     cancellation_check=check_cancel,
                     analysis_archive=archive,
@@ -695,8 +688,7 @@ def _execute_claimed_material_processing_run(claim, local_config, *, dsn, check_
             check_cancel,
             progress,
             wait_cancellation_check=check_wait,
-            base_structure=base if not review_only and not full_reanalysis else None,
-            **({"semantic_call": maintenance_call} if full_reanalysis else {}),
+            base_structure=base if not review_only else None,
         )
         if review_only:
             structure["metrics"]["semantic_calls"] -= inherited_calls

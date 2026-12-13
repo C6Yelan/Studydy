@@ -5,7 +5,6 @@
 - 擷取公開頁面正文、核對授權，並將可匯入的內容及引用資訊組成來源檔。
 關係：research_sources.py 呼叫搜尋與網頁取得，research_reading.py 與 research_preview.py
 使用正文擷取，research_workflow.py 用此處核對網址及 Wikipedia 條目類型。
-ops/research/qualify_scope.py 記錄本模組的檔案摘要。
 流程位置：公開搜尋或原頁 → 條目篩選、正文擷取與授權核對 → 候選閱讀或匯入資料。
 修改時要注意：document_artifact 為匯入文字加上引用前綴；research_reading.py 讀回時
 依 body_offset 從正文開始閱讀，兩者必須用同一種位置單位。

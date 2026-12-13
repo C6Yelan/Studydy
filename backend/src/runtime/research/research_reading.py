@@ -4,7 +4,7 @@
 - 讀取 PDF、HTML 或網址相符的公開訂閱項目，按順序嘗試原站公布的替代入口。
 - 取得或重用候選正文，記錄存取結果、可匯入資格、內容摘要碼及可重試時間。
 關係：research_workflow.py 驗查候選，research_sources.py 與 research_web.py 讀取公開正文，
-research_preview.py 也使用失敗紀錄格式。ops/research/qualify_scope.py 記錄本模組的檔案摘要。
+research_preview.py 也使用失敗紀錄格式。
 流程位置：候選進入正文閱讀 → 取得原文或讀取快照 → 回傳正文與存取紀錄供定位或補查。
 修改時要注意：網頁快照與已核對的網頁匯入結果皆依 research_web.document_artifact 寫入的
 body_offset 略過來源說明前綴；此位置以字元計，須與擷取文字的寫入方式一致。

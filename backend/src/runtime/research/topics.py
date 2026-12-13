@@ -6,7 +6,6 @@
 - 新主題在選定來源後建立教材草稿，交接來源取得。
 關係：api/topic_routes.py 提供操作，workers.py 領取規劃工作。
 研究進度由 research.py 讀取，候選選取由 research_workflow.py 驗證；
-ops/research/qualify_scope.py 也用 proposal 核對輸入。
 流程位置：學習需求 → 生成及批准範圍 → 研究來源 → 選定來源後建立新教材或補充既有教材。
 修改時要注意：批准與建立研究在同一交易。領取連到主題的研究及寫回尚未綁定教材的研究時，
 research.py 也會核對主題仍是已批准。

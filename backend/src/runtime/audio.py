@@ -11,7 +11,6 @@ import io
 import wave
 from .errors import PodcastError
 
-WAV_MEDIA_TYPE = "audio/wav"
 FLAC_MEDIA_TYPE = "audio/flac"
 _RATE = 24000
 _FRAME_SAMPLES = 4608
@@ -171,8 +170,7 @@ def episode_wav(owner, episode, *, dsn=None):
         owner, UUID(episode["audio"]["artifact_id"]), dsn=dsn, kind="podcast_audio"
     ) as source:
         data = source.file.read(100 * 1024 * 1024 + 1)
-        media_type = source.media_type
-    wav = flac_to_wav(data) if media_type == FLAC_MEDIA_TYPE else data
+    wav = flac_to_wav(data)
     if sha256(wav).hexdigest() != episode["audio"]["sha256"]:
         raise PodcastError("PODCAST_AUDIO_INVALID")
     validate_audio(wav)

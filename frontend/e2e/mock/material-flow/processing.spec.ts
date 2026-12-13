@@ -479,40 +479,20 @@ test("reduced motion preserves publishing status without animation", async ({ pa
 });
 
 
-for (const { title, run, saved } of [
-  {
-    title: "saved page evidence offers resume after source context failure",
-    run: {
-      status: "failed", progress_stage: "evidence", total_pages: 368, completed_pages: 368,
-      completed_at: clockTime.toISOString(), error_code: "DOCUMENT_EVIDENCE_INVALID", analysis_saved: true,
-    },
-    saved: true,
-  },
-  {
-    title: "failure screen shows plain-language text for the maintenance budget limit and never the error code",
-    run: {
-      status: "failed", progress_stage: "semantics",
-      completed_at: clockTime.toISOString(), error_code: "MATERIAL_MODEL_BUDGET_EXHAUSTED",
-    },
-    saved: false,
-  },
-]) {
-  test(title, async ({ page }) => {
-    await mockRun(page, route => route.fulfill({ json: { ...base, ...run } }));
-    await page.goto(runPath);
-    await expect(page.getByRole("heading", { name: "教材處理失敗", exact: true })).toBeVisible();
-    await expect(page.locator("body")).not.toContainText(run.error_code);
-    if (saved) {
-      await expect(page.getByText("這次沒能從教材整理出可靠的知識地圖")).toBeVisible();
-      await expect(page.getByRole("button", { name: "接續已保存的分析", exact: true })).toBeVisible();
-      await expect(page.getByText(/已完成的處理進度已保存/)).toBeVisible();
-      await expect(page.locator(".failure-progress")).toContainText("368 / 368 頁");
-    } else {
-      await expect(page.getByRole("alert")).toContainText("這次重新分析沒有完成");
-      await expect(page.locator("body")).not.toContainText("錯誤代碼");
-    }
-  });
-}
+test("saved page evidence offers resume after source context failure", async ({ page }) => {
+  const run = {
+    ...base, status: "failed", progress_stage: "evidence", total_pages: 368, completed_pages: 368,
+    completed_at: clockTime.toISOString(), error_code: "DOCUMENT_EVIDENCE_INVALID", analysis_saved: true,
+  };
+  await mockRun(page, route => route.fulfill({ json: run }));
+  await page.goto(runPath);
+  await expect(page.getByRole("heading", { name: "教材處理失敗", exact: true })).toBeVisible();
+  await expect(page.locator("body")).not.toContainText(run.error_code);
+  await expect(page.getByText("這次沒能從教材整理出可靠的知識地圖")).toBeVisible();
+  await expect(page.getByRole("button", { name: "接續已保存的分析", exact: true })).toBeVisible();
+  await expect(page.getByText(/已完成的處理進度已保存/)).toBeVisible();
+  await expect(page.locator(".failure-progress")).toContainText("368 / 368 頁");
+});
 
 for (const width of [1280, 390]) test(`large review progress survives reload and stale polls at ${width}px`, async ({page}) => {
   await page.setViewportSize({width, height:844});

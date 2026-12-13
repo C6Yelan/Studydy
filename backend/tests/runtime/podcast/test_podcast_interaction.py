@@ -203,7 +203,7 @@ def test_timeline_api_waits_for_alignment_after_audio_finishes(
 def test_timeline_api_reports_alignment_that_will_not_finish(
     closed_loop, timeline_client
 ):
-    """對齊失敗或沒有對齊工作（舊版講稿不建工作）不會自行完成：回不可重試的 409。"""
+    """對齊失敗或沒有對齊工作不會自行完成：回不可重試的 409。"""
     owner, _, _, _, dsn, _ = closed_loop
     view, client, root = timeline_client
 
@@ -225,7 +225,7 @@ def test_timeline_api_reports_alignment_that_will_not_finish(
     assert state
     scenes.finish(state, error="SCENE_ALIGNMENT_FAILED", dsn=dsn)
     unavailable("failed")
-    # 舊版講稿（script.schema != SCHEMA）不建立對齊工作，讀取時就是沒有場景列的 unprepared。
+    # 無對齊紀錄時，時間軸與字幕都無法提供。
     with database_session(dsn) as db:
         db.execute(
             PodcastScenes.__table__.delete().where(

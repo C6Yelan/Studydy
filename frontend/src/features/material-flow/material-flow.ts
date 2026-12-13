@@ -88,8 +88,6 @@ const SAVE_FAILURES = new Set([
 
 export function materialFailureMessage(errorCode: string): string {
   if (BUSY_FAILURES.has(errorCode)) return "分析服務暫時忙碌，這次分析沒有完成。請稍後重新分析。";
-  if (errorCode === "MATERIAL_MODEL_BUDGET_EXHAUSTED")
-    return "這次重新分析沒有完成，沒有發布新版知識地圖。目前的地圖和學習紀錄維持原樣，可以照常使用。";
   if (errorCode === "NO_USABLE_ADDED_CONTENT")
     return "新增的教材沒有整理出可用的內容，目前的地圖與學習紀錄已保留。";
   if (errorCode === "SEMANTIC_INPUT_TOO_LARGE")

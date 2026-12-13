@@ -501,10 +501,9 @@ def _describe_openapi_media(path: str, method: str, operation: dict[str, Any]) -
             operation["responses"][code] = {
                 "description": "Owner-authorized verified Podcast audio",
                 "content": {
-                    media: {
+                    "audio/flac": {
                         "schema": {"type": "string", "format": "binary"}
                     }
-                    for media in ("audio/flac", "audio/wav")
                 },
             }
         operation["responses"]["416"] = {

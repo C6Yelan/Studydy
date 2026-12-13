@@ -116,13 +116,6 @@ def _structure_is_referenced(session, owner, material_id, revision):
         VoiceConversation,
     )
 
-    # 此次維護承諾封存原版；後續追加來源時也保留它。
-    if session.scalar(select(MaterialProcessingRun.run_id).where(
-        MaterialProcessingRun.material_id == material_id,
-        MaterialProcessingRun.base_revision == revision,
-        MaterialProcessingRun.maintenance.is_not(None),
-    ).limit(1)) is not None:
-        return True
     referenced = session.scalar(
         select(StudySession.study_session_id)
         .where(

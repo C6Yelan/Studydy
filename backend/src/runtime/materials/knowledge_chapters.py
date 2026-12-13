@@ -11,7 +11,7 @@
 - 依學習順序分批送出概念，驗證章節名稱、分界與概念覆蓋。
 - 排入、補排及領取章節工作，依租約保存結果。
 關係：knowledge_publication.py 在發布時排入，workers.py 執行，infra/container_app.py 提供補排入口。
-storage/knowledge_reads.py 讀取分區，maintenance_reanalysis.py 查詢指定教材的章節狀態。
+storage/knowledge_reads.py 讀取分區。
 podcast/podcast_titles.py 從本模組匯入 configured_lock 取得模型設定。
 流程位置：發布知識結構 → 生成與保存章節（本模組）→ 地圖讀取章節分區。
 修改時要注意：調整章節與分析的排程時，要一起核對本模組與 workers.py 使用 request_gate 的位置。
@@ -242,8 +242,6 @@ def compute(rows, sources, fallback_label, call):
                 raise
             except Exception as error:
                 code = getattr(error, "reason_code", None) or str(error)
-                if code == "MATERIAL_MODEL_BUDGET_EXHAUSTED":
-                    raise
                 errors = [f"CALL_FAILED:{code if code.replace('_', '').isalnum() else type(error).__name__}"]
                 response = None
             else:
@@ -450,8 +448,6 @@ def _rows(claim, dsn):
 def _semantic_call(claim, dsn, stop):
     lock = deepcopy(configured_lock())
     model_id = lock["semantic_service"]["model_id"]
-    from .maintenance_reanalysis import semantic_call_for_revision
-    maintenance_call = semantic_call_for_revision(*claim["key"], dsn=dsn)
 
     def check():
         if stop is not None and stop.is_set():
@@ -479,7 +475,7 @@ def _semantic_call(claim, dsn, stop):
             task_lock = deepcopy(lock["material_review"])
             task_lock.update(prompt=PROMPT, max_tokens=budget)
             with semantic_client() as client:
-                return (maintenance_call or request_semantics)(
+                return request_semantics(
                     client,
                     runtime_lock={**lock, "material_review": task_lock},
                     task="material_review",

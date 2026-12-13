@@ -13,7 +13,7 @@ from .export_documents import md_text, source_text
 
 def mp3(source):
     output = BytesIO()
-    with av.open(source, mode='r') as input, av.open(output, mode='w', format='mp3') as target:
+    with av.open(source, mode='r', format='flac') as input, av.open(output, mode='w', format='mp3') as target:
         stream = target.add_stream('libmp3lame', rate=44100)
         stream.bit_rate = 192000
         resampler = av.AudioResampler(format='s16p', layout='stereo', rate=44100)

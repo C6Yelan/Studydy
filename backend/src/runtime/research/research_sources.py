@@ -4,8 +4,7 @@
 - 查詢論文索引或轉交 Wikipedia 搜尋，合併同來源候選。
 - 下載公開文件、處理同站節流與快取，並核對論文的身分、版本與授權。
 關係：research.py、research_workflow.py、research_preview.py、research_reading.py、
-research_web.py 使用此處的搜尋、擷取或下載功能。ops/research/benchmark.py 也用此處抓取文件，
-ops/research/qualify_scope.py 觀測工作流程的索引呼叫並記錄本模組摘要。
+research_web.py 使用此處的搜尋、擷取或下載功能。
 流程位置：查詢或候選網址 → 尋找並確認公開來源 → 預覽、正文核對或來源匯入。
 修改時要注意：候選合併須保留已讀版本的身分欄位與快照收據，
 research_reading.py、research_workflow.py 與 research.py 後續仍用這些資料核對原文。
@@ -42,7 +41,7 @@ _host_next = {}
 _host_lock = Lock()
 _PUBLIC_CACHE = OrderedDict()
 _public_cache_lock = Lock()
-_USER_AGENT = "Studydy/1.0 (+https://studydy.net; educational source acquisition)"
+_USER_AGENT = "Studydy/1.0 (educational source acquisition)"
 
 
 class SourceAccessError(SourceError):

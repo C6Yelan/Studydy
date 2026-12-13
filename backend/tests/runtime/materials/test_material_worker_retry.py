@@ -1,6 +1,6 @@
 """真 DB 領取與持久重試；受控失敗不呼叫模型。
 
-對象：runtime.materials.material_processing 與 worker 對可重試、終止和維護工作的處理。
+對象：runtime.materials.material_processing 與 worker 對可重試和終止工作的處理。
 """
 
 from concurrent.futures import ThreadPoolExecutor
@@ -33,7 +33,6 @@ pytestmark = pytest.mark.integration
         ("REVIEW_CONTRACT_INVALID", False),
         ("SEMANTIC_GENERATION_FAILED", False),
         ("STORAGE_QUOTA_EXCEEDED", False),
-        ("MATERIAL_MODEL_BUDGET_EXHAUSTED", False),
     ],
 )
 def test_retry_is_persistent_once_and_content_failures_stay_failed(
@@ -77,19 +76,12 @@ def test_retry_is_persistent_once_and_content_failures_stay_failed(
         assert processing.recover_interrupted_material_runs(dsn=dsn) == 0
 
 
-@pytest.mark.parametrize("maintenance", [False, True])
-def test_restart_shares_retry_limit_and_excludes_maintenance(closed_loop, maintenance):
+def test_restart_shares_retry_limit(closed_loop):
     owner, source, config, _, dsn, _ = closed_loop
     run = seed_run(owner.learner_id, source.material_id, "restart", config, dsn=dsn)
-    claim = processing.claim_next_material_processing_run(dsn=dsn)
+    processing.claim_next_material_processing_run(dsn=dsn)
     with database_session(dsn) as db:
         row = db.get(MaterialProcessingRun, run.run_id)
-        if maintenance:
-            row.maintenance = {
-                "mode": "demo-full-reanalysis/v1",
-                "limit": 300,
-                "reserved_calls": 11,
-            }
         row.lease_expires_at = datetime.now(UTC) - timedelta(seconds=1)
     with ThreadPoolExecutor(max_workers=2) as pool:
         results = list(
@@ -102,19 +94,18 @@ def test_restart_shares_retry_limit_and_excludes_maintenance(closed_loop, mainte
     stored = processing.read_material_processing_run(
         owner.learner_id, run.run_id, dsn=dsn
     )
-    assert stored.status == ("failed" if maintenance else "pending")
-    assert stored.auto_retry_count == (0 if maintenance else 1)
-    if not maintenance:
-        processing.claim_next_material_processing_run(dsn=dsn)
-        with database_session(dsn) as db:
-            db.get(MaterialProcessingRun, run.run_id).lease_expires_at = datetime.now(
-                UTC
-            ) - timedelta(seconds=1)
-        assert processing.recover_interrupted_material_runs(dsn=dsn) == 1
-        stored = processing.read_material_processing_run(
-            owner.learner_id, run.run_id, dsn=dsn
-        )
-        assert stored.status == "failed" and stored.auto_retry_count == 1
+    assert stored.status == "pending"
+    assert stored.auto_retry_count == 1
+    processing.claim_next_material_processing_run(dsn=dsn)
+    with database_session(dsn) as db:
+        db.get(MaterialProcessingRun, run.run_id).lease_expires_at = datetime.now(
+            UTC
+        ) - timedelta(seconds=1)
+    assert processing.recover_interrupted_material_runs(dsn=dsn) == 1
+    stored = processing.read_material_processing_run(
+        owner.learner_id, run.run_id, dsn=dsn
+    )
+    assert stored.status == "failed" and stored.auto_retry_count == 1
 
 
 def test_cancelled_run_is_never_requeued(closed_loop):

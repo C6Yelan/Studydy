@@ -214,8 +214,7 @@ regions API 有 `ready`／`fallback` 章節時回 `basis: "chapters"`，`partial
 重新排入章節分區（只排入佇列，不在命令內呼叫模型）：
 
 ```bash
-docker compose --env-file .env -p studydy -f compose.yaml -f compose.tunnel.yaml \
-  -f compose.app-update.yaml exec backend /app/backend/.venv/bin/python -m runtime.infra.container_app \
+docker compose exec backend /app/backend/.venv/bin/python -m runtime.infra.container_app \
   queue-chapters [--material <material_id> ...] [--requeue]
 ```
 

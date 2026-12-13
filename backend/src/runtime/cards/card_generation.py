@@ -257,7 +257,6 @@ def _request(claim, state, prompt, payload, schema, dsn, call):
                 },
             )
         else:
-            # 僅接共用語意邊界；Pod／SSH 與 endpoint 設定由既有外層處理。
             lock["concept_card"] = {
                 "prompt": prompt,
                 "max_tokens": 8192,

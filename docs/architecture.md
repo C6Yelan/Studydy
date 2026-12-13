@@ -64,7 +64,7 @@ Podcast、影片、研究與語音問答有各自的背景工作。領域規則�
 | [frontend/src/ui](../frontend/src/ui/) | 按鈕、對話框與進度等跨功能元件 |
 | [frontend/src/features](../frontend/src/features/) | 教材上傳、知識地圖、練習、Podcast 等功能畫面 |
 | [compose.yaml](../compose.yaml)、[ops/docker](../ops/docker/) | 服務拓樸、映像、Nginx 與轉檔沙箱 |
-| [ops/podcast](../ops/podcast/)、[ops/research](../ops/research/)、[ops/tests](../ops/tests/) | 主機語音與影片服務、外部來源驗收、容器邊界驗證 |
+| [ops/podcast](../ops/podcast/)、[ops/tests](../ops/tests/) | 語音與影片服務、容器邊界驗證 |
 | [backend/tests](../backend/tests/)、[local_ai/tests](../local_ai/tests/) | 對應後端各領域及 runtime 的回歸測試、OCR adapter 與通訊格式測試 |
 | [frontend/e2e/mock](../frontend/e2e/mock/)、[frontend/e2e/api](../frontend/e2e/api/) | 依前端功能分組，分別使用受控 API 或隔離的真 API 與資料庫 |
 
@@ -76,26 +76,23 @@ Podcast、影片、研究與語音問答有各自的背景工作。領域規則�
 flowchart LR
     Backend[後端 API／worker] --> Text[semantic_service]
     Text -->|直連 HTTP／HTTPS| Gemma[vLLM 上的 Gemma]
-    Text -->|SSH 模式| Bridge[model-bridge]
-    Bridge -->|SSH| Gemma
-    Backend -->|主機 HTTP| Provider[語音與媒體 provider]
+    Backend -->|HTTP| Provider[語音與媒體 provider]
     Backend -->|容器內子程序| OCR[Unlimited-OCR]
 ~~~
 
 | 工作 | 執行位置與入口 | 設定 |
 | --- | --- | --- |
-| 教材分析、出題、文字問答、Podcast 講稿與分鏡 | [semantic_service.py](../backend/src/runtime/infra/semantic_service.py) 連 vLLM。直連使用服務 origin。SSH 模式經 [model-bridge](../backend/src/runtime/infra/ssh_bridge.py) 轉發固定模型路由。 | `STUDYDY_SEMANTIC_BASE_URL`、`VLLM_API_KEY`，SSH 另啟用 `ssh` profile。 |
-| 配音、語音及影音辨識、字幕對齊、影片渲染 | [provider_http.py](../backend/src/runtime/infra/provider_http.py) 呼叫主機的 [provider.py](../ops/podcast/provider.py)。其 `/semantics` 分派在後端直接回到同一文字入口。 | `STUDYDY_PODCAST_PROVIDER_URL`、`STUDYDY_PODCAST_PROVIDER_TOKEN`。現有名稱涵蓋語音與媒體。 |
+| 教材分析、出題、文字問答、Podcast 講稿與分鏡 | [semantic_service.py](../backend/src/runtime/infra/semantic_service.py) 連 vLLM。直連使用服務 origin。 | `STUDYDY_SEMANTIC_BASE_URL`、`VLLM_API_KEY`。 |
+| 配音、語音及影音辨識、字幕對齊、影片渲染 | [provider_http.py](../backend/src/runtime/infra/provider_http.py) 呼叫 [provider.py](../ops/podcast/provider.py)。其 `/semantics` 分派在後端直接回到同一文字入口。 | `STUDYDY_PODCAST_PROVIDER_URL`、`STUDYDY_PODCAST_PROVIDER_TOKEN`。現有名稱涵蓋語音與媒體。 |
 | 圖片或文字不足的 PDF 頁面 | [Unlimited-OCR 子程序](../local_ai/src/studydy_local_ai/ocr_process.py)在後端容器使用 GPU，從唯讀掛載讀取本機權重。 | [Compose 配置](../compose.yaml)與 [runtime lock](../local_ai/runtime-lock.json)。 |
-| Astra | 僅獨立測試站分支有 Astra 測試設定。本分支的正式與自架文字生成使用 Gemma。 | 測試站另行配置。 |
 
 ## 資料與保存
 
 | 資料 | 處理及外送 | 部署主機保存 |
 | --- | --- | --- |
 | 上傳原檔、轉檔與頁面證據 | 文件在後端隔離轉檔，頁面在後端擷取原生文字或本機 OCR。有公開外連圖片的 DOCX／PPTX 會在轉檔前從部署主機向圖檔主機嘗試下載，詳見[來源與轉檔](materials.md#來源與轉檔)。YouTube 逐字稿來自上傳者字幕，沒有可用字幕時會下載暫存音軌做語音辨識。 | 原檔與成品在 artifact store，資料庫連結教材與版本。MP4 的原檔位置只保存音軌，YouTube 的原檔位置只保存影片參照。檔案隨資源管理，沒有固定天數到期。 |
-| 文字分析、題組、問答、Podcast 文稿 | 按工作取用必要的證據、問題或講稿內容，送到直連或 SSH 指定的語意服務。遠端的保存方式由服務部署者管理。 | 已發布內容、模型快照與學習紀錄留在部署主機。 |
-| 語音與媒體 | 問答錄音、影音音軌、配音文字與對齊／渲染所需資料送主機 provider。YouTube 來源向 YouTube 取得字幕，無適用字幕時下載音軌再交 provider。 | provider 處理用暫存隨工作清理。問答錄音辨識成功或工作結束時依狀態清理，辨識文字、回答及已發布音訊／影片依資源保存。 |
+| 文字分析、題組、問答、Podcast 文稿 | 按工作取用必要的證據、問題或講稿內容，送到本機語意服務。 | 已發布內容、模型快照與學習紀錄留在部署主機。 |
+| 語音與媒體 | 問答錄音、影音音軌、配音文字與對齊／渲染所需資料送本機 provider。YouTube 來源向 YouTube 取得字幕，無適用字幕時下載音軌再交 provider。 | provider 處理用暫存隨工作清理。問答錄音辨識成功或工作結束時依狀態清理，辨識文字、回答及已發布音訊／影片依資源保存。 |
 | 公開研究 | 確認主題後向設定的搜尋服務送查詢，並向公開來源讀取候選文件。流程讀取候選論文時，若從已知的同版本公開位置取得不到正文，且論文有有效 DOI、已設定聯絡 email，才會將 DOI 與 email 送往 Unpaywall 查找其他位置。沒有可嘗試的同版本位置時也可進入這個備援流程。語意判讀沿用同一文字模型連線。 | 選讀快照留在主機供核對及匯入，匯入的來源隨教材保存。 |
 | 失敗診斷 | 部署主機以私人權限保存，見[模型與學習品質](limitations.md#模型與學習品質)。 | 一般失敗診斷依 30 天門檻清理。教材分析封存另依教材及工作生命週期保存。 |
 

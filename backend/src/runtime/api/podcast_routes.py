@@ -137,4 +137,5 @@ def install(app, settings):
             open_verified_artifact(
                 owner, artifact_id, dsn=settings.dsn, kind="podcast_audio", stream=True
             ),
+            "audio/flac",
         )

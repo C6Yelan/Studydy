@@ -48,10 +48,8 @@ MAX_VIDEO_BYTES = 100 * 1024 * 1024
 
 def ensure_space(directory):
     floor = int(os.environ.get("STUDYDY_VIDEO_MIN_FREE_BYTES", str(2 * 1024**3)))
-    paths = [Path(directory)]
-    if os.environ.get("STUDYDY_VIDEO_HOST_FREE_PATH"):
-        paths.append(Path(os.environ["STUDYDY_VIDEO_HOST_FREE_PATH"]))
-    if any(not p.exists() or shutil.disk_usage(p).free < floor for p in paths):
+    path = Path(directory)
+    if not path.exists() or shutil.disk_usage(path).free < floor:
         raise ValueError("VIDEO_DISK_SPACE_LOW")
 
 

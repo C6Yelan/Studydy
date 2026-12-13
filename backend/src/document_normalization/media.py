@@ -107,8 +107,7 @@ def extract(source, output):
             str(target), "w", format="mp4"
         ) as muxed:
             stream = _audio_stream(container)
-            # 少見的音軌編碼才走這裡；單聲道 24 kHz 讓 2 小時影片約 40 秒轉完，
-            # 最後一段上傳請求不會超過 Cloudflare 約 100 秒的回應期限。
+            # 少見的音軌編碼才走這裡；單聲道 24 kHz 讓 2 小時影片約 40 秒轉完。
             encoded = muxed.add_stream("aac", rate=24000)
             encoded.bit_rate = 64000
             encoded.layout = "mono"

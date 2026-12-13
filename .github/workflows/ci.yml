@@ -48,9 +48,9 @@ jobs:
           load: true
           cache-from: type=gha,scope=backend-test
           cache-to: type=gha,mode=max,scope=backend-test
-      - name: Offline Python unit, local AI protocol and research tests
+      - name: Offline Python unit and local AI protocol tests
         # Full runs the integration cases and the separately marked host sandbox cases.
-        # The runner kernel cannot mount a new proc over Docker-masked /proc; production kernel 6.18 can.
+        # The runner kernel cannot mount a new proc over Docker-masked /proc.
         # Keep the original container sandbox instead of unmasking system paths or disabling AppArmor.
         run: |
           office_version=$(docker run --rm --network none --entrypoint /usr/lib/libreoffice/program/soffice studydy-unit:latest --version)
@@ -60,7 +60,6 @@ jobs:
             -v "$RUNNER_TEMP/studydy-results:/results" unit \
             -c backend/pyproject.toml --rootdir=. -q -o cache_dir=/tmp/pytest-cache --junitxml=/results/unit.xml \
             -m "not integration and not host_sandbox" backend/tests local_ai/tests \
-            ops/research/test_egress.py ops/research/test_benchmark.py \
             2>&1 | tee "$RUNNER_TEMP/studydy-unit.log"
           python3 - <<'PY'
           import os
@@ -88,7 +87,6 @@ jobs:
           export STUDYDY_TEST_ENV_FILE="$RUNNER_TEMP/studydy-synthetic.env"
           cat > "$STUDYDY_TEST_ENV_FILE" <<EOF
           POSTGRES_PASSWORD=synthetic-ci-only
-          STUDYDY_TUNNEL_TOKEN_FILE=$RUNNER_TEMP/unused-synthetic-token
           STUDYDY_UPLOAD_MAX_BYTES=94371840
           STUDYDY_PORT=4173
           EOF
@@ -136,7 +134,7 @@ jobs:
   full:
     if: &extended-tests >-
       github.event_name == 'workflow_dispatch' || github.event_name == 'schedule' ||
-      (github.event_name == 'pull_request' && (github.base_ref == 'dev' || github.base_ref == 'main'))
+      (github.event_name == 'pull_request' && github.base_ref == github.event.repository.default_branch)
     needs: quick
     runs-on: ubuntu-26.04
     timeout-minutes: 45

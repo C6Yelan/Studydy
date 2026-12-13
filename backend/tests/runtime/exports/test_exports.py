@@ -417,8 +417,9 @@ def test_mp3_is_decodable_and_transcript_uses_saved_names_and_time():
         wav.setsampwidth(2)
         wav.setframerate(24000)
         wav.writeframes(b"\x00\x01" * 24000)
-    source.seek(0)
-    mp3 = export_podcast.mp3(source)
+    from runtime.audio import wav_to_flac
+
+    mp3 = export_podcast.mp3(BytesIO(wav_to_flac(source.getvalue())))
     with av.open(BytesIO(mp3)) as audio:
         frames = list(audio.decode(audio=0))
         assert sum(f.samples for f in frames) >= 44000
