@@ -4,12 +4,11 @@
 
 ## 乾淨環境試用
 
-以交件提供的 Git 網址執行 `git clone --branch v1.0.0 "交件程式庫網址"`，再進入下載的程式庫根目錄執行下列指令。首次下載容器映像、依賴與模型需要連網。主機需備妥 Git、OpenSSL、`setfacl` 和 Hugging Face CLI（`hf`）。
+以交件提供的 Git 網址執行 `git clone --branch v1.0.0 "交件程式庫網址"`，再進入下載的程式庫根目錄執行下列指令。首次下載容器映像、依賴與模型需要連網。主機需備妥 Git 和 OpenSSL。模型下載與權限工具列在各自的準備步驟。
 
-1. 依[主機需求](limitations.md#主機需求)安裝驅動、Docker 和 NVIDIA Container Toolkit。執行下列命令，確認 Docker 可連線且列出 `nvidia.com/gpu=all`。
-2. 依[設定](#設定)準備新的資料目錄與本機憑證。
-3. 依[建置與下載 OCR](#建置與下載-ocr)及[啟動語意模型](#啟動語意模型)準備映像與模型。
-4. 使用 demo 的評審先依[交件資料包還原](submission-restore.md)匯入，再啟動網站。從空白帳號試用可直接[啟動網站](#啟動網站)，再依[首次註冊](usage.md#首次註冊)建立帳號。
+1. 依[主機需求](limitations.md#主機需求)安裝驅動、Docker 和 NVIDIA Container Toolkit。執行下列命令，確認 Docker 可連線且列出 `nvidia.com/gpu=all`。後端容器在瀏覽 demo 時也需要此裝置。表列的顯存、記憶體與磁碟容量適用於完整生成。
+2. 完成[設定](#設定)及[初始化資料目錄](#初始化資料目錄)。
+3. 從[按驗收項目啟動](#按驗收項目啟動)選擇要驗收的功能，依該列準備模型及啟動服務。使用 demo 時，先在空資料庫[還原交件資料包](submission-restore.md)。
 
 ~~~bash
 git rev-parse HEAD
@@ -40,39 +39,57 @@ openssl rand -hex 32
 
 研究服務的選填設定見[連網研究](limitations.md#連網研究)。將 `.env` 留在本機。
 
-## 建置與下載 OCR
+## 初始化資料目錄
 
-以下命令使用預設資料目錄 `./data` 和後端 UID 20001。若改過設定，用實際值取代。
+以下指令使用預設資料目錄 `./data`。若改過設定，在初始化及模型下載指令中用實際目錄取代。每個新的資料目錄初始化一次。
 
 ~~~bash
 mkdir -m 700 data
 docker compose config --quiet
-docker compose build
+docker compose build init
 docker compose run --rm init
+~~~
+
+`init` 建立資料庫、模型及教材檔案的目錄。
+
+## 按驗收項目啟動
+
+在新 Compose 專案依下表選擇。若要從完整生成切換到獨立驗收，先用 `docker compose down` 停止原本啟動的服務，釋放模型占用的資源。持久資料仍留在資料目錄。
+
+| 驗收項目 | 常駐服務 | 模型準備與驗收結果 |
+| --- | --- | --- |
+| 還原 demo、登入與瀏覽已保存成果 | `postgres`、`backend`、`frontend` | 無須下載模型。先[還原資料包](submission-restore.md)，再[啟動網站](#啟動網站)。資料庫與後端應健康，前端應持續運行。登入後可開啟已保存的教材、練習紀錄與媒體。 |
+| 獨立 OCR | `postgres`、`backend` | [建置與下載 OCR](#建置與下載-ocr)，待兩個服務健康後執行[OCR 載入檢查](#驗證與排錯)。預期印出 `OCR model loaded`。 |
+| 獨立配音 | `postgres`、`backend`、`podcast-provider` | 準備 [CosyVoice 與兩份參考聲音](#準備-cosyvoice)，待三個服務健康後用[合成講稿驗收配音](#本機-podcast-provider)。預期 WAV 可播放並聽到兩個角色。 |
+| 獨立語音辨識 | `postgres`、`backend`、`podcast-provider` | 準備 [Whisper](#準備-whisper)，待三個服務健康後用[合成音訊驗收辨識](#語音辨識)。預期回傳 GPU 辨識的逐段文字與起訖時間。 |
+| 完整生成 | `postgres`、`backend`、`frontend`、`vllm`、`podcast-provider`、`research-search` | 準備上述模型與 [Gemma](#啟動語意模型)，再[啟動完整服務](#啟動完整服務)並執行整合模型檢查。 |
+
+Compose 也會執行一次性的 `init`。以 `docker compose ps -a` 核對選用的服務，預期 `init` 正常退出。健康檢查確認服務已就緒，OCR 載入、配音與辨識結果各由對應的驗收指令確認。
+
+## 建置與下載 OCR
+
+以下使用預設資料目錄 `./data` 和後端 UID 20001。若改過設定，用實際值取代。主機需備妥 `setfacl`。
+
+~~~bash
+docker compose build backend
 docker compose run --rm --no-deps download-ocr
 setfacl -R -m u:20001:rX data/models/unlimited-ocr
 ~~~
 
-`init` 建立資料庫、模型及教材檔案的目錄。下載工具依[執行設定鎖檔](../local_ai/runtime-lock.json)取得 Unlimited-OCR，後端以唯讀方式載入。最後一行授予後端瀏覽模型目錄與讀取檔案的權限。
+下載工具依[執行設定鎖檔](../local_ai/runtime-lock.json)取得 Unlimited-OCR，後端以唯讀方式載入。最後一行授予後端瀏覽模型目錄與讀取檔案的權限。
 
 ## 啟動語意模型
 
-啟動前下載 Gemma 與語音服務所需的檔案。先向 Hugging Face 取得 Gemma 模型的存取權，再用 CLI 登入。容器會從本機掛載讀取模型。Compose 固定 vLLM `v0.28.0` 的映像摘要與 65,536 tokens 的上下文容量。版本與掛載設定見 [Compose](../compose.yaml)及[執行設定鎖檔](../local_ai/runtime-lock.json)。
+完整生成前，先向 Hugging Face 取得 Gemma 模型的存取權，再用 Hugging Face CLI（`hf`）登入並下載。Compose 固定 vLLM `v0.28.0` 的映像摘要與 65,536 tokens 的上下文容量。版本與唯讀掛載設定見 [Compose](../compose.yaml)及[執行設定鎖檔](../local_ai/runtime-lock.json)。
 
 ~~~bash
 hf auth login
 hf download google/gemma-4-31B-it-qat-w4a16-ct --revision 52f3f65bc7a02d555763bc923bd1d9094898219d --local-dir data/models/gemma
 ~~~
 
-| 主機路徑 | 容器內唯讀路徑與內容 |
-| --- | --- |
-| `data/models/gemma` | vLLM 的 `/models/gemma` |
-| `data/models/podcast/CosyVoice` | `/models/podcast/CosyVoice`，含 `third_party/Matcha-TTS` |
-| `data/models/podcast/cosyvoice3` | `/models/podcast/cosyvoice3`，放 `FunAudioLLM/Fun-CosyVoice3-0.5B-2512` 和相符的 `llm.rl.pt` |
-| `data/models/podcast/whisper` | `/models/podcast/whisper`，放 `dropbox-dash/faster-whisper-large-v3-turbo` 的 CTranslate2 快照 |
-| `ops/podcast/voices/host.wav`、`ops/podcast/voices/guest.wav` | `/voices/host.wav`、`/voices/guest.wav` |
+## 準備 CosyVoice
 
-媒體服務帳號須能讀取掛載的檔案與穿越目錄。從專案根目錄執行下列命令。Whisper 使用 faster-whisper 對應的 CTranslate2 模型快照。聲音檔已隨專題提供，雜湊見[素材台帳](../THIRD_PARTY_CONTENT.md#podcast-參考聲音與影音測試素材)。
+備妥 Hugging Face CLI（`hf`），從專案根目錄執行下列命令。媒體服務帳號須能讀取唯讀掛載中的檔案與穿越目錄。聲音檔已隨專題提供，雜湊見[素材台帳](../THIRD_PARTY_CONTENT.md#podcast-參考聲音與影音測試素材)。
 
 ~~~bash
 mkdir -p data/models/podcast
@@ -83,38 +100,59 @@ git -C data/models/podcast/CosyVoice ls-tree HEAD third_party/Matcha-TTS
 git -C data/models/podcast/CosyVoice/third_party/Matcha-TTS rev-parse HEAD
 
 hf download FunAudioLLM/Fun-CosyVoice3-0.5B-2512 --revision 29e01c4e8d000f4bcd70751be16fa94bf3d85a18 --local-dir data/models/podcast/cosyvoice3
-hf download dropbox-dash/faster-whisper-large-v3-turbo --revision 0c94664816ec82be77b20e824c8e8675995b0029 --local-dir data/models/podcast/whisper
 
 sha256sum -c <<'EOF'
 74d34b01a80c7154670ae75ac372d1b1712c78bceae9f467eb9f1f6f61ec764f  data/models/podcast/cosyvoice3/llm.rl.pt
-e76620f83d5f5b69efd3d87e3dc180c1bd21df9fbebacfd4335e5e1efcc018da  data/models/podcast/whisper/model.bin
 843b46c575f27b9bda5163c877783510687ab13382f47620e5e60aea0b6647ff  ops/podcast/voices/host.wav
 f63c82e605f76e57440294595ddc4f5f4aa15e4e9f365a15cc8981f6b551df70  ops/podcast/voices/guest.wav
 EOF
 ~~~
 
-CosyVoice 使用指定 commit 內記錄的 Matcha-TTS 子模組版本。來源與檔案版本可對照 [CosyVoice 原始碼](https://github.com/QwenAudio/CosyVoice/commit/ace7c47f41bbd303aa6bf1ea80e6f9fbd595cd40)、[CosyVoice 權重](https://huggingface.co/FunAudioLLM/Fun-CosyVoice3-0.5B-2512/blob/29e01c4e8d000f4bcd70751be16fa94bf3d85a18/llm.rl.pt)與 [Whisper 權重](https://huggingface.co/dropbox-dash/faster-whisper-large-v3-turbo/blob/0c94664816ec82be77b20e824c8e8675995b0029/model.bin)。
+CosyVoice 使用指定 commit 內記錄的 Matcha-TTS 子模組版本。來源與檔案版本可對照 [CosyVoice 原始碼](https://github.com/QwenAudio/CosyVoice/commit/ace7c47f41bbd303aa6bf1ea80e6f9fbd595cd40)與[權重](https://huggingface.co/FunAudioLLM/Fun-CosyVoice3-0.5B-2512/blob/29e01c4e8d000f4bcd70751be16fa94bf3d85a18/llm.rl.pt)。
+
+## 準備 Whisper
+
+用 Hugging Face CLI 下載 faster-whisper 對應的 CTranslate2 模型快照。媒體服務從唯讀掛載讀取[權重](https://huggingface.co/dropbox-dash/faster-whisper-large-v3-turbo/blob/0c94664816ec82be77b20e824c8e8675995b0029/model.bin)，其帳號須能讀取檔案與穿越目錄。
+
+~~~bash
+hf download dropbox-dash/faster-whisper-large-v3-turbo --revision 0c94664816ec82be77b20e824c8e8675995b0029 --local-dir data/models/podcast/whisper
+sha256sum -c <<'EOF'
+e76620f83d5f5b69efd3d87e3dc180c1bd21df9fbebacfd4335e5e1efcc018da  data/models/podcast/whisper/model.bin
+EOF
+~~~
 
 ## 啟動網站
 
 若要試用 demo，請先完成[資料包還原](submission-restore.md)。
 
 ~~~bash
-docker compose up -d --wait
+docker compose up -d --build --wait postgres backend frontend
 docker compose ps -a
 ~~~
 
-預期 `init` 正常退出，資料庫、後端與模型服務通過健康檢查，前端持續運行。第一次載入 Gemma 需等候模型就緒。後端用[交件版初始結構](../backend/migrations/0001_school.sql)初始化空資料庫，或核對還原後的資料庫版本。
+預期 `init` 正常退出，`postgres` 與 `backend` 健康，`frontend` 持續運行。後端用[交件版初始結構](../backend/migrations/0001_school.sql)初始化空資料庫，或核對還原後的資料庫版本。
 
-開啟 `http://127.0.0.1:4173`，依[評審使用指南](usage.md)操作。停止試用時執行 `docker compose down`，持久資料仍留在資料目錄。
+開啟 `http://127.0.0.1:4173`，依[評審使用指南](usage.md)操作。使用空資料庫時，可依[首次註冊](usage.md#首次註冊)建立帳號。停止試用時執行 `docker compose down`，持久資料仍留在資料目錄。
+
+## 啟動完整服務
+
+完成 [OCR](#建置與下載-ocr)、[Gemma](#啟動語意模型)、[CosyVoice](#準備-cosyvoice)與 [Whisper](#準備-whisper)的準備後，啟動全部常駐服務。
+
+~~~bash
+docker compose up -d --build --wait
+docker compose ps -a
+~~~
+
+預期 `init` 正常退出，`postgres`、`backend`、`vllm`、`podcast-provider` 與 `research-search` 健康，`frontend` 持續運行。第一次載入 Gemma 需等候模型就緒，再做下節的整合檢查。
 
 ## 驗證與排錯
 
 啟動失敗時可用 `docker compose logs --tail 100 init postgres backend vllm podcast-provider` 查看對應服務。後端啟動前會檢查轉檔沙箱、資料庫與版本。
 
-OCR 權重已下載且後端啟動後，可在空閒時單獨驗證 OCR 掛載、讀取權限與 GPU 載入。預期印出 `OCR model loaded`。
+單獨驗證 OCR 時，先[下載權重](#建置與下載-ocr)，再啟動 `postgres` 與 `backend`。兩個服務健康後，在後端空閒時執行載入檢查，核對 OCR 掛載、讀取權限與 GPU 載入。預期印出 `OCR model loaded`。
 
 ~~~bash
+docker compose up -d --wait postgres backend
 docker compose exec -T backend /app/backend/.venv/bin/python - <<'PYTHON'
 import os
 from pathlib import Path
@@ -153,9 +191,10 @@ docker compose run --rm --no-deps --entrypoint /opt/tts/bin/python podcast-provi
 
 ## 本機 Podcast provider
 
-網站啟動後，可從後端容器送一份合成講稿，核對媒體服務憑證與配音。成功時播放輸出的 WAV，應聽到兩段由不同角色朗讀的句子。
+先[準備 CosyVoice](#準備-cosyvoice)，再啟動 `postgres`、`backend` 與 `podcast-provider`。三個服務健康後，從後端容器送一份合成講稿，核對媒體服務憑證與配音。成功時播放輸出的 WAV，應聽到兩段由不同角色朗讀的句子。
 
 ~~~bash
+docker compose up -d --build --wait postgres backend podcast-provider
 docker compose exec -T backend /app/backend/.venv/bin/python - <<'PYTHON' > "/tmp/podcast-smoke.wav"
 import json
 import os
@@ -179,4 +218,28 @@ with urlopen(request) as response:
 PYTHON
 ~~~
 
-媒體服務無法連線時，仍可開啟既有成品。新的配音和影音辨識需要媒體服務運行。
+## 語音辨識
+
+先[準備 Whisper](#準備-whisper)，再啟動 `postgres`、`backend` 與 `podcast-provider`。三個服務健康後，從後端容器把[合成測試音訊](../frontend/e2e/fixtures/voice/README.md)送到教材音訊辨識入口。預期 JSON 的 `device` 為 `"cuda"`，`segments` 含可對照錄音原句的文字與起訖時間。
+
+~~~bash
+docker compose up -d --build --wait postgres backend podcast-provider
+docker compose exec -T backend /app/backend/.venv/bin/python -c '
+import base64
+import json
+import os
+import sys
+from urllib.request import Request, urlopen
+
+request = Request(
+    os.environ["STUDYDY_PODCAST_PROVIDER_URL"].rstrip("/") + "/media-transcribe",
+    data=json.dumps({"audio": base64.b64encode(sys.stdin.buffer.read()).decode()}).encode(),
+    headers={
+        "Authorization": "Bearer " + os.environ["STUDYDY_PODCAST_PROVIDER_TOKEN"],
+        "Content-Type": "application/json",
+    },
+)
+with urlopen(request) as response:
+    print(json.dumps(json.load(response), ensure_ascii=False, indent=2))
+' < frontend/e2e/fixtures/voice/speech.wav
+~~~

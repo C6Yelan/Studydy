@@ -29,7 +29,7 @@ Nginx 代理同源/v1 API。API 處理身分、讀寫邊界及建立工作；wor
 教材處理由 STUDYDY_MATERIAL_WORKERS 設定執行緒數（預設 1），卡組與主題研究的執行緒數由 STUDYDY_CARD_WORKERS／STUDYDY_RESEARCH_WORKERS 設定（預設 1），題組準備與定期資料復原各維持一條執行緒，不依賴模型種類。啟動復原只執行一次，完成後額外教材執行緒才開始領取；來源正規化與筆記沿用資料庫互斥領取，章節 request_gate 互斥保留；每個領取與發布仍須通過原有 PG lease／token 與來源版本檢查。這項排程隔離不代表模型能同時推論，實際容量仍由 vLLM 服務端控制。
 
 Podcast、影片、研究與語音問答有各自的背景工作。領域規則見[教材處理](materials.md)、[學習與評量](learning.md)及 [Podcast 技術說明](podcast.md)。
-後端管理本機 OCR 子程序。外部語意模型獨立運行；模型離線時仍可登入及讀取已保存內容。
+後端管理本機 OCR 子程序。語意模型在同一台電腦的 vLLM 容器執行。模型離線時仍可登入及讀取已保存內容。
 
 ## 模組
 

@@ -59,7 +59,7 @@ headless 開新分頁若未進入 hidden 狀態，不能當成背景凍結／恢
 ## Office 固定版本容器
 
 從 checkout 根目錄使用安裝 test extra 的 Python 執行九個 Office 案例。本機須已有內含 LibreOffice 26.2.5.2 的後端 OCR 映像與 `postgres:18.7-bookworm`，固定映像識別碼見 [office_container.py](../ops/tests/office_container.py)。
-先用 `df -h /tmp /mnt/e` 檢查空間，E 槽預期超過 90% 時停止。
+執行前先查 Docker 與暫存資料所在磁碟的可用空間。
 腳本不 build／pull、不碰產品 DB 或 volume，並在結束時刪除自己建立的容器與暫存依賴。
 
 ~~~bash
