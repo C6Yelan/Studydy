@@ -1141,7 +1141,7 @@ def learning_activity(session, owner, *, now=None):
         listening=listening, completed=completed, pages=pages, reviews=reviews,
         daily_xp=daily_xp, episodes=episodes, features=feature_specials,
     )
-    persist_awards(session, owner, badges, level)
+    persist_awards(session, owner, badges)
     quests = [
         quest for quest in (
             _card_quest(session, owner, cards.get(today, (0, 0))[1]),

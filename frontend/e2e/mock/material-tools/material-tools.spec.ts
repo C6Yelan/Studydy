@@ -21,7 +21,7 @@ test('material voice text flow saves, cites, reopens and closes',async({page})=>
  let saved=false;let turns:VoiceTurn[]=[];
  await page.route('**/v1/materials/*/voice-conversations',r=>{if(r.request().method()==='POST'){saved=true;return json(r,conversation,201);}return json(r,{conversations:saved?[conversation]:[]});});
  await page.route(`**/v1/voice-conversations/${cid}`,r=>json(r,{...conversation,is_current_revision:true,source_resolver:structure.source_resolver,turns}));
- await page.route(`**/v1/voice-conversations/${cid}/turns`,r=>{turns=[{turn_id:tid,mode:'text',question:r.request().postDataJSON().question,answer,status:'ready',audio_url:null,error_code:null}];return json(r,{turn_id:tid},202);});
+ await page.route(`**/v1/voice-conversations/${cid}/turns`,r=>{turns=[{turn_id:tid,mode:'text',question:r.request().postDataJSON().question,answer,status:'ready',audio_url:null,audio_sentences:[],error_code:null}];return json(r,{turn_id:tid},202);});
  await page.goto(mapPath);await page.getByRole('button',{name:'問小幫手',exact:true}).click();
  await page.getByLabel('問題／辨識文字').fill('堆疊是什麼？');await page.getByRole('button',{name:'送出問題',exact:true}).click();
  await expect(page.locator('.voice-answer-text')).toHaveText('堆疊遵循後進先出。');
@@ -101,7 +101,7 @@ test('verified answer paragraphs keep their own citations and open source previe
  await page.context().route(`**/v1/artifacts/${artifactId}`,route=>route.fulfill({contentType:'text/html; charset=utf-8',body:'<!doctype html><html lang="zh-Hant"><body style="font-family:sans-serif;padding:24px"><h1>教材來源 · 第 1 頁</h1><p>堆疊使用後進先出的順序。</p></body></html>'}));
  const answer={schema:'material-answer/v3',text:'依教材回答。補充說明。',supported:true,paragraphs:[{text:'依教材回答。',citation_ids:['verified']},{text:'補充說明。',citation_ids:[]}],citations:[{passage_id:'verified',text:evidence.quote,evidence:[evidence]}]};
  await page.route('**/v1/materials/*/voice-conversations',r=>json(r,{conversations:[conversation]}));
- await page.route(`**/v1/voice-conversations/${cid}`,r=>json(r,{...conversation,is_current_revision:true,source_resolver:structure.source_resolver,turns:[{turn_id:tid,mode:'text',question:'教材說明了什麼？',answer,status:'ready',audio_url:null,error_code:null}]}));
+ await page.route(`**/v1/voice-conversations/${cid}`,r=>json(r,{...conversation,is_current_revision:true,source_resolver:structure.source_resolver,turns:[{turn_id:tid,mode:'text',question:'教材說明了什麼？',answer,status:'ready',audio_url:null,audio_sentences:[],error_code:null}]}));
  await page.goto(mapPath);await page.getByRole('button',{name:'問小幫手',exact:true}).click();
  await page.getByRole('button',{name:'對話紀錄',exact:true}).click();await page.locator(`[data-conversation-id="${cid}"]`).click();
  const paragraphs=page.locator('.voice-answer');

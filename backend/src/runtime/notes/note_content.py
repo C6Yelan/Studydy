@@ -162,9 +162,9 @@ class ReviewInvalid(RuntimeError):
 def evidence_location(evidence):
     """模型的來源位置投影；保存的 Evidence 與註記仍保留原始精度。"""
     region = evidence.get("source_locator", {}).get("region")
-    return {"source_id": evidence.get("source_id"),
-            "source_name": evidence.get("source_name"),
-            "page": evidence.get("normalized_page", evidence["page"]),
+    return {"source_id": evidence["source_id"],
+            "source_name": evidence["source_name"],
+            "page": evidence["normalized_page"],
             "block_order": evidence.get("block_order"),
             "region": [round(v, 2) for v in region] if region is not None else None}
 
@@ -400,14 +400,14 @@ def review_paragraph(paragraph, call, *, claims, kind, coverage_claim_ids=None, 
         if e["quote"] not in source["quotes"]:
             source["quotes"].append(e["quote"])
     # 不只看模型挑出的引用；同頁未引原文可揭露被漏掉的規範詞、表頭或限制，但不能直接充當支持證據。
-    pages = {(e.get("source_id"), e.get("normalized_page", e["page"])) for e in paragraph["evidence"]}
+    pages = {(e["source_id"], e["normalized_page"]) for e in paragraph["evidence"]}
     cited = {(e["evidence_id"], e["quote"]) for e in paragraph["evidence"]}
     context = {}
     for cid in paragraph["claim_ids"]:
         claim = claims[cid]
         for e in [*claim["evidence"], *claim.get("context_evidence", [])]:
             if ((e["evidence_id"], e["quote"]) in cited
-                or (e.get("source_id"), e.get("normalized_page", e["page"])) not in pages):
+                or (e["source_id"], e["normalized_page"]) not in pages):
                 continue
             source = context.setdefault(e["evidence_id"], {"ref": f"X{len(context)+1}",
                 **evidence_location(e), "quotes": []})
@@ -484,7 +484,7 @@ def with_page_context(concepts, document):
         claims = []
         for claim in concept["claims"]:
             existing = {(e["evidence_id"], e["quote"]) for e in claim["evidence"]}
-            keys = dict.fromkeys((e.get("source_id"), e.get("normalized_page", e["page"])) for e in claim["evidence"])
+            keys = dict.fromkeys((e["source_id"], e["normalized_page"]) for e in claim["evidence"])
             context = [e for key in keys for e in by_page.get(key, []) if (e["evidence_id"], e["quote"]) not in existing]
             claims.append({**claim, "context_evidence": context})
         result.append({**concept, "claims": claims})
@@ -592,8 +592,8 @@ class ReferenceInvalid(ValueError):
 
 def _source_identity(evidence):
     # 教材追加會重建 Evidence ID／全域頁碼；同一原檔的頁、區塊與節錄才是來源身分。
-    return {"source_id": evidence.get("source_id"),
-            "page": evidence.get("normalized_page", evidence["page"]),
+    return {"source_id": evidence["source_id"],
+            "page": evidence["normalized_page"],
             "block_order": evidence.get("block_order"),
             "region": evidence.get("source_locator", {}).get("region"),
             "kind": evidence.get("kind"), "source": evidence.get("source"),

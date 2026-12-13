@@ -93,7 +93,7 @@ def retry_revision(owner, run_id, key, config, *, dsn=None):
         )
         if run is None:
             raise SourceError("RESOURCE_NOT_FOUND")
-        if run.status != "failed" or run.input_source_set_id is None:
+        if run.status != "failed":
             raise SourceError("REQUEST_INVALID")
         require_source_material(session, owner, run.material_id)
         source_set = session.get(MaterialSourceSet, run.input_source_set_id)
@@ -282,9 +282,6 @@ def create_revision(
                 )
                 .values(run_id=result.run_id)
             )
-        if result.display_summary is None:
-            from ..materials.material_run_summary import run_summary
-            result.display_summary = run_summary(session, result)
         return _row(result)
 
     # 空追加 + 明確現行版本代表只檢核已保存分析；來源集合維持完全相同。
@@ -411,6 +408,8 @@ def create_revision(
             created_at=now,
             updated_at=now,
         )
+        from ..materials.material_run_summary import run_summary
+        row.display_summary = run_summary(session, row)
         session.add(row)
         session.flush()
         if research is not None:

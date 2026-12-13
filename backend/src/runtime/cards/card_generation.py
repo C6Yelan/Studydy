@@ -42,8 +42,8 @@ def initial(results=None, previous=None):
     results = {
         identity: result
         for identity, result in (results or {}).items()
-        if result.get("design", {}).get("schema") == design.POLICY
-        and result["design"].get("provider") == provider
+        if result["design"]["schema"] == design.POLICY
+        and result["design"]["provider"] == provider
     }
     history = list((previous or {}).get("previous_usage", []))
     if previous and previous.get("calls"):
@@ -77,17 +77,16 @@ def initial(results=None, previous=None):
 
 
 def progress(row):
-    state = row.generation or {}
-    results = state.get("results", {})
+    state = row.generation
+    results = state["results"]
     return {
         "status": row.status,
-        "stage": state.get("stage", "complete"),
+        "stage": state["stage"],
         "completed": sum(identity in results or identity in state.get("skipped", {})
             for identity in row.concept_ids),
         "total": len(row.concept_ids),
-        "error_code": state.get("error_code"),
-        "retained_original": sum(item.get("rejected", 0) for item in results.values()),
-        "cached": sum(bool(item.get("cached")) for item in results.values()),
+        "error_code": state["error_code"],
+        "cached": sum(item["cached"] for item in results.values()),
     }
 
 
@@ -157,7 +156,7 @@ def _save(claim, state, status, dsn):
             }
             row.card_count = sum(row.page_counts.values())
     if status in {"ready", "failed"}:
-        model_calls.completed("failed" if status == "failed" else "succeeded", state.get("error_code"))
+        model_calls.completed("failed" if status == "failed" else "succeeded", state["error_code"])
 
 
 def _inputs(claim, identity, dsn):
@@ -191,11 +190,10 @@ def _prepare(claim, state, dsn):
                 or old.get("provider") != state["provider"]
             ):
                 continue
-            for identity, result in old.get("results", {}).items():
+            for identity, result in old["results"].items():
                 if (
                     identity in claim["concept_ids"]
                     and identity not in state["results"]
-                    and result.get("design")
                 ):
                     design.checked_design(result["design"])
                     state["results"][identity] = {**result, "cached": True}
@@ -397,7 +395,7 @@ def step(*, dsn=None, call=None):
                 "saved_output_tokens",
                 "elapsed_seconds",
             ):
-                failed[key] = state.get(key, 0)
+                failed[key] = state[key]
             failed["error_code"] = code
             _save(claim, failed, "failed", dsn)
         logging.getLogger(__name__).warning(

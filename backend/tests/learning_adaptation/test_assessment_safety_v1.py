@@ -127,7 +127,6 @@ def test_checked_item_does_not_require_novelty():
         material_id=uuid4(),
         knowledge_structure_revision="knowledge-structure:sha256:" + "4" * 64,
         current_concept_id="concept:sha256:" + "5" * 64,
-        no_safe_claim_ids=[],
         deferred_concept_ids=[],
         status="active",
         idempotency_key_sha256=b"x" * 32,
@@ -461,9 +460,8 @@ def test_saved_policy_keeps_generation_and_stored_answers_readable():
         event_number=1,
         created_at=datetime.now(UTC),
     )
-    for include_answer_key in (False, True):
-        feedback = _feedback(event, row, include_answer_key=include_answer_key)
-        assert feedback.rationale == "教材指出陣列大小為 8 位元組。"
+    feedback = _feedback(event, row)
+    assert feedback.rationale == "教材指出陣列大小為 8 位元組。"
 
 
 def test_assessment_schema_bounds_free_text():

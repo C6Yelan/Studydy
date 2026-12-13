@@ -108,7 +108,7 @@ export type AccountStorage = {
   breakdown: { material_files_bytes: number; podcast_audio_bytes: number; podcast_video_bytes: number; analysis_bytes: number };
   largest_materials: { material_id: string; display_name: string; used_bytes: number }[];
 };
-// 本人一個仍有效的登入；device_label 為 null 表示未知裝置（舊登入或無法辨識的瀏覽器）。
+// 本人一個仍有效的登入；device_label 為 null 表示未知裝置（無法辨識的瀏覽器）。
 export type AccountSession = {
   session_id: string; device_label: string | null; created_at: string; last_used_at: string; current: boolean;
 };
@@ -148,14 +148,14 @@ export type MaterialDiscardView = {
 export type MaterialProcessingRunView = {
   auto_retry_count: 0 | 1;
   auto_retry_reason: string | null;
-  analysis_saved?: boolean;
+  analysis_saved: boolean;
   base_revision?: string;
-  source_names?: string[];
-  added_sources?: { source_id: string; display_name: string }[];
-  existing_source_count?: number;
-  structure_changes?: { before: { concepts: number; relations: number }; after: { concepts: number; relations: number } } | null;
+  source_names: string[];
+  added_sources: { source_id: string; display_name: string }[];
+  existing_source_count: number;
+  structure_changes: { before: { concepts: number; relations: number }; after: { concepts: number; relations: number } } | null;
   schema: "material-processing-run/v1";
-  input_source_set_id?: string;
+  input_source_set_id: string;
   cancel_requested_at: string | null;
   run_id: string;
   material_id: string;
@@ -164,8 +164,8 @@ export type MaterialProcessingRunView = {
   progress_stage: "queued" | "evidence" | "semantics" | "review" | "indexing" | "publishing" | "completed";
   completed_pages: number;
   total_pages: number | null;
-  completed_units?: number | null;
-  total_units?: number | null;
+  completed_units: number | null;
+  total_units: number | null;
   output_binding: MaterialOutputBinding | null;
   error_code: string | null;
   created_at: string;
@@ -257,9 +257,9 @@ type SourceLocatorView = {
 };
 
 export type EvidenceView = {
-  source_id?: string;
-  source_name?: string;
-  normalized_page?: number;
+  source_id: string;
+  source_name: string;
+  normalized_page: number;
   evidence_id: string;
   page_ref: string;
   page: number;
@@ -336,9 +336,9 @@ export type KnowledgeOutlineView = Pick<KnowledgeStructureView,
 export type KnowledgeRegionsView = {
   schema: "knowledge-regions/v1"; material_id: string; knowledge_structure_revision: string;
   basis: "chapters" | "source" | "learning_order";
-  regions: { region_id: string; label: string; source_id: string | null; concept_ids: string[]; group_id?: string | null }[];
-  groups?: { group_id: string; label: string; source_id: string | null }[];
-  partial?: boolean;
+  regions: { region_id: string; label: string; source_id: string | null; concept_ids: string[]; group_id: string | null }[];
+  groups: { group_id: string; label: string; source_id: string | null }[];
+  partial: boolean;
 };
 
 // 學習統計只由作答事件推導，日期以台灣時間為界。
@@ -471,7 +471,7 @@ export type CardDesign = {
   schema: "concept-card-design/v1"; revision: string; pages: CardDesignPage[];
   details_claim_ids: string[]; provider: { model_id: string; revision: string; api_protocol: string };
 };
-export type ConceptCard = Pick<KnowledgeStructureView["concepts"][number], "concept_id" | "label" | "claims"> & { display_edits?: CardTextEdit[]; design?: CardDesign | null };
+export type ConceptCard = Pick<KnowledgeStructureView["concepts"][number], "concept_id" | "label" | "claims"> & { design?: CardDesign | null };
 
 export type CardReviewRating = "forgot" | "remembered";
 
@@ -523,9 +523,8 @@ export type CardGeneration = {
   status: "pending" | "running" | "ready" | "failed";
   stage: "preparing" | "compacting" | "designing" | "checking" | "complete";
   completed: number; total: number; error_code: string | null;
-  retained_original: number; cached: number;
+  cached: number;
 };
-type CardTextEdit = { source: string; text: string };
 
 export type CardSetSummary = {
   version: number;
@@ -575,7 +574,6 @@ export type StudySessionView = {
   knowledge_structure_revision: string;
   current_concept_id: string | null;
   deferred_concept_ids: string[];
-  no_safe_claim_ids: string[];
   status: "active" | "no_safe" | "completed";
   started_at: string;
   completed_at: string | null;
@@ -604,7 +602,7 @@ export type AnswerFeedbackView = {
   assessment_revision: string;
   question_id: string;
   selected_option_id: string;
-  correct_option_id?: string;
+  correct_option_id: string;
   is_correct: boolean;
   rationale: string;
   source_evidence_ids: string[];
@@ -786,13 +784,14 @@ export type AssessmentSetAction = "retry" | "publish-partial";
 export type MaterialRename = { schema: "material-rename/v1"; display_name: string };
 
 export type SourceView = {
-  source_kind?: "document" | "image" | "audio" | "video" | "youtube";
-  duration_seconds?: number | null;
-  image_count?: number | null;
-  transcript_display_name?: string | null;
-  display_name?: string;
-  origin?: "upload" | "research";
-  included?: boolean;
+  source_kind: "document" | "image" | "audio" | "video" | "youtube";
+  duration_seconds: number | null;
+  image_count: number | null;
+  transcript_source: "whisper" | "uploader_subtitles" | null;
+  transcript_display_name: string | null;
+  display_name: string;
+  origin: "upload" | "research";
+  included: boolean;
   source_id: string;
   normalization_id: string;
   original_artifact_id: string;
@@ -801,8 +800,8 @@ export type SourceView = {
   status: "pending" | "running" | "ready" | "failed";
   normalized_artifact_id: string | null;
   page_count: number | null;
-  analysis_page_count?: number | null;
-  analysis_mode?: "full" | "selected";
+  analysis_page_count: number | null;
+  analysis_mode: "full" | "selected";
   error_code: string | null;
 };
 export type SourceListView = {
@@ -842,7 +841,7 @@ type MediaPlayback = {
 };
 export type EvidenceSourceView = {
   schema: "evidence-source/v1";
-  display_name?: string;
+  display_name: string;
   format: "pdf" | "docx" | "pptx" | "doc" | "ppt" | "txt" | "md" | "images" | "audio" | "video" | "youtube";
   original_name: string;
   original_url: string;

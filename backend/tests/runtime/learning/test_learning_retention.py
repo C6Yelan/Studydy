@@ -153,7 +153,7 @@ def test_podcast_deletion_preserves_seconds_and_daily_cap(closed_loop):
     assert activity(f)["xp"] == before["xp"]
 
 
-def test_celebrations_are_claimed_atomically_and_initial_baseline_is_seen(
+def test_celebrations_are_claimed_atomically(
     closed_loop, tmp_path, monkeypatch
 ):
     f = concept_fixture(closed_loop, 2)
@@ -172,23 +172,6 @@ def test_celebrations_are_claimed_atomically_and_initial_baseline_is_seen(
         results = list(pool.map(lambda _: claim(), range(2)))
     assert sum("first_answer" in item["badge_ids"] for item in results) == 1
     assert sum(item["level"] is not None for item in results) <= 1
-    with database_session(dsn) as db:
-        # 重建首次載入時尚未建立基準的狀態，驗證既有成就會被標為已讀。
-        db.execute(
-            text(
-                "UPDATE learning_celebrations SET baseline_pending=true WHERE learner_id=:owner"
-            ),
-            {"owner": owner},
-        )
-        db.execute(
-            text("UPDATE learning_awards SET seen=false WHERE learner_id=:owner"),
-            {"owner": owner},
-        )
-        assert claim_celebrations(db, owner) == {
-            "schema": "celebration-claim/v1",
-            "level": None,
-            "badge_ids": [],
-        }
     client = TestClient(_app(dsn, tmp_path, monkeypatch), base_url=ORIGIN)
     client.cookies.set("studydy_session", f["token"])
     response = client.post(

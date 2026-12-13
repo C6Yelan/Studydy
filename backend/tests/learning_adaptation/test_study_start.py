@@ -21,7 +21,7 @@ from learning_adaptation.study_sessions import start_learning
 from backend.tests.product_fixtures import HEADERS, ORIGIN, _app, closed_loop
 from runtime.accounts.learner_session import register_account
 from runtime.storage.database import database_session
-from runtime.storage.tables import AssessmentSet, AssessmentSetItem, StudySession
+from runtime.storage.tables import AssessmentSet, AssessmentSetItem
 
 
 pytestmark = pytest.mark.integration
@@ -74,48 +74,6 @@ def test_start_reuses_same_intent_after_completion(closed_loop, monkeypatch, tmp
             )
             == 1
         )
-
-
-def test_start_without_assessable_claims_keeps_empty_receipt_when_claims_return(
-    closed_loop, monkeypatch, tmp_path
-):
-    fixture = concept_fixture(closed_loop, 1)
-    client = _client(fixture, tmp_path, monkeypatch)
-    target = fixture["concept"]["concept_id"]
-    with database_session(fixture["dsn"]) as db:
-        study = db.get(StudySession, fixture["study"].study_session_id)
-        study.no_safe_claim_ids = [
-            claim["claim_id"] for claim in fixture["concept"]["claims"]
-        ]
-    url = f"/v1/materials/{fixture['source'].material_id}/study-start"
-    body = {
-        "schema": "study-start/v1",
-        "knowledge_structure_revision": fixture["document"]["revision"],
-        "current_concept_id": target,
-    }
-    headers = {**HEADERS, "Idempotency-Key": "empty-intent"}
-    first = client.post(url, headers=headers, json=body)
-    assert first.status_code == 200, first.text
-    assert first.json()["selected_set_id"] is None
-    with database_session(fixture["dsn"]) as db:
-        study = db.get(StudySession, fixture["study"].study_session_id)
-        assert study.current_concept_id == target
-        assert (
-            db.scalar(
-                select(func.count())
-                .select_from(AssessmentSet)
-                .where(AssessmentSet.study_session_id == study.study_session_id)
-            )
-            == 0
-        )
-        study.no_safe_claim_ids = []
-    # 舊的無題組收據仍原樣重播，不因後來已有可檢測重點而改寫同一意圖。
-    replay = client.post(url, headers=headers, json=body)
-    assert replay.status_code == 200 and replay.json()["selected_set_id"] is None
-    current = client.post(
-        url, headers={**HEADERS, "Idempotency-Key": "new-intent"}, json=body
-    )
-    assert current.status_code == 200 and current.json()["selected_set_id"] is not None
 
 
 def test_start_uses_map_order_and_explicit_concept_over_other_active_set(

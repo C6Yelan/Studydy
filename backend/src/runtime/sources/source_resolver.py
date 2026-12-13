@@ -104,19 +104,14 @@ def _verify_members(session, owner, run, members, items):
                 or bytes(artifact.sha256).hex() != item[f"{prefix}_sha256"]
             ):
                 raise SourceError("SOURCE_BINDING_INVALID")
-        # 舊來源集合沒有此欄位，保留其原封存身分；新集合核對實際 mapping。
-        if "transcript" in item and item["transcript"] != transcript_metadata(
-            owner, item, session
-        ):
+        if item.get("transcript") != transcript_metadata(owner, item, session):
             raise SourceError("SOURCE_BINDING_INVALID")
 
 
 def _bound_input(session, owner, run):
-    """在同一交易核對來源關係，媒體成員有封存逐字稿資料時才開啟其對照檔。"""
+    """在同一交易核對來源關係，逐一核對媒體成員的逐字稿資料。"""
     if run is None or run.learner_id != owner:
         raise SourceError("RESOURCE_NOT_FOUND")
-    if run.input_source_set_id is None:
-        raise SourceError("SOURCE_BINDING_INVALID")
     source_set = session.get(MaterialSourceSet, run.input_source_set_id)
     if (
         source_set is None

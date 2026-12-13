@@ -45,6 +45,8 @@ async function mockSources(page: Page, append = false) {
       ([original_name, media_type], index): SourceView => ({
         source_id: uuid(10 + index),
         normalization_id: uuid(20 + index),
+        display_name: original_name, analysis_mode: "full", analysis_page_count: 10, origin: "upload",
+        duration_seconds: null, image_count: null, transcript_source: null, transcript_display_name: null,
         original_artifact_id: uuid(30 + index),
         normalized_artifact_id: uuid(40 + index),
         original_name,
@@ -122,6 +124,10 @@ async function mockSources(page: Page, append = false) {
         state.starts.push(request.postDataJSON());
         state.run = {
           schema: "material-processing-run/v1",
+          input_source_set_id: uuid(40), analysis_saved: false,
+          added_sources: [], existing_source_count: 0, structure_changes: null,
+          completed_units: null, total_units: null,
+          source_names: ["Synthetic.pdf"],
           auto_retry_count: 0,
           auto_retry_reason: null,
           run_id: newRunId,
@@ -318,6 +324,8 @@ for (const width of [1536, 390])
       const extra: SourceView = {
         source_id: uuid(13),
         normalization_id: uuid(23),
+        display_name: "Extra.txt", analysis_mode: "full", analysis_page_count: null, origin: "upload",
+        duration_seconds: null, image_count: null, transcript_source: null, transcript_display_name: null,
         original_artifact_id: uuid(33),
         original_name: "Extra.txt",
         media_type: "text/plain",
@@ -464,8 +472,8 @@ for(const append of [false,true])test(`source display names drive labels and sea
 
 for (const append of [false, true]) test(`empty transcripts explain silence and retry only failed sources in ${append ? 'published' : 'confirmation'} view`, async ({ page }) => {
  const {state} = await mockSources(page, append);
- Object.assign(state.sources[0], {original_name:'已完成語音.wav',media_type:'audio/wav',source_kind:'audio',transcript_source:'whisper',transcript_display_name:'本機 Whisper'});
- Object.assign(state.sources[2], {original_name:'未辨識到語音.wav',media_type:'audio/wav',source_kind:'audio',status:'failed',error_code:'TRANSCRIPT_EMPTY',normalized_artifact_id:null,page_count:null});
+ Object.assign(state.sources[0], {original_name:'已完成語音.wav',display_name:'已完成語音.wav',media_type:'audio/wav',source_kind:'audio',transcript_source:'whisper',transcript_display_name:'本機 Whisper'});
+ Object.assign(state.sources[2], {original_name:'未辨識到語音.wav',display_name:'未辨識到語音.wav',media_type:'audio/wav',source_kind:'audio',status:'failed',error_code:'TRANSCRIPT_EMPTY',normalized_artifact_id:null,page_count:null});
  await page.route(`**/v1/materials/${materialId}/sources/${state.sources[0].normalization_id}/transcript`, route => route.fulfill({json:{schema:'source-transcript/v1',text:append ? ' \n\t ' : ''}}));
  await page.goto(sourcesPath);
  const failed = page.getByRole('listitem',{name:'未辨識到語音.wav',exact:true});

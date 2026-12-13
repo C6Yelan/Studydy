@@ -122,6 +122,8 @@ async function setup(page: Page) {
         state.sources.push({
           source_id: uuid(n),
           normalization_id: uuid(n + 1),
+          display_name: name, analysis_mode: "full", analysis_page_count: failed ? null : 1, origin: "upload",
+          duration_seconds: null, image_count: null, transcript_source: null, transcript_display_name: null,
           original_artifact_id: uuid(n + 2),
           original_name: name,
           source_kind: "document",
@@ -162,6 +164,9 @@ async function setup(page: Page) {
     }
     state.run = {
       schema: "material-processing-run/v1",
+      input_source_set_id: uuid(13), analysis_saved: false,
+      added_sources: [], existing_source_count: 0, structure_changes: null,
+      completed_units: null, total_units: null,
       auto_retry_count: 0,
       auto_retry_reason: null,
       run_id: runId,

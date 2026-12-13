@@ -114,45 +114,6 @@ def test_rejected_concept_is_recorded_and_other_cards_publish(
         assert set(row.page_counts) == set(passed)
 
 
-def test_legacy_review_failure_retry_keeps_passed_cards_and_continues(
-    multiple_concepts,
-):
-    owner, material, _, document, dsn, _ = multiple_concepts
-    selected = [c["concept_id"] for c in document["concepts"]]
-    identity = card_sets.create_card_set(
-        owner.learner_id,
-        material.material_id,
-        document["revision"],
-        "接續舊失敗",
-        selected,
-        "legacy-failure",
-        dsn=dsn,
-    )["card_set_id"]
-    for _ in range(5):
-        assert card_generation.step(dsn=dsn, call=response)
-    with database_session(dsn) as db:
-        row = db.get(CardSet, identity)
-        state = deepcopy(row.generation)
-        saved = deepcopy(state["results"])
-        assert list(saved) == selected[:1]
-        assert state["current"]["concept_id"] == selected[1]
-        state["current"].update(repair_attempts=1, feedback=["來源不支持此關係"])
-        state.update(stage="designing", error_code="CARD_DESIGN_REVIEW_FAILED")
-        row.generation, row.status = state, "failed"
-    card_sets.generation_status(owner.learner_id, identity, retry=True, dsn=dsn)
-
-    def remaining_only(path, body):
-        assert body["request"]["concept"] == document["concepts"][2]["label"]
-        return response(path, body)
-
-    finish(dsn, remaining_only)
-    with database_session(dsn) as db:
-        row = db.get(CardSet, identity)
-        assert row.status == "ready" and row.concept_ids == [selected[0], selected[2]]
-        assert row.generation["results"][selected[0]] == saved[selected[0]]
-        assert selected[1] in row.generation["skipped"]
-
-
 def test_durable_design_cache_counts_and_original_sources(closed_loop):
     owner, material, _, document, dsn, _ = closed_loop
     identity = create(closed_loop)

@@ -73,6 +73,8 @@ async function setup(page: Page) {
     const n = 10 + state.sources.length * 10;
     state.sources.push({
       source_id: uuid(n), normalization_id: uuid(n + 1), original_artifact_id: uuid(n + 2),
+      display_name: name.replace(/\.youtube$/, ""), analysis_mode: "full", analysis_page_count: null, origin: "upload", source_kind: type === "application/zip" ? "image" : name.endsWith(".youtube") ? "youtube" : "audio",
+      duration_seconds: null, image_count: null, transcript_source: null, transcript_display_name: null,
       original_name: name, media_type: type, status: "pending", normalized_artifact_id: null,
       page_count: null, error_code: null, included: false,
     });
@@ -153,7 +155,7 @@ for (const width of [1536, 390]) {
       { offset: 1024, total: 1200, size: 176 },
     ]);
     expect(state.youtube).toEqual(["https://youtu.be/iG9CE55wbtY"]);
-    await expect(page.locator(".source-row .source-name")).toHaveText(["b 等 2 張圖片.zip", "lecture.mp3", "公開課程.youtube"]);
+    await expect(page.locator(".source-row .source-name")).toHaveText(["b 等 2 張圖片.zip", "lecture.mp3", "公開課程"]);
   });
 }
 
@@ -162,12 +164,14 @@ test("timed sources show segments and the dialog plays from the cited time", asy
   const sources = [
     {
       format: "audio",
+      display_name: "lecture.mp3",
       original_name: "lecture.mp3",
       label: "02:00–04:00（第 2 段逐字稿）",
       playback: { kind: "audio", url: `/v1/artifacts/${artifactId}/media`, start_seconds: 120, end_seconds: 240 },
     },
     {
       format: "youtube",
+      display_name: "公開課程",
       original_name: "公開課程.youtube",
       label: "00:00–02:00（第 1 段逐字稿）",
       playback: { kind: "youtube", video_id: "iG9CE55wbtY", start_seconds: 0, end_seconds: 120 },
@@ -195,7 +199,7 @@ test("timed sources show segments and the dialog plays from the cited time", asy
     `/materials/${mapMaterialId}/runs/${mapRunId}/knowledge-structures/${encodeURIComponent(structureRevision)}`,
   );
   await openMapConcept(page, "Stack");
-  await page.getByRole("button", { name: /查看第 1 頁來源/ }).click();
+  await page.getByRole("button", { name: /Synthetic.pdf · 第 1 頁/ }).click();
   const dialog = page.getByRole("dialog", { name: "教材來源" });
   await expect(dialog).toContainText("02:00–04:00（第 2 段逐字稿）");
   await expect(dialog.locator("audio")).toHaveAttribute("src", `/v1/artifacts/${artifactId}/media#t=120`);
@@ -205,7 +209,7 @@ test("timed sources show segments and the dialog plays from the cited time", asy
   current = 1;
   await page.reload();
   await openMapConcept(page, "Stack");
-  await page.getByRole("button", { name: /查看第 1 頁來源/ }).click();
+  await page.getByRole("button", { name: /Synthetic.pdf · 第 1 頁/ }).click();
   await expect(dialog.locator("iframe")).toHaveAttribute(
     "src",
     "https://www.youtube-nocookie.com/embed/iG9CE55wbtY?start=0&rel=0",

@@ -28,7 +28,6 @@ from runtime.storage.tables import (
     Assessment,
     AssessmentSet,
     AssessmentSetItem,
-    AnswerEvent,
 )
 from runtime.storage.database import database_session
 from . import assessments
@@ -278,7 +277,7 @@ def _seal(session, study, group, items):
     group.lease_token = group.lease_expires_at = None
 
 
-def _validate_set_submission(session, study, group, sid, by_revision):
+def _validate_set_submission(session, study, group, by_revision):
     from . import answer_events
 
     items = [item for item in _items(session, group) if item.state == "published"]
@@ -297,17 +296,7 @@ def _validate_set_submission(session, study, group, sid, by_revision):
             "selected_option_id"
         ] not in {option["option_id"] for option in row.public_document["options"]}:
             raise AssessmentSetError("ASSESSMENT_SET_REQUEST_INVALID")
-        saved = session.scalar(
-            select(AnswerEvent).where(
-                AnswerEvent.study_session_id == sid,
-                AnswerEvent.assessment_revision == row.assessment_revision,
-            )
-        )
-        if saved is not None:
-            answer_events._event(saved, row, study)
-            if saved.selected_option_id != answer["selected_option_id"]:
-                raise AssessmentSetError("ASSESSMENT_SET_CONFLICT")
-        validated.append((item.ordinal, row, answer["selected_option_id"], saved))
+        validated.append((item.ordinal, row, answer["selected_option_id"]))
     return validated
 
 
@@ -345,7 +334,7 @@ def submit_set_answers(
             or study.status not in ("active", "no_safe")
         ):
             raise AssessmentSetError("ASSESSMENT_SET_CONFLICT")
-        validated = _validate_set_submission(session, study, group, sid, by_revision)
+        validated = _validate_set_submission(session, study, group, by_revision)
         from runtime.learning.learning_activity import derive_xp, read_xp_records
 
         # 以交卷前後的累計差額算這次獲得的 XP。計量失敗時仍可完成交卷。
@@ -360,15 +349,10 @@ def submit_set_answers(
             logging.getLogger(__name__).warning(
                 "XP_AWARD_CALCULATION_FAILED set_id=%s error=%s", set_id, type(error).__name__)
         # 先驗完整組再寫；任一寫入／commit 失敗會一起回滾。
-        for ordinal, row, selected, saved in validated:
-            if saved is None:
-                answer_events.record_answer(
-                    session,
-                    study,
-                    row,
-                    selected,
-                    f"set-submit:{set_id}:{key}:{ordinal}",
-                )
+        for ordinal, row, selected in validated:
+            answer_events.record_answer(
+                session, study, row, selected, f"set-submit:{set_id}:{key}:{ordinal}",
+            )
         group.status, group.completed_at = "completed", _now()
         group.set_version += 1
         group.updated_at = _now()

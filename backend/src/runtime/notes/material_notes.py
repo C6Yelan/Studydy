@@ -598,7 +598,7 @@ def _selection_request(batch):
         for q in claims:
             ref = refs.setdefault(q["claim_id"], f"C{len(refs) + 1}")
             items.append({"ref": ref, "text": q["text"], "sources": list(dict.fromkeys(
-                e["source_name"] for e in q["evidence"] if e.get("source_name")))})
+                e["source_name"] for e in q["evidence"]))})
         concepts.append({"ref": f"K{len(concepts) + 1}", "label": concept["label"], "claims": items})
     return {"phase": "select_summary", "concepts": concepts, "max_claims": 5}, {ref: cid for cid, ref in refs.items()}
 

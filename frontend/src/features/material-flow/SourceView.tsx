@@ -171,7 +171,7 @@ export function SourceView({
   );
   // 已發布的教材仍顯示整份來源清單，追加分析則只送本次選取的來源。
   const displayedSources = currentStructure ? (sourceList?.sources ?? []) : selectedSources;
-  const visibleSources=displayedSources.filter(source=>!currentStructure||(source.display_name??source.original_name).toLocaleLowerCase().includes(sourceQuery.trim().toLocaleLowerCase()));
+  const visibleSources=displayedSources.filter(source=>!currentStructure||source.display_name.toLocaleLowerCase().includes(sourceQuery.trim().toLocaleLowerCase()));
   const adjustingSources=!currentStructure||hasActiveRun||staged.length>0;
   const sourcesReady =
     selectedSources.length > 0 && selectedSources.every((source) => source.status === "ready");
@@ -265,10 +265,10 @@ export function SourceView({
   const transcriptPanel = transcript && <dialog ref={transcriptDialog} className="source-transcript-panel" aria-labelledby="source-transcript-title"
     onClose={() => { setTranscript(null); transcriptOpener.current?.focus(); }}>
     <div className="source-transcript-heading">
-      <h2 id="source-transcript-title">{transcript.display_name ?? transcript.original_name}</h2>
+      <h2 id="source-transcript-title">{transcript.display_name}</h2>
       <button type="button" className="text-button" autoFocus onClick={() => transcriptDialog.current?.close()}>關閉逐字稿</button>
     </div>
-    <p>逐字稿來源：{transcript.transcript_display_name ?? "未記錄"}</p>
+    <p>逐字稿來源：{transcript.transcript_display_name}</p>
     {transcriptError ? <p className="form-error" role="alert">{transcriptError}</p>
       : transcriptText === null ? <p role="status">正在讀取來源…</p>
       : transcriptText.trim() ? <div className="source-transcript-text">{transcriptText}</div>
@@ -277,10 +277,10 @@ export function SourceView({
   const allReady = displayedSources.length > 0 && displayedSources.every((source) => source.status === "ready");
   const groups = (currentStructure ? ["upload", "research"] as const : ["all"] as const).filter(group =>
     // 只有一種來源時不顯示空的另一組；兩組都空時保留「使用者上傳」說明。
-    group === "all" || displayedSources.some(source => (source.origin ?? "upload") === group)
+    group === "all" || displayedSources.some(source => source.origin === group)
     || group === "upload" && displayedSources.length === 0);
   const renderSourceRow = (source: SourceItem, index: number) => {
-    const displayName = source.display_name ?? source.original_name, metadata = sourceMetadata(source);
+    const displayName = source.display_name, metadata = sourceMetadata(source);
     return (
       <li className={`source-row${source.status === "failed" ? " is-failed" : ""}`} key={source.source_id} aria-label={displayName}>
         <span className="source-number">{currentStructure ? displayedSources.indexOf(source) + 1 : index + 1}</span>
@@ -409,7 +409,7 @@ export function SourceView({
     );
   };
   const sourceRows = groups.map(group => {
-    const groupSources = visibleSources.filter(source => group === "all" || (source.origin ?? "upload") === group);
+    const groupSources = visibleSources.filter(source => group === "all" || source.origin === group);
     // 來源很多時（千頁教材有數十份）先顯示前 10 份；搜尋時一律顯示全部符合項目。
     const collapsed = !!currentStructure && !sourceQuery.trim() && !expandedGroups.includes(group) && groupSources.length > SOURCE_PREVIEW_COUNT;
     return <section key={group} className="source-group" aria-label={group === "research" ? "找更多資料加入的來源" : "使用者上傳"}>

@@ -424,7 +424,7 @@ def _read_cycles(session, study, *, roots=None):
 
 
 def unavailable_claims(session, study, *, roots=None):
-    unavailable = set(study.no_safe_claim_ids)
+    unavailable = set()
     if roots is None:
         roots = _latest_diagnostic_roots(session, study)
     for root in roots:
@@ -442,9 +442,7 @@ def unavailable_claims(session, study, *, roots=None):
         for target in root.target_plan["targets"]:
             item, sealed_at = latest[target["claim_id"]]
             # 尚未準備好或暫時 provider 失敗不等於已確認無安全題。
-            if item.assessment_revision:
-                unavailable.difference_update(target["covered_claim_ids"])
-            elif item.failure_reason == "NO_SAFE_ASSESSMENT" or sealed_at is not None:
+            if not item.assessment_revision and (item.failure_reason == "NO_SAFE_ASSESSMENT" or sealed_at is not None):
                 unavailable.update(target["covered_claim_ids"])
     return unavailable
 
@@ -566,11 +564,9 @@ def _read_set(session, study, set_id, *, include_xp_award=False):
             assessment, event = published[item.assessment_revision]
             stored = assessments._stored(assessment, expected_provenance)
             public, created = stored.public_document, assessment.created_at
-            if event is not None:
-                # 未交完整組也可能已有逐題作答。保留回饋，等整組完成才附上正解選項。
+            if group.status == "completed":
                 feedback = _feedback(
                     _event(event, assessment, study), assessment,
-                    include_answer_key=(group.status == "completed"),
                 ).model_dump(by_alias=True)
             else:
                 # _round 已驗證題組 scope；每題隸屬此組且 assessment_revision 在 DB 中唯一。

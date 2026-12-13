@@ -2,7 +2,6 @@
 
 測試情境：
 - 交卷後從已保存的題組讀回正解。
-- 未交卷時維持原有回饋，公開題面不露出正解。
 環境：需隔離 PostgreSQL。
 """
 
@@ -24,9 +23,6 @@ from backend.tests.product_fixtures import (
     _app,
     product_snapshot,
 )
-from learning_adaptation import answer_events, assessment_state
-from runtime.storage.database import database_session
-from runtime.storage.tables import Assessment
 
 import pytest
 
@@ -93,58 +89,3 @@ def test_submitted_feedback_exposes_saved_answer_key_without_changing_public_que
         for item in restored.json()["items"]
     } == correct
     assert product_snapshot(fixture["dsn"]) == before
-
-
-def test_unsubmitted_answer_keeps_existing_feedback_without_answer_key(
-    closed_loop, tmp_path, monkeypatch
-):
-    fixture = concept_fixture(closed_loop, 2)
-    set_id = create(fixture)
-    finish_set(fixture)
-    client = TestClient(_app(fixture["dsn"], tmp_path, monkeypatch), base_url=ORIGIN)
-    client.cookies.set("studydy_session", fixture["token"])
-    sid = fixture["study"].study_session_id
-    url = f"/v1/study-sessions/{sid}/assessment-sets/{set_id}"
-    before = client.get(url).json()
-    assert before["status"] == "ready" and all(
-        item["feedback"] is None for item in before["items"]
-    )
-    assert "correct_option_id" not in str(before)
-    answer = answers_for(fixture, set_id)[0]
-    with database_session(fixture["dsn"]) as db:
-        study, _, _ = assessment_state._scope(db, fixture["learner"], sid, lock=True)
-        assessment = db.get(Assessment, answer["assessment_revision"])
-        answer_events.record_answer(
-            db,
-            study,
-            assessment,
-            answer["selected_option_id"],
-            "historic-single-answer",
-        )
-    partial = client.get(url).json()
-    assert partial["status"] == "in_progress" and partial["answered_count"] == 1
-    answered = next(
-        item
-        for item in partial["items"]
-        if item["assessment"]["assessment_revision"] == answer["assessment_revision"]
-    )
-    assert answered["feedback"]["selected_option_id"] == answer["selected_option_id"]
-    assert (
-        answered["feedback"]["is_correct"] is True and answered["feedback"]["rationale"]
-    )
-    assert "correct_option_id" not in str(partial)
-    assert all(
-        item["feedback"] is None for item in partial["items"] if item is not answered
-    )
-    workspace = client.get(
-        f"/v1/materials/{fixture['source'].material_id}/knowledge-structures/{fixture['document']['revision']}/study-sessions/{sid}/workspace",
-        params={"run_id": fixture["document"]["run_id"], "set_id": str(set_id)},
-    )
-    assert workspace.status_code == 200, workspace.text
-    workspace_answered = next(
-        item
-        for item in workspace.json()["selected_set"]["items"]
-        if item["assessment"]["assessment_revision"] == answer["assessment_revision"]
-    )
-    assert workspace_answered["feedback"] == answered["feedback"]
-    assert "correct_option_id" not in workspace.text

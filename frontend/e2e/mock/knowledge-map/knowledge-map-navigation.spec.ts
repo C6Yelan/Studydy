@@ -271,12 +271,12 @@ test("learning navigator groups concepts by region and the detail names the regi
   await mockLearningMapApi(page, view, true);
   const ids = view.initial_learning_path.map((step) => step.concept_id);
   await page.route(`**/v1/materials/${materialId}/knowledge-structures/*/regions`, (route) => route.fulfill({ json: {
-    schema: "knowledge-regions/v1", material_id: materialId, knowledge_structure_revision: view.knowledge_structure_revision,
+    schema: "knowledge-regions/v1", groups: [], partial: false, material_id: materialId, knowledge_structure_revision: view.knowledge_structure_revision,
     basis: "source",
     regions: [
-      { region_id: "region:1", label: "01_從生成到推論", source_id: artifactId, concept_ids: ids.slice(0, 5) },
-      { region_id: "region:2", label: "02_模型評估", source_id: runId, concept_ids: ids.slice(5, 7) },
-      { region_id: "region:3", label: "補充｜Adaptive Reliability-Aware Reasoning for Large Language Model Agents", source_id: sessionIdLike, concept_ids: ids.slice(7) },
+      { group_id: null, region_id: "region:1", label: "01_從生成到推論", source_id: artifactId, concept_ids: ids.slice(0, 5) },
+      { group_id: null, region_id: "region:2", label: "02_模型評估", source_id: runId, concept_ids: ids.slice(5, 7) },
+      { group_id: null, region_id: "region:3", label: "補充｜Adaptive Reliability-Aware Reasoning for Large Language Model Agents", source_id: sessionIdLike, concept_ids: ids.slice(7) },
     ],
   } }));
   await page.goto(mapPath);
@@ -302,9 +302,9 @@ test("learning navigator stays flat when regions do not match the map", async ({
   await mockLearningMapApi(page, view, true);
   const ids = view.initial_learning_path.map((step) => step.concept_id);
   await page.route(`**/v1/materials/${materialId}/knowledge-structures/*/regions`, (route) => route.fulfill({ json: {
-    schema: "knowledge-regions/v1", material_id: materialId, knowledge_structure_revision: view.knowledge_structure_revision,
+    schema: "knowledge-regions/v1", groups: [], partial: false, material_id: materialId, knowledge_structure_revision: view.knowledge_structure_revision,
     basis: "learning_order",
-    regions: [{ region_id: "region:1", label: "第 1–4 個概念", source_id: null, concept_ids: ids.slice(0, 4) }],
+    regions: [{ group_id: null, region_id: "region:1", label: "第 1–4 個概念", source_id: null, concept_ids: ids.slice(0, 4) }],
   } }));
   await page.goto(mapPath);
   await page.getByRole("button", { name: "學習導覽", exact: true }).click();

@@ -9,6 +9,7 @@ export function evidenceSource(format: "pdf" | "pptx", name: string, artifactId:
   return {
     schema: "evidence-source/v1",
     format,
+    display_name: name,
     original_name: name,
     original_url: `/v1/artifacts/${artifactId}/download`,
     preview_url: `/v1/artifacts/${artifactId}#page=${page}`,

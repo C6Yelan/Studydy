@@ -20,7 +20,7 @@ test("mobile keeps review status, long content and sources usable without page o
   expect(await content.evaluate((element) => element.scrollHeight > element.clientHeight)).toBe(true);
   await content.evaluate((element) => { element.scrollTop = element.scrollHeight; });
   await expect(page.getByText(/來源狀態/)).toHaveCount(0);
-  await page.getByRole("button", { name: "查看第 1 頁來源" }).click();
+  await page.getByRole("button", { name: "Synthetic.pdf · 第 1 頁" }).click();
   await expect(page.getByRole("dialog", { name: "教材來源" })).toBeInViewport();
   await page.keyboard.press("Escape");
   await page.getByRole("button", { name: "下一張", exact: true }).click();
@@ -133,7 +133,7 @@ test("card sources keep distinct files on the same page and recover after source
     const evidence = reads.at(-1)!.includes(second.evidence_id) ? second : first;
     if (evidence === second && failed) return json(route, { schema: "api-error/v1", request_id: sessionId, reason_code: "RESOURCE_NOT_FOUND", retryable: false, message: "Synthetic missing source" }, 404);
     const artifact = evidence === first ? artifactId : secondArtifact;
-    return json(route, { schema: "evidence-source/v1", format: "pdf", original_name: evidence === first ? "A.pdf" : "B.pdf", original_url: `/v1/artifacts/${artifact}/download`, preview_url: `/v1/artifacts/${artifact}#page=1`, normalized_page: 1, accuracy: "exact", origin_locators: [], label: "PDF 第 1 頁" });
+    return json(route, { schema: "evidence-source/v1", format: "pdf", display_name: evidence === first ? "A.pdf" : "B.pdf", original_name: evidence === first ? "A.pdf" : "B.pdf", original_url: `/v1/artifacts/${artifact}/download`, preview_url: `/v1/artifacts/${artifact}#page=1`, normalized_page: 1, accuracy: "exact", origin_locators: [], label: "PDF 第 1 頁" });
   });
   await page.goto(`/concept-cards/${cardSetId}`);
   await showCardBack(page);
@@ -192,7 +192,7 @@ test("account change from another tab removes an open card source dialog", async
   await page.goto(`/concept-cards/${cardSetId}`);
   await showCardBack(page);
   await openSources(page);
-  await page.getByRole("button", { name: "查看第 1 頁來源" }).click();
+  await page.getByRole("button", { name: "Synthetic.pdf · 第 1 頁" }).click();
   await expect(page.getByRole("dialog", { name: "教材來源" })).toBeVisible();
   // 另一個 channel instance 模擬其他分頁送出的正式帳號變更事件。
   await page.evaluate(() => {

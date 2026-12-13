@@ -19,7 +19,8 @@ def concepts():
                     "claim_id": f"q{i}",
                     "text": f"第 {i} 個重點",
                     "evidence": [
-                        {"evidence_id": f"e{i}", "quote": f"原文 {i}", "page": i + 1}
+                        {"evidence_id": f"e{i}", "quote": f"原文 {i}", "page": i + 1,
+                         "source_id": "source-a", "source_name": "A.pdf", "normalized_page": i + 1}
                     ],
                 }
                 for i in range(3)
@@ -778,6 +779,9 @@ def three_concepts():
                             "evidence_id": f"e{i}{j}",
                             "quote": f"原文 {i}{j}",
                             "page": i + 1,
+                            "normalized_page": i + 1,
+                            "source_id": "source-a",
+                            "source_name": "A.pdf",
                         }
                     ],
                 }
@@ -1729,7 +1733,7 @@ def test_missing_reference_is_checked_once_and_unsupported_sentence_is_removed(k
     values[0]["claims"] = values[0]["claims"][:1]
     claim = values[0]["claims"][0]
     claim["evidence"][0].update(
-        quote="that field be ignored", source_id="source-a", page=4, block_order=11
+        quote="that field be ignored", source_id="source-a", page=4, normalized_page=4, block_order=11
     )
     claim["context_evidence"] = [
         {
@@ -1744,7 +1748,7 @@ def test_missing_reference_is_checked_once_and_unsupported_sentence_is_removed(k
             "quote": "SHOULD",
             "source_id": "source-b",
         },
-        {**claim["evidence"][0], "evidence_id": "next", "quote": "MAY", "page": 5},
+        {**claim["evidence"][0], "evidence_id": "next", "quote": "MAY", "page": 5, "normalized_page": 5},
     ]
     calls = []
 

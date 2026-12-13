@@ -54,8 +54,8 @@ def script_input(claims, pages):
             blocks.append({"index": index, "text": block["text"]})
         context.append(
             {
-                "source": page.get("source_name", ""),
-                "page": page.get("normalized_page"),
+                "source": page["source_name"],
+                "page": page["normalized_page"],
                 "blocks": blocks,
             }
         )

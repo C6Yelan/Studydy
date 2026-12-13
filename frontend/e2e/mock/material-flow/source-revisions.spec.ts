@@ -108,6 +108,8 @@ for (const width of [1536, 390]) {
       {
         source_id: uuid(10),
         normalization_id: uuid(11),
+        display_name: "A.pdf", analysis_mode: "full", analysis_page_count: 2, origin: "upload", source_kind: "document",
+        duration_seconds: null, image_count: null, transcript_source: null, transcript_display_name: null,
         original_artifact_id: uuid(12),
         normalized_artifact_id: artifactId,
         original_name: "A.pdf",
@@ -153,6 +155,8 @@ for (const width of [1536, 390]) {
         sources.push({
           source_id: uuid(20 + uploads),
           normalization_id: uuid(30 + uploads),
+          display_name: file.name, analysis_mode: "full", analysis_page_count: ready ? 1 : null, origin: "upload", source_kind: "document",
+          duration_seconds: null, image_count: null, transcript_source: null, transcript_display_name: null,
           original_artifact_id: uuid(40 + uploads),
           normalized_artifact_id: ready ? uuid(50 + uploads) : null,
           original_name: file.name,
@@ -344,7 +348,7 @@ test('update processing places cancellation and the current map in one card foot
  await page.route(`**/v1/material-processing-runs/${newRunId}`,route=>route.fulfill({json:run}));
  const initialRunId=uuid(9);
  await page.route(`**/v1/material-processing-runs/${initialRunId}`,route=>route.fulfill({json:{...run,run_id:initialRunId,base_revision:undefined}}));
- await page.route(`**/v1/materials/${materialId}/sources`,route=>route.fulfill({json:{schema:'material-sources/v1',material_id:materialId,sources:[{source_id:uuid(11),normalization_id:uuid(12),original_artifact_id:artifactId,normalized_artifact_id:artifactId,original_name:'首次教材.pdf',media_type:'application/pdf',status:'ready',page_count:2,error_code:null,included:false}]}}));
+ await page.route(`**/v1/materials/${materialId}/sources`,route=>route.fulfill({json:{schema:'material-sources/v1',material_id:materialId,sources:[{source_id:uuid(11),normalization_id:uuid(12),original_artifact_id:artifactId,normalized_artifact_id:artifactId,display_name: '首次教材.pdf', analysis_mode: "full", analysis_page_count: 2, origin: "upload", source_kind: "document", duration_seconds: null, image_count: null, transcript_source: null, transcript_display_name: null, original_name:'首次教材.pdf',media_type:'application/pdf',status:'ready',page_count:2,error_code:null,included:false}]}}));
  await page.goto(updatePath);
  const header=page.getByRole('navigation',{name:'教材導覽',exact:true});await expect(header).toBeVisible();
  await expect(page.getByRole('navigation',{name:'主要導覽',exact:true})).toHaveCount(0);await expect(header.getByRole('link', { name: '原始檔案',exact:true})).toHaveAttribute('aria-current', 'page');

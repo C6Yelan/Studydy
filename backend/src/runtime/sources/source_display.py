@@ -20,7 +20,7 @@ def display_metadata(name, media_type, page_count, mapping=None):
             else 'video' if format == 'video' or media_type in VIDEO_MIME.values()
             else 'audio' if media_type in AUDIO_MIME.values() else 'document')
     media = (mapping or {}).get('media') or {}
-    transcript = media.get('transcript_source') if kind in {'audio','video','youtube'} else None
+    transcript = media['transcript_source'] if mapping is not None and kind in {'audio','video','youtube'} else None
     title = name.removesuffix('.youtube') if kind == 'youtube' else name
     if kind == 'image':
         title = f'{page_count} 張圖片' if page_count and page_count > 1 else name.removesuffix('.zip').removesuffix('（圖片）')

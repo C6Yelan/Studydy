@@ -2,7 +2,7 @@
 
 測試情境：
 - 各任務共用設定的模型端點，錯誤契約在連線前拒絕。
-- 驗證上下文預算、輸出保留空間與容量升級對舊版綁定的影響。
+- 驗證上下文預算與輸出保留空間。
 環境：不需資料庫，HTTP 回應由測試提供。
 """
 
@@ -18,35 +18,6 @@ from runtime.infra.semantic_service import (
     preflight_semantic_service,
     request_semantics,
 )
-
-
-def test_gemma_64k_capacity_upgrade_preserves_old_binding_and_rejects_downgrade():
-    from copy import deepcopy
-    from runtime.infra.material_runtime import (
-        runtime_binding,
-        runtime_binding_is_valid,
-        same_material_runtime,
-    )
-    from runtime.infra.material_runtime import validate_runtime_lock
-    from runtime.infra.local_ai_config import read_local_ai_config_from_environment
-
-    old = read_local_ai_config_from_environment({})
-    old["runtime_lock"] = _lock()
-    new = deepcopy(old)
-    new["runtime_lock"]["semantic_service"]["max_model_len"] = 65536
-    validate_runtime_lock(new["runtime_lock"])
-    before = deepcopy(old)
-    old_binding, new_binding = runtime_binding(old), runtime_binding(new)
-    assert runtime_binding_is_valid(old_binding) and runtime_binding_is_valid(
-        new_binding
-    )
-    assert same_material_runtime(
-        old["runtime_lock"], old_binding, new["runtime_lock"], new_binding
-    )
-    assert not same_material_runtime(
-        new["runtime_lock"], new_binding, old["runtime_lock"], old_binding
-    )
-    assert old == before
 
 
 @pytest.mark.parametrize("count,fits", [(28672, True), (28673, False)])
@@ -72,7 +43,7 @@ def test_gemma_64k_still_reserves_material_output_room(count, fits):
 
 
 @pytest.mark.parametrize("field", ["max_tokens", "check_max_tokens"])
-@pytest.mark.parametrize("value", [0, -1, True, "16384", 32769])
+@pytest.mark.parametrize("value", [0, -1, True, "16384", 65537])
 def test_assessment_budget_must_be_an_integer_within_context(field, value):
     from runtime.infra.material_runtime import (
         MaterialAnalysisError,
@@ -80,6 +51,7 @@ def test_assessment_budget_must_be_an_integer_within_context(field, value):
     )
 
     lock = _lock()
+    lock["semantic_service"]["max_model_len"] = 65536
     lock["assessment"][field] = value
     with pytest.raises(MaterialAnalysisError, match="RUNTIME_LOCK_INVALID"):
         validate_runtime_lock(lock)
@@ -195,10 +167,10 @@ def test_tasks_share_configured_http_wire(task, count, budget):
 @pytest.mark.parametrize(
     "model,context,extra_model,accepted",
     [
-        ("example/semantic-model", 32768, False, True),
-        ("example/wrong-model", 32768, False, False),
+        ("example/semantic-model", 65536, False, True),
+        ("example/wrong-model", 65536, False, False),
         ("example/semantic-model", 16384, False, False),
-        ("example/semantic-model", 32768, True, False),
+        ("example/semantic-model", 65536, True, False),
     ],
 )
 def test_preflight_checks_configured_model_and_service_identity(
@@ -207,6 +179,7 @@ def test_preflight_checks_configured_model_and_service_identity(
     from runtime.infra.material_runtime import validate_runtime_lock
 
     lock = _lock()
+    lock["semantic_service"]["max_model_len"] = 65536
     lock["semantic_service"].update(
         model_id="example/semantic-model", revision="a" * 40
     )
@@ -220,11 +193,11 @@ def test_preflight_checks_configured_model_and_service_identity(
         if request.url.path == "/v1/models":
             models = [{"id": model, "max_model_len": context}]
             if extra_model:
-                models.append({"id": "example/second-model", "max_model_len": 32768})
+                models.append({"id": "example/second-model", "max_model_len": 65536})
             return httpx.Response(200, json={"data": models})
         assert request.url.path == "/tokenize"
         assert json.loads(request.content)["model"] == "example/semantic-model"
-        return httpx.Response(200, json={"count": 1, "max_model_len": 32768})
+        return httpx.Response(200, json={"count": 1, "max_model_len": 65536})
 
     with httpx.Client(transport=httpx.MockTransport(respond)) as client:
         if accepted:
@@ -327,6 +300,7 @@ def test_wrong_contract_is_rejected_by_lock_and_client_before_network(field, val
     )
 
     lock = _lock()
+    lock["semantic_service"]["max_model_len"] = 65536
     validate_runtime_lock(lock)
     lock["semantic_service"][field] = value
     with pytest.raises(MaterialAnalysisError, match="RUNTIME_LOCK_INVALID"):
@@ -358,6 +332,7 @@ def test_runtime_lock_rejects_outdated_material_contract(field, value):
     )
 
     lock = _lock()
+    lock["semantic_service"]["max_model_len"] = 65536
     validate_runtime_lock(lock)
     if value is None:
         del lock["material_semantics"][field]

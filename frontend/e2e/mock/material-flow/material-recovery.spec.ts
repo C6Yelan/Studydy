@@ -16,6 +16,10 @@ const newId = "44444444-4444-4444-8444-444444444444";
 const stamp = "2026-09-12T12:00:00Z";
 const oldRun: MaterialProcessingRunView = {
   schema: "material-processing-run/v1",
+  input_source_set_id: sourceId, analysis_saved: false,
+  added_sources: [], existing_source_count: 0, structure_changes: null,
+  completed_units: null, total_units: null,
+  source_names: ["Synthetic.pdf"],
   auto_retry_count: 0,
   auto_retry_reason: null,
   material_id: materialId,
@@ -83,6 +87,8 @@ test.beforeEach(async ({ page }) => {
     // 處理頁依教材來源決定步驟列；這份是上傳的教材。
     [`/v1/materials/${materialId}/sources`]: { schema: "material-sources/v1", material_id: materialId, sources: [{
       origin: "upload", source_id: "55555555-5555-4555-8555-555555555555", normalization_id: "55555555-5555-4555-8555-555555555555", original_artifact_id: sourceId,
+      display_name: "資料結構講義.pdf", analysis_mode: "full", analysis_page_count: 8, included: false, source_kind: "document",
+      duration_seconds: null, image_count: null, transcript_source: null, transcript_display_name: null,
       original_name: "資料結構講義.pdf", media_type: "application/pdf", status: "ready",
       normalized_artifact_id: sourceId, page_count: 8, error_code: null,
     }] },
@@ -271,7 +277,7 @@ for (const status of ["active", "completed"] as const)
     await page.route(`**/v1/materials/${materialId}/study-start`, route => route.fulfill({ json: {
       schema: "study-start/v2", selected_set_id: null,
       session: { ...saved.study_sessions[0], schema: "study-session/v1", material_id: materialId,
-        deferred_concept_ids: [], no_safe_claim_ids: [], event_watermark: 0, completed_at: status === "completed" ? stamp : null },
+        deferred_concept_ids: [], event_watermark: 0, completed_at: status === "completed" ? stamp : null },
     } }));
     const retries: string[] = [];
     page.on("request", (request) => {

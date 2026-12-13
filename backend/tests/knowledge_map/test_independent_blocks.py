@@ -21,7 +21,6 @@ from knowledge_map.independent_blocks import (
     merge_block,
 )
 from pdf_evidence.semantic_blocks import analyze_blocks
-from content_identity import canonical_sha256
 from runtime.infra.material_runtime import validate_runtime_lock
 from runtime.infra.local_ai_config import _runtime_lock
 from runtime.infra.material_runtime import runtime_binding, same_material_runtime
@@ -493,7 +492,7 @@ def test_checkpoint_json_roundtrip_keeps_model_input_byte_identical():
     assert json.dumps(ctx, ensure_ascii=False) == original
 
 
-def test_new_learning_scope_cannot_reuse_an_old_semantic_checkpoint_and_legacy_digest_stays_stable():
+def test_different_learning_scopes_cannot_share_a_semantic_checkpoint():
     from types import SimpleNamespace
     from runtime.storage.analysis_archive import (
         _checkpoint_input_digest,
@@ -507,15 +506,6 @@ def test_new_learning_scope_cannot_reuse_an_old_semantic_checkpoint_and_legacy_d
         runtime_binding={},
         learning_scopes={},
     )
-    expected = canonical_sha256(
-        {
-            "source_artifact_id": "a",
-            "source_set_id": "b",
-            "base_revision": "old",
-            "runtime_binding": {},
-        }
-    )
-    assert _checkpoint_input_digest(old) == expected
     changed = SimpleNamespace(
         **{
             **old.__dict__,
@@ -524,5 +514,5 @@ def test_new_learning_scope_cannot_reuse_an_old_semantic_checkpoint_and_legacy_d
             },
         }
     )
-    assert _checkpoint_input_digest(changed) != expected
+    assert _checkpoint_input_digest(changed) != _checkpoint_input_digest(old)
     assert not _same_analysis_inputs(old, changed)

@@ -508,8 +508,6 @@ def concept_sources(session, owner, material_id, revision, path, *, with_pages=F
             continue
         if page is not None:
             pages.setdefault(concept_id, set()).add(page)
-        if source_id is None or source_name is None:
-            continue
         key = (concept_id, source_id, source_name)
         counts[key] = counts.get(key, 0) + count
     best = {}

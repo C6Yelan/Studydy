@@ -181,7 +181,6 @@ def _snapshot(
         "event_watermark": session.last_event_number,
         "current_concept_id": session.current_concept_id,
         "deferred_concept_ids": list(session.deferred_concept_ids),
-        "no_safe_claim_ids": list(session.no_safe_claim_ids),
         "concept_states": [state.model_dump() for state in states],
         "next_action": action.model_dump(),
         "assessment_cycles": cycles,

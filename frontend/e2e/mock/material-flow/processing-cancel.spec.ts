@@ -23,6 +23,9 @@ const runPath = `/materials/${materialId}/runs/${runId}`;
 const currentTime = new Date("2026-09-12T12:00:00Z");
 const runningRun: MaterialProcessingRunView = {
   schema: "material-processing-run/v1",
+  input_source_set_id: artifactId, analysis_saved: false,
+  added_sources: [], existing_source_count: 0, structure_changes: null,
+  source_names: ["Synthetic.pdf"],
   auto_retry_count: 0,
   auto_retry_reason: null,
   run_id: runId,
@@ -31,6 +34,7 @@ const runningRun: MaterialProcessingRunView = {
   status: "running",
   progress_stage: "evidence",
   completed_pages: 3,
+  completed_units: 3, total_units: 45,
   total_pages: 45,
   cancel_requested_at: null,
   output_binding: null,
@@ -83,6 +87,8 @@ test.beforeEach(async ({ page }) => {
       case `/v1/materials/${materialId}/sources`:
         return route.fulfill({ json: { schema: "material-sources/v1", material_id: materialId, sources: [{
         origin: "upload", source_id: "55555555-5555-4555-8555-555555555555", normalization_id: "55555555-5555-4555-8555-555555555555", original_artifact_id: artifactId,
+        display_name: "講義.pdf", analysis_mode: "full", analysis_page_count: 8, included: false, source_kind: "document",
+        duration_seconds: null, image_count: null, transcript_source: null, transcript_display_name: null,
         original_name: "講義.pdf", media_type: "application/pdf", status: "ready",
         normalized_artifact_id: artifactId, page_count: 8, error_code: null,
       }] } });

@@ -40,7 +40,7 @@ export function Flashcard({ card, structure, apiClient, sourceResolver, pageInde
     .flatMap(id => { const evidence = evidenceIndex.get(id); return evidence ? [evidence] : []; });
   const headings = designed.layout === "compare" ? designed.blocks.slice(0, 2).map(block => block.heading) : [];
   const timed = pageEvidence.length > 0 && pageEvidence.every(item => evidencePlace(item).endsWith("段"));
-  const numbers = [...new Set(pageEvidence.map(item => item.normalized_page ?? item.page))].sort((a, b) => a - b);
+  const numbers = [...new Set(pageEvidence.map(item => item.normalized_page))].sort((a, b) => a - b);
   const pageRef = numbers.length ? `教材第 ${numbers.join("、")} ${timed ? "段" : "頁"}` : "完整重點與來源";
   // 點卡片任一處翻面；按鈕、連結、抽屜與選取文字的操作不翻面（可捲動區的捲動不會產生 click）。
   const flip = (event: MouseEvent<HTMLDivElement>) => {
@@ -91,8 +91,7 @@ export function Flashcard({ card, structure, apiClient, sourceResolver, pageInde
                 <h3>來源</h3>
                 <div className="flashcard-source-links">
                   {sourceLinks(shownEvidence).map(evidence => (
-                    <SourceButton key={evidence.evidence_id} apiClient={apiClient} resolver={sourceResolver} evidence={evidence}
-                      label={evidence.source_name ? `${evidence.source_name} · ${evidencePlace(evidence)}` : undefined} />
+                    <SourceButton key={evidence.evidence_id} apiClient={apiClient} resolver={sourceResolver} evidence={evidence} />
                   ))}
                 </div>
               </section>

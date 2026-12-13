@@ -30,11 +30,11 @@ test("material stages describe the current processing work", () => {
 });
 
 function processing(stage, completed, total = 45, status = "running") {
-  return { progress_stage: stage, completed_pages: completed, total_pages: total, status };
+  return { progress_stage: stage, completed_units: completed, total_units: total, status };
 }
 
 test("stage counts use their own real units", () => {
-  assert.equal(materialCurrentStagePercent(processing("semantics", 368, 368)), null);
+  assert.equal(materialCurrentStagePercent(processing("semantics", null, null)), null);
   assert.equal(materialCurrentStagePercent(processing("evidence", 3, 45)), 6);
   assert.equal(materialCurrentStagePercent({ ...processing("semantics", 368, 368), completed_units: 99, total_units: 100 }), 99);
   assert.equal(materialCurrentStagePercent({ ...processing("semantics", 368, 368), completed_units: 999, total_units: 1000 }), 99);
@@ -108,7 +108,7 @@ test("source summaries separate documents, images and verified media duration", 
 
 test("updated runs require their actual work counts and show percentages", async () => {
   const { materialStageCountLabel } = await import("./material-flow.ts");
-  const run={...processing("evidence",1,200),base_revision:"existing"};
+  const run={...processing("evidence",null,null),base_revision:"existing"};
   assert.equal(materialCurrentStagePercent(run),null);
   assert.equal(materialStageCountLabel({...run,completed_units:1,total_units:4}),"已完成 25%");
   assert.equal(materialStageCountLabel({...run,progress_stage:"review",completed_units:31,total_units:49}),"已完成 63%");

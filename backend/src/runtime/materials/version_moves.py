@@ -101,8 +101,8 @@ def _reusable_designs(session, row, revision, concept_map):
 
     新版的 Claim／Relation／Evidence 身分不同，依同一套來源輸入的順序對應換成新版 ID。
     """
-    state = row.generation or {}
-    results = state.get("results", {})
+    state = row.generation
+    results = state["results"]
     if state.get("policy") != design.POLICY:
         return {}
     provider = card_generation.provider_identity(card_generation.configured_lock())
@@ -115,7 +115,7 @@ def _reusable_designs(session, row, revision, concept_map):
     reused = {}
     for new_concept, old_concept in concept_map.items():
         result = results.get(old_concept)
-        if not result or not result.get("design") or result["design"].get("provider") != provider:
+        if not result or result["design"]["provider"] != provider:
             continue
         old_payload, old_bindings = _card_payload(
             session, row.learner_id, row.material_id,
@@ -167,7 +167,7 @@ def _reusable_designs(session, row, revision, concept_map):
             continue
         moved["revision"] = "card-design:sha256:" + canonical_sha256(moved)
         reused[new_concept] = {
-            **{key: value for key, value in result.items() if key != "edits"},
+            **result,
             "design": moved,
             "source_digest": new_digest,
             "cached": True,
@@ -630,7 +630,7 @@ def execute_version_move(
                 target = StudySession(
                     study_session_id=uuid4(), learner_id=owner, material_id=material_id,
                     knowledge_structure_revision=to_revision,
-                    current_concept_id=study["current"], no_safe_claim_ids=[],
+                    current_concept_id=study["current"],
                     deferred_concept_ids=[], last_applied_guidance_revision=None,
                     status="active",
                     idempotency_key_sha256=_derived_key(key, "study"),

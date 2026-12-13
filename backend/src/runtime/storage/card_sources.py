@@ -18,7 +18,7 @@ def navigation(row, meta):
         {
             "concept_id": identity,
             "label": labels[identity],
-            "page_count": row.page_counts.get(identity),
+            "page_count": row.page_counts[identity] if row.status == "ready" else None,
         }
         for identity in row.concept_ids
     ]
@@ -58,7 +58,7 @@ def batch(session, row, meta, offset, limit):
         for item in selected
         for e in item.payload["relation_evidence"]
     }
-    results = row.generation.get("results", {}) if row.status == "ready" else {}
+    results = row.generation["results"] if row.status == "ready" else None
     return {
         "schema": "card-batch/v1",
         "card_set_id": row.card_set_id,
@@ -71,8 +71,7 @@ def batch(session, row, meta, offset, limit):
                     key: concepts[identity][key]
                     for key in ("concept_id", "label", "claims")
                 },
-                "display_edits": results.get(identity, {}).get("edits", []),
-                "design": results.get(identity, {}).get("design"),
+                "design": results[identity]["design"] if results is not None else None,
             }
             for identity in identities
         ],

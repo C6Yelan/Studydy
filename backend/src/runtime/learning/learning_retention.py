@@ -88,27 +88,22 @@ def preserve_learning(db, owner, kind, identity):
         '''), {**values, 'kind': kind, 'day': day, 'metrics': json.dumps(metrics)})
 
 
-def persist_awards(db, owner, badges, level):
+def persist_awards(db, owner, badges):
     # 同帳號的初始化、領取和取得成就共用鎖，避免兩台各領一次。
     db.execute(text('SELECT learner_id FROM learners WHERE learner_id=:owner FOR UPDATE'), {'owner': owner})
     db.execute(text('''INSERT INTO learning_celebrations (learner_id) VALUES (:owner) ON CONFLICT DO NOTHING'''), {'owner': owner})
-    baseline = db.execute(text('SELECT baseline_pending FROM learning_celebrations WHERE learner_id=:owner'), {'owner': owner}).scalar()
     for badge in badges['items']:
         if badge['earned']:
             db.execute(text('''
-                INSERT INTO learning_awards (learner_id,badge_id,earned_on,seen)
-                VALUES (:owner,:badge,:day,:seen) ON CONFLICT DO NOTHING
-            '''), {'owner': owner, 'badge': badge['badge_id'], 'day': badge['earned_on'], 'seen': baseline})
+                INSERT INTO learning_awards (learner_id,badge_id,earned_on)
+                VALUES (:owner,:badge,:day) ON CONFLICT DO NOTHING
+            '''), {'owner': owner, 'badge': badge['badge_id'], 'day': badge['earned_on']})
     earned = dict(db.execute(text('SELECT badge_id,earned_on FROM learning_awards WHERE learner_id=:owner'), {'owner': owner}).all())
     for badge in badges['items']:
         if badge['badge_id'] in earned:
             badge['earned'] = True
             badge['earned_on'] = earned[badge['badge_id']]
             badge['progress'] = badge['target']
-    if baseline:
-        # 遷移前已有的帳號首次計算時，把當下等級與徽章設為已看過，避免一次重播歷史慶祝。
-        db.execute(text('UPDATE learning_awards SET seen=true WHERE learner_id=:owner'), {'owner': owner})
-        db.execute(text('UPDATE learning_celebrations SET seen_level=:level,baseline_pending=false WHERE learner_id=:owner'), {'owner': owner, 'level': level})
 
 
 def claim_celebrations(db, owner):

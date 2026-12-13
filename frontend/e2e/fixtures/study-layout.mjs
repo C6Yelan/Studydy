@@ -154,7 +154,7 @@ export async function studyLayoutFixture(page, initialStage = "preparation", sce
       assessment_revision: assessment.assessment_revision,
       question_id: assessment.question_id,
       selected_option_id: selectedOptionId,
-      ...(scenario?.missingCorrectOption ? {} : { correct_option_id: assessment.options[0].option_id }),
+      correct_option_id: assessment.options[0].option_id,
       is_correct: isCorrect,
       rationale:
         "請依照教材描述的通訊角色判斷。" +
@@ -188,7 +188,6 @@ export async function studyLayoutFixture(page, initialStage = "preparation", sce
     const publishedCount = ["ready", "in_progress", "completed"].includes(status)
       ? Math.min(availableCount, publicationLimit)
       : 0;
-    const answerLimit = isCompleted ? publishedCount - (scenario?.unanswered ?? 0) : 0;
     const items = claims.slice(0, count).map((claim, index) => {
       const assessment =
         index < publishedCount ? buildAssessment(index, historical ? 20 : 0) : null;
@@ -214,13 +213,12 @@ export async function studyLayoutFixture(page, initialStage = "preparation", sce
         attempts: 1,
         failure_reason: null,
         assessment,
-        feedback:
-          assessment && index < answerLimit ? buildFeedback(assessment, index, historical) : null,
+        feedback: assessment && isCompleted ? buildFeedback(assessment, index, historical) : null,
         created_at: assessment ? timestamp : null,
         can_submit: !!assessment && !isCompleted,
       };
     });
-    // 統計與事件關係只由 items 推導，未發布／未作答的題目沒有答案事件。
+    // 已交卷的題組每道已發布題都有回饋。補強題組只涵蓋整輪重點的一部分。
     const points = items.map((item) => {
       let result = "unanswered";
       if (item.state === "omitted" || (isCompleted && !item.assessment)) result = "unavailable";
@@ -237,6 +235,11 @@ export async function studyLayoutFixture(page, initialStage = "preparation", sce
         latest_set_id: item.feedback ? groupId : null,
       };
     });
+    if (kind === "remediation" && scenario?.unanswered) {
+      for (const claim of claims.slice(count, count + scenario.unanswered)) {
+        points.push({ claim_id: claim.claim_id, result: "unanswered", latest_answer_event_id: null, latest_set_id: null });
+      }
+    }
     const answeredCount = items.filter((item) => item.feedback).length;
     const passedCount = items.filter((item) => item.feedback?.is_correct).length;
     const pendingCount = points.filter((point) => point.result === "needs_review").length;
@@ -307,6 +310,10 @@ export async function studyLayoutFixture(page, initialStage = "preparation", sce
   const published = { run_id: runId, knowledge_structure_revision: structureRevision, status: "succeeded", created_at: timestamp };
   const materialRun = {
     schema: "material-processing-run/v1", ...published, material_id: materialId, source_artifact_id: artifactId,
+    input_source_set_id: artifactId, analysis_saved: false,
+    added_sources: [], existing_source_count: 0, structure_changes: null,
+    completed_units: null, total_units: null,
+    source_names: ["Synthetic.pdf"],
     auto_retry_count: 0, auto_retry_reason: null, cancel_requested_at: null, error_code: null,
     progress_stage: "completed", completed_pages: 1, total_pages: 1, updated_at: timestamp, completed_at: timestamp,
     output_binding: { schema: "material-run-output-binding/v1", knowledge_structure_revision: structureRevision, page_count: 1 },
@@ -349,7 +356,7 @@ export async function studyLayoutFixture(page, initialStage = "preparation", sce
       const selected = inheritedCheck || ["preparation", "no-safe"].includes(assessmentStage) ? null : setId;
       return send({ schema: "study-start/v2", selected_set_id: selected,
         session: { schema: "study-session/v1", study_session_id: sessionId, material_id: materialId, knowledge_structure_revision: structureRevision,
-          current_concept_id: current, deferred_concept_ids: [], no_safe_claim_ids: [], status: sessionFinished ? "completed" : "active", started_at: timestamp, completed_at: sessionFinished ? timestamp : null, event_watermark: 1 } });
+          current_concept_id: current, deferred_concept_ids: [], status: sessionFinished ? "completed" : "active", started_at: timestamp, completed_at: sessionFinished ? timestamp : null, event_watermark: 1 } });
     }
     if (request.method() === "GET" && path === `${mapPath}/learning-diagnosis`) return send({
       schema: "learning-diagnosis/v2", material_id: materialId, knowledge_structure_revision: structureRevision,
@@ -504,7 +511,6 @@ export async function studyLayoutFixture(page, initialStage = "preparation", sce
           knowledge_structure_revision: structureRevision,
           current_concept_id: current,
           deferred_concept_ids: [],
-          no_safe_claim_ids: [],
           status: sessionCompleted ? "completed" : "active",
           started_at: timestamp,
           completed_at: sessionCompleted ? timestamp : null,

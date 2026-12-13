@@ -13,7 +13,7 @@ sources/source_revisions.py 排入工作並使用本模組組裝回傳值，mate
 from __future__ import annotations
 
 from copy import deepcopy
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 import logging
 from pathlib import Path
@@ -197,13 +197,13 @@ def _row(row: RunRow) -> MaterialProcessingRun:
         row.input_source_set_id,
         deepcopy(row.runtime_lock_document),
         row.base_revision,
-        tuple(row.bundle_manifest.get("source_names", [])),
+        tuple(row.bundle_manifest["source_names"]),
         row.completed_units,
         row.total_units,
         deepcopy(row.learning_scopes),
         auto_retry_count=row.auto_retry_count,
         auto_retry_reason=row.auto_retry_reason,
-        display_summary=deepcopy(row.display_summary or {}),
+        display_summary=deepcopy(row.display_summary),
     )
 
 
@@ -219,9 +219,7 @@ def read_material_processing_run(
             )
             if found is None:
                 raise MaterialProcessingError("MATERIAL_RUN_NOT_FOUND")
-            from .material_run_summary import run_summary
-            summary = found.display_summary or run_summary(session, found)
-            return replace(_row(found), display_summary=summary)
+            return _row(found)
     except MaterialProcessingError:
         raise
     except Exception:

@@ -83,7 +83,7 @@ class LearnerSession(Base):
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False
     )
-    # 0013：登入時由 User-Agent 解析的「瀏覽器 · 系統」與最後使用時間；舊 session 為 NULL。
+    # 裝置名稱由登入時的 User-Agent 解析，無法辨識時可為空。
     device_label: Mapped[str | None] = mapped_column(Text)
     last_used_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
@@ -188,7 +188,7 @@ class MaterialProcessingRun(Base):
 
     @property
     def learning_scopes(self):
-        return (self.bundle_manifest or {}).get("learning_scopes", {})
+        return self.bundle_manifest.get("learning_scopes", {})
 
     base_revision: Mapped[str | None] = mapped_column(Text)
     worker_token: Mapped[UUID | None] = mapped_column(PostgreSQLUUID(as_uuid=True))
@@ -464,9 +464,6 @@ class StudySession(Base):
     )
     knowledge_structure_revision: Mapped[str] = mapped_column(Text, nullable=False)
     current_concept_id: Mapped[str | None] = mapped_column(Text)
-    no_safe_claim_ids: Mapped[list[str]] = mapped_column(
-        ARRAY(Text), nullable=False, server_default=text("ARRAY[]::text[]")
-    )
     deferred_concept_ids: Mapped[list[str]] = mapped_column(
         ARRAY(Text), nullable=False, server_default=text("ARRAY[]::text[]")
     )

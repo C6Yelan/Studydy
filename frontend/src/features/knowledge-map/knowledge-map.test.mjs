@@ -213,8 +213,8 @@ test("map regions are used only when they cover exactly the outline concepts", a
   const { mapRegions } = await import("./knowledge-map.ts");
   const outline = { concepts: ["a", "b", "c"].map((concept_id) => ({ concept_id })) };
   const regions = (groups) => ({
-    schema: "knowledge-regions/v1", material_id: "m", knowledge_structure_revision: "r", basis: "source",
-    regions: groups.map((concept_ids, index) => ({ region_id: `region:${index + 1}`, label: `R${index + 1}`, source_id: null, concept_ids })),
+    schema: "knowledge-regions/v1", groups: [], partial: false, material_id: "m", knowledge_structure_revision: "r", basis: "source",
+    regions: groups.map((concept_ids, index) => ({ group_id: null, region_id: `region:${index + 1}`, label: `R${index + 1}`, source_id: null, concept_ids })),
   });
   const value = mapRegions(outline, regions([["a", "c"], ["b"]]));
   assert.deepEqual([...value.byConcept], [["a", 0], ["c", 0], ["b", 1]]);

@@ -35,7 +35,7 @@ function cardSummary() {
     material_name: "Synthetic.pdf", name: "複習", card_count: 1,
     knowledge_structure_revision: structureRevision, created_at: "2026-10-02T00:00:00Z",
     is_current_revision: true, moved_to_card_set_id: null,
-    generation: { status: "ready", stage: "complete", completed: 1, total: 1, error_code: null, retained_original: 0, cached: 0 },
+    generation: { status: "ready", stage: "complete", completed: 1, total: 1, error_code: null, cached: 0 },
   };
 }
 
@@ -46,7 +46,7 @@ function cardStudyView() {
   const batch = { schema: 'card-batch/v1', card_set_id: setId, version: 1, offset: 0, total: cards.length,
     cards: cards.map(card => {
       const sources = { claim_ids: [card.claims[0].claim_id], relation_ids: [], evidence_ids: [card.claims[0].evidence[0].evidence_id] };
-      return { ...card, display_edits: [], design: {
+      return { ...card, design: {
         schema: "concept-card-design/v1", revision: "card-design:sha256:" + "a".repeat(64),
         provider: { model_id: "synthetic", revision: "test", api_protocol: "test" }, details_claim_ids: [],
         pages: [{ title: card.label, layout: "focus", takeaway: { text: card.label, ...sources },
@@ -68,7 +68,6 @@ test("card study rejects foreign batches, wrong versions and invalid source cont
     value => { value.batch.context.source_resolver = '/wrong/evidence'; },
     value => { value.batch.cards[0].claims[0].evidence[0].page = 0; },
     value => { value.navigation[0].concept_id = `concept:sha256:${'f'.repeat(64)}`; },
-    value => { value.batch.cards[0].display_edits = [{ source: 'text', text: 1 }]; },
   ]) {
     const value = cardStudyView(); change(value);
     await assert.rejects(new StudydyApiClient(async () => Response.json(value)).getCardStudy(setId), error => error.kind === 'schema');
@@ -117,10 +116,8 @@ test("card creation uses the same supplied intent key and deletion verifies its 
 });
 
 test("card_count is the persisted page count, independent of concept count", async () => {
-  for (const count of [null, 17]) {
-    const view = { ...cardStudyView(), card_count: count };
-    assert.equal((await new StudydyApiClient(async () => Response.json(view)).getCardStudy(setId)).card_count, count);
-  }
+  const view = { ...cardStudyView(), card_count: 17 };
+  assert.equal((await new StudydyApiClient(async () => Response.json(view)).getCardStudy(setId)).card_count, 17);
 });
 
 function apiErrorResponse(reasonCode, status, retryable = false) {
@@ -139,6 +136,10 @@ function apiErrorResponse(reasonCode, status, retryable = false) {
 function runView() {
   return {
     schema: "material-processing-run/v1",
+    input_source_set_id: "44444444-4444-4444-8444-444444444444", analysis_saved: false,
+    added_sources: [], existing_source_count: 0, structure_changes: null,
+    completed_units: null, total_units: null,
+    source_names: ["Synthetic.pdf"],
     auto_retry_count: 0,
     auto_retry_reason: null,
     cancel_requested_at: null,
@@ -192,6 +193,7 @@ function structureView() {
             evidence: [
               {
                 evidence_id: evidenceId,
+                source_id: setId, source_name: "Synthetic.pdf", normalized_page: 1,
                 page_ref: `page:sha256:${"3".repeat(64)}`,
                 page: 1,
                 block_order: 0,
@@ -454,7 +456,6 @@ function workspaceInputs() {
       material_id: materialId,
       knowledge_structure_revision: structureRevision,
       current_concept_id: conceptId,
-      no_safe_claim_ids: [],
       deferred_concept_ids: [],
       status: "active",
       event_watermark: 0,
@@ -940,7 +941,7 @@ test("assessment sets validate preparation, published data and submission reques
     await assert.rejects(read(done), error => error.kind === "schema");
   }
   delete done.items[0].feedback.correct_option_id;
-  assert.equal((await read(done)).items[0].feedback.rationale, "Saved explanation");
+  await assert.rejects(read(done), error => error.kind === "schema");
 
   for (const overrides of [
     { study_session_id: materialId },
@@ -1832,7 +1833,7 @@ test("podcast steps and omissions accept observed progress and reject malformed 
 
 
 test("source display names are accepted at the API boundary and malformed names are rejected", async () => {
-  const source={source_id:setId,normalization_id:runId,original_artifact_id:sessionId,normalized_artifact_id:materialId,original_name:'課程.youtube',display_name:'課程',media_type:'application/vnd.studydy.youtube+json',status:'ready',page_count:7,error_code:null};
+  const source={source_id:setId,normalization_id:runId,original_artifact_id:sessionId,normalized_artifact_id:materialId,original_name:'課程.youtube',origin:'upload',included:true,analysis_mode:'full',analysis_page_count:7,transcript_source:'uploader_subtitles',display_name:'課程',media_type:'application/vnd.studydy.youtube+json',status:'ready',page_count:7,error_code:null,source_kind:'youtube',duration_seconds:833,image_count:null,transcript_display_name:'YouTube 上傳者字幕'};
   const client=new StudydyApiClient(async()=>Response.json({schema:'material-sources/v1',material_id:materialId,sources:[source]}));
   assert.equal((await client.getSources(materialId)).sources[0].display_name,'課程');
   source.display_name=42;
@@ -1841,7 +1842,7 @@ test("source display names are accepted at the API boundary and malformed names 
 
 
 test("source metadata, library totals and run input summaries validate at the API boundary", async () => {
-  const source={source_id:setId,normalization_id:runId,original_artifact_id:sessionId,normalized_artifact_id:materialId,original_name:'課程.youtube',display_name:'課程',media_type:'application/vnd.studydy.youtube+json',status:'ready',page_count:7,error_code:null,source_kind:'youtube',duration_seconds:833,image_count:null,transcript_display_name:'YouTube 上傳者字幕'};
+  const source={source_id:setId,normalization_id:runId,original_artifact_id:sessionId,normalized_artifact_id:materialId,original_name:'課程.youtube',origin:'upload',included:true,analysis_mode:'full',analysis_page_count:7,transcript_source:'uploader_subtitles',display_name:'課程',media_type:'application/vnd.studydy.youtube+json',status:'ready',page_count:7,error_code:null,source_kind:'youtube',duration_seconds:833,image_count:null,transcript_display_name:'YouTube 上傳者字幕'};
   let value={schema:'material-sources/v1',material_id:materialId,sources:[source]};
   const client=new StudydyApiClient(async()=>Response.json(value));
   assert.deepEqual((await client.getSources(materialId)).sources[0],source);

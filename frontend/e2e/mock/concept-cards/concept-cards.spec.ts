@@ -134,8 +134,8 @@ test("map creates a saved multi-card deck; keyboard, sources and shuffle work", 
   await expect(page.locator(".flashcard-point")).toContainText("後進先出");
   await expect(page.locator(".flashcard")).not.toContainText("先備");
   await expect(page.getByRole("region", { name: "概念重點來源", exact: true })).toBeVisible();
-  await expect(page.getByRole("button", { name: "查看第 1 頁來源" })).toBeVisible();
-  await page.getByRole("button", { name: "查看第 1 頁來源" }).click();
+  await expect(page.getByRole("button", { name: "Synthetic.pdf · 第 1 頁" })).toBeVisible();
+  await page.getByRole("button", { name: "Synthetic.pdf · 第 1 頁" }).click();
   await expect(page.getByRole("dialog", { name: "教材來源" })).toBeVisible();
   await expect(page.getByRole("link", { name: "開啟 PDF 來源頁" })).toHaveAttribute("href", `/v1/artifacts/${artifactId}#page=1`);
   await page.keyboard.press("Escape");
@@ -336,10 +336,10 @@ test("saved decks can be renamed and edited without replacing their identity", a
 // 章節分區：兩章，第一章 10 個概念，其餘在第二章。
 function chapterRegions(fixture: Awaited<ReturnType<typeof mockCards>>, basis: "chapters" | "source" = "chapters") {
   const ids = fixture.view.concepts.map((concept) => concept.concept_id);
-  return { schema: "knowledge-regions/v1", material_id: materialId, knowledge_structure_revision: fixture.view.knowledge_structure_revision, basis,
+  return { schema: "knowledge-regions/v1", groups: [], partial: false, material_id: materialId, knowledge_structure_revision: fixture.view.knowledge_structure_revision, basis,
     regions: [
-      { region_id: "chapter:1", label: "第一章 基本結構", source_id: null, concept_ids: ids.slice(0, 10) },
-      { region_id: "chapter:2", label: "第二章 進階操作", source_id: null, concept_ids: ids.slice(10) },
+      { group_id: null, region_id: "chapter:1", label: "第一章 基本結構", source_id: null, concept_ids: ids.slice(0, 10) },
+      { group_id: null, region_id: "chapter:2", label: "第二章 進階操作", source_id: null, concept_ids: ids.slice(10) },
     ] };
 }
 
@@ -444,7 +444,7 @@ test("late card save and source read do not reopen a page after navigation", asy
   const sourceGate = new Promise<void>((resolve) => { releaseSource = resolve; });
   await page.route("**/evidence/*/source", async (route) => { await sourceGate; await route.fallback(); });
   const reading = page.waitForRequest("**/evidence/*/source");
-  await page.getByRole("button", { name: "查看第 1 頁來源" }).click();
+  await page.getByRole("button", { name: "Synthetic.pdf · 第 1 頁" }).click();
   await reading;
   await page.getByRole('navigation', { name: '教材導覽' }).getByRole('link', { name: '翻卡片', exact: true }).click();
   const sourceRead = page.waitForResponse("**/evidence/*/source");
@@ -542,7 +542,7 @@ test("saved card counts load without card bodies, knowledge structures or artwor
 
 test("card generation restores stages after reload, retries failure and keeps full sources", async ({ page }) => {
   const controls = await mockCards(page, { saved: true });
-  const state: CardGeneration = { status: "running", stage: "designing", completed: 1, total: 2, error_code: null, retained_original: 0, cached: 0 };
+  const state: CardGeneration = { status: "running", stage: "designing", completed: 1, total: 2, error_code: null, cached: 0 };
   controls.setGeneration(state);
   await page.goto(`/materials/${materialId}/concept-cards/${cardSetId}`);
   await expect(page.getByRole("progressbar", { name: "概念卡生成進度" })).toHaveAttribute("aria-valuenow", "1");
@@ -559,7 +559,7 @@ test("card generation restores stages after reload, retries failure and keeps fu
   await expect(page.getByRole("heading", { name: "正在生成概念卡" })).toBeVisible();
   const card = controls.view.concepts[0];
   controls.setDesigns({ [card.concept_id]: sourceDesign(card, ["堆疊：後進先出（LIFO）。"]) });
-  controls.setGeneration({ ...state, status: "ready", stage: "complete", completed: 2, retained_original: 1 });
+  controls.setGeneration({ ...state, status: "ready", stage: "complete", completed: 2 });
   await showCardBack(page);
   await expect(page.locator(".visual-concept-card").first()).toBeVisible();
   const drawing = await cardDrawing(page);

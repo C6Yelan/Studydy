@@ -82,7 +82,7 @@ def test_pending_run_uses_its_frozen_settings_after_assessment_update(revisions)
         )
 
 
-@pytest.mark.parametrize("update", ["assessment", "budgets", "context_capacity"])
+@pytest.mark.parametrize("update", ["assessment", "budgets"])
 def test_failed_checkpoint_resumes_after_settings_update_without_repeating_models(
     revisions, monkeypatch, update
 ):
@@ -90,8 +90,6 @@ def test_failed_checkpoint_resumes_after_settings_update_without_repeating_model
     second = add("B.pdf", "A queue removes the first inserted element first.")
     if update == "budgets":
         settings["runtime_lock"]["material_semantics"]["max_tokens"] = 8192
-    elif update == "context_capacity":
-        settings["runtime_lock"]["semantic_service"]["max_model_len"] = 32768
     run = start([second], "before-update-failed", old["revision"])
 
     def fail_publication(*_args, **_kwargs):
@@ -112,8 +110,6 @@ def test_failed_checkpoint_resumes_after_settings_update_without_repeating_model
     settings["runtime_lock"]["schema"] = "studydy-runtime-lock/v1"
     if update == "budgets":
         settings["runtime_lock"]["material_semantics"]["max_tokens"] = 32768
-    elif update == "context_capacity":
-        settings["runtime_lock"]["semantic_service"]["max_model_len"] = 65536
     else:
         settings["runtime_lock"]["assessment"]["prompt"] += " New quality guidance."
     retry = start([second], "after-update-retry", old["revision"])

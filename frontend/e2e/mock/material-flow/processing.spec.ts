@@ -21,6 +21,9 @@ const runPath = `/materials/${materialId}/runs/${runId}`;
 const clockTime = new Date("2026-09-12T12:00:00Z");
 const base: MaterialProcessingRunView = {
   schema: "material-processing-run/v1",
+  input_source_set_id: artifactId, analysis_saved: false,
+  added_sources: [], existing_source_count: 0, structure_changes: null,
+  source_names: ["Synthetic.pdf"],
   auto_retry_count: 0,
   auto_retry_reason: null,
   cancel_requested_at: null,
@@ -30,6 +33,7 @@ const base: MaterialProcessingRunView = {
   status: "running",
   progress_stage: "evidence",
   completed_pages: 3,
+  completed_units: 3, total_units: 45,
   total_pages: 45,
   created_at: "2026-09-12T11:59:58Z",
   updated_at: "2026-09-12T11:59:59Z",
@@ -43,7 +47,7 @@ function completed(status: "succeeded" | "partial"): MaterialProcessingRunView {
     ...base,
     status,
     progress_stage: "completed",
-    completed_pages: 45,
+    completed_pages: 45, completed_units: null, total_units: null,
     updated_at: clockTime.toISOString(),
     completed_at: clockTime.toISOString(),
     output_binding: {
@@ -58,6 +62,8 @@ const uploadedSource = {
   origin: "upload",
   source_id: "66666666-6666-4666-8666-666666666666",
   normalization_id: "77777777-7777-4777-8777-777777777777",
+  display_name: "網路概論.pdf", analysis_mode: "full", analysis_page_count: 45, included: false, source_kind: "document",
+  duration_seconds: null, image_count: null, transcript_source: null, transcript_display_name: null,
   original_artifact_id: artifactId,
   original_name: "網路概論.pdf",
   media_type: "application/pdf",
@@ -89,7 +95,7 @@ const semantics: MaterialProcessingRunView = {
 const publishing: MaterialProcessingRunView = {
   ...base,
   progress_stage: "publishing",
-  completed_pages: 45,
+  completed_pages: 45, completed_units: null, total_units: null,
 };
 
 // 百分比的完整計算邊界由 material-flow.test.mjs 覆蓋；這裡驗證 UI 的不同呈現。
@@ -102,7 +108,7 @@ const activeCases: [
 ][] = [
   [
     "pending",
-    { ...base, status: "pending", progress_stage: "queued", completed_pages: 0, total_pages: null },
+    { ...base, status: "pending", progress_stage: "queued", completed_pages: 0, total_pages: null, completed_units: null, total_units: null },
     0,
     null,
     0,
@@ -113,7 +119,7 @@ const activeCases: [
   ["review", { ...semantics, progress_stage: "review", completed_units: 18, total_units: 49 }, null, 36, 3],
   ["indexing", { ...semantics, progress_stage: "indexing", completed_units: 20, total_units: 100 }, null, 20, 4],
   ["publishing", publishing, null, null, 5],
-  ["unknown-total", { ...base, completed_pages: 0, total_pages: null }, null, null, 1],
+  ["unknown-total", { ...base, completed_pages: 0, total_pages: null, completed_units: null, total_units: null }, null, null, 1],
 ];
 
 test.beforeEach(async ({ page }) => {
@@ -212,7 +218,7 @@ for (const [name, run, overall, current, step] of activeCases)
     await expect(processing.getByRole("button", { name: "開啟知識地圖，從第 1 站出發", exact: true })).toHaveCount(
       0,
     );
-    if (run.source_names) {
+    if (name === "evidence") {
       await expect(processing.locator(".processing-sources")).not.toHaveAttribute("open");
       await processing.locator(".processing-sources summary").click();
       await expect(processing.locator(".processing-sources li")).toHaveText(run.source_names);
@@ -481,7 +487,7 @@ test("reduced motion preserves publishing status without animation", async ({ pa
 
 test("saved page evidence offers resume after source context failure", async ({ page }) => {
   const run = {
-    ...base, status: "failed", progress_stage: "evidence", total_pages: 368, completed_pages: 368,
+    ...base, status: "failed", progress_stage: "evidence", total_pages: 368, completed_pages: 368, completed_units: 368, total_units: 368,
     completed_at: clockTime.toISOString(), error_code: "DOCUMENT_EVIDENCE_INVALID", analysis_saved: true,
   };
   await mockRun(page, route => route.fulfill({ json: run }));
@@ -580,7 +586,7 @@ test("automatic retry keeps the original elapsed time and only reads the existin
   await mockRun(page, route => route.fulfill({ json: run }));
   await page.goto(runPath);
   await expect(page.locator(".processing-times")).toContainText("2 秒");
-  run = { ...run, status: "pending", progress_stage: "queued", completed_pages: 0, total_pages: null, auto_retry_count: 1, auto_retry_reason: "RESTART_INTERRUPTED", updated_at: clockTime.toISOString() };
+  run = { ...run, status: "pending", progress_stage: "queued", completed_pages: 0, total_pages: null, completed_units: null, total_units: null, auto_retry_count: 1, auto_retry_reason: "RESTART_INTERRUPTED", updated_at: clockTime.toISOString() };
   await page.clock.runFor(5_000);
   await expect(page.locator(".processing-times")).toContainText("7 秒");
   expect(methods.every(method => method === "GET")).toBe(true);

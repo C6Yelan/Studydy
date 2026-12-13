@@ -76,10 +76,9 @@ def _source_active(db, row):
     elif isinstance(row, MaterialResearch):
         if row.deleted_at is not None:
             return False
-        if row.topic_id:
-            topic = db.get(TopicScope, row.topic_id)
-            if topic is None or topic.status != "approved":
-                return False
+        topic = db.get(TopicScope, row.topic_id)
+        if topic is None or topic.status != "approved":
+            return False
         material_id = row.material_id
         if material_id is None:
             return True

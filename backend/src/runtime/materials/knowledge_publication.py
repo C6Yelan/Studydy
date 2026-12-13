@@ -300,7 +300,7 @@ def prepare(session, owner, material_id, document):
 
 
 def backfill(*, dsn=None):
-    """明確補建缺失索引／關係引用；只更新衍生投影，不改 canonical 資料。"""
+    """明確補建缺失索引；只更新衍生投影，不改 canonical 資料。"""
     with database_session(dsn) as session:
         rows = session.execute(text("""
             SELECT k.learner_id, k.material_id, k.structure_revision
@@ -308,15 +308,6 @@ def backfill(*, dsn=None):
             LEFT JOIN card_source_indexes c USING (learner_id, material_id, structure_revision)
             LEFT JOIN knowledge_read_indexes r USING (learner_id, material_id, structure_revision)
             WHERE c.structure_revision IS NULL OR r.structure_revision IS NULL
-               OR EXISTS (
-                   SELECT 1 FROM card_source_concepts p
-                   WHERE p.learner_id=k.learner_id AND p.material_id=k.material_id
-                     AND p.structure_revision=k.structure_revision
-                     AND NOT (
-                         jsonb_path_query_array(p.payload, '$.relation_evidence[*].evidence_id')
-                         @> jsonb_path_query_array(p.payload, '$.relations[*].evidence_refs[*]')
-                     )
-               )
         """)).all()
     for owner, material_id, revision in rows:
         with database_session(dsn) as session:

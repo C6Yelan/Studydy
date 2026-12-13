@@ -34,8 +34,8 @@ const timedSource = /\.(mp3|m4a|wav|mp4|youtube)$/i;
 export function evidencePlace(
   evidence: Pick<EvidenceView, "page" | "normalized_page" | "source_name">,
 ): string {
-  const page = evidence.normalized_page ?? evidence.page;
-  return evidence.source_name && timedSource.test(evidence.source_name)
+  const page = evidence.normalized_page;
+  return timedSource.test(evidence.source_name)
     ? `第 ${page} 段`
     : `第 ${page} 頁`;
 }
@@ -44,7 +44,7 @@ export function evidencePlace(
 function evidenceSourceTitle(
   evidence: Pick<EvidenceView, "page" | "normalized_page" | "source_name">,
 ): string {
-  return `${evidence.source_name ?? "教材"} · ${evidencePlace(evidence)}`;
+  return `${evidence.source_name} · ${evidencePlace(evidence)}`;
 }
 
 export function SourceButton({
@@ -92,12 +92,12 @@ export function SourceButton({
   const open = async () => {
     const loaded = await load();
     if (!loaded || !mounted.current) return;
-    openSource({ key: `${resolver}:${evidence.evidence_id}`, source: loaded, name: loaded.display_name ?? loaded.original_name,
+    openSource({ key: `${resolver}:${evidence.evidence_id}`, source: loaded, name: loaded.display_name,
       quotes: evidence.references?.map(item => item.quote ?? "") ?? (reference ? [reference.quote] : []), opener: opener.current });
   };
   useEffect(() => { if (reference) void load(); }, [resolver, evidence.evidence_id]);
   const place = source?.playback ? `▶ ${formatSourceTime(source.playback.start_seconds)}` : source?.format === "images" ? source.label : source ? `p.${source.normalized_page}` : "來源";
-  const name = source?.display_name ?? source?.original_name ?? evidence.source_name ?? "教材";
+  const name = source?.display_name ?? evidence.source_name;
   const listIcon = source?.playback ? "▶" : source?.format === "images" ? "▧" : "▤";
   const listNumber = reference?.number ? `${citationNumberRanges(reference.numbers ?? [reference.number])}. ` : "";
   const mergedReference = reference?.list && (evidence.citation_count ?? 0) > 1;
@@ -118,9 +118,7 @@ export function SourceButton({
           <span className="source-reference-fixed"> · {place}</span>
         </> : <>{listIcon} {listNumber}{name} · {place}</> : <sup>[{reference.number ?? place}]</sup>) : busy
           ? "正在讀取來源…"
-          : label ?? (evidence.source_name
-            ? evidenceSourceTitle(evidence)
-            : `查看${evidencePlace(evidence)}來源`)}
+          : label ?? evidenceSourceTitle(evidence)}
       </button>
       {error && (
         <p role="alert" className="form-error">

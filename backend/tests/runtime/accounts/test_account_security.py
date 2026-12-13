@@ -451,18 +451,6 @@ def test_device_list_shows_only_own_active_sessions_with_labels(
         "token" not in response.text
         and _session_id(dsn, stranger.raw_token) not in response.text
     )
-    # 0013 前建立的 session 沒有最後使用時間，以 updated_at 代替。
-    with psycopg.connect(dsn) as connection:
-        connection.execute(
-            "UPDATE learner_sessions SET last_used_at = NULL, device_label = NULL "
-            "WHERE session_id = %s",
-            (_session_id(dsn, phone.raw_token),),
-        )
-    legacy = client.get("/v1/account/sessions").json()["sessions"]
-    assert {item["session_id"]: item["device_label"] for item in legacy}[
-        _session_id(dsn, phone.raw_token)
-    ] is None
-    assert all(item["last_used_at"] for item in legacy)
 
 
 def test_last_used_is_recorded_on_requests_at_most_every_interval(

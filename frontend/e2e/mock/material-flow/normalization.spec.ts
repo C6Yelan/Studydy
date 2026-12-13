@@ -30,6 +30,8 @@ function source(overrides: Partial<SourceView> = {}): SourceView {
   return {
     source_id: sourceId,
     normalization_id: normalizationId,
+    display_name: overrides.original_name ?? "notes.txt", analysis_mode: "full", analysis_page_count: status === "ready" ? 1 : null, origin: "upload", included: false, source_kind: "document",
+    duration_seconds: null, image_count: null, transcript_source: null, transcript_display_name: null,
     original_artifact_id: artifactId,
     original_name: "notes.txt",
     media_type: "text/plain",
@@ -382,6 +384,9 @@ for (const viewport of [
       });
     const run: MaterialProcessingRunView = {
       schema: "material-processing-run/v1",
+      input_source_set_id: previewId, analysis_saved: false,
+      added_sources: [], existing_source_count: 0, structure_changes: null,
+      source_names: ["Synthetic.pdf"],
       auto_retry_count: 0,
       auto_retry_reason: null,
       run_id: runId,
@@ -392,6 +397,7 @@ for (const viewport of [
       cancel_requested_at: null,
       completed_pages: 3,
       total_pages: 12,
+      completed_units: 3, total_units: 12,
       error_code: null,
       created_at: "2026-09-18T00:00:00Z",
       updated_at: "2026-09-18T00:01:00Z",
