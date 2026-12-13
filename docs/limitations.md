@@ -2,11 +2,32 @@
 
 [文件入口](../README.md) · [測試](testing.md)
 
-## 部署
+## 主機需求
 
-需要 Linux 容器、Docker 及 kernel namespace 能力；本機 OCR 另需 NVIDIA GPU、驅動與容器整合。資料檔案系統須支援 Linux 權限。Windows／macOS 沒有原生啟動流程。
+| 項目 | 安裝需求 |
+| --- | --- |
+| GPU | 單張 64 GiB 級 NVIDIA GPU。48 GiB 顯存同時載入文字模型、OCR 與語音時偏緊。 |
+| 記憶體與磁碟 | 64 GiB RAM、150 GiB SSD。 |
+| 作業環境 | x86_64 Linux 或 WSL2，支援 Linux 檔案權限與非特權使用者命名空間，供轉檔沙箱使用。 |
+| NVIDIA 驅動 | 需支援 CUDA 13.0。原生 Linux 可依 580.65.06 或更新版本準備；WSL2 使用支援 CUDA 13.0 的 Windows NVIDIA 驅動。 |
+| 容器與 GPU 裝置 | Docker Engine 28.3 以上、Docker Compose V2、NVIDIA Container Toolkit 建議 1.18.2 以上。Compose 透過 CDI（容器裝置介面）存取 `nvidia.com/gpu=all`。 |
 
-預設網站只綁 loopback 並使用非 Secure cookie；公開服務需另配 TLS、public origin 與 Secure cookie。模型服務、認證及主機能力由部署者提供。
+安裝前依[安裝與啟動](getting-started.md#乾淨環境試用)檢查主機與容器是否辨識 GPU。版本依據見 [CUDA 13.0 發行說明](https://docs.nvidia.com/cuda/archive/13.0.0/cuda-toolkit-release-notes/)、[CUDA on WSL](https://docs.nvidia.com/cuda/wsl-user-guide/)、[Docker CDI](https://docs.docker.com/reference/cli/dockerd/#configure-cdi-devices)與 [NVIDIA Container Toolkit 發行說明](https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/1.18.2/release-notes.html)。
+
+## 單機模型依賴
+
+Gemma 分析、出題及 Podcast 生成全流程需 64 GiB 級硬體，完整真機驗收待補。可查看[交件驗收證據](testing.md#交件驗收證據)，區分已保存 demo 成果、受控測試和真機生成。
+
+以下依賴對照與乾淨環境實測仍待核定。下載、雜湊與查版本的指令見[安裝與啟動](getting-started.md#啟動語意模型)。
+
+- vLLM 映像內的 Python、vLLM、torch、Transformers 版本與執行設定鎖檔是否一致。
+- 指定 CosyVoice commit 的 Git 子模組記錄是否為上游列出的 Matcha-TTS commit `dd9105b34bf2be2230f4aa1e4769fb586a3c824e`。
+- 媒體映像內 CTranslate2、CUDA 12 cuBLAS、cuDNN 9 的精確版號，以及 torch／torchaudio 共同載入、GPU 辨識與實際配音。
+- 在空快取環境核對權重、參考聲音與容器掛載，再實測載入。
+
+## 連網研究
+
+「從主題建立教材」及「找更多資料」需要連網搜尋及下載公開來源。可在 `.env` 選填 `STUDYDY_OPENALEX_API_KEY` 以提高免費額度，或填 `STUDYDY_SEMANTIC_SCHOLAR_API_KEY` 啟用該搜尋來源。選填 `STUDYDY_UNPAYWALL_EMAIL` 可在全文下載失敗時查找同版本的開放全文。瀏覽已保存的示範教材不需要研究金鑰。
 
 ## 文件與擷取
 
@@ -30,7 +51,7 @@ YouTube 讀取依賴 yt-dlp 與 YouTube 現行網頁，有服務條款灰色地�
 
 ## 模型與學習品質
 
-新分析會清理概念重點中的來源檔名、來源代號、答案標記和完全重複的句子或段落。原文本身含頁碼、題號或選項時會保留，避免刪掉引用要求保留的數字或符號。舊教材需重新分析才會套用，既有重點與雜湊值維持原樣。
+舊教材需重新分析才會套用新版的概念重點清理，移除模型額外加入的檔名、頁碼、來源代號、題號、答案格式與重複句段。跨頁來源定位的修正還需要以新版轉檔重新產生文字來源的頁面與行號對照，再分析該來源。還原的示範教材沿用原先保存的重點與來源對照。
 
 Concept、Claim、Relation 及題目仍需人工對照來源，尤其是合併概念的適用範圍、關係方向與題目歧義。程式能檢查來源、字面值、結構、重複及答案一致性，不能保證所有語意正確。
 
@@ -74,11 +95,11 @@ Podcast 的來源固定在建立時的教材版本，原有的 `needs_review` �
 
 講稿、引用、音訊正規化及既有後端定位契約的工程測試不代表模型品質通過，驗證範圍見 [測試](testing.md#podcast-現行驗證範圍)。
 
-細字幕使用實測 Whisper 錨點，缺少細錨點的舊產物沿用原 VTT。對齊不確定時可能合併讀句，句長與逐字高亮受限。
+細字幕使用實測 Whisper 錨點。對齊不確定時可能合併讀句，句長與逐字高亮受限。
 
 影片使用 60fps 平面版型，目前沒有原教材圖片、3D、任意分支圖與多人協定版型。文字密集時仍受換行與版面容量限制。講稿由同一模型逐段核對，可能漏判或誤判。分鏡的內容與版面仍須實際觀看。現行契約見 [Podcast 技術說明](podcast.md)。
 
-Gemma 分鏡尚未完成驗證。ASR 對部分縮寫仍可能重複或誤辨；有效 WAV、響度或辨識量測不能代替發音、弱音與自然度聽評。影片維持 60fps，不以低幀率的效能收益取代慢速播放呈現驗證。
+ASR 對部分縮寫仍可能重複或誤辨；有效 WAV、響度或辨識量測不能代替發音、弱音與自然度聽評。影片維持 60fps，不以低幀率的效能收益取代慢速播放呈現驗證。
 
 背景問答、主題、補充研究與文件轉檔亦會續租。轉檔與音訊後製不設固定完成期限，保留轉檔沙箱資源限制、來源取消、子程序退出與輸出驗證；沒有可靠進度時不以安靜的 log 判定卡死。連線建立、健康檢查、外部下載、登入與 DB 等待仍保留各自的保護期限。
 

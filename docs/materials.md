@@ -38,7 +38,7 @@
 
 分段請求若在接收時查到同一教材已有同鍵來源，直接回 HTTP 202。回應的 `source_id` 是既有來源 ID，`received_bytes` 等於這次宣告的整檔大小。此時不再寫入分段，也不比對完整檔案的指紋。
 
-`GET /v1/account/storage` 使用 `account-storage/v3`。回應含已用、上限、剩餘、四類 `breakdown` 與最多五份用量最高的教材（`largest_materials`）。兩處 `reserved_bytes` 已移除。教材排行包含可歸屬到各教材的分析檔。個人檔案操作見[使用指南](usage.md#返回與進度)。
+`GET /v1/account/storage` 使用 `account-storage/v3`。回應含已用、上限、剩餘、四類 `breakdown` 與最多五份用量最高的教材（`largest_materials`）。教材排行包含可歸屬到各教材的分析檔。個人檔案操作見[使用指南](usage.md#返回與進度)。
 
 ## 圖片、音訊、影片與 YouTube
 

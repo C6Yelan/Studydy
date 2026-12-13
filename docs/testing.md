@@ -13,7 +13,7 @@
 | 真 API 與隔離 PostgreSQL。不需模型，依[完整後端套件與瀏覽器](#完整後端套件與瀏覽器)準備環境，pytest 只選 `backend/tests/runtime/sources/test_source_revisions_browser.py`。 | 驅動程式建立合成 PDF，瀏覽器上傳多個來源並發布知識結構。測試核對來源證據頁碼及未發出對外模型請求。 | 可核對瀏覽器、API、worker 與 DB 的整合。模型回應由測試控制。 |
 | 真機基礎。[乾淨環境試用](getting-started.md#乾淨環境試用)與[獨立 OCR 載入檢查](getting-started.md#驗證與排錯)。 | 記錄 GPU、驅動、Compose 狀態及 OCR 載入結果。用合成 DOCX 與 PNG 檢查來源預覽。 | **待步 14 實測。** |
 | 獨立配音。[本機 provider](getting-started.md#本機-podcast-provider)。 | 從容器送合成講稿，核對連線及輸出音訊。 | **待步 14 實測。** |
-| 完整真機。[Gemma 設定](getting-started.md#啟動語意模型)及[乾淨環境試用](getting-started.md#乾淨環境試用)。 | 執行整合模型檢查。用合成教材核對分析、地圖回查、練習與重開後的作答紀錄。用生成的 Podcast 驗收播放、逐字稿、影片字幕及匯出。相關工程測試見 [Podcast 現行驗證範圍](#podcast-現行驗證範圍)。 | **Gemma 真機流程未驗證。** |
+| 完整真機。[Gemma 設定](getting-started.md#啟動語意模型)及[乾淨環境試用](getting-started.md#乾淨環境試用)。 | 執行整合模型檢查。用合成教材核對分析、地圖回查、練習與重開後的作答紀錄。用生成的 Podcast 驗收播放、逐字稿、影片字幕及匯出。相關工程測試見 [Podcast 現行驗證範圍](#podcast-現行驗證範圍)。 | 見[真機限制](limitations.md#單機模型依賴)。 |
 
 ## 環境與執行入口
 
@@ -22,7 +22,7 @@
 | 範圍 | 必要環境 |
 | --- | --- |
 | 一般 Python 測試 | lock file 對應的 Python 3.12 與 test extra |
-| `backend/tests/` 中使用資料庫的案例 | Docker 與 PostgreSQL 18.6（與 Compose 相同固定映像）；fixture 新建一次性容器、每案例獨立 DB 與 artifact root |
+| `backend/tests/` 中使用資料庫的案例 | Docker 與 PostgreSQL 18.7（與 Compose 相同固定映像）；fixture 新建一次性容器、每案例獨立 DB 與 artifact root |
 | `frontend/e2e/api` | 前端 build、Playwright 瀏覽器、獨立 API／前端 ports，以及 runtime fixture |
 | Office 真轉檔九項 | **內含 LibreOffice 26.2.5.2 的容器**，以及契約對應的 Python 套件、字型、Bubblewrap、prlimit。環境見[固定版本容器](#office-固定版本容器)。 |
 | 音訊／影片測試 | test extra 及具執行權限、足夠空間的暫存目錄 |
