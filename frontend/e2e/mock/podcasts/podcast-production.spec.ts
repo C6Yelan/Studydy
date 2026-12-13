@@ -41,7 +41,7 @@ test("failed podcasts with partial audio show saved production progress and resu
 test('unfinished Podcasts show only saved progress, cancel and retry',async({page})=>{
  const fixture=await mockPodcasts(page);
  fixture.view.generation={active:true,completed_videos:0,failed_videos:0,expected_videos:3,steps:[{episode_index:0,step:'script',status:'completed',started_at:null,elapsed_seconds:12,queue_ahead:null},{episode_index:1,step:'script',status:'running',started_at:null,elapsed_seconds:12,queue_ahead:null}]};
- await page.goto(`/podcasts/${podcastId}`);
+ await page.goto(`/materials/${materialId}/podcasts/${podcastId}`);
  const progress=page.getByRole('region',{name:'Podcast 生成進度'});
  await expect(progress.getByRole('heading',{name:'第 2 / 3 集'})).toBeVisible();
  await expect(progress.locator('.status-timeline .is-active')).toHaveText('寫講稿進行中');
@@ -63,7 +63,7 @@ test('deleting one episode video keeps its audio, transcript and other episodes'
     if(!removed.has(index))return r.fallback();
     return json(r,{schema:'podcast-video/v1',podcast_id:podcastId,episode_index:index,status:'removed',version:3,error_code:null,video:null});
   });
-  await page.goto(`/podcasts/${podcastId}`);
+  await page.goto(`/materials/${materialId}/podcasts/${podcastId}`);
   const media=page.locator('video');
   await expect(media).toHaveAttribute('src',/\/episodes\/0\/video\/media$/);
   await page.getByRole('button',{name:'刪除本集影片'}).click();
@@ -92,7 +92,7 @@ test('a ready episode video can be deleted while other episodes are still prepar
     return json(r,{schema:'podcast-video/v1',podcast_id:podcastId,episode_index:index,status:ready?'ready':index===0?'removed':'pending',version:2,error_code:null,
       video:ready?{audio_sha256:'a'.repeat(64),script_sha256:'c'.repeat(64),artifact_id:artifactId,sha256:'d'.repeat(64),width:1920,height:1080,fps:60,duration:12,pages:[]}:null});
   });
-  await page.goto(`/podcasts/${podcastId}`);
+  await page.goto(`/materials/${materialId}/podcasts/${podcastId}`);
   await expect(page.getByRole('region',{name:'Podcast 生成進度'})).toBeVisible();
   await page.getByRole('button',{name:'刪除本集影片'}).click();
   await page.getByRole('group',{name:'刪除影片確認'}).getByRole('button',{name:'刪除影片'}).click();
@@ -108,7 +108,7 @@ test('video progress counts only episodes that will have a video',async({page})=
   const {fixture}=await mockEpisodeVideo(page,'pending');
   // 影片取消後仍可接續，已刪除的分集不計入進度。
   fixture.view.generation={active:false,preview_ready:false,retryable_videos:true,completed_videos:1,failed_videos:0,expected_videos:2};
-  await page.goto(`/podcasts/${podcastId}`);
+  await page.goto(`/materials/${materialId}/podcasts/${podcastId}`);
   await expect(page.getByRole('heading',{name:'整體進度'})).toBeVisible();
   await expect(page.getByRole('button',{name:'接續生成'})).toBeVisible();
   await page.goto('/podcasts');
@@ -120,7 +120,7 @@ test('video progress counts only episodes that will have a video',async({page})=
 });
 
 test('cancelling video preparation confirms deletion of the whole podcast',async({page})=>{
-  const mock=await mockEpisodeVideo(page,'failed');await page.goto(`/podcasts/${podcastId}`);
+  const mock=await mockEpisodeVideo(page,'failed');await page.goto(`/materials/${materialId}/podcasts/${podcastId}`);
   await expect(page.getByText('1 集影片生成失敗；接續生成會保留已完成的影音。')).toBeVisible();
   await expect(page.locator('audio,video')).toHaveCount(0);
   await page.getByRole('button',{name:'接續生成',exact:true}).click();
@@ -135,7 +135,7 @@ test('cancelling video preparation confirms deletion of the whole podcast',async
 });
 
 test('cancel and delete removes unfinished podcast instead of retaining a paused item',async({page})=>{
- const fixture=await mockPodcasts(page);await page.goto(`/podcasts/${podcastId}`);
+ const fixture=await mockPodcasts(page);await page.goto(`/materials/${materialId}/podcasts/${podcastId}`);
  await page.getByRole('button',{name:'取消並刪除',exact:true}).click();
  await expect(page.getByRole('button',{name:'保留 Podcast',exact:true})).toBeFocused();
  await page.getByRole('button',{name:'保留 Podcast',exact:true}).click();expect(fixture.deletes()).toBe(0);
@@ -150,7 +150,7 @@ test('cancel and delete removes unfinished podcast instead of retaining a paused
 for(const entry of ['library','player']) test(`audio ready does not hide remaining generation or cancellation from ${entry}`,async({page})=>{
  const mock=await mockEpisodeVideo(page,'ready');
  mock.fixture.view.generation={active:true,completed_videos:1,failed_videos:0,expected_videos:3,steps:[{episode_index:0,step:'video',status:'completed',started_at:null,elapsed_seconds:45,queue_ahead:null},{episode_index:1,step:'video',status:'running',started_at:null,elapsed_seconds:45,queue_ahead:null}]};
- await page.goto(entry==='library'?'/podcasts':`/podcasts/${podcastId}`);
+ await page.goto(entry==='library'?'/podcasts':`/materials/${materialId}/podcasts/${podcastId}`);
  if(entry==='player'){
   await expect(page.getByRole('heading',{name:'第 2 / 3 集'})).toBeVisible();
   await expect(page.locator('.status-timeline .is-active')).toHaveText('製作影片進行中');
@@ -174,7 +174,7 @@ test('podcast generation follows the upload processing layout with overall progr
  ];
  view.episodes[0].script={schema:'podcast-script/v2',provider:'synthetic',segments:view.episodes[0].claims.map((c,i)=>beat(i,c,'host','已核對的合成內容。'))};
  view.generation={active:true,completed_videos:0,failed_videos:0,expected_videos:0,steps};
- await page.goto(`/podcasts/${podcastId}`);
+ await page.goto(`/materials/${materialId}/podcasts/${podcastId}`);
  await expect(page.getByRole('heading',{name:'第 1 / 1 集',exact:true})).toBeVisible();
  await expect(page.getByRole('progressbar',{name:'整體進度 33%'})).toHaveAttribute('aria-valuenow','33');
  await expect(page.locator('.progress-estimate-note')).toContainText('已完成 0 / 1 集');

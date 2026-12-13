@@ -111,7 +111,7 @@ docker compose logs --tail 100 backend
 docker compose down
 ~~~
 
-down 不刪除持久資料。公開服務需另外配置 TLS、正確 origin 與 Secure cookie。
+down 不刪除持久資料。只有另設公開入口時，才需要配置 TLS、正確 origin 與 Secure cookie。
 
 ## 資料、備份與還原
 

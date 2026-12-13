@@ -22,7 +22,7 @@ test("saved dialogue transcripts keep roles and switch with the selected episode
     beat(0, claims[0], 'host', '第二集的疑問。'),
     beat(1, claims[1], 'guest', secondTurn),
   ] };
-  await page.goto(`/podcasts/${podcastId}`);
+  await page.goto(`/materials/${materialId}/podcasts/${podcastId}`);
   const first = page.locator('.podcast-transcript');
   await expect(first.locator('.podcast-transcript-speaker')).toHaveText(['阿哲', '小晴']);
   await expect(first.locator('li p')).toHaveText([firstTurn, '這個條件要保留。\n不能略過。']);
@@ -49,7 +49,7 @@ test('an intentional media pause does not display a playback failure',async({pag
  for(const episode of fixture.view.episodes){episode.script=fixture.script;episode.audio=fixture.view.episodes[0].audio;}
  const wav = silentWav(1);
  await page.route(`**/v1/podcasts/${podcastId}/episodes/*/audio`,r=>r.fulfill({status:200,contentType:'audio/wav',body:wav}));
- await page.goto(`/podcasts/${podcastId}`);await page.getByRole('button',{name:'播放',exact:true}).waitFor();
+ await page.goto(`/materials/${materialId}/podcasts/${podcastId}`);await page.getByRole('button',{name:'播放',exact:true}).waitFor();
  await page.locator('video').evaluate((a:HTMLAudioElement)=>{a.play=()=>Promise.reject(new DOMException('intentional pause','AbortError'));});
  await page.getByRole('button',{name:'播放',exact:true}).click();await page.waitForTimeout(150);
  await expect(page.getByText('暫時無法播放，請按播放重試。')).toHaveCount(0);
@@ -63,7 +63,7 @@ test('timeline still aligning after audio completes keeps waiting, then shows ti
   await page.route(`**/v1/podcasts/${podcastId}/episodes/*/timeline`,r=>aligned
     ?r.fallback()
     :json(r,{schema:'api-error/v1',request_id:sessionId,reason_code:'PODCAST_TIMELINE_NOT_READY',retryable:true,message:'Request could not be completed.'},409));
-  await page.goto(`/podcasts/${podcastId}`);
+  await page.goto(`/materials/${materialId}/podcasts/${podcastId}`);
   const transcript=page.getByRole('tabpanel',{name:'逐字稿',exact:true});
   await expect(transcript).toContainText('時間軸尚未準備完成');
   await expect(transcript.getByRole('alert')).toHaveCount(0);
@@ -74,7 +74,7 @@ test('timeline still aligning after audio completes keeps waiting, then shows ti
 
 test('formal video player shares controls, transcript seek, pages and logout boundary',async({page})=>{
   await mockEpisodeVideo(page);
-  await page.goto(`/podcasts/${podcastId}`);
+  await page.goto(`/materials/${materialId}/podcasts/${podcastId}`);
   const video=page.locator('video');await expect(video).toHaveCount(1);await expect(page.locator('audio')).toHaveCount(0);
   await expect(page.getByRole('button',{name:'播放',exact:true})).toBeEnabled();
   const display=(await page.locator('.media-display').boundingBox())!,controls=(await page.locator('.media-playback-controls').boundingBox())!;
@@ -99,7 +99,7 @@ test('formal video player shares controls, transcript seek, pages and logout bou
 });
 
 test('preview waits for every video and audio, including direct links',async({page})=>{
-  const mock=await mockEpisodeVideo(page,'pending');await page.goto(`/podcasts/${podcastId}`);
+  const mock=await mockEpisodeVideo(page,'pending');await page.goto(`/materials/${materialId}/podcasts/${podcastId}`);
   await expect(page.getByRole('region',{name:'Podcast 生成進度'})).toBeVisible();
   await expect(page.locator('video,audio,.podcast-watch-layout')).toHaveCount(0);
   await expect(page.getByRole('heading', {name:'整體進度',exact:true})).toBeVisible();
@@ -115,7 +115,7 @@ test('audio-only podcast plays audio in the same player without video progress',
   fixture.view.video_enabled=false;
   fixture.view.generation={active:false,preview_ready:true,retryable_videos:false,completed_videos:0,failed_videos:0,expected_videos:0};
   await page.route(`**/v1/podcasts/${podcastId}/episodes/*/video`,r=>json(r,{schema:'podcast-video/v1',podcast_id:podcastId,episode_index:Number(new URL(r.request().url()).pathname.split('/').at(-2)),status:'unprepared',version:0,error_code:null,video:null}));
-  await page.goto(`/podcasts/${podcastId}`);
+  await page.goto(`/materials/${materialId}/podcasts/${podcastId}`);
   const media=page.locator('video');
   await expect(media).toHaveAttribute('src',new RegExp(`/v1/podcasts/${podcastId}/episodes/0/audio$`));
   await expect(page.getByRole('button',{name:'播放',exact:true})).toBeEnabled();
@@ -144,7 +144,7 @@ test('audio-only subtitles recover after alignment without resetting playback',a
     subtitleReads++;
     return aligned?route.fallback():json(route,pending,409);
   });
-  await page.goto(`/podcasts/${podcastId}`);
+  await page.goto(`/materials/${materialId}/podcasts/${podcastId}`);
   const media=page.locator('video'),track=media.locator('track');
   await expect.poll(()=>track.evaluate((value:HTMLTrackElement)=>value.readyState)).toBe(3);
   await media.evaluate((value:HTMLVideoElement)=>{value.muted=true;return value.play()});
@@ -173,7 +173,7 @@ test('full dialogue video keeps both speakers inside a shared cue and seeks acro
       segments:[{...first,title:'提問與說明'},
         {...beat(1, episode.claims[1], 'guest', '接著確認來源中的另一個限制。'),title:'下一個重點'}]};
   }
-  await page.goto(`/podcasts/${podcastId}`);
+  await page.goto(`/materials/${materialId}/podcasts/${podcastId}`);
   const transcript=page.getByRole('tabpanel',{name:'逐字稿',exact:true}),first=transcript.getByRole('button',{name:/為什麼需要/}),second=transcript.getByRole('button',{name:/接著確認/});
   await expect(first.locator('small')).toHaveText(['小晴','阿哲']);
   await expect(second.locator('small')).toHaveText(['阿哲']);
@@ -202,7 +202,7 @@ async function mockTeachingBeats(page:Page) {
 
 test('Podcast keeps teaching transcript and removes retired interaction surfaces',async({page})=>{
   await mockTeachingBeats(page);
-  await page.goto(`/podcasts/${podcastId}`);
+  await page.goto(`/materials/${materialId}/podcasts/${podcastId}`);
   await expect(page.getByRole('tabpanel',{name:'逐字稿',exact:true})).toContainText('第二個來源比較');
   for(const name of ['問目前播放這一段','問這一段','查看這段來源','同步圖卡','檢測 Podcast 涵蓋的概念']) await expect(page.getByText(name,{exact:true})).toHaveCount(0);
   await expect(page.locator('video track')).toHaveCount(1);
@@ -212,7 +212,7 @@ test('Podcast keeps teaching transcript and removes retired interaction surfaces
 });
 
 test('video surface toggles once and controls recover from idle with keyboard and pointer',async({page})=>{
-  await mockEpisodeVideo(page);await page.goto(`/podcasts/${podcastId}`);
+  await mockEpisodeVideo(page);await page.goto(`/materials/${materialId}/podcasts/${podcastId}`);
   const video=page.locator('video'), display=page.locator('.media-display'), viewport=page.locator('.media-viewport');
   await expect(page.getByRole('button',{name:'播放',exact:true})).toBeEnabled();
   await display.click({position:{x:80,y:30}});
@@ -232,7 +232,7 @@ test.describe('touch playback',()=>{
  test('taps toggle once and reveal overlay controls after idle',async({page})=>{
   // 時鐘照常走，快轉越過 2.5 秒閒置計時，不必真的等待。
   await page.clock.install();
-  await mockEpisodeVideo(page);await page.goto(`/podcasts/${podcastId}`);
+  await mockEpisodeVideo(page);await page.goto(`/materials/${materialId}/podcasts/${podcastId}`);
   const video=page.locator('video'),controls=page.locator('.media-playback-controls');
   await expect(page.getByRole('button',{name:'播放',exact:true})).toBeEnabled();
   await page.getByRole('button',{name:'播放',exact:true}).tap();
@@ -276,7 +276,7 @@ test.describe('touch playback',()=>{
 // 影片維持16:9；下方控制列維持一列。
 test('video keeps 16:9 and the overlay controls stay one compact row at desktop, laptop and mobile widths', async ({ page }) => {
   await mockEpisodeVideo(page);
-  await page.goto(`/podcasts/${podcastId}`);
+  await page.goto(`/materials/${materialId}/podcasts/${podcastId}`);
   await expect(page.getByRole('button', { name: '播放', exact: true })).toBeEnabled();
   for (const [width, height] of [[1920, 1080], [1366, 768], [390, 844]]) {
     await page.setViewportSize({ width, height });
@@ -319,7 +319,7 @@ test('video keeps 16:9 and the overlay controls stay one compact row at desktop,
 test('overlay timeline, volume, speeds, episode navigation and fullscreen preserve media state', async ({ page }) => {
   await page.setViewportSize({ width: 1920, height: 1080 });
   await mockEpisodeVideo(page);
-  await page.goto(`/podcasts/${podcastId}`);
+  await page.goto(`/materials/${materialId}/podcasts/${podcastId}`);
   const video = page.locator('video');
   const viewport = page.locator('.media-viewport');
   await expect(page.getByRole('button', { name: '播放', exact: true })).toBeEnabled();
@@ -377,7 +377,7 @@ test('inline controls stay visible while playing, with the menu open or while dr
   // 時鐘照常走，快轉越過 2.5 秒閒置計時，不必真的等待。
   await page.clock.install();
   await mockEpisodeVideo(page);
-  await page.goto(`/podcasts/${podcastId}`);
+  await page.goto(`/materials/${materialId}/podcasts/${podcastId}`);
   const video = page.locator('video'), controls = page.locator('.media-playback-controls'), viewport = page.locator('.media-viewport');
   await expect(page.getByRole('button', { name: '播放', exact: true })).toBeEnabled();
   const frame = (await viewport.boundingBox())!;
@@ -408,7 +408,7 @@ test('companion tabs preserve episode playback, chapter seeking and one scrollin
     episode.script = {schema:'podcast-script/v2',provider:'synthetic',
       segments:texts.map((text, i) => ({...beat(i,episode.claims[i],'host',text), title:`章節 ${i + 1}`}))};
   }
-  await page.goto(`/podcasts/${podcastId}`);
+  await page.goto(`/materials/${materialId}/podcasts/${podcastId}`);
   const companion = page.locator('.podcast-companion');
   const episodes = page.getByRole('complementary', { name: '分集清單' });
   const transcriptTab = page.getByRole('tab', { name: '逐字稿', exact: true });
@@ -475,7 +475,7 @@ test('companion tabs preserve episode playback, chapter seeking and one scrollin
 test('watch page fills the left column with a 16:9 player, aligned title, companion column and overlay controls across screen sizes', async ({ page }, testInfo) => {
   await mockEpisodeVideo(page);
   for (const [width,height] of [[1536,730],[1440,900],[1300,900],[1200,900],[1024,768],[390,844]]) {
-    await page.setViewportSize({width,height}); await page.goto(`/podcasts/${podcastId}`);
+    await page.setViewportSize({width,height}); await page.goto(`/materials/${materialId}/podcasts/${podcastId}`);
     await expect(page.getByRole('button',{name:'播放',exact:true})).toBeEnabled();
     const viewport=(await page.locator('.media-viewport').boundingBox())!;
     const companion=(await page.locator('.podcast-companion').boundingBox())!;
@@ -505,7 +505,7 @@ test('watch page fills the left column with a 16:9 player, aligned title, compan
     await page.screenshot({path:testInfo.outputPath(`podcast-${width}.png`)});
   }
   for (const [width,height] of [[1536,730],[1440,900]]) {
-    await page.setViewportSize({width,height});await page.goto(`/podcasts/${podcastId}`);
+    await page.setViewportSize({width,height});await page.goto(`/materials/${materialId}/podcasts/${podcastId}`);
     await expect(page.getByRole('button',{name:'播放',exact:true})).toBeEnabled();
     await page.getByRole('button',{name:'劇院模式',exact:true}).click();
     await expect(page.getByRole('button',{name:'劇院模式',exact:true})).toHaveAttribute('aria-pressed','true');
@@ -536,7 +536,7 @@ test('material podcast player keeps the chat entry in the material rail',async({
 
 test('video subtitles follow media time, toggle and switch with the episode', async ({ page }) => {
   await mockEpisodeVideo(page);
-  await page.goto(`/podcasts/${podcastId}`);
+  await page.goto(`/materials/${materialId}/podcasts/${podcastId}`);
   const video=page.locator('video');
   await expect.poll(()=>video.evaluate((v:HTMLVideoElement)=>v.textTracks[0]?.cues?.length)).toBe(2);
   await expect(page.locator('.media-subtitles')).toContainText('前半段');
@@ -561,7 +561,7 @@ test('long subtitles wrap inside mobile video and stay above visible controls', 
   await mockEpisodeVideo(page);
   const caption='這是較長的合成字幕，用來檢查手機換行與控制列是否遮住內容。'.repeat(3);
   await page.route(`**/v1/podcasts/${podcastId}/episodes/*/subtitles`,r=>r.fulfill({contentType:'text/vtt',body:`WEBVTT\n\n00:00:00.000 --> 00:00:12.000\n${caption}\n`}));
-  await page.goto(`/podcasts/${podcastId}`);
+  await page.goto(`/materials/${materialId}/podcasts/${podcastId}`);
   const text=page.locator('.media-subtitles');await expect(text).toHaveText(caption);
   const box=(await text.boundingBox())!,viewport=(await page.locator('.media-viewport').boundingBox())!,controls=(await page.locator('.media-playback-controls').boundingBox())!;
   expect(box.x).toBeGreaterThanOrEqual(viewport.x);
@@ -599,7 +599,7 @@ test('cloud progress resumes the server episode and position over this browser',
   await mockEpisodeVideo(page);
   const posts = await mockProgress(page, { current: { episode_index: 1, position_seconds: 4 } });
   await page.addInitScript(([key]) => localStorage.setItem(key, JSON.stringify({ episode: 0, time: 9 })), [`studydy.podcast.position:${sessionId}:${podcastId}`]);
-  await page.goto(`/podcasts/${podcastId}`);
+  await page.goto(`/materials/${materialId}/podcasts/${podcastId}`);
   await expect(page.getByRole('region', { name: '第 2 集播放器' })).toBeVisible();
   await expect(page.getByRole('button', { name: '播放', exact: true })).toBeEnabled();
   await expect.poll(() => page.locator('video').evaluate((v: HTMLVideoElement) => v.currentTime)).toBeCloseTo(4, 1);
@@ -611,7 +611,7 @@ test('this browser position still resumes playback without being uploaded, and p
   await mockEpisodeVideo(page);
   const posts = await mockProgress(page, { current: null });
   await page.addInitScript(([key]) => localStorage.setItem(key, JSON.stringify({ episode: 0, time: 3.5 })), [`studydy.podcast.position:${sessionId}:${podcastId}`]);
-  await page.goto(`/podcasts/${podcastId}`);
+  await page.goto(`/materials/${materialId}/podcasts/${podcastId}`);
   await expect(page.getByRole('button', { name: '播放', exact: true })).toBeEnabled();
   await expect.poll(() => page.locator('video').evaluate((v: HTMLVideoElement) => v.currentTime)).toBeCloseTo(3.5, 1);
   // 舊進度轉移已刪除：只在此瀏覽器接續，不上傳。
@@ -639,7 +639,7 @@ test("ready Podcast exports each available format for the selected episode", asy
     const format = route.request().url().split("/").pop();
     return route.fulfill({ status: 200, contentType: "application/octet-stream", headers: { "Content-Disposition": `attachment; filename*=UTF-8''episode.${format}` }, body: "saved export" });
   });
-  await page.goto(`/podcasts/${podcastId}`);
+  await page.goto(`/materials/${materialId}/podcasts/${podcastId}`);
   const controls = page.getByRole("menu", { name: "匯出本集" });
   for (const format of ["mp3", "md", "mp4"]) {
     await page.getByRole("button", { name: "匯出本集", exact: true }).click();
@@ -661,7 +661,7 @@ test("transcript export appears after alignment without reloading the page", asy
   });
   await page.route("**/episodes/0/export/md", route => route.fulfill({ status: 200, contentType: "text/markdown",
     headers: { "Content-Disposition": "attachment; filename*=UTF-8''episode.md" }, body: "saved transcript" }));
-  await page.goto(`/podcasts/${podcastId}`);
+  await page.goto(`/materials/${materialId}/podcasts/${podcastId}`);
   const controls = page.getByRole("group", { name: "匯出本集" });
   await expect(controls.getByRole("button", { name: "匯出本集", exact: true })).toBeVisible();
   await expect.poll(() => reads).toBeGreaterThan(0);
@@ -700,7 +700,7 @@ for (const [reason,message] of [
       return json(route, { schema: "api-error/v1", request_id: sessionId, reason_code: reason,
         retryable: false, message: "Request could not be completed." }, 409);
     });
-    await page.goto(`/podcasts/${podcastId}`);
+    await page.goto(`/materials/${materialId}/podcasts/${podcastId}`);
     const controls = page.getByRole("group", { name: "匯出本集" });
     const exportButton = controls.getByRole("button", { name: "匯出本集", exact: true });
     await expect(exportButton).toBeVisible();
@@ -728,7 +728,7 @@ for (const [reason,message] of [
 test('published partial podcast explains omitted content in transcript and highlights',async({page},testInfo)=>{
  const {fixture}=await mockEpisodeVideo(page);
  fixture.view.episodes[0].omitted_content=[{segment_index:2,claim_ids:[fixture.view.episodes[0].claims[0].claim_id],reason:'source_check_failed'}];
- await page.goto(`/podcasts/${podcastId}`);
+ await page.goto(`/materials/${materialId}/podcasts/${podcastId}`);
  const note='有一段因無法核對原文而略過。';
  await expect(page.getByRole('tabpanel',{name:'逐字稿',exact:true}).getByText(note,{exact:true})).toBeVisible();
  await expect(page.getByRole('tabpanel',{name:'逐字稿',exact:true}).getByRole('button',{name:/前半段/})).toBeVisible();
@@ -740,7 +740,7 @@ test('published partial podcast explains omitted content in transcript and highl
 for (const mode of ['ready', 'removed'] as const) test(`mobile ${mode} player settings fit inside the player and remain operable`, async ({ page }, testInfo) => {
   await page.setViewportSize({width:390,height:844});await mockEpisodeVideo(page);
   if(mode==='removed') await page.route(`**/v1/podcasts/${podcastId}/episodes/*/video`,route=>json(route,{schema:'podcast-video/v1',podcast_id:podcastId,episode_index:Number(new URL(route.request().url()).pathname.split('/').at(-2)),status:'removed',version:2,error_code:null,video:null}));
-  await page.goto(`/podcasts/${podcastId}`);
+  await page.goto(`/materials/${materialId}/podcasts/${podcastId}`);
   await expect(page.getByRole('button',{name:'播放',exact:true})).toBeEnabled();
   await page.getByRole('button',{name:'播放設定',exact:true}).click();
   const menu=page.getByRole('group',{name:'播放設定選單'});

@@ -47,7 +47,7 @@ function useTheaterHeight(workspace: RefObject<HTMLDivElement | null>, theater: 
 }
 
 export function PodcastPage({ apiClient, podcastId, learnerId, materialId }: {
-  apiClient: StudydyApiClient; podcastId: string; learnerId: string; materialId?: string;
+  apiClient: StudydyApiClient; podcastId: string; learnerId: string; materialId: string;
 }) {
   const storageKey = `studydy.podcast.position:${learnerId}:${podcastId}`;
   const [view, setView] = useState<PodcastView | null>(null);
@@ -80,7 +80,6 @@ export function PodcastPage({ apiClient, podcastId, learnerId, materialId }: {
       try {
         const result = await apiClient.getPodcast(podcastId);
         if (cancelled) return;
-        if (!materialId) { writeRoute({ name: "podcast", podcastId, materialId: result.material_id }, true, window.history.state); return; }
         if (result.material_id !== materialId) { setNotFound(true); return; }
         setView(result); setError(null); setIndex((i) => Math.min(i, result.episodes.length - 1));
         if (result.status === "pending" || result.status === "running" || result.generation?.active) timer = setTimeout(() => void read(), 2000);
@@ -129,7 +128,7 @@ export function PodcastPage({ apiClient, podcastId, learnerId, materialId }: {
         rememberPosition.current = false;
         media.current?.pause();
         try { localStorage.removeItem(storageKey); } catch { /* 不影響伺服器刪除。 */ }
-        if (active.current) writeRoute(materialId ? {name:'material-content',materialId,kind:'podcasts'} : {name:'podcasts'});
+        if (active.current) writeRoute({name:'material-content',materialId,kind:'podcasts'});
         return;
       }
       await apiClient.podcastAction(podcastId, { schema: "podcast-action/v1", action, expected_version: view.version });
@@ -140,7 +139,7 @@ export function PodcastPage({ apiClient, podcastId, learnerId, materialId }: {
   const back = <ListBreadcrumb kind="podcasts" materialId={materialId}
     current={view ? `${view.name} · 第 ${index + 1} 集 · ${view.delivery === "dialogue" ? "雙人對談" : "單人解說"}` : "Podcast"} />;
   if (notFound) return <NotFoundView title="找不到這份 Podcast" description="這份 Podcast 可能已被刪除，或不屬於目前登入的帳號。"
-    back={materialId ? null : { label: "回到 Podcast", route: { name: "podcasts" } }} />;
+    back={null} />;
   if (error || !view) return <section className="cards-page podcast-page">{back}<StateView title={error ? "無法讀取 Podcast" : "正在讀取 Podcast"}
     description={error ?? "正在載入已保存的內容。"} tone={error ? "failure" : "loading"} live={!error} skeleton="media"
     action={error ? <button type="button" className="secondary-button" onClick={() => setReload((v) => v + 1)}>重新讀取</button> : undefined} /></section>;

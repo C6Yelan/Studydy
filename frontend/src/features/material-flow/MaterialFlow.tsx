@@ -81,10 +81,14 @@ function MaterialFlowBody({
   if (route.name === "material") return <MaterialEntry key={route.materialId} apiClient={apiClient} materialId={route.materialId} />;
   if (route.name === "topic" && route.materialId) return <MaterialContent key={route.materialId} apiClient={apiClient} learnerId={learnerId} materialId={route.materialId} kind="research"><TopicPage key={route.topicId} api={apiClient} topicId={route.topicId} embedded/></MaterialContent>;
   if (route.name === "topics" || route.name === "topic") return <TopicPage key={route.name === "topic" ? route.topicId : "new"} api={apiClient} topicId={route.name === "topic" ? route.topicId : undefined}/>;
-  if ("materialId" in route && route.materialId && ["podcast", "podcast-create", "card-set", "card-set-edit", "card-set-create", "card-review"].includes(route.name)) {
-    const kind = route.name.startsWith("podcast") ? "podcasts" : "concept-cards";
-    const content = route.name === "podcast" ? <PodcastPage key={route.podcastId} apiClient={apiClient} podcastId={route.podcastId} materialId={route.materialId} learnerId={learnerId} />
-      : route.name === "card-set" ? <CardSetPage key={route.cardSetId} apiClient={apiClient} cardSetId={route.cardSetId} materialId={route.materialId} />
+  if (route.name === "podcast") {
+    return <MaterialContent key={route.materialId} apiClient={apiClient} learnerId={learnerId} materialId={route.materialId} kind="podcasts">
+      <PodcastPage key={route.podcastId} apiClient={apiClient} podcastId={route.podcastId} materialId={route.materialId} learnerId={learnerId} />
+    </MaterialContent>;
+  }
+  if ("materialId" in route && route.materialId && ["podcast-create", "card-set", "card-set-edit", "card-set-create", "card-review"].includes(route.name)) {
+    const kind = route.name === "podcast-create" ? "podcasts" : "concept-cards";
+    const content = route.name === "card-set" ? <CardSetPage key={route.cardSetId} apiClient={apiClient} cardSetId={route.cardSetId} materialId={route.materialId} />
       : route.name === "card-review" ? <CardReviewPage key={route.cardSetId ?? "material"} apiClient={apiClient} cardSetId={route.cardSetId} materialId={route.materialId} />
       : route.name === "card-set-edit" ? <CreateCardSet key={`edit/${route.cardSetId}`} apiClient={apiClient} route={route} />
       : route.name === "podcast-create" || route.name === "card-set-create" ? <CreateStudyContent apiClient={apiClient} route={route} /> : null;
@@ -94,7 +98,6 @@ function MaterialFlowBody({
   if (route.name === "material-content") return <MaterialContent key={route.materialId} apiClient={apiClient} learnerId={learnerId} materialId={route.materialId} kind={route.kind} researchDraft={researchDraft} onResearchDraftChange={onResearchDraftChange} />;
   if (route.name === "podcasts") return <PodcastLibrary apiClient={apiClient} learnerId={learnerId} />;
   if (route.name === "podcast-new" || route.name === "podcast-create" || route.name === "card-set-new" || route.name === "card-set-create") return <CreateStudyContent apiClient={apiClient} route={route} />;
-  if (route.name === "podcast") return <PodcastPage key={route.podcastId} apiClient={apiClient} podcastId={route.podcastId} materialId={route.materialId} learnerId={learnerId} />;
   if (route.name === "home") return <Dashboard apiClient={apiClient} />;
   if (route.name === "profile") return <ProfilePage apiClient={apiClient} onLogout={onLogout} />;
   if (route.name === "achievements") return <AchievementsPage apiClient={apiClient} />;

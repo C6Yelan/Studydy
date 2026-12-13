@@ -22,7 +22,7 @@ export type AppRoute =
   | { name: "podcast-new" }
   | { name: "card-set-new" }
   | { name: "podcasts" }
-  | { name: "podcast"; podcastId: string; materialId?: string }
+  | { name: "podcast"; podcastId: string; materialId: string }
   | { name: "podcast-create"; materialId: string; runId: string; structureRevision: string }
   | { name: "concept-cards" }
   | { name: "card-set"; cardSetId: string; materialId?: string }
@@ -93,10 +93,6 @@ export function readRoute(pathname: string): RouteRead {
   const fallback: RouteRead = { route: { name: "not-found", path: pathname }, isCanonical: false };
   if (materialSegment === "topics" && uuidPattern.test(materialId) && segments.length === 2) {
     const route: AppRoute = { name: "topic", topicId: materialId };
-    return { route, isCanonical: routePath(route) === pathname };
-  }
-  if (materialSegment === "podcasts" && uuidPattern.test(materialId) && segments.length === 2) {
-    const route: AppRoute = { name: "podcast", podcastId: materialId };
     return { route, isCanonical: routePath(route) === pathname };
   }
   if (materialSegment === "concept-cards" && uuidPattern.test(materialId)
@@ -193,9 +189,8 @@ export function routePath(route: AppRoute): string {
   if (route.name === "card-set-new") return "/concept-cards/new";
   if (route.name === "podcasts") return "/podcasts";
   if (route.name === "podcast") {
-    if (!uuidPattern.test(route.podcastId)) throw new Error("ROUTE_INVALID");
-    if (route.materialId && !uuidPattern.test(route.materialId)) throw new Error("ROUTE_INVALID");
-    return `${route.materialId ? `/materials/${route.materialId}` : ""}/podcasts/${route.podcastId}`;
+    if (!uuidPattern.test(route.materialId) || !uuidPattern.test(route.podcastId)) throw new Error("ROUTE_INVALID");
+    return `/materials/${route.materialId}/podcasts/${route.podcastId}`;
   }
   if (route.name === "concept-cards") return "/concept-cards";
   if (route.name === "card-review") {

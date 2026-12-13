@@ -13,7 +13,7 @@ const data=JSON.parse(process.env.STUDYDY_E2E_PODCAST_DATA??'{}');
 test('real API keeps the original transcript and internal captions without retired UI',async({page})=>{
   const errors:string[]=[];page.on('pageerror',e=>errors.push(e.message));
   await loginToApi(page);
-  await page.goto(`/podcasts/${data.podcast}`);
+  await page.goto(`/materials/${data.material}/podcasts/${data.podcast}`);
   await expect(page.getByRole('tabpanel',{name:'逐字稿',exact:true})).toContainText('堆疊');
   await expect(page.locator('video')).toHaveAttribute('src',new RegExp(`/v1/podcasts/${data.podcast}/episodes/0/audio$`));
   await expect.poll(()=>page.locator('video').evaluate((v:HTMLVideoElement)=>v.readyState)).toBeGreaterThan(0);
