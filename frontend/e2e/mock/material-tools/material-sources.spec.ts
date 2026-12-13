@@ -59,14 +59,20 @@ test('published sources filter files without idle update steps and keep upload e
 });
 
 test('fast reads do not flash a loading message; slow reads and failures remain visible',async({page})=>{
- await mockKnowledgeMapApi(page,structureView());await page.clock.install();
+ await mockKnowledgeMapApi(page,structureView());
+ // install 後時鐘仍會走，進頁前先暫停，避免導覽耗時算進提示的 350ms 延遲。
+ const now = Date.now();
+ await page.clock.install({time:new Date(now - 60_000)});
+ await page.clock.pauseAt(new Date(now));
  await page.route('**/v1/card-sets',r=>json(r,{schema:'card-set-list/v1',card_sets:[]}));
  const material={schema:'material-library-item/v1',material_id:materialId,source_artifact_id:artifactId,display_name:'測試教材',size_bytes:100,created_at:'2026-10-04T00:00:00Z',head_revision:structureRevision,latest_attempt:null,study_sessions:[],available_structures:[{run_id:runId,knowledge_structure_revision:structureRevision,created_at:'2026-10-04T00:00:00Z',status:'succeeded'}]};
  let release!:()=>void;let held=new Promise<void>(resolve=>release=resolve);let fail=false;
  await page.route(`**/v1/materials/${materialId}`,async r=>{await held;return fail?json(r,{schema:'api-error/v1',request_id:materialId,reason_code:'RESOURCE_NOT_FOUND',retryable:false,message:'Unavailable'},404):json(r,material);});
  const firstRead = page.waitForRequest(request => new URL(request.url()).pathname === `/v1/materials/${materialId}`);
  await page.goto(`/materials/${materialId}/concept-cards`);await firstRead;await page.clock.runFor(100);await expect(page.getByText('正在讀取教材',{exact:true})).toHaveCount(0);release();
- await expect(page.getByRole('link', { name: '翻卡片',exact:true})).toBeVisible();await page.clock.runFor(500);await expect(page.getByText('正在讀取教材',{exact:true})).toHaveCount(0);
+ await expect(page.getByRole('link', { name: '翻卡片',exact:true})).toBeVisible();
+ await expect(page.getByRole('region',{name:'教材概念卡',exact:true})).toBeVisible();
+ await page.clock.runFor(500);await expect(page.getByText('正在讀取教材',{exact:true})).toHaveCount(0);
  held=new Promise<void>(resolve=>release=resolve);fail=true;
  const secondRead = page.waitForRequest(request => new URL(request.url()).pathname === `/v1/materials/${materialId}`);
  await page.reload();await secondRead;await page.clock.runFor(400);await expect(page.getByText('正在讀取教材',{exact:true})).toBeVisible();await expect(page.locator('.quiet-loading .loading-ring')).toHaveCount(0);release();await expect(page.getByRole('heading',{name:'無法讀取教材',exact:true})).toBeVisible();
