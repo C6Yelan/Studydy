@@ -146,6 +146,9 @@ def test_waiting_storage_does_not_block_other_api_requests(
         "trusted_learner",
         lambda *_: SimpleNamespace(learner_id=uuid4()),
     )
+    # 先產生 OpenAPI 文件：首次產生在忙碌的 CI 機器上會超過下面 1 秒的限制，
+    # 那段時間與「儲存等待是否卡住其他請求」無關。
+    app.openapi()
 
     async def scenario():
         entered = asyncio.Event()
