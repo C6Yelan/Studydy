@@ -11,7 +11,7 @@
 | 無 GPU 或模型金鑰。[其他測試入口](#其他測試入口)中的 `npm --prefix frontend test` 與 OCR adapter 測試。 | 前端回歸提供受控 API 回應。OCR adapter 測試使用測試程序與資料，核對下載及辨識通訊契約。 | 可驗程式契約。實際權重下載與辨識另看真機流程。 |
 | 模擬瀏覽器。不需模型，沿用[其他測試入口](#其他測試入口)的 runner，可選 `e2e/mock/material-flow/upload.spec.ts`。 | 用模擬 PDF 與文字來源，看到上傳確認、來源清單及啟動分析後的頁面跳轉。 | 可核對畫面與 API 契約。 |
 | 真 API 與隔離 PostgreSQL。不需模型，依[完整後端套件與瀏覽器](#完整後端套件與瀏覽器)準備環境，pytest 只選 `backend/tests/runtime/sources/test_source_revisions_browser.py`。 | 驅動程式建立合成 PDF，瀏覽器上傳多個來源並發布知識結構。測試核對來源證據頁碼及未發出對外模型請求。 | 可核對瀏覽器、API、worker 與 DB 的整合。模型回應由測試控制。 |
-| 真機基礎。[乾淨環境試用](getting-started.md#乾淨環境試用)與[獨立 OCR 載入檢查](getting-started.md#驗證與排錯)。 | 記錄 GPU、驅動、Compose 狀態及 OCR 載入結果。用合成 DOCX 與 PNG 檢查來源預覽。 | 已在 RTX 5060 Ti 16 GB（WSL2）以空快取實測：服務健康，OCR 印出 `OCR model loaded`；合成 DOCX 上傳後轉檔就緒，預覽 PDF 可下載；還原 demo 後 34 個頁面無 API 錯誤。PNG 未另測。 |
+| 真機基礎。[乾淨環境試用](getting-started.md#乾淨環境試用)與[獨立 OCR 載入檢查](getting-started.md#驗證與排錯)。 | 記錄 GPU、驅動、Compose 狀態及 OCR 載入結果。用合成 DOCX 檢查來源預覽；PNG 圖片來源不在本次實測範圍。 | 已在 RTX 5060 Ti 16 GB（WSL2）以空快取實測：服務健康，OCR 印出 `OCR model loaded`；合成 DOCX 上傳後轉檔就緒，預覽 PDF 可下載；還原 demo 後 34 個頁面無 API 錯誤。 |
 | 獨立配音。[本機 provider](getting-started.md#本機-podcast-provider)。 | 從容器送合成講稿，核對連線及輸出音訊。 | 已實測：雙角色講稿輸出 5.5 秒 WAV，經本機 GPU [語音辨識](getting-started.md#語音辨識)回讀出兩句原文；測試錄音也辨識正確。 |
 | 完整真機。[Gemma 設定](getting-started.md#啟動語意模型)及[乾淨環境試用](getting-started.md#乾淨環境試用)。 | 執行整合模型檢查。用合成教材核對分析、地圖回查、練習與重開後的作答紀錄。用生成的 Podcast 驗收播放、逐字稿、影片字幕及匯出。相關工程測試見 [Podcast 現行驗證範圍](#podcast-現行驗證範圍)。 | 見[真機限制](limitations.md#單機模型依賴)。 |
 
