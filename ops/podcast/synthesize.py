@@ -1,4 +1,12 @@
-"""教材問答與 Podcast 共用原參考聲線、整句混讀及音訊修正。"""
+"""教材問答與 Podcast 共用原參考聲線、整句混讀及音訊修正。
+
+主要內容：
+- 檢查講稿與角色，再以各自的參考聲線合成中英混讀片段。
+- 組裝片段並調整全集響度，寫出 WAV 與量測結果。
+關係：由 `provider.py` 啟動，依賴本機 CosyVoice 權重與媒體環境。
+流程位置：問答或 Podcast 講稿 → 語音合成及組裝（本腳本）→ provider 回傳音訊。
+用法：以 TTS 環境的 Python 執行 synthesize.py <輸出 WAV>，從標準輸入讀取講稿 JSON。
+"""
 
 import json
 import os
@@ -72,6 +80,7 @@ def render(body, output):
         if not plan:
             raise RuntimeError("PODCAST_AUDIO_INVALID")
         for item in plan:
+            # 念法已由 mixed_sentences 準備好，合成時關閉模型自己的文字前處理。
             generated = model.inference_instruct2(
                 item["text"],
                 SPEECH_INSTRUCTION,
@@ -110,6 +119,7 @@ def render(body, output):
     combined = assemble(audio_chunks, 24000)
     if combined.size > 24000 * 1800:
         raise RuntimeError("PODCAST_AUDIO_INVALID")
+    # 中間檔先保留浮點取樣，最後才由響度處理輸出 16 位元 PCM。
     raw = Path(output).with_suffix(".float.wav")
     sf.write(raw, combined, 24000, format="WAV", subtype="FLOAT")
     metadata = master(raw, output)

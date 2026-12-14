@@ -1,3 +1,10 @@
+/*
+ * 定義共用教材名稱欄位的排版。
+ *
+ * 主要內容：標籤、輸入框、字數提示。
+ * 關係：由 MaterialNameField 載入，搭配全站表單變數。
+ * 流程位置：教材名稱欄位 → 控制項樣式 → 建立及設定表單。
+ */
 .material-name-field { margin-bottom:var(--space-5); max-width:45rem; }
 .material-name-field label { display:grid; gap:var(--space-2); }
 .material-name-field label > span { color:var(--text-secondary); font-size:.8125rem; font-weight:800; }

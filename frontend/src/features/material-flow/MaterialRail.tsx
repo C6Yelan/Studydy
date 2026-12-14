@@ -1,10 +1,19 @@
+/**
+ * 提供教材內的側欄導覽及焦點概念入口。
+ *
+ * 主要內容：返回教材清單、教材功能連結、焦點概念狀態。
+ * 關係：由 AppShell 載入，地圖以 useMapFocusConcept 更新目前概念。
+ * 流程位置：教材路由和概念焦點 → 教材側欄 → 子頁導覽。
+ */
+
 import { useEffect, useRef, useState, type MouseEvent, type ReactNode } from "react";
 import type { StudydyApiClient } from "../../api/client";
+import type { MaterialLibraryItem } from "../../api/contracts";
 import { writeRoute, type AppRoute } from "../../app/routes";
 import { RouteLink } from "../../ui/RouteLink";
 import { Icon, type IconName } from "../../ui/Icon";
-import { MaterialTools } from "../material-tools/MaterialTools";
-import { rememberMaterial, useRememberedMaterial } from "./material-memory";
+import { MaterialTools } from "../material-tools/voice/MaterialTools";
+import { headStructure, rememberMaterial, useRememberedMaterial } from "./material-memory";
 import "./material-rail.css";
 
 // 作答頁開著時，側欄的「知識地圖」打開地圖並聚焦剛才學的概念（由作答頁登記）。
@@ -37,9 +46,9 @@ function currentItem(route: AppRoute): Item | null {
 }
 
 /** 網址帶著地圖版本時沿用該版本；其餘頁面用教材目前的地圖。 */
-function mapRouteOf(route: AppRoute, materialId: string, structures: { run_id: string; knowledge_structure_revision: string }[] | undefined, head: string | null | undefined): MapRoute | null {
+function mapRouteOf(route: AppRoute, materialId: string, material: MaterialLibraryItem | null): MapRoute | null {
   if ("structureRevision" in route && "runId" in route) return { name: "knowledge-map", materialId, runId: route.runId, structureRevision: route.structureRevision };
-  const structure = structures?.find((item) => item.knowledge_structure_revision === head) ?? structures?.[0];
+  const structure = material && headStructure(material);
   return structure ? { name: "knowledge-map", materialId, runId: structure.run_id, structureRevision: structure.knowledge_structure_revision } : null;
 }
 
@@ -60,7 +69,7 @@ export function MaterialRail({ apiClient, route, materialId, forgot, toggle }: {
     void apiClient.getMaterial(materialId).then((value) => { if (!cancelled) rememberMaterial(apiClient, value); }, () => undefined);
     return () => { cancelled = true; };
   }, [apiClient, materialId, material]);
-  const mapRoute = mapRouteOf(route, materialId, material?.available_structures, material?.head_revision);
+  const mapRoute = mapRouteOf(route, materialId, material);
   const current = currentItem(route);
   const [moreOpen, setMoreOpen] = useState(false);
   const moreButton = useRef<HTMLButtonElement>(null);

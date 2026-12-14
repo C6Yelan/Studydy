@@ -1,3 +1,11 @@
+/**
+ * 共用選單離開時的關閉處理。
+ *
+ * 主要內容：外部指標操作、Escape、監聽清理。
+ * 關係：由清單管理選單等元件使用，透過容器 ref 判斷事件位置。
+ * 流程位置：選單打開 → 監聽外部操作 → 關閉選單。
+ */
+
 import { useEffect, type RefObject } from "react";
 
 // 管理選單離開時關閉，Escape 返回原 trigger。

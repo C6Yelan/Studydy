@@ -1,3 +1,14 @@
+"""從題組與作答推導學習進度，並套用仍然有效的導覽動作。
+
+主要內容：
+- 在同一讀取快照整理本版進度與承接結果。
+- 計算弱點、可前往的概念與下一步。
+- 更新學習焦點或完成狀態，讓重送同一導覽可沿用結果。
+關係：由學習路由及 runtime.learning.study_workspace 呼叫；依賴 study_sessions、assessment_state 及 learning_states。
+流程位置：學習紀錄、題組與作答 → 進度和導覽版本（本模組） → 學習介面與導覽套用。
+修改時要注意：導覽版本綁定會影響下一步的輸入。變更公式會影響尚未套用的版本核對，重播仍以保存的已套用版本為準。
+"""
+
 from __future__ import annotations
 
 from uuid import UUID
@@ -7,7 +18,7 @@ from pydantic import BaseModel, ConfigDict
 from sqlalchemy import select, text
 
 from content_identity import canonical_sha256
-from runtime.learner_session import TrustedLearner
+from runtime.accounts.learner_session import TrustedLearner
 from runtime.storage.tables import Material
 from runtime.storage.database import database_session
 
@@ -88,12 +99,12 @@ def _first_incomplete_claim(
 
 
 def _next_action(
-    context, session: StoredStudySession, states: list[ConceptLearningState], cycles, *, learning_path=None
+    context, session: StoredStudySession, states: list[ConceptLearningState] | dict[str, ConceptLearningState],
+    cycles, *, learning_path=None
 ) -> NextAction:
-    by_id = {state.concept_id: state for state in states}
+    by_id = states if isinstance(states, dict) else {state.concept_id: state for state in states}
     current = _concept(context, session.current_concept_id)
     by_cycle = {cycle["concept_id"]: cycle for cycle in cycles}
-    path = context["initial_learning_path"] if learning_path is None else learning_path
 
     def remaining(identity):
         state = by_id[identity]
@@ -128,13 +139,10 @@ def _next_action(
                 if unmet
                 else "current_concept",
             )
-    target = next(
-        (
-            identity
-            for identity in path
-            if remaining(identity)
-        ),
-        None,
+    target = (
+        next((identity for identity in context["initial_learning_path"] if remaining(identity)), None)
+        if learning_path is None
+        else next(iter(learning_path), None)
     )
     return NextAction(
         action="advance" if target else "complete",
@@ -165,7 +173,8 @@ def _snapshot(
     by_id = {state.concept_id: state for state in states}
     path = [identity for identity in context["initial_learning_path"]
             if by_id[identity].status != "completed" and by_id[identity].assessable_claim_ids]
-    action = _next_action(context, session, list(states), cycles, learning_path=path)
+    action = _next_action(context, session, by_id, cycles, learning_path=path)
+    # 把會影響下一步的狀態和路徑納入版本，避免沿用過期的導覽動作。
     identity = {
         "study_session_id": str(session.study_session_id),
         "knowledge_structure_revision": session.knowledge_structure_revision,
@@ -199,7 +208,7 @@ def _snapshot(
 def progress_snapshot(learner: TrustedLearner, study_session_id: UUID, *, dsn=None):
     """同次讀取共用已驗證教材與一致 DB snapshot，不以重讀全部資料來偵測競態。"""
     from runtime.storage.knowledge_reads import learning
-    from .assessment_state import _read_cycles, unavailable_claims, completed_concepts
+    from .assessment_state import _latest_diagnostic_roots, _read_cycles, unavailable_claims, completed_concepts
     from .inherited_progress import inherited_progress
 
     with database_session(dsn) as db:
@@ -232,7 +241,8 @@ def progress_snapshot(learner: TrustedLearner, study_session_id: UUID, *, dsn=No
             inherited, inherited_cycles = inherited_progress(
                 db, learner, study.material_id, study.knowledge_structure_revision, context
             )
-            cycles = _read_cycles(db, row)
+            roots = _latest_diagnostic_roots(db, row)
+            cycles = _read_cycles(db, row, roots=roots)
             evidence = (
                 tuple(
                     sorted(
@@ -249,12 +259,13 @@ def progress_snapshot(learner: TrustedLearner, study_session_id: UUID, *, dsn=No
             states = derive_learning_states(
                 context,
                 evidence,
-                unavailable_claim_ids=unavailable_claims(db, row, context),
+                unavailable_claim_ids=unavailable_claims(db, row, roots=roots),
                 completed_concept_ids=completed_concepts(db, row)
                 | {cycle["concept_id"] for cycle in inherited_cycles},
             )
             current_cycles = {cycle["concept_id"] for cycle in cycles}
             weak = {state.concept_id for state in states if state.weak_claim_ids}
+            # 本版已有題組或仍有弱點時，避免舊版通過結果蓋掉目前要處理的內容。
             cycles += [
                 cycle
                 for cycle in inherited_cycles
@@ -313,9 +324,6 @@ def apply_guidance(
                     stored.status = "completed"
                     stored.completed_at = datetime.now(UTC)
                 stored.last_applied_guidance_revision = guidance_revision
-                stored.last_applied_progress_sha256 = canonical_sha256(
-                    before.model_dump(mode="json")
-                )
     except LearnerProgressError:
         raise
     except Exception:

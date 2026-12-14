@@ -1,6 +1,14 @@
+/**
+ * 協調教材處理進度、失敗和完成畫面。
+ *
+ * 主要內容：輪詢工作、階段與來源進度、重試與完成後導覽。
+ * 關係：由 MaterialFlow 掛載，透過 API 讀取工作並組合進度及結果元件。
+ * 流程位置：工作 ID → 輪詢處理狀態 → 結果、重試或地圖。
+ */
+
 import { ProcessingSources } from "./ProcessingSources";
 import { MaterialRunWorkspaceContext } from "../../app/AppShell";
-import { rememberMaterial } from "./material-memory";
+import { headStructure, rememberMaterial } from "./material-memory";
 import { Breadcrumb } from "../../ui/Breadcrumb";
 import { MaterialRunFailure } from "./MaterialRunFailure";
 import { useCallback, useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
@@ -385,6 +393,11 @@ export function RunView({
     </div>
   </section>;
 
+  return renderCompletedRun(run, back, steps);
+}
+
+// 發布完成後的成果畫面。
+function renderCompletedRun(run: MaterialProcessingRunView, back: React.ReactNode, steps: string[] | null) {
   const binding = run.output_binding!;
   return (
     <section className="flow-page processing-page task-page is-complete">
@@ -461,10 +474,7 @@ function RevisionRun({
       cancelled = true;
     };
   }, [apiClient, run.material_id, run.status]);
-  const currentStructure =
-    material?.available_structures.find(
-      (item) => item.knowledge_structure_revision === material.head_revision,
-    ) ?? material?.available_structures[0];
+  const currentStructure = material && headStructure(material);
   const cancelling = run.cancel_requested_at !== null && activeRun(run);
   const completed = run.status === "succeeded" || run.status === "partial";
   const title =

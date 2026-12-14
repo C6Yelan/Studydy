@@ -1,5 +1,12 @@
-"""將研究核對過的原文定位回完整 PDF；僅選段，不改原檔或捏造來源位置。"""
+"""將研究核對過的原文定位回完整 PDF；僅選段，不改原檔或捏造來源位置。
 
+- 保存原檔摘要與去重後的引文，定位對應的 PDF 頁面和區域。
+- 依頁面選讀區域挑出參與分析的 Evidence。
+關係：由 research.py 記下引文、source_normalization.py 定位，source_set.py 套用範圍。
+流程位置：研究引文 → 定位選讀範圍 → 來源集合擷取 Evidence。
+"""
+
+from bisect import bisect_left, bisect_right
 from collections import defaultdict
 from copy import deepcopy
 from hashlib import sha256
@@ -35,6 +42,7 @@ def _compact(text):
 
 
 def requested_scope(data, quotes):
+    # 以原檔摘要綁定引文，去重時保留第一次出現的順序。
     values = list(
         dict.fromkeys(
             item["quote"]
@@ -49,6 +57,54 @@ def requested_scope(data, quotes):
         "source_sha256": sha256(data).hexdigest(),
         "quotes": values,
     }
+
+
+def _quote_block_indices(blocks, quotes):
+    # PDF 可能把一段引文拆進不同文字區塊，先串接比對，再依累計位置找回區域。
+    position = 0
+    block_ends = []
+    for block in blocks:
+        position += len(block["text"])
+        block_ends.append(position)
+    fulltext = "".join(block["text"] for block in blocks)
+    chosen = set()
+    for quote in quotes:
+        needle = _compact(quote)
+        start = fulltext.find(needle) if needle else -1
+        if start < 0:
+            raise ValueError("SOURCE_SCOPE_UNRESOLVED")
+        # 相同短句若有多處出現，保留所有實際位置，不憑第一個命中猜頁碼。
+        while start >= 0:
+            end = start + len(needle)
+            first = bisect_right(block_ends, start)
+            last = bisect_left(block_ends, end)
+            for index in range(first, last + 1):
+                chosen.add(index)
+                # 同頁鄰接段落保留定義、否定條件與表格標題；不擴成整份文件。
+                for neighbor in (index - 1, index + 1):
+                    if (
+                        0 <= neighbor < len(blocks)
+                        and blocks[neighbor]["page"] == blocks[index]["page"]
+                    ):
+                        chosen.add(neighbor)
+            start = fulltext.find(needle, end)
+    if not chosen:
+        raise ValueError("SOURCE_SCOPE_EMPTY")
+    return chosen
+
+
+def _referenced_figure_pages(blocks, quotes):
+    references = set().union(*(_figure_refs(quote) for quote in quotes))
+    figure_pages = set()
+    if references:
+        for block in blocks:
+            # 圖說／表題對回同一份文件；圖表可能由多個向量／圖片區塊構成，保留該頁完整脈絡。
+            first_line = block["raw"].strip().split("\n", 1)[0]
+            if _FIGURE.match(first_line) and references.intersection(
+                _figure_refs(first_line)
+            ):
+                figure_pages.add(block["page"])
+    return figure_pages
 
 
 def locate_scope(pdf, selection):
@@ -73,47 +129,8 @@ def locate_scope(pdf, selection):
                             "raw": block[4],
                         }
                     )
-    position = 0
-    for block in blocks:
-        block["start"], block["end"] = position, position + len(block["text"])
-        position = block["end"]
-    fulltext = "".join(block["text"] for block in blocks)
-    chosen = set()
-    for quote in selection["quotes"]:
-        needle = _compact(quote)
-        start = fulltext.find(needle) if needle else -1
-        if start < 0:
-            raise ValueError("SOURCE_SCOPE_UNRESOLVED")
-        # 相同短句若有多處出現，保留所有實際位置，不憑第一個命中猜頁碼。
-        while start >= 0:
-            end = start + len(needle)
-            matched = [
-                i
-                for i, block in enumerate(blocks)
-                if block["start"] < end and start < block["end"]
-            ]
-            for index in matched:
-                chosen.add(index)
-                # 同頁鄰接段落保留定義、否定條件與表格標題；不擴成整份文件。
-                for neighbor in (index - 1, index + 1):
-                    if (
-                        0 <= neighbor < len(blocks)
-                        and blocks[neighbor]["page"] == blocks[index]["page"]
-                    ):
-                        chosen.add(neighbor)
-            start = fulltext.find(needle, end)
-    if not chosen:
-        raise ValueError("SOURCE_SCOPE_EMPTY")
-    references = set().union(*(_figure_refs(quote) for quote in selection["quotes"]))
-    figure_pages = set()
-    if references:
-        for block in blocks:
-            # 圖說／表題對回同一份文件；圖表可能由多個向量／圖片區塊構成，保留該頁完整脈絡。
-            first_line = block["raw"].strip().split("\n", 1)[0]
-            if _FIGURE.match(first_line) and references.intersection(
-                _figure_refs(first_line)
-            ):
-                figure_pages.add(block["page"])
+    chosen = _quote_block_indices(blocks, selection["quotes"])
+    figure_pages = _referenced_figure_pages(blocks, selection["quotes"])
     pages = defaultdict(list)
     for index in sorted(chosen):
         block = blocks[index]
@@ -181,6 +198,7 @@ def scoped_page(page, scope):
             for box in boxes
         )
 
+    # 選讀區域和 Evidence 有面積重疊時保留整個區塊，讓引用仍能對回完整原文。
     blocks = [block for block in page["evidence_blocks"] if included(block)]
     if not blocks:
         raise ValueError("SOURCE_SCOPE_UNRESOLVED")

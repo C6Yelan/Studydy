@@ -1,3 +1,10 @@
+/**
+ * 提供檢查概念卡 Canvas 繪製結果的瀏覽器工具。
+ *
+ * 主要內容：記錄繪圖文字和位置，檢查文字是否落在卡片範圍內。
+ * 關係：供概念卡 mock 測試使用，觀察瀏覽器實際繪圖。
+ */
+
 import { expect, type Page } from "@playwright/test";
 
 type DrawnText = { text: string; x: number; y: number; font: string; left: number; top: number; right: number; bottom: number };
@@ -72,9 +79,12 @@ export async function expectCardTextFits(page: Page) {
   const visible = texts.filter(text => text.text.trim());
   expect(visible.length).toBeGreaterThan(0);
   expect(visible.filter(t => t.left < 0 || t.top < 0 || t.right > 1200 || t.bottom > canvasHeight)).toEqual([]);
+  // Playwright 會逐筆追蹤斷言。長卡仍檢查每一對，只在斷言中列出重疊的文字。
+  const overlaps: string[] = [];
   for (let i = 0; i < visible.length; i++) for (let j = i + 1; j < visible.length; j++) {
     const a = visible[i], b = visible[j];
-    expect(a.right <= b.left || b.right <= a.left || a.bottom <= b.top || b.bottom <= a.top,
-      `overlapping text: ${a.text} / ${b.text}`).toBe(true);
+    const separated = a.right <= b.left || b.right <= a.left || a.bottom <= b.top || b.bottom <= a.top;
+    if (!separated) overlaps.push(`${a.text} / ${b.text}`);
   }
+  expect(overlaps, "overlapping text").toEqual([]);
 }

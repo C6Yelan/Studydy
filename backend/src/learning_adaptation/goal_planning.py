@@ -1,4 +1,11 @@
-"""目標點數與分天預覽；只計算，不寫入學習進度或固定日程。"""
+"""目標點數與分天預覽；只計算，不寫入學習進度或固定日程。
+
+主要內容：
+- 由剩餘點數與期限計算每日配額和原排期的落後量。
+- 依地圖順序安排完整概念，提供今天與後續關卡的預覽。
+關係：由 learning_goals 傳入當日與長期基準；每日上限也供目標建議使用。
+流程位置：目標設定與完成量 → 關卡排程（本模組） → 今日任務與未來預覽。
+"""
 
 from datetime import date, timedelta
 
@@ -61,6 +68,7 @@ def build_plan(*, today: date, target_date: date, target_percent: int,
                               and completed_today >= quota)
     # 整體目標若先達成便不再安排額外工作；原今日 quota 仍如實保留。
     remaining_today = 0 if done_today else min(remaining, max(0, quota - completed_today))
+    # 依整個概念安排，因此最後一個概念可能讓排入點數超過配額。
     selected, scheduled, cursor = _take_concepts(concepts, 0, remaining_today)
     today_stage = {
         "date": today.isoformat(), "quota_points": quota,
@@ -75,6 +83,7 @@ def build_plan(*, today: date, target_date: date, target_percent: int,
     if preview_days == 0:
         has_more = day <= target_date and future_remaining > 0 and cursor < len(concepts)
     else:
+        # 翻頁也要先推算略過的日期，後面的配額才接得上同一份排程。
         position = 0
         while day <= target_date and future_remaining > 0 and cursor < len(concepts):
             future_quota = _quota(future_remaining, (target_date - day).days + 1)

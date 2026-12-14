@@ -1,4 +1,12 @@
-"""失敗保留可續接狀態；發布完成清理 checkpoint，品質提示不阻擋清理。"""
+"""失敗保留可續接狀態；發布完成清理 checkpoint，品質提示不阻擋清理。
+
+- 封存頁面、模型回應及分析進度，供相容的重試工作接續。
+- 保存失敗診斷，發布後留下完成收據並清理續跑檔。
+關係：由教材分析與審查流程寫入，發布流程與背景工作負責清理。
+流程位置：教材分析工作 → 保存或讀取續跑快照 → 發布收據與清理。
+修改時要注意：封套簽章綁定來源、基底版本與執行設定，改公式會影響已保存快照的讀取。
+先保存收據供查核，再清理快照。本次工作的快照最後移除，讓中斷後仍可找到待清理的工作。
+"""
 
 from pathlib import Path
 from datetime import datetime, UTC
@@ -18,8 +26,8 @@ from content_identity import canonical_bytes, canonical_sha256
 from .artifacts import _root, _sync_directory
 from .tables import Material, MaterialProcessingRun
 from .database import database_session
-from ..material_runtime import same_material_runtime
-from ..semantic_service import SemanticServiceError
+from ..infra.material_runtime import same_material_runtime
+from ..infra.semantic_service import SemanticServiceError
 
 
 class AnalysisArchiveError(RuntimeError):
@@ -27,6 +35,7 @@ class AnalysisArchiveError(RuntimeError):
 
 
 _logger = logging.getLogger(__name__)
+_RESTART_SEMANTIC_ERRORS = {"NO_CANONICAL_CONCEPT", "NO_USABLE_ADDED_CONTENT"}
 
 
 def _checkpoint_input_digest(run):
@@ -78,6 +87,16 @@ def _read_envelope(path, run_id, signature):
     return saved
 
 
+def _ensure_private_directory(directory: Path) -> None:
+    directory.mkdir(mode=0o700, exist_ok=True)
+    details = directory.stat(follow_symlinks=False)
+    if (
+        not stat.S_ISDIR(details.st_mode)
+        or stat.S_IMODE(details.st_mode) != 0o700
+    ):
+        raise OSError
+
+
 class AnalysisArchive:
     def __init__(self, claim, *, dsn):
         self.run = claim.run
@@ -91,8 +110,6 @@ class AnalysisArchive:
         self.reused_from = None
         self._loaded = False
         self._checkpoint = None
-        self._review_response_runs = []
-        self._replayed_responses = set()
         self.review_reuses = []
         self._evidence_candidates = None
         self._block_candidates = None
@@ -124,12 +141,8 @@ class AnalysisArchive:
                     (row.run_id, row.error_code, _checkpoint_input_digest(row))
                 )
         if self.run.auto_retry_count and (self.directory / "checkpoint.json").exists():
+            # 同一次工作自動重試時，優先從自己的快照接續。
             candidates.insert(0, (self.run.run_id, self.run.auto_retry_reason, self.signature))
-        self._review_response_runs = [
-            (run_id, signature)
-            for run_id, error_code, signature in candidates
-            if error_code == "SOURCE_UPDATE_NEEDS_REVIEW"
-        ]
         for run_id, error_code, signature in candidates:
             path = self.directory.parent / run_id.hex / "checkpoint.json"
             if not path.exists():
@@ -139,7 +152,7 @@ class AnalysisArchive:
                 self.reused_from = str(run_id)
                 self._checkpoint = saved["data"]
                 self._loaded = True
-                if error_code in {"NO_CANONICAL_CONCEPT", "NO_USABLE_ADDED_CONTENT"}:
+                if error_code in _RESTART_SEMANTIC_ERRORS:
                     # 沒有可用語意結果時保留 Evidence，重試語意，不能永遠重組同一個空結果。
                     self._checkpoint["restart_semantics"] = True
                     self._checkpoint["complete"] = False
@@ -147,45 +160,6 @@ class AnalysisArchive:
             except (OSError, ValueError, KeyError, TypeError):
                 raise AnalysisArchiveError("ANALYSIS_CHECKPOINT_INVALID") from None
         self._loaded = True
-        return None
-
-    def reuse_review_response(self, request):
-        """重用同一輸入中僅因複核旗標被拒絕的回應。"""
-        if self._checkpoint is None or self._checkpoint.get("restart_semantics"):
-            return None
-        for run_id, signature in self._review_response_runs:
-            for path in sorted(
-                (self.directory.parent / run_id.hex).glob("call-*/decoded.json"),
-                reverse=True,
-            ):
-                if path in self._replayed_responses:
-                    continue
-                try:
-                    data = _read_envelope(path, run_id, signature)["data"]
-                    # checkpoint 的 JSON 會排序字典 key；catalog 的陣列順序因此可能改變。
-                    # 概念以 k 識別，比對完整內容，但不把 catalog 排序誤當輸入改變。
-                    original_request = {
-                        **data["request"],
-                        "existing_concepts": sorted(
-                            data["request"].get("existing_concepts", []),
-                            key=lambda item: item["k"],
-                        ),
-                    }
-                    current_request = {
-                        **request,
-                        "existing_concepts": sorted(
-                            request.get("existing_concepts", []),
-                            key=lambda item: item["k"],
-                        ),
-                    }
-                    if (
-                        original_request == current_request
-                        and data["response"].get("review_required") is True
-                    ):
-                        self._replayed_responses.add(path)
-                        return data["response"]
-                except (OSError, ValueError, KeyError, TypeError):
-                    raise AnalysisArchiveError("ANALYSIS_CHECKPOINT_INVALID") from None
         return None
 
     def save_provider_failure(self, candidates):
@@ -205,7 +179,7 @@ class AnalysisArchive:
                     "data": data,
                 }
             )
-            # 與整份教材刪除共用鎖序，禁止晚到 worker 重新建立已刪除的私人資料。
+            # 與整份教材刪除共用鎖序，鎖住後再查租約，避免晚到結果重建已刪除的資料。
             with database_session(self.dsn) as session:
                 material = session.scalar(
                     select(Material)
@@ -236,25 +210,13 @@ class AnalysisArchive:
                 for directory in reversed(
                     [self.directory, *list(self.directory.parents)[:3]]
                 ):
-                    directory.mkdir(mode=0o700, exist_ok=True)
-                    details = directory.stat(follow_symlinks=False)
-                    if (
-                        not stat.S_ISDIR(details.st_mode)
-                        or stat.S_IMODE(details.st_mode) != 0o700
-                    ):
-                        raise OSError
+                    _ensure_private_directory(directory)
                 destination = self.directory / name
                 parent = self.directory
                 # 子圖包含多層目錄；每層都私有且不能沿 symlink 離開教材範圍。
                 for part in destination.parent.relative_to(self.directory).parts:
                     parent = parent / part
-                    parent.mkdir(mode=0o700, exist_ok=True)
-                    details = parent.stat(follow_symlinks=False)
-                    if (
-                        not stat.S_ISDIR(details.st_mode)
-                        or stat.S_IMODE(details.st_mode) != 0o700
-                    ):
-                        raise OSError
+                    _ensure_private_directory(parent)
                 with tempfile.NamedTemporaryFile(
                     dir=self.directory, prefix=".writing-", delete=False
                 ) as stream:
@@ -340,7 +302,10 @@ class AnalysisArchive:
                     .order_by(MaterialProcessingRun.created_at.desc())
                 ).all()
                 for row in prior:
-                    if _can_reuse_analysis(row, self.run):
+                    if (
+                        row.error_code not in _RESTART_SEMANTIC_ERRORS
+                        and _can_reuse_analysis(row, self.run)
+                    ):
                         self._block_candidates.append(
                             (row.run_id, _checkpoint_input_digest(row))
                         )
@@ -396,15 +361,6 @@ class AnalysisArchive:
             name,
             count=1,
         )
-
-    def save_response(self, index, request, response):
-        self._write(
-            self._attempt_name(f"call-{index:06d}/decoded.json"),
-            {"request": request, "response": response},
-        )
-
-    def prepare_call(self, index, request):
-        self._write(self._attempt_name(f"call-{index:06d}/request.json"), request)
 
     def save_review(self, name, data):
         self._write(f"review/{self._attempt_name(name)}.json", data)
@@ -536,6 +492,31 @@ def _remove_evidence_checkpoints(directory):
         _sync_directory(directory)
 
 
+def _completion_receipt(checkpoint, run_id, run):
+    # 記下發布版本與快照重用的來源，供清理後查核。
+    receipt = {
+        "run_id": str(run_id),
+        "knowledge_structure_revision": run.output_binding[
+            "knowledge_structure_revision"
+        ],
+    }
+    try:
+        saved = _read_envelope(
+            checkpoint, run_id, _checkpoint_input_digest(run)
+        )
+        receipt["reused_from_run"] = saved["reused_from_run"]
+        receipt["evidence_reused_from_runs"] = saved.get(
+            "evidence_reused_from_runs", []
+        )
+    except (ValueError, KeyError, TypeError):
+        # DB 已確認發布，可清理損毀的恢復狀態。
+        _logger.warning(
+            "ANALYSIS_CHECKPOINT_METADATA_UNAVAILABLE",
+            extra={"run_id": str(run_id)},
+        )
+    return receipt
+
+
 def cleanup_published_checkpoints(owner, material_id, run_id, *, dsn):
     """只以已 commit 的發布結果判斷；needs_review 與目前 head 不影響清理。"""
     try:
@@ -576,27 +557,7 @@ def cleanup_published_checkpoints(owner, material_id, run_id, *, dsn):
                 raise AnalysisArchiveError("ANALYSIS_CHECKPOINT_CLEANUP_FAILED")
             if not checkpoint.exists():
                 return False
-            # 保留重用來源與新增呼叫計數，供 checkpoint 清理後查核。
-            receipt = {
-                "run_id": str(run_id),
-                "knowledge_structure_revision": run.output_binding[
-                    "knowledge_structure_revision"
-                ],
-            }
-            try:
-                saved = _read_envelope(
-                    checkpoint, run_id, _checkpoint_input_digest(run)
-                )
-                receipt["reused_from_run"] = saved["reused_from_run"]
-                receipt["evidence_reused_from_runs"] = saved.get(
-                    "evidence_reused_from_runs", []
-                )
-            except (ValueError, KeyError, TypeError):
-                # DB 已確認發布，可清理損毀的恢復狀態。
-                _logger.warning(
-                    "ANALYSIS_CHECKPOINT_METADATA_UNAVAILABLE",
-                    extra={"run_id": str(run_id)},
-                )
+            receipt = _completion_receipt(checkpoint, run_id, run)
             with tempfile.NamedTemporaryFile(
                 dir=directory, prefix=".writing-", delete=False
             ) as stream:

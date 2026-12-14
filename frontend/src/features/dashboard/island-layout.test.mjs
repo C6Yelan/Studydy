@@ -1,3 +1,11 @@
+/**
+ * 核對首頁教材群島的穩定排位與間距。
+ *
+ * 主要內容：島形識別、新增教材的排位、畫布範圍與空清單。
+ * 關係：由 npm test 執行，直接測試 island-layout 與島形工具。
+ * 流程位置：教材樣本 → 島嶼配置 → 核對位置與範圍。
+ */
+
 import assert from "node:assert/strict";
 import test from "node:test";
 import { cellX, layoutIslands } from "./island-layout.ts";

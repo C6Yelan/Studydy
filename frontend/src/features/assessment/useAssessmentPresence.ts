@@ -1,3 +1,11 @@
+/**
+ * 在專注作答期間維持短效的作答狀態。
+ *
+ * 主要內容：進入時登記、定時延長、離開時停止回報。
+ * 關係：由 AssessmentSetPanel 使用，透過 API 記錄作答中提問限制。
+ * 流程位置：進入題組 → 定期登記作答中 → 離開後交由伺服器期限解除。
+ */
+
 import { useEffect, useState } from "react";
 import { errorMessage, type StudydyApiClient } from "../../api/client";
 

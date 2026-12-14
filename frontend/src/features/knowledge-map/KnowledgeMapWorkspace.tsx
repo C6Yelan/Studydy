@@ -1,3 +1,11 @@
+/**
+ * 呈現可探索及展開概念的知識地圖工作區。
+ *
+ * 主要內容：島嶼畫布與關係、學習路線和概念導覽、概念卡與學習進度。
+ * 關係：由 KnowledgeMapPage 提供教材地圖，使用 React Flow 與 knowledge-map.ts。
+ * 流程位置：大綱、概念與進度 → 互動畫布 → 原文、筆記或學習操作。
+ */
+
 import { MapExports } from "../exports/MapExports";
 import { openNoteTarget, useConceptNoteTarget } from "../notes/note-location";
 import { relationStyles } from "./map-appearance";
@@ -33,7 +41,6 @@ import type {
   KnowledgeRegionsView,
   MapProgressView,
   ConceptDifficultyView,
-  StudySessionView,
 } from "../../api/contracts";
 import { useConceptContext } from "../material-flow/useConceptContext";
 import { errorMessage } from "../../api/client";
@@ -479,6 +486,48 @@ function LearningNavigator({
       </li>
     );
   };
+  const conceptList = groups ? (
+    regions!.groups.length ? (
+      // 兩層：來源檔＝島群（h3），章節＝島（h4）；只畫目前範圍內的章節。
+      <ul className="navigator-regions">
+        {islandGroups(regions!, groupSlices(groups, shown)).map(({ group, slices }) => (
+          <li key={group.id} className="navigator-region navigator-island-group">
+            <h3 title={mathPlainText(group.label)}>
+              <i style={{ background: islandColors(regionPalette(view.material_id, group.index)).c2 }} aria-hidden="true" />
+              <span><MathText text={group.label} notation={false} /></span>
+              <small>{group.regionIndexes.length} 章 · {group.conceptCount} 個</small>
+            </h3>
+            <ul className="navigator-chapters">
+              {slices.map(({ group: chapter, slice }) => (
+                <li key={chapter.id} className="navigator-region">
+                  <h4 title={mathPlainText(chapter.label)}>
+                    <span><MathText text={chapter.label} notation={false} /></span>
+                    <small>{chapter.items.length} 個</small>
+                  </h4>
+                  <ul>{slice.map(renderItem)}</ul>
+                </li>
+              ))}
+            </ul>
+          </li>
+        ))}
+      </ul>
+    ) : (
+      <ul className="navigator-regions">
+        {groupSlices(groups, shown).map(({ group, slice }) => (
+          <li key={group.id} className="navigator-region">
+            <h3 title={mathPlainText(group.label)}>
+              <i style={{ background: islandColors(regionPalette(view.material_id, regionColorIndex(regions!, group.index))).c2 }} aria-hidden="true" />
+              <span><MathText text={group.label} notation={false} /></span>
+              <small>{group.items.length} 個</small>
+            </h3>
+            <ul>{slice.map(renderItem)}</ul>
+          </li>
+        ))}
+      </ul>
+    )
+  ) : (
+    <ul>{ordered.slice(shown.start, shown.end).map(renderItem)}</ul>
+  );
   return (
     <nav className="focus-navigator surface" aria-label="學習導覽">
       <header>
@@ -528,48 +577,7 @@ function LearningNavigator({
             顯示前 {Math.min(NAVIGATOR_WINDOW, shown.start)} 個概念
           </button>
         )}
-        {groups ? (
-          regions!.groups.length ? (
-            // 兩層：來源檔＝島群（h3），章節＝島（h4）；只畫目前範圍內的章節。
-            <ul className="navigator-regions">
-              {islandGroups(regions!, groupSlices(groups, shown)).map(({ group, slices }) => (
-                <li key={group.id} className="navigator-region navigator-island-group">
-                  <h3 title={mathPlainText(group.label)}>
-                    <i style={{ background: islandColors(regionPalette(view.material_id, group.index)).c2 }} aria-hidden="true" />
-                    <span><MathText text={group.label} notation={false} /></span>
-                    <small>{group.regionIndexes.length} 章 · {group.conceptCount} 個</small>
-                  </h3>
-                  <ul className="navigator-chapters">
-                    {slices.map(({ group: chapter, slice }) => (
-                      <li key={chapter.id} className="navigator-region">
-                        <h4 title={mathPlainText(chapter.label)}>
-                          <span><MathText text={chapter.label} notation={false} /></span>
-                          <small>{chapter.items.length} 個</small>
-                        </h4>
-                        <ul>{slice.map(renderItem)}</ul>
-                      </li>
-                    ))}
-                  </ul>
-                </li>
-              ))}
-            </ul>
-          ) : (
-          <ul className="navigator-regions">
-            {groupSlices(groups, shown).map(({ group, slice }) => (
-              <li key={group.id} className="navigator-region">
-                <h3 title={mathPlainText(group.label)}>
-                  <i style={{ background: islandColors(regionPalette(view.material_id, regionColorIndex(regions!, group.index))).c2 }} aria-hidden="true" />
-                  <span><MathText text={group.label} notation={false} /></span>
-                  <small>{group.items.length} 個</small>
-                </h3>
-                <ul>{slice.map(renderItem)}</ul>
-              </li>
-            ))}
-          </ul>
-          )
-        ) : (
-          <ul>{ordered.slice(shown.start, shown.end).map(renderItem)}</ul>
-        )}
+        {conceptList}
         {shown.end < ordered.length && (
           <button type="button" className="navigator-more" onClick={() => setRange({ start: shown.start, end: Math.min(ordered.length, shown.end + NAVIGATOR_WINDOW) })}>
             顯示後 {Math.min(NAVIGATOR_WINDOW, ordered.length - shown.end)} 個概念
@@ -578,6 +586,48 @@ function LearningNavigator({
       </div>
     </nav>
   );
+}
+
+/** 每條關係在兩端節點上的連接點，以及節點為了分開平行標籤所需的最小高度。 */
+function relationHandles(relations: KnowledgeOutlineView["relations"], layoutById: Map<string, { id: string; x: number }>) {
+  // 雙向關係共用連接點排序，讓平行連線的標籤與箭頭保持分離。
+  const pairRelations = new Map<string, KnowledgeOutlineView["relations"]>();
+  for (const relation of relations) {
+    const key = [relation.source_concept_id, relation.target_concept_id].sort().join("|");
+    const group = pairRelations.get(key) ?? [];
+    group.push(relation);
+    pairRelations.set(key, group);
+  }
+  const handlesByNode = new Map<string, ConceptHandle[]>();
+  const minimumHeights = new Map<string, number>();
+  for (const group of pairRelations.values()) {
+    group.sort((a, b) => a.relation_id.localeCompare(b.relation_id));
+    group.forEach((relation, index) => {
+      const source = layoutById.get(relation.source_concept_id)!;
+      const target = layoutById.get(relation.target_concept_id)!;
+      const sourcePosition = source.x < target.x ? Position.Right : Position.Left;
+      const targetPosition = sourcePosition === Position.Right ? Position.Left : Position.Right;
+      for (const [nodeId, type, position] of [
+        [source.id, "source", sourcePosition],
+        [target.id, "target", targetPosition],
+      ] as const) {
+        // 平行關係的標籤至少相隔 24px，避免卡片縮短後互相覆蓋。
+        minimumHeights.set(
+          nodeId,
+          Math.max(minimumHeights.get(nodeId) ?? 110, (group.length + 1) * 24),
+        );
+        const handles = handlesByNode.get(nodeId) ?? [];
+        handles.push({
+          id: `${relation.relation_id}:${type}`,
+          type,
+          position,
+          offset: ((index + 1) * 100) / (group.length + 1),
+        });
+        handlesByNode.set(nodeId, handles);
+      }
+    });
+  }
+  return { handlesByNode, minimumHeights };
 }
 
 function MapGraph({
@@ -701,43 +751,7 @@ function MapGraph({
         litNeighbours.add(relation.source_concept_id);
         litNeighbours.add(relation.target_concept_id);
       }
-    // 雙向關係共用連接點排序，讓平行連線的標籤與箭頭保持分離。
-    const pairRelations = new Map<string, KnowledgeOutlineView["relations"]>();
-    for (const relation of projection.relations) {
-      const key = [relation.source_concept_id, relation.target_concept_id].sort().join("|");
-      const group = pairRelations.get(key) ?? [];
-      group.push(relation);
-      pairRelations.set(key, group);
-    }
-    const handlesByNode = new Map<string, ConceptHandle[]>();
-    const minimumHeights = new Map<string, number>();
-    for (const group of pairRelations.values()) {
-      group.sort((a, b) => a.relation_id.localeCompare(b.relation_id));
-      group.forEach((relation, index) => {
-        const source = layoutById.get(relation.source_concept_id)!;
-        const target = layoutById.get(relation.target_concept_id)!;
-        const sourcePosition = source.x < target.x ? Position.Right : Position.Left;
-        const targetPosition = sourcePosition === Position.Right ? Position.Left : Position.Right;
-        for (const [nodeId, type, position] of [
-          [source.id, "source", sourcePosition],
-          [target.id, "target", targetPosition],
-        ] as const) {
-          // 平行關係的標籤至少相隔 24px，避免卡片縮短後互相覆蓋。
-          minimumHeights.set(
-            nodeId,
-            Math.max(minimumHeights.get(nodeId) ?? 110, (group.length + 1) * 24),
-          );
-          const handles = handlesByNode.get(nodeId) ?? [];
-          handles.push({
-            id: `${relation.relation_id}:${type}`,
-            type,
-            position,
-            offset: ((index + 1) * 100) / (group.length + 1),
-          });
-          handlesByNode.set(nodeId, handles);
-        }
-      });
-    }
+    const { handlesByNode, minimumHeights } = relationHandles(projection.relations, layoutById);
     const palette = islandPalette(view.material_id);
     const position = new Map(view.initial_learning_path.map((step) => [step.concept_id, step.position]));
     const states = new Map(progress?.concept_states.map((state) => [state.concept_id, state.status]));
@@ -1228,6 +1242,27 @@ export function MaterialProgress({ apiClient, materialId, view, progress, isLoad
   </section>;
 }
 
+/** 讀回這筆瀏覽器紀錄保存的地圖位置；版本不同或 ID 已不在地圖上時不採用。 */
+function restoredMapState(view: KnowledgeOutlineView) {
+  const saved = window.history.state?.knowledgeMap;
+  if (saved?.revision !== view.knowledge_structure_revision) return null;
+  const conceptId = (id: unknown) =>
+    typeof id === "string" && view.concepts.some((concept) => concept.concept_id === id)
+      ? id
+      : null;
+  return {
+    search: typeof saved.search === "string" ? saved.search : "",
+    concept: conceptId(saved.concept),
+    review: conceptId(saved.review),
+    detail: conceptId(saved.detail),
+    relation:
+      typeof saved.relation === "string" &&
+      view.relations.some((relation) => relation.relation_id === saved.relation)
+        ? (saved.relation as string)
+        : null,
+  };
+}
+
 export function KnowledgeMapWorkspace({
   apiClient,
   progress,
@@ -1242,7 +1277,6 @@ export function KnowledgeMapWorkspace({
 }: {
   apiClient: StudydyApiClient;
   progress: MapProgressView | null;
-  learningStateStatus: StudySessionView["status"] | null;
   isLoadingProgress: boolean;
   progressMessage: string | null;
   onReloadProgress: () => void;
@@ -1255,25 +1289,7 @@ export function KnowledgeMapWorkspace({
   const difficulty = useConceptDifficulty(apiClient, mapRoute.materialId, view.knowledge_structure_revision);
   const initialConceptId = progress?.current_concept_id ?? initialFocusConceptId(view);
   // 只記住目前瀏覽器紀錄的呈現位置；登入、作答與 learner progress 仍由 API 管理。
-  const [restored] = useState(() => {
-    const saved = window.history.state?.knowledgeMap;
-    if (saved?.revision !== view.knowledge_structure_revision) return null;
-    const conceptId = (id: unknown) =>
-      typeof id === "string" && view.concepts.some((concept) => concept.concept_id === id)
-        ? id
-        : null;
-    return {
-      search: typeof saved.search === "string" ? saved.search : "",
-      concept: conceptId(saved.concept),
-      review: conceptId(saved.review),
-      detail: conceptId(saved.detail),
-      relation:
-        typeof saved.relation === "string" &&
-        view.relations.some((relation) => relation.relation_id === saved.relation)
-          ? (saved.relation as string)
-          : null,
-    };
-  });
+  const [restored] = useState(() => restoredMapState(view));
   const [searchOpen, setSearchOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState(restored?.search ?? "");
   const [selectedConceptId, setSelectedConceptId] = useState(restored?.concept ?? initialConceptId);

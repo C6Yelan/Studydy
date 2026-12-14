@@ -1,4 +1,9 @@
 /* 全站搜尋結果：分組標題附數量、關鍵字標示，底部是鍵盤操作提示。 */
+/*
+ * 主要內容：結果分組與清單、操作提示與響應式版面。
+ * 關係：由 SiteSearch 載入，搭配 site-search-base.css 的對話框配置。
+ * 流程位置：搜尋結果 → 分組與關鍵字標示 → 搜尋對話框。
+ */
 .search-results h3 {
   display: flex;
   align-items: center;

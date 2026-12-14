@@ -1,4 +1,9 @@
 /* 教材更新承接：一般提醒、常駐入口與確認對話框。 */
+/*
+ * 主要內容：承接提示與標籤、確認對話框、卡組和進度項目。
+ * 關係：由 VersionMoveNotice 載入，搭配 AppShell 的教材提示位置。
+ * 流程位置：承接狀態及項目 → 提示和對話框樣式 → 教材頁。
+ */
 .version-move-notice {
   display: flex;
   align-items: center;

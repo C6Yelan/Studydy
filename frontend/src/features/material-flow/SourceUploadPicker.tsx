@@ -1,3 +1,11 @@
+/**
+ * 提供教材來源的選擇入口與容量說明。
+ *
+ * 主要內容：檔案與媒體來源類型、來源格式及上傳限制、檔案選取。
+ * 關係：由 UploadView 使用，來源能力與上限來自 API。
+ * 流程位置：來源能力 → 選擇控制及限制說明 → 待上傳來源。
+ */
+
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import type { SourceCapabilities } from "../../api/contracts";
 import { Icon } from "../../ui/Icon";

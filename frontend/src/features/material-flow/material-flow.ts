@@ -1,3 +1,11 @@
+/**
+ * 把教材處理工作資料整理成可讀的進度與錯誤。
+ *
+ * 主要內容：階段標籤、分段進度計算、失敗提示與檔案大小。
+ * 關係：由處理、來源及上傳畫面共用，輸入取自 API 的工作資料。
+ * 流程位置：工作狀態與計數 → 顯示內容 → 教材流程。
+ */
+
 import type { MaterialProcessingRunView } from "../../api/contracts";
 
 export const automaticPollIntervalMs = 1_500;
@@ -28,7 +36,7 @@ type ProcessingProgress = Pick<
   "base_revision" | "status" | "progress_stage" | "completed_pages" | "total_pages" | "completed_units" | "total_units"
 >;
 
-export function materialStageCount(run: ProcessingProgress): { completed: number; total: number } | null {
+function materialStageCount(run: ProcessingProgress): { completed: number; total: number } | null {
   const stage = run.progress_stage;
   if (!["evidence", "semantics", "review", "indexing"].includes(stage)) return null;
   // 舊工作的區塊／檢核分母無法從頁數重建，保持未定量。
@@ -42,10 +50,6 @@ export function materialStageCount(run: ProcessingProgress): { completed: number
 export function materialCurrentStagePercent(run: ProcessingProgress): number | null {
   const count = materialStageCount(run);
   return count ? Math.floor(count.completed / count.total * 100) : null;
-}
-
-export function materialOverallProgressPercent(run: ProcessingProgress): number | null {
-  return run.progress_stage === "completed" && ["succeeded", "partial"].includes(run.status) ? 100 : null;
 }
 
 export function materialStageCountLabel(run: ProcessingProgress): string {
@@ -74,7 +78,7 @@ export function formatFileSize(sizeBytes: number): string {
 const BUSY_FAILURES = new Set(["SEMANTIC_SERVICE_TIMEOUT", "SEMANTIC_SERVICE_UNAVAILABLE", "RESTART_INTERRUPTED"]);
 const UNRELIABLE_RESULT_FAILURES = new Set([
   "SEMANTIC_OUTPUT_TRUNCATED", "SEMANTIC_GENERATION_FAILED", "SEMANTIC_RESPONSE_INVALID",
-  "SEMANTIC_OUTPUT_INVALID", "SEMANTIC_OUTPUT_TOO_LARGE", "NO_CANONICAL_CONCEPT", "NO_USABLE_EVIDENCE",
+  "SEMANTIC_OUTPUT_INVALID", "NO_CANONICAL_CONCEPT", "NO_USABLE_EVIDENCE",
   "DOCUMENT_EVIDENCE_INVALID", "KNOWLEDGE_STRUCTURE_INVALID",
 ]);
 const SAVE_FAILURES = new Set([

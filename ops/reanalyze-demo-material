@@ -1,6 +1,14 @@
 #!/usr/bin/env bash
+# 從部署中的後端發起 demo 教材的維護性重新分析。
+# 主要內容：
+# - 從腳本位置找出 Compose 專案目錄。
+# - 將排入佇列或恢復工作的參數轉交容器內的維護程式。
+# 關係：由維護者執行，依賴已啟動的 backend 容器與 runtime.materials.maintenance_reanalysis。
+# 流程位置：維護指令 → 已部署的後端（本腳本轉交）→ 教材重新分析工作。
+# 用法：ops/reanalyze-demo-material [--enqueue|--resume-once]。省略參數只查狀態，
+# 教材由維護程式指定。
 set -euo pipefail
 repo_root="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
 # 使用已部署容器內的程式；不把未合併 worktree source 注入正式服務。
 exec docker compose --project-directory "$repo_root" exec -T backend \
-    /app/backend/.venv/bin/python -m runtime.maintenance_reanalysis "$@"
+    /app/backend/.venv/bin/python -m runtime.materials.maintenance_reanalysis "$@"

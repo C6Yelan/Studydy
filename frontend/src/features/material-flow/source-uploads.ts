@@ -1,3 +1,11 @@
+/**
+ * 整理並驗證上傳前的本機檔案與影片網址。
+ *
+ * 主要內容：來源型別與大小限制、圖片組打包、YouTube 網址及佇列操作。
+ * 關係：由 UploadView 使用，來源支援條件來自 API。
+ * 流程位置：檔案或網址 → 驗證、分類與打包 → 上傳佇列。
+ */
+
 import type { StudydyApiClient } from "../../api/client";
 import type { FormatCapability, SourceCapabilities } from "../../api/contracts";
 
@@ -26,7 +34,7 @@ const youtubeHosts = new Set([
   "www.youtu.be",
 ]);
 
-export function formatFor(name: string, formats: FormatCapability[]): FormatCapability | undefined {
+function formatFor(name: string, formats: FormatCapability[]): FormatCapability | undefined {
   return formats.find((item) => name.toLowerCase().endsWith(item.extension));
 }
 
@@ -46,7 +54,7 @@ export function queuedSize(item: QueuedSource): number {
 }
 
 /** 音訊／影片長度先在瀏覽器讀 metadata；讀不到時交由伺服器核對。 */
-export function mediaDuration(file: File): Promise<number | null> {
+function mediaDuration(file: File): Promise<number | null> {
   return new Promise((resolve) => {
     const element = document.createElement(file.type.startsWith("video/") ? "video" : "audio");
     const url = URL.createObjectURL(file);
@@ -64,8 +72,8 @@ export function mediaDuration(file: File): Promise<number | null> {
   });
 }
 
-function fileProblem(file: File, format: FormatCapability | undefined): string | null {
-  if (!format) return "目前不支援這個檔案格式。";
+// 正式格式依支援的副檔名找出，再用瀏覽器知道的文件型別攔下不一致的檔案。
+function fileProblem(file: File, format: FormatCapability): string | null {
   if (file.size === 0) return "教材不可為空白檔案。";
   if (
     format.kind === "document" &&
@@ -93,12 +101,16 @@ export async function queueFiles(
   const imageFormat = capabilities.formats.find((format) => format.kind === "image");
   for (const file of files) {
     const format = formatFor(file.name, capabilities.formats);
+    if (!format) {
+      rejected.push(`「${file.name}」：目前不支援這個檔案格式。`);
+      continue;
+    }
     const problem = fileProblem(file, format);
     if (problem) {
       rejected.push(`「${file.name}」：${problem}`);
       continue;
     }
-    if (format!.kind === "image") {
+    if (format.kind === "image") {
       let set = next.find((item) => item.kind === "images" && item.status === "pending");
       if (!set) {
         set = { key: crypto.randomUUID(), kind: "images", status: "pending", error: null, progress: null, images: [] };
@@ -118,8 +130,9 @@ export async function queueFiles(
       next[index] = { ...set, images: [...images, file], packed: undefined };
       continue;
     }
-    if (format!.kind === "audio" || format!.kind === "video") {
+    if (format.kind === "audio" || format.kind === "video") {
       const seconds = await mediaDuration(file);
+      // 瀏覽器無法取得媒體長度時仍可上傳，由伺服器核對長度。
       if (seconds !== null && seconds > capabilities.max_media_seconds + 1) {
         rejected.push(`「${file.name}」：長度超過 ${capabilities.max_media_seconds / 3600} 小時上限。`);
         continue;
@@ -177,6 +190,7 @@ export async function packImages(images: File[]): Promise<Blob> {
   const encoder = new TextEncoder();
   for (const [index, image] of images.entries()) {
     const extension = image.name.toLowerCase().match(/\.(png|jpe?g|webp)$/)![1];
+    // 檔名帶有依使用者排序的序號，讓解包後的頁序與上傳畫面一致。
     const name = new Uint8Array(encoder.encode(`${String(index + 1).padStart(4, "0")}.${extension}`));
     const data = new Uint8Array(await image.arrayBuffer());
     const crc = crc32(data);

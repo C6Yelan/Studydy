@@ -1,10 +1,18 @@
+/**
+ * 核對筆記的公式能由前端正確排版。
+ *
+ * 主要內容：KaTeX 支援的後端公式、明確定界及允許記法、程式碼和標題保留。
+ * 關係：由 npm test 執行，使用共用數學文字工具與 KaTeX。
+ * 流程位置：公式、標題與程式碼樣本 → 公式切分及排版 → 核對結果。
+ */
+
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 import katex from "katex";
 
 // 後端只接受這份指令清單；網頁的 KaTeX 必須能排版其中每一個指令。
-const source = readFileSync(new URL("../../../../backend/src/runtime/note_latex.py", import.meta.url), "utf8");
+const source = readFileSync(new URL("../../../../backend/src/runtime/notes/note_latex.py", import.meta.url), "utf8");
 const commands = source.match(/COMMANDS = frozenset\("""([\s\S]*?)"""/)[1].trim().split(/\s+/);
 const oneArgument = new Set(["sqrt", "text", "mathrm", "mathbf", "mathit", "mathsf", "mathcal", "boldsymbol", "hat", "bar",
   "tilde", "vec", "dot", "ddot", "overline", "underline", "widehat", "widetilde", "operatorname"]);

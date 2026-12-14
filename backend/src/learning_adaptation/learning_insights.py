@@ -1,4 +1,11 @@
-"""讀取時由教材結構與真實作答計算難度、弱點及複習建議。"""
+"""讀取時由教材結構與真實作答計算難度、弱點及複習建議。
+
+主要內容：
+- 整理已掌握及待複習的概念、答案與來源。
+- 依先備深度和重點數推估結構難度，另提供個人作答難度。
+關係：由學習路由及診斷匯出讀取；依賴學習索引、作答事件和新版承接。
+流程位置：教材結構與真實作答 → 診斷和難度（本模組） → 學習進度頁、概念提示及匯出。
+"""
 from __future__ import annotations
 
 from sqlalchemy import select
@@ -29,6 +36,7 @@ def diagnosis_input(concept_views, states, events, plan):
                        and event.target_claim_id in covered]
             title = claim["text"]
             _, consecutive = claim_completion(history)
+            # 同一原檔和頁碼只留第一筆來源，避免詳情列出重複的回查入口。
             references, seen = [], set()
             for item in claim["evidence"]:
                 key = (item["source_id"], item["normalized_page"])
@@ -89,7 +97,7 @@ def _material_states(db, study, plan):
     from .learning_states import derive_learning_states
     from .assessment_state import unavailable_claims, completed_concepts
     from .inherited_progress import inherited_progress
-    from runtime.learner_session import TrustedLearner
+    from runtime.accounts.learner_session import TrustedLearner
 
     events = _read_events(db, study)
     inherited, inherited_cycles = inherited_progress(
@@ -97,9 +105,9 @@ def _material_states(db, study, plan):
         plan, include_cycles=True)
     combined = tuple(sorted((*inherited, *events), key=lambda e: (e.created_at, str(e.answer_event_id))))
     states = derive_learning_states(plan, combined,
-        unavailable_claim_ids=unavailable_claims(db, study, plan),
+        unavailable_claim_ids=unavailable_claims(db, study),
         completed_concept_ids=completed_concepts(db, study) | {c["concept_id"] for c in inherited_cycles})
-    return events, states, combined
+    return states, combined
 
 
 def read_diagnosis(db, owner, material_id, revision):
@@ -108,7 +116,7 @@ def read_diagnosis(db, owner, material_id, revision):
         StudySession.material_id == material_id, StudySession.knowledge_structure_revision == revision))
     result = {"strengths": [], "weaknesses": [], "recommendations": []}
     if study is not None:
-        _, states, events = _material_states(db, study, plan)
+        states, events = _material_states(db, study, plan)
         if any(state.attempts for state in states):
             rows = knowledge_reads.read_concepts(db, owner, material_id, revision,
                                                 [state.concept_id for state in states if state.attempts])
@@ -131,6 +139,7 @@ def structural_difficulty(plan):
         for child in children[identity]:
             depths[child] = max(depths[child], depths[identity] + 1)
             remaining[child] -= 1
+            # 所有先備都處理完才往下傳，確保這個深度已包含最長先備鏈。
             if remaining[child] == 0:
                 ready.append(child)
     result = []
@@ -147,7 +156,7 @@ def read_difficulty(db, owner, material_id, revision):
     plan = knowledge_reads.learning(db, owner, material_id, revision)
     study = db.scalar(select(StudySession).where(StudySession.learner_id == owner,
         StudySession.material_id == material_id, StudySession.knowledge_structure_revision == revision))
-    states = {state.concept_id: state for state in _material_states(db, study, plan)[1]} if study else {}
+    states = {state.concept_id: state for state in _material_states(db, study, plan)[0]} if study else {}
     concepts = []
     for item in structural_difficulty(plan):
         state = states.get(item["concept_id"])

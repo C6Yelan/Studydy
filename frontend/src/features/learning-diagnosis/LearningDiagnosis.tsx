@@ -1,6 +1,14 @@
+/**
+ * 呈現教材的學習診斷與概念難度。
+ *
+ * 主要內容：診斷及難度讀取、難度標籤、重點與補強入口。
+ * 關係：由學習及概念畫面使用，透過 API 讀取指定教材版本。
+ * 流程位置：教材版本 → 診斷與難度 → 補強建議及提示。
+ */
+
 import { MathText } from "../../ui/MathText";
 import { ExportControls } from "../exports/ExportControls";
-import { ProgressRing } from "../../ui/art/ProgressRing";
+import { ProgressRing } from "../../ui/ProgressRing";
 import { useCallback, useEffect, useState } from "react";
 import { errorMessage, type StudydyApiClient } from "../../api/client";
 import type { ConceptDifficulty, MapProgressView, KnowledgeOutlineView } from "../../api/contracts";
@@ -67,6 +75,9 @@ export function useLearningDiagnosis(api: StudydyApiClient, materialId: string, 
   return { ...report, pending: [...pending.values()] };
 }
 
+// 概念多於這個數量才顯示搜尋框。
+const SEARCH_MIN_CONCEPTS = 8;
+
 export function LearningDiagnosis({ api, materialId, revision, onReview, disabled = false, difficulty, progress, concepts, report }: {
   api: StudydyApiClient; materialId: string; revision: string;
   onReview: (id: string) => void; disabled?: boolean;
@@ -119,7 +130,7 @@ export function LearningDiagnosis({ api, materialId, revision, onReview, disable
     {data && <div className="review-tabs" role="group" aria-label="紀錄類別">
       {tabs.map(item => <button key={item.id} type="button" className={tab === item.id ? "is-active" : ""} aria-pressed={tab === item.id} onClick={() => setPicked(item.id)}>{item.label} {item.count}</button>)}
     </div>}
-    {data && allIds.length > 8 && <input className="review-search" type="search" aria-label="搜尋概念名稱" placeholder="搜尋概念名稱" value={query} onChange={event => setQuery(event.currentTarget.value)} />}
+    {data && allIds.length > SEARCH_MIN_CONCEPTS && <input className="review-search" type="search" aria-label="搜尋概念名稱" placeholder="搜尋概念名稱" value={query} onChange={event => setQuery(event.currentTarget.value)} />}
     <div className="review-block-body">
       {failed || <>
         {difficulty.error && <p role="alert">累計作答暫時無法讀取。{difficulty.error}<button className="text-button" type="button" onClick={difficulty.retry}>重新讀取難度</button></p>}

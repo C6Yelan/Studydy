@@ -1,8 +1,16 @@
+/**
+ * 呈現教材新版承接的提示與確認流程。
+ *
+ * 主要內容：更新提醒、承接預覽及選擇、確認與返回舊入口。
+ * 關係：由 AppShell 顯示，也可從卡組開啟，資料來自承接 API。
+ * 流程位置：已有新版本 → 預覽承接項目 → 移動或返回舊入口。
+ */
+
 import { useStudyStart } from "../study-session/useStudyStart";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { ApiClientError, errorMessage, type StudydyApiClient } from "../../api/client";
 import type { VersionMovePreview, VersionMoveResult, VersionMoveUnmapped, VersionMoveReturn, StudySessionLink } from "../../api/contracts";
-import { Modal } from "../../app/Modal";
+import { Modal } from "../../ui/Modal";
 import { writeRoute } from "../../app/routes";
 import { Icon } from "../../ui/Icon";
 import { RouteLink } from "../../ui/RouteLink";
@@ -27,7 +35,7 @@ function UnmappedList({ title, items }: { title: string; items: VersionMoveUnmap
 
 // 預覽也包含自動承接與上一入口；沒有待移項目時仍可顯示完成與返回。
 // 概念卡頁不放頁首更新入口，改由各卡組的「可更新」標籤送出這個事件，只預選那個卡組。
-export const OPEN_CARD_SET_UPDATE = "studydy:update-card-set";
+const OPEN_CARD_SET_UPDATE = "studydy:update-card-set";
 export function openCardSetUpdate(cardSetId: string) { window.dispatchEvent(new CustomEvent(OPEN_CARD_SET_UPDATE, { detail: cardSetId })); }
 
 /**
@@ -137,6 +145,7 @@ export function VersionMoveNotice({ apiClient, materialId, compact = false, entr
   };
   const confirm = async () => {
     if (!preview?.preview_digest || !preview.to_revision || busy) return;
+    // 送出預覽摘要讓伺服器核對確認時所看到的版本與可搬移項目，避免用舊預覽套用變更。
     const body = {
       schema: "version-move-create/v1" as const,
       to_revision: preview.to_revision,
@@ -160,6 +169,49 @@ export function VersionMoveNotice({ apiClient, materialId, compact = false, entr
   };
   const chosen = selected.size > 0 || (includeStudy && preview?.study?.movable === true);
   const headStructure = material?.available_structures.find((item) => item.knowledge_structure_revision === head);
+  // 對話框裡逐項勾選要更新的卡組與學習進度。
+  const renderChoices = (preview: VersionMovePreview) => <>
+    {preview.card_sets.map((item) => {
+      const regenerate = item.target_count - item.reused_designs;
+      return <fieldset className="version-move-item" key={item.card_set_id} disabled={!item.movable || busy}>
+        <label className="version-move-choice">
+          <input type="checkbox" checked={selected.has(item.card_set_id)} onChange={(event) => setSelected((current) => {
+            const next = new Set(current);
+            if (event.target.checked) next.add(item.card_set_id); else next.delete(item.card_set_id);
+            return next;
+          })}/>
+          <span><strong>卡組「{item.name}」</strong>
+            {item.movable ? <small>{item.target_count} 張卡將更新{item.carried_reviews ? `，沿用 ${item.carried_reviews} 張的學習標記` : ""}</small> : <small>沒有可對應的概念，無法更新</small>}
+          </span>
+        </label>
+        {item.movable && regenerate > 0 && <p className="version-move-note">{regenerate} 張卡的內容在更新後有更動，會依更新後重新製作卡面，完成前不列入不熟的卡。</p>}
+        <UnmappedList title={`這 ${item.unmapped.length} 張卡在更新後找不到對應概念，不會移動：`} items={item.unmapped}/>
+        {item.mapped.length > 0 && <details className="version-move-details">
+          <summary>查看概念對應</summary>
+          <ul>{item.mapped.map((row) => <li key={row.from_concept_id}>{row.from_label}<Icon name="chevron-right" size={14}/>{row.to_label}<small>{basis[row.basis]}</small></li>)}</ul>
+        </details>}
+      </fieldset>;
+    })}
+    {preview.study && <fieldset className="version-move-item" disabled={busy}>
+      <label className="version-move-choice">
+        <input type="checkbox" disabled={!preview.study.movable} checked={includeStudy} onChange={(event) => setIncludeStudy(event.target.checked)}/>
+        <span><strong>學習進度</strong>
+          <small>更新前已完成 {preview.study.completed_count} 個概念；可承接 {preview.study.carried.reduce((count, item) => count + item.from_labels.length, 0)} 個舊概念，對應更新後 {preview.study.carried.length} 個概念</small>
+        </span>
+      </label>
+      {preview.study.carried.length > 0 && <details className="version-move-details">
+        <summary>查看承接的概念</summary>
+        <ul>{preview.study.carried.map((row) => <li key={row.concept_id}>{row.from_labels.join("、")}<Icon name="chevron-right" size={14}/>{row.label}</li>)}</ul>
+      </details>}
+      {preview.study.already_completed.length > 0 && <details className="version-move-details">
+        <summary>{preview.study.already_completed.reduce((count, item) => count + item.from_labels.length, 0)} 個舊概念對應到更新後原本已完成的 {preview.study.already_completed.length} 個概念，維持完成</summary>
+        <ul>{preview.study.already_completed.map((row) => <li key={row.concept_id}>{row.from_labels.join("、")}<Icon name="chevron-right" size={14}/>{row.label}</li>)}</ul>
+      </details>}
+      <UnmappedList title={`這 ${preview.study.not_carried.length} 個已完成的概念不會在更新後標示完成：`} items={preview.study.not_carried}/>
+      {preview.study.movable && preview.study.current_concept && <p className="version-move-note">會從「{preview.study.current_concept.label}」接著學習。</p>}
+      <p className="version-move-note">內容沒有改寫的重點，原本的作答紀錄在更新後仍會計入。</p>
+    </fieldset>}
+  </>;
   return <>
 
     {launch.error && <p role="alert" className="form-error">{launch.error}</p>}
@@ -215,46 +267,7 @@ export function VersionMoveNotice({ apiClient, materialId, compact = false, entr
       </div> : preview && <>
       <div className="version-move-body">
         <p>可對應的概念會承接到更新後，找不到對應的會列在下方。更新前的卡組與學習紀錄都會保留，不會被改寫。</p>
-        {preview.card_sets.map((item) => {
-          const regenerate = item.target_count - item.reused_designs;
-          return <fieldset className="version-move-item" key={item.card_set_id} disabled={!item.movable || busy}>
-            <label className="version-move-choice">
-              <input type="checkbox" checked={selected.has(item.card_set_id)} onChange={(event) => setSelected((current) => {
-                const next = new Set(current);
-                if (event.target.checked) next.add(item.card_set_id); else next.delete(item.card_set_id);
-                return next;
-              })}/>
-              <span><strong>卡組「{item.name}」</strong>
-                {item.movable ? <small>{item.target_count} 張卡將更新{item.carried_reviews ? `，沿用 ${item.carried_reviews} 張的學習標記` : ""}</small> : <small>沒有可對應的概念，無法更新</small>}
-              </span>
-            </label>
-            {item.movable && regenerate > 0 && <p className="version-move-note">{regenerate} 張卡的內容在更新後有更動，會依更新後重新製作卡面，完成前不列入不熟的卡。</p>}
-            <UnmappedList title={`這 ${item.unmapped.length} 張卡在更新後找不到對應概念，不會移動：`} items={item.unmapped}/>
-            {item.mapped.length > 0 && <details className="version-move-details">
-              <summary>查看概念對應</summary>
-              <ul>{item.mapped.map((row) => <li key={row.from_concept_id}>{row.from_label}<Icon name="chevron-right" size={14}/>{row.to_label}<small>{basis[row.basis]}</small></li>)}</ul>
-            </details>}
-          </fieldset>;
-        })}
-        {preview.study && <fieldset className="version-move-item" disabled={busy}>
-          <label className="version-move-choice">
-            <input type="checkbox" disabled={!preview.study.movable} checked={includeStudy} onChange={(event) => setIncludeStudy(event.target.checked)}/>
-            <span><strong>學習進度</strong>
-              <small>更新前已完成 {preview.study.completed_count} 個概念；可承接 {preview.study.carried.reduce((count, item) => count + item.from_labels.length, 0)} 個舊概念，對應更新後 {preview.study.carried.length} 個概念</small>
-            </span>
-          </label>
-          {preview.study.carried.length > 0 && <details className="version-move-details">
-            <summary>查看承接的概念</summary>
-            <ul>{preview.study.carried.map((row) => <li key={row.concept_id}>{row.from_labels.join("、")}<Icon name="chevron-right" size={14}/>{row.label}</li>)}</ul>
-          </details>}
-          {preview.study.already_completed.length > 0 && <details className="version-move-details">
-            <summary>{preview.study.already_completed.reduce((count, item) => count + item.from_labels.length, 0)} 個舊概念對應到更新後原本已完成的 {preview.study.already_completed.length} 個概念，維持完成</summary>
-            <ul>{preview.study.already_completed.map((row) => <li key={row.concept_id}>{row.from_labels.join("、")}<Icon name="chevron-right" size={14}/>{row.label}</li>)}</ul>
-          </details>}
-          <UnmappedList title={`這 ${preview.study.not_carried.length} 個已完成的概念不會在更新後標示完成：`} items={preview.study.not_carried}/>
-          {preview.study.movable && preview.study.current_concept && <p className="version-move-note">會從「{preview.study.current_concept.label}」接著學習。</p>}
-          <p className="version-move-note">內容沒有改寫的重點，原本的作答紀錄在更新後仍會計入。</p>
-        </fieldset>}
+        {renderChoices(preview)}
         {preview.kept_podcasts > 0 && <p className="version-move-note">{preview.kept_podcasts} 集 Podcast 維持更新前內容，不會移動。</p>}
         {error && <p className="form-error" role="alert">{error}</p>}
       </div>

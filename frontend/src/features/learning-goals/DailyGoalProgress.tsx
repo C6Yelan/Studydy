@@ -1,3 +1,11 @@
+/**
+ * 呈現當天學習關卡的完成量。
+ *
+ * 主要內容：關卡計數、依完成狀態呈現進度、階段回饋。
+ * 關係：由學習目標相關介面使用，進度來自 API 的關卡資料。
+ * 流程位置：當日關卡 → 完成比例與提示 → 學習進度。
+ */
+
 import "./styles.css";
 import { useEffect, useState } from "react";
 import type { GoalStage } from "../../api/contracts";

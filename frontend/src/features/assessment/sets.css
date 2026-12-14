@@ -1,3 +1,10 @@
+/*
+ * 定義題組狀態與補強入口的版面。
+ *
+ * 主要內容：題組標題與操作列、準備中樣式、結果與補強導覽。
+ * 關係：由 AssessmentSetPanel 載入，搭配 AssessmentPaper 的試卷版面。
+ * 流程位置：題組階段 → 局部樣式 → 準備、作答或結果畫面。
+ */
 .assessment-set-panel {
   display: grid;
   gap: 1rem;

@@ -1,3 +1,11 @@
+/**
+ * 驗證教材上傳前的來源格式、大小與排序規則。
+ *
+ * 主要內容：文件大小及格式、圖片組限制與打包、YouTube 影片連結。
+ * 關係：由 npm test 執行，直接測試 source-uploads.ts。
+ * 流程位置：檔案與連結樣本 → 上傳前整理 → 核對佇列及拒絕原因。
+ */
+
 import assert from "node:assert/strict";
 import test from "node:test";
 

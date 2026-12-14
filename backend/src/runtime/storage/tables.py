@@ -1,3 +1,13 @@
+"""宣告 Studydy 的 SQLAlchemy 資料表與欄位對應。
+
+- 對應帳號、教材、檔案、背景工作及已發布地圖。
+- 對應卡組、評量、會話、學習進度及個人紀錄。
+關係：runtime 與 learning_adaptation 透過這裡的 ORM 類別查寫 PostgreSQL。
+流程位置：migration 建立資料庫結構 → ORM 欄位對應 → 各服務交易。
+修改時要注意：實際欄位與完整約束以 migration 為準。變更結構須新增 migration，
+已套用的 SQL 會和帳本中的 SHA-256 比對。
+"""
+
 from __future__ import annotations
 
 from datetime import date, datetime
@@ -212,6 +222,7 @@ class MaterialProcessingRun(Base):
 
 
 class KnowledgeStructure(Base):
+    # 教材可保留多個發布版本，每份地圖都指向產生它的發布工作。
     __tablename__ = "knowledge_structures"
     __table_args__ = (
         UniqueConstraint("learner_id", "material_id", "run_id"),
@@ -252,7 +263,6 @@ class MaterialRetrievalIndex(Base):
     passage_count: Mapped[int] = mapped_column(Integer)
     content_sha256: Mapped[str] = mapped_column(Text)
     outline: Mapped[list] = mapped_column(EvidenceJSONB)
-    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
 
 
 class MaterialPassage(Base):
@@ -266,9 +276,6 @@ class MaterialPassage(Base):
     structure_revision: Mapped[str] = mapped_column(Text, primary_key=True)
     position: Mapped[int] = mapped_column(Integer, primary_key=True)
     evidence_id: Mapped[str] = mapped_column(Text)
-    source_id: Mapped[UUID] = mapped_column(PostgreSQLUUID(as_uuid=True))
-    page: Mapped[int] = mapped_column(Integer)
-    section_id: Mapped[str] = mapped_column(Text)
     concept_ids: Mapped[list[str]] = mapped_column(ARRAY(Text))
     payload: Mapped[dict] = mapped_column(EvidenceJSONB)
     keywords: Mapped[Any] = mapped_column(TSVECTOR)
@@ -423,7 +430,6 @@ class Podcast(Base):
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False
     )
-    mode: Mapped[str] = mapped_column(Text, nullable=False)
     episodes: Mapped[list[dict]] = mapped_column(EvidenceJSONB, nullable=False)
     status: Mapped[str] = mapped_column(Text, nullable=False)
     error_code: Mapped[str | None] = mapped_column(Text)
@@ -466,7 +472,6 @@ class StudySession(Base):
         ARRAY(Text), nullable=False, server_default=text("ARRAY[]::text[]")
     )
     last_applied_guidance_revision: Mapped[str | None] = mapped_column(Text)
-    last_applied_progress_sha256: Mapped[str | None] = mapped_column(Text)
     status: Mapped[str] = mapped_column(Text, nullable=False)
     idempotency_key_sha256: Mapped[bytes] = mapped_column(LargeBinary, nullable=False)
     request_fingerprint: Mapped[bytes] = mapped_column(LargeBinary, nullable=False)
@@ -481,6 +486,7 @@ class StudySession(Base):
 
 
 class Assessment(Base):
+    # 題目依學習會話與教材版本保存，公開題目、私有答案及生成來源各有欄位。
     __tablename__ = "assessments"
     __table_args__ = (
         UniqueConstraint("study_session_id", "question_id"),
@@ -594,6 +600,7 @@ class AssessmentSetItem(Base):
 
 
 class AnswerEvent(Base):
+    # 事件編號記錄同一學習會話內的作答順序，供進度讀取及交卷回饋使用。
     __tablename__ = "answer_events"
     __table_args__ = (
         UniqueConstraint("study_session_id", "assessment_revision"),
@@ -832,7 +839,6 @@ class PodcastScenes(Base):
     input_sha256: Mapped[str] = mapped_column(Text)
     status: Mapped[str] = mapped_column(Text)
     alignment: Mapped[dict | None] = mapped_column(EvidenceJSONB)
-    checks: Mapped[dict | None] = mapped_column(EvidenceJSONB)
     manifest: Mapped[dict | None] = mapped_column(EvidenceJSONB)
     error_code: Mapped[str | None] = mapped_column(Text)
     version: Mapped[int] = mapped_column(BigInteger)
@@ -888,7 +894,6 @@ class CardReviewState(Base):
         PostgreSQLUUID(as_uuid=True), ForeignKey("card_sets.card_set_id"), primary_key=True
     )
     concept_id: Mapped[str] = mapped_column(Text, primary_key=True)
-    learner_id: Mapped[UUID] = mapped_column(PostgreSQLUUID(as_uuid=True))
     review_count: Mapped[int] = mapped_column(Integer)
     last_rating: Mapped[str] = mapped_column(Text)
     last_reviewed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
@@ -981,7 +986,6 @@ class StudySessionMove(Base):
     move_id: Mapped[UUID] = mapped_column(
         PostgreSQLUUID(as_uuid=True), ForeignKey("material_version_moves.move_id")
     )
-    learner_id: Mapped[UUID] = mapped_column(PostgreSQLUUID(as_uuid=True))
     completed_concept_ids: Mapped[list[str]] = mapped_column(ARRAY(Text))
 
 

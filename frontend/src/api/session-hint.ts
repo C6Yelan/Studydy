@@ -1,3 +1,11 @@
+/**
+ * 保存可先還原登入介面的公開身分提示。
+ *
+ * 主要內容：讀取並檢查提示、保存或清除提示。
+ * 關係：由 App 在啟動與登入狀態變更時使用，資料放在瀏覽器儲存空間。
+ * 流程位置：登入身分 → 瀏覽器提示 → App 啟動畫面。
+ */
+
 import type { LearnerIdentity } from "./contracts";
 import { identity as isLearnerIdentity } from "./response-validation.ts";
 

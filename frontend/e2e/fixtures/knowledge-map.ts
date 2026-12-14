@@ -1,5 +1,13 @@
+/**
+ * 組裝知識地圖和概念學習測試共用的資料。
+ *
+ * 主要內容：教材結構、證據、學習進度、概念導覽和各讀取端點的回應。
+ * 關係：供地圖、教材及學習功能的 mock 測試使用。
+ */
+
+import { evidenceSource } from "./evidence-source";
 import { emptyCelebrationClaim } from "./learning-activity";
-import { conceptsView, readResponse } from "./knowledge-read-views.mjs";
+import { conceptsView, readResponse, workspaceView as studyWorkspaceView } from "./knowledge-read-views.mjs";
 import { diagnosisView, difficultyView } from "./learning-diagnosis";
 import { emptyGoal, goalToday } from "./learning-goals";
 // 地圖 browser 測試共用的合成資料與 API 攔截；不呼叫真實後端或模型。
@@ -13,7 +21,7 @@ export function emptyVersionMovePreview(id: string, revision: string | null): Ve
     previous: null, automatic_move: null };
 }
 
-export const browserOrigin = process.env.STUDYDY_E2E_BASE_URL ?? "http://127.0.0.1:4173";
+export const browserOrigin = process.env.STUDYDY_E2E_BASE_URL ?? "http://127.0.0.1:4390";
 
 export const materialId = "11111111-1111-4111-8111-111111111111";
 
@@ -208,7 +216,7 @@ export async function json(route: Route, body: unknown, status = 200) {
 function pathMatches(path: string) {
   return (url: URL) => {
     const actual = decodeURIComponent(url.pathname);
-    const fixturePath = actual.replace(/\/outline$/, "").replace(/\/workspace$/, "/resume").replace(/\/map-progress$/, "/progress");
+    const fixturePath = actual.replace(/\/outline$/, "");
     return actual === decodeURIComponent(path) || fixturePath === decodeURIComponent(path);
   };
 }
@@ -233,6 +241,32 @@ async function mockGet(page: Page, path: string, response: (route: Route) => unk
       ? json(route, response(route))
       : apiError(route, "METHOD_NOT_ALLOWED", 405),
   );
+}
+
+function libraryMaterial(
+  displayName: string,
+  boundRun: typeof run,
+  revision: string,
+  studySessions: (ReturnType<typeof session> & { run_id: string })[],
+) {
+  return {
+    schema: "material-library-item/v1",
+    material_id: materialId,
+    source_artifact_id: artifactId,
+    display_name: displayName,
+    size_bytes: 100,
+    created_at: run.created_at,
+    latest_attempt: boundRun,
+    available_structures: [
+      {
+        run_id: runId,
+        knowledge_structure_revision: revision,
+        created_at: run.created_at,
+        status: "succeeded",
+      },
+    ],
+    study_sessions: studySessions,
+  };
 }
 
 export async function mockKnowledgeMapApi(
@@ -292,24 +326,7 @@ export async function mockKnowledgeMapApi(
       ? json(route, { schema: "learner-identity/v1", learner_id: sessionId })
       : apiError(route, "METHOD_NOT_ALLOWED", 405),
   );
-  await mockGet(page, `/v1/materials/${materialId}`, () => ({
-    schema: "material-library-item/v1",
-    material_id: materialId,
-    source_artifact_id: artifactId,
-    display_name: "Data structures.pdf",
-    size_bytes: 100,
-    created_at: run.created_at,
-    latest_attempt: boundRun,
-    available_structures: [
-      {
-        run_id: runId,
-        knowledge_structure_revision: revision,
-        created_at: run.created_at,
-        status: "succeeded",
-      },
-    ],
-    study_sessions: [],
-  }));
+  await mockGet(page, `/v1/materials/${materialId}`, () => libraryMaterial("Data structures.pdf", boundRun, revision, []));
   await mockGet(page, `/v1/materials/${materialId}/version-move`, () => emptyVersionMovePreview(materialId, revision));
   await mockGet(page, `/v1/material-processing-runs/${runId}`, () => boundRun);
   await mockGet(page, mapPath, () => view);
@@ -346,67 +363,13 @@ export async function mockKnowledgeMapApi(
         .find((item) => item.evidence_id === identity) as EvidenceView | undefined;
       if (!evidence) return apiError(route, "RESOURCE_NOT_FOUND", 404);
       const pageNumber = evidence.normalized_page ?? evidence.page;
-      return json(route, {
-        schema: "evidence-source/v1",
-        format: "pdf",
-        original_name: evidence.source_name ?? "Synthetic.pdf",
-        original_url: `/v1/artifacts/${artifactId}/download`,
-        preview_url: `/v1/artifacts/${artifactId}#page=${pageNumber}`,
-        normalized_page: pageNumber,
-        accuracy: "exact",
-        origin_locators: [],
-        label: `PDF 第 ${pageNumber} 頁`,
-      });
+      return json(route, evidenceSource("pdf", evidence.source_name ?? "Synthetic.pdf", artifactId, pageNumber));
     },
   );
-  await mockGet(page, `/v1/study-sessions/${sessionId}/progress`, getProgress);
-  await page.route(pathMatches("/v1/study-sessions"), (route) => {
-    if (route.request().method() !== "POST") return apiError(route, "METHOD_NOT_ALLOWED", 405);
-    const body = route.request().postDataJSON();
-    if (
-      body.material_id !== materialId ||
-      body.knowledge_structure_revision !== revision ||
-      !view.concepts.some((concept) => concept.concept_id === body.current_concept_id)
-    ) {
-      return apiError(route, "RESOURCE_NOT_FOUND", 404);
-    }
-    currentConceptId = body.current_concept_id;
-    return json(
-      route,
-      {
-        ...session(),
-        knowledge_structure_revision: revision,
-        current_concept_id: currentConceptId,
-      },
-      201,
-    );
-  });
-  await page.route(pathMatches(`/v1/study-sessions/${sessionId}/assessment-plan`), (route) => {
-    if (route.request().method() !== "GET") return apiError(route, "METHOD_NOT_ALLOWED", 405);
-    const concept = view.concepts.find(
-      (item) => item.concept_id === new URL(route.request().url()).searchParams.get("concept_id"),
-    );
-    if (!concept) return apiError(route, "RESOURCE_NOT_FOUND", 404);
-    return json(route, {
-      schema: "assessment-plan/v1",
-      study_session_id: sessionId,
-      knowledge_structure_revision: revision,
-      policy: "single-concept-grounded-points/v1",
-      concept_id: concept.concept_id,
-      point_count: concept.claims.length,
-      requested_count: concept.claims.length,
-      targets: concept.claims.map((claim) => ({
-        claim_id: claim.claim_id,
-        covered_claim_ids: [claim.claim_id],
-        reason: "distinct_grounded_point",
-      })),
-      excluded: [],
-    });
-  });
-  await mockGet(page, `${mapPath}/study-sessions/${sessionId}/resume`, () => {
+  await mockGet(page, `/v1/study-sessions/${sessionId}/map-progress`, getProgress);
+  await mockGet(page, `${mapPath}/study-sessions/${sessionId}/workspace`, () => {
     const currentProgress = getProgress();
-    return {
-      schema: "study-resume/v1",
+    return studyWorkspaceView({
       assessment_sets: [],
       selected_set_id: null, selected_set: null,
       session: {
@@ -419,7 +382,7 @@ export async function mockKnowledgeMapApi(
       source_artifact_id: artifactId,
       knowledge_structure: view,
       progress: currentProgress,
-    };
+    });
   });
 }
 
@@ -577,32 +540,16 @@ export async function mockLearningMapApi(
     },
   };
   await mockKnowledgeMapApi(page, view, () => snapshot);
-  await mockGet(page, `/v1/materials/${materialId}`, () => ({
-    schema: "material-library-item/v1",
-    material_id: materialId,
-    source_artifact_id: artifactId,
-    display_name: "Navigation.pdf",
-    size_bytes: 100,
-    created_at: run.created_at,
-    latest_attempt: {
-      ...run,
-      output_binding: { ...run.output_binding, knowledge_structure_revision: revision },
-    },
-    available_structures: [
-      {
-        run_id: runId,
-        knowledge_structure_revision: revision,
-        status: "succeeded",
-        created_at: run.created_at,
-      },
-    ],
-    study_sessions: hasProgress ? [{ ...saved, run_id: runId }] : [],
-  }));
+  await mockGet(page, `/v1/materials/${materialId}`, () => libraryMaterial(
+    "Navigation.pdf",
+    { ...run, output_binding: { ...run.output_binding, knowledge_structure_revision: revision } },
+    revision,
+    hasProgress ? [{ ...saved, run_id: runId }] : [],
+  ));
   await mockGet(
     page,
-    `/v1/materials/${materialId}/knowledge-structures/${revision}/study-sessions/${sessionId}/resume`,
-    () => ({
-      schema: "study-resume/v1",
+    `/v1/materials/${materialId}/knowledge-structures/${revision}/study-sessions/${sessionId}/workspace`,
+    () => studyWorkspaceView({
       assessment_sets: [],
       selected_set_id: null, selected_set: null,
       session: saved,

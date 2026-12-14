@@ -1,3 +1,11 @@
+/*
+ * 串接瀏覽器程式與建置設定的 TypeScript 專案。
+ *
+ * 主要內容：應用程式專案參照、Node 建置設定參照。
+ * 關係：由 npm typecheck 與 build 中的 tsc -b 讀取。
+ * 流程位置：tsc -b → 專案參照 → 各專案型別檢查。
+ */
+
 {
   "files": [],
   "references": [{ "path": "./tsconfig.app.json" }, { "path": "./tsconfig.node.json" }]

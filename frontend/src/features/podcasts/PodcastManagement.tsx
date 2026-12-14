@@ -1,8 +1,16 @@
+/**
+ * 提供 Podcast 清單中的管理操作。
+ *
+ * 主要內容：管理選單、行內改名和刪除確認、失敗提示與資料更新。
+ * 關係：由 PodcastLibrary 使用，透過 Podcast API 操作並通知清單。
+ * 流程位置：節目狀態 → 管理操作 → 更新或移除清單項目。
+ */
+
 import { useEffect, useRef, useState } from "react";
 import { InlineConfirm } from "../../ui/InlineConfirm";
 import { errorMessage, type StudydyApiClient } from "../../api/client";
 import type { PodcastSummary } from "../../api/contracts";
-import { InlineNameEditor } from "../material-flow/InlineNameEditor";
+import { InlineNameEditor, validName } from "../material-flow/InlineNameEditor";
 import { useDismissibleMenu } from "../material-flow/useDismissibleMenu";
 
 export function PodcastManagement({ item, apiClient, onChanged, onDeleted }: {
@@ -31,9 +39,8 @@ export function PodcastManagement({ item, apiClient, onChanged, onDeleted }: {
     interacted.current = true;
     setName(item.name); setError(null); setMode(next);
   };
-  const validName = name.trim().length > 0 && Array.from(name.trim()).length <= 40 && !/[\p{Cc}\p{Cs}]/u.test(name);
   const submit = async () => {
-    if (!mode || inFlight.current || (mode === "rename" && !validName)) return;
+    if (!mode || inFlight.current || (mode === "rename" && !validName(name))) return;
     inFlight.current = true; setBusy(true); setError(null);
     try {
       if (mode === "rename") {

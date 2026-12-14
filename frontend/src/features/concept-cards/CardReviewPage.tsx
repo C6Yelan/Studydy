@@ -1,3 +1,11 @@
+/**
+ * 呈現目前需要加強的概念卡。
+ *
+ * 主要內容：指定範圍的複習清單、逐卡翻閱與標記、完成提示。
+ * 關係：由卡片路由載入，透過 API 讀取需加強紀錄及卡組。
+ * 流程位置：複習範圍 → 卡片與來源 → 更新熟悉程度。
+ */
+
 import { cardPngName } from "./card-png-name";
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { ApiClientError, errorMessage, type StudydyApiClient } from "../../api/client";
@@ -141,7 +149,7 @@ function ReviewCard({ title, cache, apiClient, item, list, onMarked, processed, 
   /** 標記完成後換下一張；null 表示這張已在其他頁面標記過，不重複計次。 */
   onMarked: (rating: CardReviewRating | null) => void;
 }) {
-  const { artworkModule, loadFailed } = useConceptArtwork();
+  const { loadFailed } = useConceptArtwork();
   // ReviewCard 換卡時不重建（外框、清單、按鈕、標記列都留著），每張卡自己的狀態在 cardKey 變動時手動重設。
   const cardKey = `${item.card_set_id}:${item.card.concept_id}`;
   const [shownKey, setShownKey] = useState(cardKey);
@@ -195,7 +203,7 @@ function ReviewCard({ title, cache, apiClient, item, list, onMarked, processed, 
       .then(() => { if (!cancelled) setFilled(value => value + 1); }, () => undefined);
     return () => { cancelled = true; };
   }, [apiClient, cache, item.material_id, item.knowledge_structure_revision]);
-  const pages = useMemo(() => loaded && artworkModule ? artworkModule.conceptCardPages(loaded.card, loaded.context).length : 1, [loaded, artworkModule]);
+  const pages = loaded?.card.design.pages.length ?? 1;
   const localPage = pageIndex < 0 ? pages - 1 : pageIndex;
   // -1 表示末頁；真正頁數載入後的 localPage 變動不算使用者換頁，不撤銷翻面。
   useEffect(() => { setBack(false); }, [pageIndex]);
@@ -238,7 +246,7 @@ function ReviewCard({ title, cache, apiClient, item, list, onMarked, processed, 
         <span className="card-dock-count"><b>{position + 1}</b> / {total}{pages > 1 && !loadFailed && <small> · 卡面 {localPage + 1} / {pages}</small>}</span>
       </>}>
     {loaded
-      ? <Flashcard downloadName={() => cardPngName(loaded.study, loaded.card.concept_id, localPage, apiClient)} back={back} onFlip={() => setBack(value => !value)} key={`${cardKey}:${localPage}`} card={loaded.card} difficulty={difficulty?.concepts.find(concept => concept.concept_id === loaded.card.concept_id)} structure={loaded.context} pageIndex={localPage} materialName={item.material_name} apiClient={apiClient} sourceResolver={loaded.sourceResolver} />
+      ? <Flashcard downloadName={() => cardPngName(loaded.study, loaded.card.concept_id, localPage, pages)} back={back} onFlip={() => setBack(value => !value)} key={`${cardKey}:${localPage}`} card={loaded.card} difficulty={difficulty?.concepts.find(concept => concept.concept_id === loaded.card.concept_id)} structure={loaded.context} pageIndex={localPage} apiClient={apiClient} sourceResolver={loaded.sourceResolver} />
       // 讀取中維持卡面原本的大小，上下張按鈕和標記列不會跟著跳。
       : <div className="card-face-pending"><StateView title={error ? "無法讀取這張卡片" : "正在讀取卡片"} description={error ?? "正在取得卡面與來源。"} tone={error ? "failure" : "loading"} live={!error}
         action={error ? <button className="primary-button" type="button" onClick={() => { setFailure(null); setRetry((value) => value + 1); }}>重新讀取</button> : undefined} /></div>}

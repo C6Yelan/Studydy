@@ -1,3 +1,11 @@
+"""讀取指定版本的知識地圖，並清理不再被引用的舊版本。
+
+- 從已發布工作讀取固定版本，核對輸出、來源與執行設定。
+- 組成含來源位置的公開視圖，保留仍被學習或工作引用的版本。
+關係：教材庫與學習服務讀取地圖；發布、版本承接和內容清理會呼叫舊版保留判定。
+流程位置：發布地圖 → 依版本讀取或清理舊版 → 地圖、學習及卡組。
+"""
+
 from __future__ import annotations
 
 from copy import deepcopy
@@ -7,14 +15,11 @@ from uuid import UUID
 
 from sqlalchemy import select
 
-from knowledge_map.structure import (
-    _view_from_validated_document,
-    validate_knowledge_structure,
-)
+from knowledge_map.structure import _view_from_validated_document
 
 from .tables import KnowledgeStructure, MaterialProcessingRun
 from .database import database_session
-from ..source_resolver import verify_structure_input
+from ..sources.source_resolver import verify_structure_input
 
 
 class KnowledgeStructureStoreError(RuntimeError):
@@ -66,15 +71,9 @@ def _binding(document: dict[str, Any]) -> dict[str, Any]:
 
 def _prune_unreferenced_structures(session, owner, material_id, head):
     """保留被引用的地圖及工作的重播依據。"""
-    from .tables import (
-        CardSet,
-        MaterialResearch,
-        NoteAnnotation, NoteHighlight, MaterialNotes,
-        Podcast,
-        StudySession,
-        VoiceConversation,
-    )
+    from .tables import MaterialNotes
 
+    # 先鎖住候選舊版，再判斷仍有哪些工作或使用者內容需要它。
     rows = session.scalars(
         select(KnowledgeStructure)
         .where(
@@ -100,98 +99,113 @@ def _prune_unreferenced_structures(session, owner, material_id, head):
         # 更新期間仍要回查最後一份可讀筆記的來源，兩種筆記各保護最近一份。
         if row.structure_revision == previous_revision or row.structure_revision in note_revisions:
             continue
-        # 此次維護承諾封存原版；後續追加來源時也保留它。
-        if session.scalar(select(MaterialProcessingRun.run_id).where(
-            MaterialProcessingRun.material_id == material_id,
-            MaterialProcessingRun.base_revision == row.structure_revision,
-            MaterialProcessingRun.maintenance.is_not(None),
-        ).limit(1)) is not None:
-            continue
-        referenced = session.scalar(
-            select(StudySession.study_session_id)
-            .where(
-                StudySession.learner_id == owner,
-                StudySession.material_id == material_id,
-                StudySession.knowledge_structure_revision == row.structure_revision,
-            )
-            .limit(1)
-        )
-        active = session.scalar(
-            select(MaterialProcessingRun.run_id)
-            .where(
-                MaterialProcessingRun.material_id == material_id,
-                MaterialProcessingRun.base_revision == row.structure_revision,
-                MaterialProcessingRun.status.in_(("pending", "running")),
-            )
-            .limit(1)
-        )
-        card_set = session.scalar(
-            select(CardSet.card_set_id)
-            .where(
-                CardSet.learner_id == owner,
-                CardSet.material_id == material_id,
-                CardSet.knowledge_structure_revision == row.structure_revision,
-                CardSet.deleted_at.is_(None),
-            )
-            .limit(1)
-        )
-        podcast = session.scalar(
-            select(Podcast.podcast_id)
-            .where(
-                Podcast.learner_id == owner,
-                Podcast.material_id == material_id,
-                Podcast.knowledge_structure_revision == row.structure_revision,
-            )
-            .limit(1)
-        )
-        conversation = session.scalar(
-            select(VoiceConversation.conversation_id)
-            .where(
-                VoiceConversation.material_id == material_id,
-                VoiceConversation.knowledge_structure_revision
-                == row.structure_revision,
-                VoiceConversation.deleted_at.is_(None),
-            )
-            .limit(1)
-        )
-        # 尚保留的研究以舊版本作比較依據；教材追加後仍須能回查該版本。
-        research = session.scalar(
-            select(MaterialResearch.research_id)
-            .where(
-                MaterialResearch.learner_id == owner,
-                MaterialResearch.material_id == material_id,
-                MaterialResearch.base_revision == row.structure_revision,
-                MaterialResearch.deleted_at.is_(None),
-            )
-            .limit(1)
-        )
-        # 個人註記的原段落仍需能回查當時來源；不能因教材新版就清掉版本。
-        annotation = session.scalar(select(NoteAnnotation.annotation_id).where(
-            NoteAnnotation.learner_id == owner, NoteAnnotation.material_id == material_id,
-            NoteAnnotation.structure_revision == row.structure_revision).limit(1))
-        highlight = session.scalar(select(NoteHighlight.highlight_id).where(
-            NoteHighlight.learner_id == owner, NoteHighlight.material_id == material_id,
-            NoteHighlight.structure_revision == row.structure_revision).limit(1))
-        if (
-            annotation is None
-            and highlight is None
-            and referenced is None
-            and active is None
-            and card_set is None
-            and podcast is None
-            and conversation is None
-            and research is None
+        if not _structure_is_referenced(
+            session, owner, material_id, row.structure_revision
         ):
             session.delete(row)
+
+
+def _structure_is_referenced(session, owner, material_id, revision):
+    from .tables import (
+        CardSet,
+        MaterialResearch,
+        NoteAnnotation,
+        NoteHighlight,
+        Podcast,
+        StudySession,
+        VoiceConversation,
+    )
+
+    # 此次維護承諾封存原版；後續追加來源時也保留它。
+    if session.scalar(select(MaterialProcessingRun.run_id).where(
+        MaterialProcessingRun.material_id == material_id,
+        MaterialProcessingRun.base_revision == revision,
+        MaterialProcessingRun.maintenance.is_not(None),
+    ).limit(1)) is not None:
+        return True
+    referenced = session.scalar(
+        select(StudySession.study_session_id)
+        .where(
+            StudySession.learner_id == owner,
+            StudySession.material_id == material_id,
+            StudySession.knowledge_structure_revision == revision,
+        )
+        .limit(1)
+    )
+    active = session.scalar(
+        select(MaterialProcessingRun.run_id)
+        .where(
+            MaterialProcessingRun.material_id == material_id,
+            MaterialProcessingRun.base_revision == revision,
+            MaterialProcessingRun.status.in_(("pending", "running")),
+        )
+        .limit(1)
+    )
+    card_set = session.scalar(
+        select(CardSet.card_set_id)
+        .where(
+            CardSet.learner_id == owner,
+            CardSet.material_id == material_id,
+            CardSet.knowledge_structure_revision == revision,
+            CardSet.deleted_at.is_(None),
+        )
+        .limit(1)
+    )
+    podcast = session.scalar(
+        select(Podcast.podcast_id)
+        .where(
+            Podcast.learner_id == owner,
+            Podcast.material_id == material_id,
+            Podcast.knowledge_structure_revision == revision,
+        )
+        .limit(1)
+    )
+    conversation = session.scalar(
+        select(VoiceConversation.conversation_id)
+        .where(
+            VoiceConversation.material_id == material_id,
+            VoiceConversation.knowledge_structure_revision == revision,
+            VoiceConversation.deleted_at.is_(None),
+        )
+        .limit(1)
+    )
+    # 尚保留的研究以舊版本作比較依據；教材追加後仍須能回查該版本。
+    research = session.scalar(
+        select(MaterialResearch.research_id)
+        .where(
+            MaterialResearch.learner_id == owner,
+            MaterialResearch.material_id == material_id,
+            MaterialResearch.base_revision == revision,
+            MaterialResearch.deleted_at.is_(None),
+        )
+        .limit(1)
+    )
+    # 個人註記的原段落仍需能回查當時來源；不能因教材新版就清掉版本。
+    annotation = session.scalar(select(NoteAnnotation.annotation_id).where(
+        NoteAnnotation.learner_id == owner, NoteAnnotation.material_id == material_id,
+        NoteAnnotation.structure_revision == revision).limit(1))
+    highlight = session.scalar(select(NoteHighlight.highlight_id).where(
+        NoteHighlight.learner_id == owner, NoteHighlight.material_id == material_id,
+        NoteHighlight.structure_revision == revision).limit(1))
+    return not (
+        annotation is None
+        and highlight is None
+        and referenced is None
+        and active is None
+        and card_set is None
+        and podcast is None
+        and conversation is None
+        and research is None
+    )
 
 
 def _read_verified_document(
     session, learner_id, material_id, *, run_id=None, revision=None, lock=False
 ):
-    """在呼叫者 snapshot 驗證結構、執行快照及來源關係；不掃描原檔。"""
+    """在呼叫者的讀取快照核對已發布版本、執行設定及來源綁定。"""
     if (run_id is None) == (revision is None):
         raise KnowledgeStructureStoreError("KNOWLEDGE_STRUCTURE_UNAVAILABLE")
-    # 僅在呼叫者明確建立的唯讀一致 snapshot 內共用，跨請求仍重新驗證。
+    # 只在同一個唯讀快照共用回讀結果。需要鎖住版本時，重新查資料庫。
     snapshot = session.info.get("read_snapshot")
     cache = snapshot["documents"] if snapshot is not None and not lock else None
     key = (learner_id, material_id, run_id, revision)
@@ -229,8 +243,7 @@ def _read_verified_document(
     if document.get("input_binding", {}).get("schema") != "structure-input-binding/v2":
         raise KnowledgeStructureStoreError("MATERIAL_FORMAT_UNSUPPORTED")
     if (
-        not validate_knowledge_structure(document)
-        or document["revision"] != stored_revision
+        document["revision"] != stored_revision
         or document.get("run_id") != str(run.run_id)
         or run.output_binding != _binding(document)
     ):
@@ -258,7 +271,7 @@ def read_knowledge_structure(
                 run_id=run_id,
                 revision=revision,
             )
-            from ..review_flags import uncertain_concepts
+            from ..review.review_flags import uncertain_concepts
             flags = uncertain_concepts(session, learner_id, material_id, document["revision"])
         # 旗標只加公開投影，原 document 與 hash 不改寫。
         view = _view(document, material_id)

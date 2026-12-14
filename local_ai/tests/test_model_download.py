@@ -1,3 +1,12 @@
+"""驗證 `studydy_local_ai/download.py` 的 OCR 模型下載流程。
+
+主要內容：
+- 下載固定版本，允許在同一版本的目錄重跑下載。
+- 目錄含其他版本或來源不明的檔案時，保留原有內容並拒絕下載。
+關係與環境：由 pytest 執行，使用暫存目錄與替身下載函式，無需資料庫或網路。
+流程位置：模型版本與目的目錄 → 檢查目錄 → 呼叫下載函式或拒絕下載。
+"""
+
 import pytest
 
 from studydy_local_ai.download import download_ocr

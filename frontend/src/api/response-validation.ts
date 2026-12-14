@@ -1,3 +1,11 @@
+/**
+ * 驗證 Studydy API 的回應在瀏覽器可安全使用。
+ *
+ * 主要內容：資料結構與版本檢查、教材和來源身分核對、狀態與計數檢查。
+ * 關係：由 StudydyApiClient 呼叫，回應通過驗證後才依 contracts.ts 的型別提供給頁面。
+ * 流程位置：後端 JSON → 回應驗證 → 前端資料。
+ */
+
 import type {
   MaterialNotesView, NoteHighlight, AssessmentPresence, CelebrationClaim,
   LearningGoalView, LearningGoalsView,
@@ -7,7 +15,7 @@ import type {
   PodcastSummary, PodcastView, PodcastListView, PodcastDeletedView, AccountStorage,
   AnswerFeedbackView,
   CardSetSummary,
-  CardSetView, CardStudyView, CardBatch,
+  CardStudyView, CardBatch,
   CardGeneration,
   CardSetListView,
   CardSetDeletedView,
@@ -16,8 +24,6 @@ import type {
   ConceptCard,
   ApiErrorView,
   AssessmentCycleSummary,
-  AssessmentPlanView,
-  AssessmentSetListView,
   AssessmentSetSummary,
   AssessmentSetView,
   AssessmentView,
@@ -36,7 +42,6 @@ import type {
   SourceUploadProgress,
   SourceListView,
   SourceView,
-  StudyResumeView,
   StudySessionView,
   VersionMovePreview, VersionMovePrevious, VersionMoveNoticeView, VersionMoveReturn,
   VersionMoveResult,
@@ -138,6 +143,7 @@ function strings(value: unknown): value is string[] {
   return Array.isArray(value) && value.every((item) => typeof item === "string" && item.length > 0);
 }
 
+// 回應中的時間除了須符合格式，也要有有效的日曆日期，避免 JavaScript 自動把越界日期挪到下個月。
 function timestamp(value: unknown): value is string {
   if (
     typeof value !== "string" ||
@@ -246,12 +252,12 @@ export function materialRun(value: unknown): value is MaterialProcessingRunView 
   if (!timestamp(item.updated_at) || !(item.completed_at === null || timestamp(item.completed_at)))
     return false;
   if (item.status === "succeeded" || item.status === "partial") {
+    // 能開啟地圖的工作必須帶有發布版本，且該版本綁定的頁數須對得上本次處理。
     const binding = object(item.output_binding);
     return (
       !!binding &&
       binding.schema === "material-run-output-binding/v1" &&
       revision(binding.knowledge_structure_revision, "knowledge-structure") &&
-      Number.isInteger(binding.page_count) &&
       binding.page_count === item.total_pages &&
       item.completed_at !== null
     );
@@ -587,7 +593,6 @@ const ratings = ["forgot", "remembered"];
 
 export function cardReviews(value: unknown): value is CardReviewsView {
   const item = object(value);
-  const count = (n: unknown) => Number.isInteger(n) && (n as number) >= 0;
   if (!item || item.schema !== "card-reviews/v2" || !count(item.forgot_count)
     || !Array.isArray(item.sets) || !Array.isArray(item.marks) || !Array.isArray(item.cards)) return false;
   const sets = item.sets.map(object);
@@ -622,30 +627,6 @@ export function cardReview(value: unknown): value is CardReviewView {
     && timestamp(item.reviewed_at);
 }
 
-export function cardSet(value: unknown): value is CardSetView {
-  const item = object(value);
-  if (!item || !cardSetSummary(value) || item.schema !== "card-set/v1" || !cardGeneration(item.generation)) return false;
-  const edits = object(item.display_edits);
-  if (!edits || !Object.values(edits).every(list => Array.isArray(list) && list.every(edit => {
-    const entry = object(edit);
-    return entry && typeof entry.source === "string" && typeof entry.text === "string";
-  }))) return false;
-  const status = object(item.status);
-  return item.source_resolver === `/v1/materials/${item.material_id}/knowledge-structures/${item.knowledge_structure_revision}/evidence`
-    && !!status && ["accepted", "needs_review"].includes(String(status.quality))
-    && ["succeeded", "partial"].includes(String(status.processing))
-    && ["retain", "review"].includes(String(status.decision)) && strings(status.reason_codes)
-    && Array.isArray(item.excluded_pages) && item.excluded_pages.every((value) => {
-      const page = object(value);
-      return !!page && Number.isInteger(page.page) && Number(page.page) > 0
-        && typeof page.reason_code === "string";
-    })
-    && Array.isArray(item.cards) && item.cards.length === item.generation.total
-    && item.cards.every(conceptCard)
-    && item.cards.every((card) => card.claims.length > 0 && card.claims.every((claim) => claim.evidence.length > 0))
-    && new Set(item.cards.map((card) => card.concept_id)).size === item.cards.length;
-}
-
 function cardEdits(value: unknown): boolean {
   return Array.isArray(value) && value.every(edit => {
     const item = object(edit);
@@ -654,7 +635,6 @@ function cardEdits(value: unknown): boolean {
 }
 
 function cardDesign(value: unknown, card: ConceptCard, context: CardBatch["context"]): boolean {
-  if (value === undefined || value === null) return true;
   const design = object(value), provider = object(design?.provider);
   if (!design || design.schema !== "concept-card-design/v1" || !revision(design.revision, "card-design")
     || !provider || ![provider.model_id, provider.revision, provider.api_protocol].every(v => typeof v === "string" && v.length > 0)
@@ -879,15 +859,12 @@ function storageBytes(value: unknown): boolean {
 
 export function accountStorage(value: unknown): value is AccountStorage {
   const item = object(value), breakdown = object(item?.breakdown);
-  const categories = ["material_files_bytes", "podcast_audio_bytes", "podcast_video_bytes", "analysis_bytes", "reserved_bytes"];
-  return !!item && item.schema === "account-storage/v2" && storageBytes(item)
-    && Number.isSafeInteger(item.reserved_bytes) && Number(item.reserved_bytes) >= 0
-    && Number(item.reserved_bytes) <= Number(item.used_bytes)
+  const categories = ["material_files_bytes", "podcast_audio_bytes", "podcast_video_bytes", "analysis_bytes"];
+  return !!item && item.schema === "account-storage/v3" && storageBytes(item)
     && Number.isSafeInteger(item.remaining_bytes)
     && item.remaining_bytes === Math.max(0, Number(item.limit_bytes) - Number(item.used_bytes))
     && !!breakdown && categories.every(key => Number.isSafeInteger(breakdown[key]) && Number(breakdown[key]) >= 0)
     && categories.reduce((sum, key) => sum + Number(breakdown[key]), 0) === item.used_bytes
-    && breakdown.reserved_bytes === item.reserved_bytes
     && Array.isArray(item.largest_materials) && item.largest_materials.length <= 5 && item.largest_materials.every(value => {
       const material = object(value);
       return !!material && isUuid(material.material_id) && typeof material.display_name === "string"
@@ -1047,7 +1024,6 @@ export function podcastProgress(value: unknown): value is PodcastProgressView {
 
 export function progressSummary(value: unknown): value is ProgressSummaryView {
   const item = object(value);
-  const count = (value: unknown) => Number.isInteger(value) && (value as number) >= 0;
   return !!item && item.schema === "progress-summary/v1" && isUuid(item.material_id)
     && revision(item.knowledge_structure_revision, "knowledge-structure")
     && (item.study_session_id === null || isUuid(item.study_session_id))
@@ -1265,38 +1241,6 @@ export function progress(value: unknown): value is LearnerProgressView {
   });
 }
 
-export function assessmentPlan(value: unknown): value is AssessmentPlanView {
-  const item = object(value);
-  return (
-    !!item &&
-    item.schema === "assessment-plan/v1" &&
-    isUuid(item.study_session_id) &&
-    revision(item.knowledge_structure_revision, "knowledge-structure") &&
-    revision(item.concept_id, "concept") &&
-    item.policy === "single-concept-grounded-points/v1" &&
-    Number.isSafeInteger(item.point_count) &&
-    Number(item.point_count) >= 0 &&
-    Number.isSafeInteger(item.requested_count) &&
-    Array.isArray(item.targets) &&
-    item.targets.length === item.requested_count &&
-    item.targets.every((value) => {
-      const row = object(value);
-      return (
-        !!row &&
-        revision(row.claim_id, "claim") &&
-        strings(row.covered_claim_ids) &&
-        row.covered_claim_ids.every((id) => revision(id, "claim")) &&
-        row.reason === "distinct_grounded_point"
-      );
-    }) &&
-    Array.isArray(item.excluded) &&
-    item.excluded.every((value) => {
-      const row = object(value);
-      return !!row && revision(row.claim_id, "claim") && row.reason === "no_content_evidence";
-    })
-  );
-}
-
 function cycleSummary(value: unknown): value is AssessmentCycleSummary & Json {
   const item = object(value);
   const source = object(item?.inherited_from);
@@ -1358,60 +1302,8 @@ function assessmentSetSummary(value: unknown): value is AssessmentSetSummary & J
   );
 }
 
-export function assessmentSetList(value: unknown): value is AssessmentSetListView {
-  const item = object(value);
-  if (
-    !item ||
-    item.schema !== "assessment-set-list/v2" ||
-    !isUuid(item.study_session_id) ||
-    !revision(item.knowledge_structure_revision, "knowledge-structure") ||
-    !Array.isArray(item.sets) ||
-    !item.sets.every(assessmentSetSummary)
-  )
-    return false;
-  const active = item.sets.filter((group) =>
-    ["preparing", "partial_ready", "ready", "in_progress"].includes(group.status),
-  );
-  return (
-    new Set(item.sets.map((group) => group.set_id)).size === item.sets.length &&
-    strings(item.active_set_ids) &&
-    item.active_set_ids.length === active.length &&
-    new Set(item.active_set_ids).size === active.length &&
-    new Set(active.map((group) => group.target_concept_id)).size === active.length &&
-    active.every((group) => (item.active_set_ids as string[]).includes(group.set_id))
-  );
-}
-
-export function assessmentSet(value: unknown): value is AssessmentSetView {
-  if (!assessmentSetSummary(value)) return false;
-  const item = value;
-  const award = object(item.xp_award);
-  if (!(item.xp_award === null || (!!award && ["answers", "concepts", "cards", "podcast", "goals", "difficulties"]
-    .every(key => Number.isSafeInteger(award[key]) && Number(award[key]) >= 0)))) return false;
-  if (
-    item.schema !== "assessment-set/v2" ||
-    !isUuid(item.study_session_id) ||
-    !isUuid(item.material_id) ||
-    !revision(item.knowledge_structure_revision, "knowledge-structure") ||
-    item.selection_policy !==
-      (item.kind === "diagnostic"
-        ? "single-concept-grounded-points/v1"
-        : "needs-review-points/v1") ||
-    !["point_count", "excluded_count", "verified_count"].every(
-      (key) => Number.isSafeInteger(item[key]) && Number(item[key]) >= 0,
-    ) ||
-    !["can_retry", "can_publish_partial", "can_complete"].every(
-      (key) => typeof item[key] === "boolean",
-    ) ||
-    !Array.isArray(item.items) ||
-    item.items.length !== item.requested_count ||
-    Number(item.verified_count) > item.requested_count ||
-    Number(item.point_count) < item.requested_count + Number(item.excluded_count) ||
-    ["runtime_lock_document", "target_plan", "action_receipts"].some((key) =>
-      Object.hasOwn(item, key),
-    )
-  )
-    return false;
+// 題組所屬的重點循環須對應題組。unavailable_count 只檢查下限，允許摘要多於列出的未檢測重點。
+function assessmentCycle(item: AssessmentSetSummary & Json): boolean {
   const cycle = item.cycle;
   if (
     !cycleSummary(cycle) ||
@@ -1454,6 +1346,40 @@ export function assessmentSet(value: unknown): value is AssessmentSetView {
     cycle.unavailable_count < count("unavailable")
   )
     return false;
+  return true;
+}
+
+export function assessmentSet(value: unknown): value is AssessmentSetView {
+  if (!assessmentSetSummary(value)) return false;
+  const item = value;
+  const award = object(item.xp_award);
+  if (!(item.xp_award === null || (!!award && ["answers", "concepts", "cards", "podcast", "goals", "difficulties"]
+    .every(key => Number.isSafeInteger(award[key]) && Number(award[key]) >= 0)))) return false;
+  if (
+    item.schema !== "assessment-set/v2" ||
+    !isUuid(item.study_session_id) ||
+    !isUuid(item.material_id) ||
+    !revision(item.knowledge_structure_revision, "knowledge-structure") ||
+    item.selection_policy !==
+      (item.kind === "diagnostic"
+        ? "single-concept-grounded-points/v1"
+        : "needs-review-points/v1") ||
+    !["point_count", "excluded_count", "verified_count"].every(
+      (key) => Number.isSafeInteger(item[key]) && Number(item[key]) >= 0,
+    ) ||
+    !["can_retry", "can_publish_partial", "can_complete"].every(
+      (key) => typeof item[key] === "boolean",
+    ) ||
+    !Array.isArray(item.items) ||
+    item.items.length !== item.requested_count ||
+    Number(item.verified_count) > item.requested_count ||
+    Number(item.point_count) < item.requested_count + Number(item.excluded_count) ||
+    ["runtime_lock_document", "target_plan", "action_receipts"].some((key) =>
+      Object.hasOwn(item, key),
+    )
+  )
+    return false;
+  if (!assessmentCycle(item)) return false;
   let published = 0,
     answered = 0,
     passed = 0,
@@ -1533,43 +1459,6 @@ export function assessmentSet(value: unknown): value is AssessmentSetView {
   );
 }
 
-export function studyResume(value: unknown): value is StudyResumeView {
-  const item = object(value);
-  if (
-    !item ||
-    item.schema !== "study-resume/v1" ||
-    !studySession(item.session) ||
-    !knowledgeStructure(item.knowledge_structure) ||
-    !progress(item.progress) ||
-    !isUuid(item.run_id) ||
-    !isUuid(item.source_artifact_id) ||
-    !Array.isArray(item.assessment_sets) ||
-    !item.assessment_sets.every(assessmentSetSummary) ||
-    !(
-      item.selected_set_id === null ||
-      item.assessment_sets.some((group) => group.set_id === item.selected_set_id)
-    )
-  )
-    return false;
-  const session = item.session;
-  const selected = item.selected_set;
-  if (item.selected_set_id === null ? selected !== null : (
-    !assessmentSet(selected) || selected.set_id !== item.selected_set_id ||
-    selected.study_session_id !== session.study_session_id ||
-    selected.material_id !== session.material_id ||
-    selected.knowledge_structure_revision !== session.knowledge_structure_revision ||
-    !item.assessment_sets.some(group => group.set_id === selected.set_id &&
-      group.target_concept_id === selected.target_concept_id && group.set_version === selected.set_version)
-  )) return false;
-  return (
-    item.progress.study_session_id === session.study_session_id &&
-    item.progress.knowledge_structure_revision === session.knowledge_structure_revision &&
-    item.knowledge_structure.knowledge_structure_revision ===
-      session.knowledge_structure_revision &&
-    item.progress.event_watermark === session.event_watermark
-  );
-}
-
 export function apiError(value: unknown): value is ApiErrorView {
   const item = object(value);
   return (
@@ -1603,8 +1492,8 @@ export function podcastSummary(value: unknown): value is PodcastSummary {
       || ['preview_ready','retryable_videos'].some(key => generation[key] !== undefined && typeof generation[key] !== 'boolean')
       || !['completed_videos','failed_videos'].every(key => Number.isInteger(generation[key]) && Number(generation[key]) >= 0)
       || Number(generation.completed_videos) + Number(generation.failed_videos) > Number(item.episode_count)
-      || (generation.expected_videos !== undefined && (!Number.isInteger(generation.expected_videos)
-        || Number(generation.expected_videos) < 0 || Number(generation.expected_videos) > Number(item.episode_count)))) return false;
+      || !Number.isInteger(generation.expected_videos) || Number(generation.expected_videos) < 0
+      || Number(generation.expected_videos) > Number(item.episode_count)) return false;
     if (generation.steps !== undefined && (!Array.isArray(generation.steps) || !generation.steps.every(value => {
       const step = object(value);
       return !!step && Number.isInteger(step.episode_index) && Number(step.episode_index) >= 0 && Number(step.episode_index) < Number(item.episode_count)
@@ -1664,12 +1553,10 @@ export function podcast(value: unknown): value is PodcastView {
       return !!omission && Number.isInteger(omission.segment_index) && Number(omission.segment_index) >= 0
         && strings(omission.claim_ids) && omission.reason === 'source_check_failed';
     }))) return false;
-    if (episode.hosts !== undefined && episode.hosts !== null) {
-      const hosts = object(episode.hosts);
-      const roles = episode.delivery === "dialogue" ? ["host", "guest"] : ["host"];
-      if (!hosts || Object.keys(hosts).length !== roles.length
-        || !roles.every(role => typeof hosts[role] === "string" && !!(hosts[role] as string).trim())) return false;
-    }
+    const hosts = object(episode.hosts);
+    const roles = episode.delivery === "dialogue" ? ["host", "guest"] : ["host"];
+    if (!hosts || Object.keys(hosts).length !== roles.length
+      || !roles.every(role => typeof hosts[role] === "string" && !!(hosts[role] as string).trim())) return false;
     if (!episode.claims.every((v) => {
       const c = object(v);
       if (!c || !conceptCard({ concept_id: c.concept_id, label: c.label, claims: [c] })
@@ -1679,46 +1566,35 @@ export function podcast(value: unknown): value is PodcastView {
     if (episode.script !== null) {
       const script = object(episode.script);
       if (!script || typeof script.provider !== "string" || !script.provider || !Array.isArray(script.segments)) return false;
-      if (script.schema === 'podcast-script/v2') {
-        let totalText=0;
-        if (script.segments.length<1 || script.segments.length>12) return false;
-        if (!script.segments.every((value,i)=>{
-          const beat=object(value);
-          if (!beat || beat.beat_id!==`beat-${i}` || typeof beat.title!=='string' || !beat.title || !Array.isArray(beat.turns) || !beat.turns.length) return false;
-          return beat.turns.every(value=>{
-            const turn=object(value);
-            if (!turn || !['host',...(episode.delivery==='dialogue'?['guest']:[])].includes(String(turn.speaker))
-              || typeof turn.text!=='string' || !turn.text.trim() || !Array.isArray(turn.parts) || !turn.parts.length) return false;
-            let text='';
-            for (const value of turn.parts) {
-              const part=object(value);
-              if (!part || typeof part.text!=='string' || !part.text || !Array.isArray(part.source_refs)) return false;
-              text+=part.text;
-              const seen=new Set<number>();
-              for (const value of part.source_refs) {
-                const ref=object(value), index=ref?.source_index;
-                if (!Number.isInteger(index) || typeof index!=='number' || index<0 || index>=(episode.claims as unknown[]).length || seen.has(index)) return false;
-                const claim=object((episode.claims as unknown[])[index]);
-                if (!ref || !strings(ref.evidence_ids) || !ref.evidence_ids.length || new Set(ref.evidence_ids).size!==ref.evidence_ids.length
-                  || !ref.evidence_ids.every(id=>(claim?.evidence as unknown[]).some(e=>object(e)?.evidence_id===id))) return false;
-                seen.add(index);
-              }
+      if (script.schema !== 'podcast-script/v2') return false;
+      let totalText=0;
+      if (script.segments.length<1 || script.segments.length>12) return false;
+      if (!script.segments.every((value,i)=>{
+        const beat=object(value);
+        if (!beat || beat.beat_id!==`beat-${i}` || typeof beat.title!=='string' || !beat.title || !Array.isArray(beat.turns) || !beat.turns.length) return false;
+        return beat.turns.every(value=>{
+          const turn=object(value);
+          if (!turn || !['host',...(episode.delivery==='dialogue'?['guest']:[])].includes(String(turn.speaker))
+            || typeof turn.text!=='string' || !turn.text.trim() || !Array.isArray(turn.parts) || !turn.parts.length) return false;
+          let text='';
+          for (const value of turn.parts) {
+            const part=object(value);
+            if (!part || typeof part.text!=='string' || !part.text || !Array.isArray(part.source_refs)) return false;
+            text+=part.text;
+            const seen=new Set<number>();
+            for (const value of part.source_refs) {
+              const ref=object(value), index=ref?.source_index;
+              if (!Number.isInteger(index) || typeof index!=='number' || index<0 || index>=(episode.claims as unknown[]).length || seen.has(index)) return false;
+              const claim=object((episode.claims as unknown[])[index]);
+              if (!ref || !strings(ref.evidence_ids) || !ref.evidence_ids.length || new Set(ref.evidence_ids).size!==ref.evidence_ids.length
+                || !ref.evidence_ids.every(id=>(claim?.evidence as unknown[]).some(e=>object(e)?.evidence_id===id))) return false;
+              seen.add(index);
             }
-            totalText+=Array.from(text).length;
-            return text===turn.text&&Array.from(text).length<=1600;
-          });
-        }) || totalText>9600) return false;
-      } else if (script.schema !== undefined || script.segments.length !== episode.claims.length
-        || !script.segments.every((v,i)=>{
-          const s=object(v), c=object((episode.claims as unknown[])[i]);
-          return !!s && s.claim_id===c?.claim_id && Array.isArray(s.turns) && s.turns.length>=1 && s.turns.length<=(episode.delivery==='dialogue'?8:3)
-            && s.turns.every(v=>{const t=object(v);return !!t && (episode.delivery==='dialogue'?['host','guest']:['host']).includes(String(t.speaker)) && typeof t.text==='string' && !!t.text.trim();});
-        })) return false;
-      const speakers = new Set(script.segments.flatMap(v => {
-        const turns = object(v)?.turns;
-        return Array.isArray(turns) ? turns.map(t => object(t)?.speaker) : [];
-      }));
-      if (script.schema !== "podcast-script/v2" && episode.delivery === "dialogue" && speakers.size !== 2) return false;
+          }
+          totalText+=Array.from(text).length;
+          return text===turn.text&&Array.from(text).length<=1600;
+        });
+      }) || totalText>9600) return false;
     }
     if (episode.audio !== null) {
       const a = object(episode.audio);
@@ -1773,10 +1649,7 @@ function noteParagraph(value: unknown): boolean {
     || !strings(p.claim_ids) || !strings(p.evidence_ids)
     || !Array.isArray(p.concepts) || !p.concepts.every(c => { const x = object(c); return x && typeof x.concept_id === "string" && typeof x.label === "string"; })
     || !Array.isArray(p.evidence) || !p.evidence.length || !p.evidence.every(cardEvidence)) return false;
-  if ("blocks" in p) return (p.level === 1 || p.level === 2 || p.level === 3) && Array.isArray(p.blocks) && p.blocks.length > 0 && p.blocks.every(noteBlock);
-  // v11 以前的段落格式。
-  return typeof p.text === "string" && (p.formula === null || typeof p.formula === "string")
-    && (p.table === null || noteTable(object(p.table)));
+  return (p.level === 1 || p.level === 2 || p.level === 3) && Array.isArray(p.blocks) && p.blocks.length > 0 && p.blocks.every(noteBlock);
 }
 
 function noteSnapshot(value: unknown): boolean {

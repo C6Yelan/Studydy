@@ -1,4 +1,10 @@
-"""翻譯可改寫散文；數量、單位、程式片段與公式仍須逐項對回來源。"""
+"""檢查翻譯與改寫是否保留教材中的數量、單位、程式碼和公式。
+
+- 用代號暫時遮住技術片段，再按原文還原。
+- 比較來源與改寫的字面值，核對逐字稿節錄的位置和邊界。
+關係：語意投影、翻譯、教材審查、概念合併和發布驗證共用這些規則。
+流程位置：原始 Evidence → 保護技術片段並核對引用 → 可回查的 Claim。
+"""
 
 from __future__ import annotations
 
@@ -8,11 +14,11 @@ import unicodedata
 
 LITERAL_PROJECTION = "localized_meaning_v2"
 EXCERPT_PROJECTION = "spoken_excerpt_meaning/v1"
-EXCERPT_REPAIR = "spoken_excerpt_literal_repair/v1"
-EXCERPT_PROJECTIONS = {EXCERPT_PROJECTION, EXCERPT_REPAIR}
-LITERAL_REPAIRS = {"source_literal_repair", EXCERPT_REPAIR}
+LITERAL_REPAIR = "source_literal_repair"
 
+# 辨識有正負號、千分位、小數或科學記號的數字。
 _NUMBER = r"[+−-]?(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?(?:[eE][+−-]?\d+)?"
+# 辨識百分比、溫度、帶前綴的量測單位及 bit／byte，也涵蓋平方、立方和部分速率寫法。
 _UNIT = (
     r"(?:[%％]|°[CF]|(?:[fpnumkKMGTµμ]?(?:mol|Hz|Pa|Wb|[smgAKNJWCVFΩSTHBb])"
     r"|bits?|bytes?)(?:\^?[²³23])?(?:/(?:[munµμ]?s|[km]?m|h)(?:\^?[²³23])?)?)"
@@ -125,14 +131,23 @@ def _literal_ranges(text: str, kind: str):
     return merged
 
 
+LITERAL_TOKEN_PATTERN = re.compile(r"⟪保留值*\d+⟫")
+
+
+def _literal_token_prefix(text):
+    # 反覆加「值」直到原文沒有這個前綴，讓還原時能區分代號與原文。
+    prefix = "⟪保留"
+    while prefix in text:
+        prefix += "值"
+    return prefix
+
+
 def mask_literals(
     text: str, kind: str = "paragraph", *, token_start=0
 ) -> tuple[str, dict[str, str]]:
     """翻譯時以位置代號保留技術片段；重疊的公式／數字只保留一次。"""
     merged = _literal_ranges(text, kind)
-    prefix = "⟪保留"
-    while prefix in text:
-        prefix += "值"
+    prefix = _literal_token_prefix(text)
     pieces, literals, cursor = [], {}, 0
     for number, (start, end) in enumerate(merged, start=token_start):
         token = f"{prefix}{number}⟫"
@@ -148,6 +163,7 @@ def language_correction_template(text: str):
     if not re.search(r"[\u3400-\u9fff]", text):
         return mask_literals(text)
     protected = _literal_ranges(text, "paragraph")
+    # U+0400–U+1CFF 涵蓋西里爾字母等多種文字。只挑出落在此範圍、且未受字面值保護的片段補譯。
     foreign = [
         match.span()
         for match in re.finditer(r"[\u0400-\u1cff]+(?:\s+[\u0400-\u1cff]+)*", text)
@@ -157,9 +173,7 @@ def language_correction_template(text: str):
     ]
     if not foreign:
         return mask_literals(text)
-    prefix = "⟪保留"
-    while prefix in text:
-        prefix += "值"
+    prefix = _literal_token_prefix(text)
     parts, literals, cursor = [], {}, 0
     for start, end in [*foreign, (len(text), len(text))]:
         if start > cursor:
@@ -174,7 +188,7 @@ def language_correction_template(text: str):
 def restore_literals(value, literals):
     if not isinstance(value, str) or any(value.count(token) != 1 for token in literals):
         raise ValueError("SEMANTIC_OUTPUT_INVALID")
-    if any(token not in literals for token in re.findall(r"⟪保留值*\d+⟫", value)):
+    if any(token not in literals for token in LITERAL_TOKEN_PATTERN.findall(value)):
         raise ValueError("SEMANTIC_OUTPUT_INVALID")
     if not literals:
         return value
@@ -187,7 +201,7 @@ def restore_literals(value, literals):
 
 
 def literal_differences(
-    meaning: str, sources: list[dict], *, legacy: bool = False
+    meaning: str, sources: list[dict]
 ) -> tuple[set[str], set[str]]:
     """驗證與模型補正共用缺漏／新增字面值，不讓診斷再次漏掉短數值。"""
     source_text = " ".join(source["exact_text"] for source in sources)
@@ -213,27 +227,26 @@ def literal_differences(
         literal for literal in meaning_literals
         if literal not in compact_source and literal not in calendar_numbers
     }
-    if not legacy:
-        # 數量以完整 token 比較；獨立的 1 不能由 10 或 -1 代替。
-        # 不比次數，允許同一事實去重；逐個來源取值，避免跨區塊拼成單位。
-        source_quantities = {
-            _compact(match[0])
-            for source in sources
-            for match in _QUANTITY.finditer(source["exact_text"])
-        }
-        meaning_quantities = {_compact(match[0]) for match in _QUANTITY.finditer(meaning)}
-        missing.update(source_quantities - meaning_quantities)
-        unexpected.update(meaning_quantities - source_quantities - calendar_numbers)
+    # 數量以完整 token 比較；獨立的 1 不能由 10 或 -1 代替。
+    # 不比次數，允許同一事實去重；逐個來源取值，避免跨區塊拼成單位。
+    source_quantities = {
+        _compact(match[0])
+        for source in sources
+        for match in _QUANTITY.finditer(source["exact_text"])
+    }
+    meaning_quantities = {_compact(match[0]) for match in _QUANTITY.finditer(meaning)}
+    missing.update(source_quantities - meaning_quantities)
+    unexpected.update(meaning_quantities - source_quantities - calendar_numbers)
     return missing, unexpected
 
 
-def preserves_literals(meaning: str, sources: list[dict], *, legacy: bool = False) -> bool:
+def preserves_literals(meaning: str, sources: list[dict]) -> bool:
     """共用於生成投影、審查修正及發布驗證，不以英文全文相等代替忠實度檢查。"""
     source_text = " ".join(source["exact_text"] for source in sources)
     normalized = " ".join(meaning.split())
     if normalized == " ".join(source_text.split()):
         return True
-    if any(literal_differences(meaning, sources, legacy=legacy)):
+    if any(literal_differences(meaning, sources)):
         return False
     for source in sources:
         text = source["exact_text"]
@@ -313,7 +326,7 @@ def quote_error(source, quote, *, spoken=False):
     return None
 
 
-def quoted_sources(spans, evidence, *, excerpts=False, excerpt_evidence_ids=None):
+def quoted_sources(spans, evidence, *, excerpts=False, excerpt_evidence_ids=frozenset()):
     """節錄須足夠長、唯一逐字定位且位於子句邊界，不能切斷技術字面值。"""
     sources = []
     for span in spans:
@@ -321,9 +334,7 @@ def quoted_sources(spans, evidence, *, excerpts=False, excerpt_evidence_ids=None
             return None
         source = evidence.get(span["evidence_id"])
         quote = span["quote"]
-        spoken = excerpts and (
-            excerpt_evidence_ids is None or span["evidence_id"] in excerpt_evidence_ids
-        )
+        spoken = excerpts and span["evidence_id"] in excerpt_evidence_ids
         if quote_error(source, quote, spoken=spoken) is not None:
             return None
         sources.append({**source, "exact_text": quote})

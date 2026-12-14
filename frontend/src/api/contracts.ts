@@ -1,3 +1,9 @@
+/**
+ * 前端與後端 API 之間的回應與請求型別（只有型別，不含執行邏輯）。
+ *
+ * 主要內容：錯誤原因碼、教材／知識結構／題組／卡片／Podcast／筆記等回應形狀。
+ * 關係：由 api/client.ts 與 api/response-validation.ts 使用，各功能頁從這裡取型別；形狀須與後端 OpenAPI 一致。
+ */
 export type KnownApiReasonCode =
   | "LEARNING_GOAL_PUBLISHED"
   | "LEARNING_GOAL_STALE"
@@ -66,7 +72,6 @@ export type KnownApiReasonCode =
   | "ASSESSMENT_SET_ACTIVE"
   | "MATERIAL_TOO_LARGE"
   | "STORAGE_QUOTA_EXCEEDED"
-  | "STORAGE_BUSY"
   | "UNSUPPORTED_MEDIA_TYPE"
   | "UPLOAD_OFFSET_MISMATCH"
   | "MEDIA_TOO_LONG"
@@ -97,11 +102,10 @@ export type ApiErrorView = {
 export type LearnerIdentity = { schema: "learner-identity/v1"; learner_id: string };
 // 個人顯示名稱；未設定為 null，畫面沿用不含名字的問候。
 export type LearnerProfile = { schema: "learner-profile/v1"; display_name: string | null };
-/** 帳號已用空間：教材原檔與轉換檔、Podcast 音訊與影片、分析檔及未收齊的分段上傳。 */
-/** used_bytes 已含 reserved_bytes（未收齊的分段上傳與生成中 Podcast／影片的預估額度）。 */
+/** 帳號已用空間：教材原檔與轉換檔、Podcast 音訊與影片、分析檔。 */
 export type AccountStorage = {
-  schema: "account-storage/v2"; used_bytes: number; reserved_bytes: number; limit_bytes: number; remaining_bytes: number;
-  breakdown: { material_files_bytes: number; podcast_audio_bytes: number; podcast_video_bytes: number; analysis_bytes: number; reserved_bytes: number };
+  schema: "account-storage/v3"; used_bytes: number; limit_bytes: number; remaining_bytes: number;
+  breakdown: { material_files_bytes: number; podcast_audio_bytes: number; podcast_video_bytes: number; analysis_bytes: number };
   largest_materials: { material_id: string; display_name: string; used_bytes: number }[];
 };
 // 本人一個仍有效的登入；device_label 為 null 表示未知裝置（舊登入或無法辨識的瀏覽器）。
@@ -115,7 +119,10 @@ export type AccountSessions = { schema: "account-sessions/v2"; sessions: Account
 export type LibrarySearchCategory = "all" | "materials" | "concepts" | "card_sets" | "podcasts";
 export type LibrarySearchView = {
   schema: "library-search/v1"; query: string;
-  materials: { material_id: string; display_name: string; run_id: string | null; knowledge_structure_revision: string | null }[];
+  materials: ({ material_id: string; display_name: string } & (
+    | { run_id: string; knowledge_structure_revision: string }
+    | { run_id: null; knowledge_structure_revision: null }
+  ))[];
   concepts: {
     material_id: string; material_name: string; run_id: string; knowledge_structure_revision: string;
     concept_id: string; label: string; claim_count: number;
@@ -231,7 +238,7 @@ export type LearningGoalSummary = {
   achieved: boolean; days_remaining: number; overdue_days: number; behind_points: number;
   daily_limit: 20; quota_over_limit: boolean; scheduled_over_limit: boolean; today_stage: GoalStage;
 };
-export type LearningGoal = Omit<LearningGoalSummary, "material_id" | "material_name" | "knowledge_structure_revision" | "run_id"> & {
+type LearningGoal = Omit<LearningGoalSummary, "material_id" | "material_name" | "knowledge_structure_revision" | "run_id"> & {
   suggestions: { kind: "extend_date" | "lower_target"; target_date: string; target_percent: 60 | 80 | 100; daily_points: number }[];
   future_stages: GoalStage[]; preview_offset: number; preview_has_more: boolean; manual_review: GoalConcept[];
   update_notice: { knowledge_structure_revision: string; previous_points: number; current_points: number } | null;
@@ -338,12 +345,12 @@ export type KnowledgeRegionsView = {
 export type LearningActivityDay = {
   date: string; xp: number; answers: number; correct: number; card_reviews: number; listened_seconds: number; active: boolean;
 };
-export type LearningQuestKind = "mark_cards" | "continue_study" | "finish_podcast_episode";
+type LearningQuestKind = "mark_cards" | "continue_study" | "finish_podcast_episode";
 export type LearningQuest = {
   kind: LearningQuestKind; progress: number; target: number; done: boolean;
   material_id: string | null; study_session_id: string | null; podcast_id: string | null; episode_index: number | null;
 };
-export type LearningXp = {
+type LearningXp = {
   total: number; today: number; level: number; level_xp: number; level_target: number;
   sources: { answers: number; concepts: number; cards: number; podcast: number; goals: number; difficulties: number };
 };
@@ -440,14 +447,20 @@ export type StudyNavigationView = Pick<KnowledgeOutlineView,
   concepts: { concept_id: string; label: string }[];
 };
 
-export type StudyWorkspaceView = Omit<StudyResumeView, "schema" | "knowledge_structure" | "progress"> & {
+export type StudyWorkspaceView = {
   schema: "study-workspace/v2";
+  session: StudySessionView;
+  run_id: string;
+  source_artifact_id: string;
+  assessment_sets: AssessmentSetSummary[];
+  selected_set_id: string | null;
+  selected_set: AssessmentSetView | null;
   outline: StudyNavigationView;
   context: KnowledgeConceptsView | null;
   progress: StudyProgressView;
 };
 
-export type CardDesignSources = { claim_ids: string[]; relation_ids: string[]; evidence_ids: string[] };
+type CardDesignSources = { claim_ids: string[]; relation_ids: string[]; evidence_ids: string[] };
 export type CardDesignPage = {
   title: string; layout: "focus" | "compare" | "flow" | "grid";
   takeaway: CardDesignSources & { text: string };
@@ -471,7 +484,7 @@ export type CardReviewItem = {
   card: ConceptCard;
 };
 
-export type CardReviewMark = { card_set_id: string; concept_id: string; rating: CardReviewRating; review_count: number };
+type CardReviewMark = { card_set_id: string; concept_id: string; rating: CardReviewRating; review_count: number };
 
 export type CardReviewsView = {
   schema: "card-reviews/v2";
@@ -491,10 +504,12 @@ export type ConceptCardContext = Pick<KnowledgeStructureView, "source_resolver" 
   relation_evidence?: EvidenceView[];
 };
 
+export type DesignedConceptCard = ConceptCard & { design: CardDesign };
+
 export type CardBatch = {
   schema: "card-batch/v1";
   card_set_id: string; version: number; offset: number; total: number;
-  cards: ConceptCard[]; context: ConceptCardContext;
+  cards: DesignedConceptCard[]; context: ConceptCardContext;
 };
 
 export type CardStudyView = CardSetSummary & {
@@ -510,7 +525,7 @@ export type CardGeneration = {
   completed: number; total: number; error_code: string | null;
   retained_original: number; cached: number;
 };
-export type CardTextEdit = { source: string; text: string };
+type CardTextEdit = { source: string; text: string };
 
 export type CardSetSummary = {
   version: number;
@@ -523,17 +538,8 @@ export type CardSetSummary = {
   generation: CardGeneration;
   created_at: string;
   is_current_revision: boolean;
-  /** 已移到新版時指向新版卡組（舊後端沒有此欄位）。 */
-  moved_to_card_set_id?: string | null;
-};
-
-export type CardSetView = CardSetSummary & {
-  schema: "card-set/v1";
-  source_resolver: string;
-  status: KnowledgeStructureView["status"];
-  excluded_pages: KnowledgeStructureView["excluded_pages"];
-  cards: ConceptCard[];
-  display_edits: Record<string, CardTextEdit[]>;
+  /** 已移到新版時指向新版卡組。 */
+  moved_to_card_set_id: string | null;
 };
 
 export type CardSetCreate = {
@@ -560,13 +566,6 @@ export type KnowledgeStructureRequest = {
 export type StudySessionFocus = {
   schema: "study-session-focus/v1";
   current_concept_id: string;
-};
-
-export type StudySessionCreate = {
-  schema: "study-session-create/v1";
-  material_id: string;
-  knowledge_structure_revision: string;
-  current_concept_id?: string | null;
 };
 
 export type StudySessionView = {
@@ -647,13 +646,13 @@ type NextActionView = {
 
 export type GuidanceApply = { schema: "guidance-apply/v1"; guidance_revision: string };
 
-export type DiagnosisPoint = {
+type DiagnosisPoint = {
   claim_id: string; title: string; answer_count: number; correct_count: number; latest_is_correct: boolean | null;
   consecutive_correct_count: number; required_consecutive_correct: number; completed: boolean;
   evidence: Pick<EvidenceView, "evidence_id" | "page" | "source_id" | "source_name" | "normalized_page">[];
 };
-export type DiagnosisFinding = { concept_id: string; label: string; points: DiagnosisPoint[] };
-export type DiagnosisRecommendation = { concept_id: string; label: string; reason: string };
+type DiagnosisFinding = { concept_id: string; label: string; points: DiagnosisPoint[] };
+type DiagnosisRecommendation = { concept_id: string; label: string; reason: string };
 export type LearningDiagnosisView = {
   schema: "learning-diagnosis/v2"; material_id: string; knowledge_structure_revision: string;
   scope: "material";
@@ -689,30 +688,6 @@ export type AssessmentRecordView = {
   assessment: AssessmentView;
   feedback: AnswerFeedbackView | null;
   can_submit: boolean;
-};
-
-export type StudyResumeView = {
-  schema: "study-resume/v1";
-  session: StudySessionView;
-  run_id: string;
-  source_artifact_id: string;
-  knowledge_structure: KnowledgeStructureView;
-  progress: LearnerProgressView;
-  assessment_sets: AssessmentSetSummary[];
-  selected_set_id: string | null;
-  selected_set: AssessmentSetView | null;
-};
-
-export type AssessmentPlanView = {
-  schema: "assessment-plan/v1";
-  study_session_id: string;
-  knowledge_structure_revision: string;
-  policy: "single-concept-grounded-points/v1";
-  concept_id: string;
-  point_count: number;
-  requested_count: number;
-  targets: { claim_id: string; covered_claim_ids: string[]; reason: "distinct_grounded_point" }[];
-  excluded: { claim_id: string; reason: "no_content_evidence" }[];
 };
 
 export type AssessmentCycleSummary = {
@@ -763,16 +738,8 @@ type AssessmentSetSummaryBase = {
   completed_at: string | null;
 };
 
-export type ConceptAssessmentSetSummary = AssessmentSetSummaryBase & { kind: "diagnostic" | "remediation"; target_concept_id: string };
+type ConceptAssessmentSetSummary = AssessmentSetSummaryBase & { kind: "diagnostic" | "remediation"; target_concept_id: string };
 export type AssessmentSetSummary = ConceptAssessmentSetSummary;
-
-export type AssessmentSetListView = {
-  schema: "assessment-set-list/v2";
-  study_session_id: string;
-  knowledge_structure_revision: string;
-  active_set_ids: string[];
-  sets: AssessmentSetSummary[];
-};
 
 type AssessmentSetItem = {
   ordinal: number;
@@ -866,7 +833,7 @@ export type SourceUploadProgress = {
   source_id: string | null;
 };
 /** 音訊（含影片音軌）由私人媒體端點播放；YouTube 用內嵌播放器。 */
-export type MediaPlayback = {
+type MediaPlayback = {
   kind: "audio" | "youtube";
   start_seconds: number;
   end_seconds: number;
@@ -887,7 +854,7 @@ export type EvidenceSourceView = {
   playback?: MediaPlayback;
 };
 
-export type PodcastGenerationStep = {
+type PodcastGenerationStep = {
   episode_index: number; step: "script" | "audio" | "alignment" | "video";
   status: "waiting" | "queued" | "running" | "completed" | "failed" | "skipped";
   started_at: string | null; elapsed_seconds: number | null; queue_ahead: number | null;
@@ -905,28 +872,27 @@ export type PodcastSummary = {
   /** 所有分集音訊的總秒數；音訊未全部完成時為 null。 */
   duration_seconds: number | null;
   /** expected_videos：預期會有影片的集數（勾選影片的全部分集扣掉已刪除的；沒勾選時為實際影片工作數）。 */
-  generation?: {steps?:PodcastGenerationStep[]; preview_ready?:boolean; retryable_videos?:boolean; active:boolean; completed_videos:number; failed_videos:number; expected_videos?:number};
+  generation?: {steps?:PodcastGenerationStep[]; preview_ready?:boolean; retryable_videos?:boolean; active:boolean; completed_videos:number; failed_videos:number; expected_videos:number};
 };
 export type PodcastClaim = ConceptCard["claims"][number] & { concept_id: string; label: string };
 export type PodcastContext = {
   podcast_id: string; episode_index: number; script_sha256: string;
   source_refs: {segment_index:number;turn_index:number;start:number;end:number}[];
 };
-export type PodcastSourceReference = {source_index:number;evidence_ids:string[]};
+type PodcastSourceReference = {source_index:number;evidence_ids:string[]};
 export type PodcastScript = {
-  schema?: "podcast-script/v2";
-  segments: { claim_id?: string; beat_id?: string; title?: string;
-    turns: { speaker: "host" | "guest"; text: string; parts?: {text:string;source_refs:PodcastSourceReference[]}[] }[] }[];
+  schema: "podcast-script/v2";
+  segments: { beat_id: string; title: string;
+    turns: { speaker: "host" | "guest"; text: string; parts: {text:string;source_refs:PodcastSourceReference[]}[] }[] }[];
   provider: string;
   review?: {correctness:{passed:boolean;reason:string};teaching_quality:{passed:boolean;reason:string}} | null;
 };
 export type PodcastEpisode = {
   omitted_content?: {segment_index:number; claim_ids:string[]; reason:"source_check_failed"}[];
-  // 短集名；舊資料或取名失敗時沒有，改以概念名稱組成。
+  // 短集名尚未產生或取名失敗時，以概念名稱顯示。
   title?: string | null;
   delivery: "solo" | "dialogue";
-  // 主持人名字；節目化前建立的集數沒有，逐字稿改顯示「主持人／來賓」。
-  hosts?: { host: string; guest?: string } | null;
+  hosts: { host: string; guest?: string };
   claims: PodcastClaim[];
   script: PodcastScript | null;
   script_sha256?: string | null;
@@ -953,7 +919,7 @@ export type VersionMoveUnmapped = {
   reason: "split" | "ambiguous" | "not_found" | "merged_unfinished";
 };
 
-export type VersionMoveCardSet = {
+type VersionMoveCardSet = {
   card_set_id: string;
   name: string;
   from_revision: string;
@@ -1029,16 +995,12 @@ export type NoteBlock =
   | { type: "callout"; style: NoteCalloutStyle; title: string | null; items: NoteItem[] };
 type NoteSource = { id: string; anchor: string; heading: string; claim_ids: string[]; evidence_ids: string[];
   concepts: { concept_id: string; label: string }[]; evidence: EvidenceView[] };
-/** material-notes/v12 起的小節：有層級的標題與條列、表格、公式、醒目區塊。 */
-export type NoteSection = NoteSource & { level: 1 | 2 | 3; blocks: NoteBlock[] };
-/** v11 以前的段落格式；重新生成前仍可閱讀。 */
-export type NoteLegacyParagraph = NoteSource & {
-  text: string; table: { headers: string[]; rows: string[][] } | null; formula: string | null;
-};
-export type NoteParagraph = NoteSection | NoteLegacyParagraph;
-export type NoteSectionSnapshot = { target_type: "section"; id: string; anchor: string; heading: string; level: 1 | 2 | 3 };
+/** 筆記小節：有層級的標題與條列、表格、公式、醒目區塊。 */
+type NoteSection = NoteSource & { level: 1 | 2 | 3; blocks: NoteBlock[] };
+export type NoteParagraph = NoteSection;
+type NoteSectionSnapshot = { target_type: "section"; id: string; anchor: string; heading: string; level: 1 | 2 | 3 };
 export type NoteMarkupTarget = NoteParagraph | NoteSectionSnapshot;
-export type NoteOutlineEntry = { paragraph_id: string; level: 1 | 2 | 3; number: string; heading: string };
+type NoteOutlineEntry = { paragraph_id: string; level: 1 | 2 | 3; number: string; heading: string };
 export type NoteSourceSection = {
   section_id: string; heading: string; level: 1 | 2 | 3; parent_id: string | null; paragraph_ids: string[];
   outline: { section_id: string; heading: string; level: 2 | 3 }[];

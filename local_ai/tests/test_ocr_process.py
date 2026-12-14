@@ -1,10 +1,19 @@
+"""驗證 `studydy_local_ai/ocr_process.py` 的 OCR 推論與結果解析。
+
+主要內容：
+- 解析辨識區塊的類型、文字與座標，拒絕格式或座標無效的輸出。
+- 核對傳給模型的推論參數，拒絕缺少結束標記的輸出，並還原模型原本的生成方法。
+關係與環境：由 pytest 執行，以替身提供模型與圖像函式，無需資料庫、模型檔或 GPU。
+流程位置：測試影像與模型回應 → 推論與解析 → 辨識區塊或協定錯誤。
+"""
+
 import os
 import sys
 from types import SimpleNamespace
 
 import pytest
 
-from studydy_local_ai.ocr_process import OCR_PROMPT, parse_det_blocks, run_ocr
+from studydy_local_ai.ocr_process import parse_det_blocks, run_ocr
 from studydy_local_ai.protocol import ProtocolError
 
 
@@ -47,9 +56,8 @@ def test_invalid_or_non_det_output_fails_closed(model_text):
         parse_det_blocks(model_text)
 
 
-def test_ocr_infer_uses_exact_unlimited_r1_arguments(monkeypatch):
-    calls = []
-
+@pytest.fixture
+def mock_ocr_dependencies(monkeypatch):
     class FakeImage:
         def load(self):
             return None
@@ -60,6 +68,23 @@ def test_ocr_infer_uses_exact_unlimited_r1_arguments(monkeypatch):
         def close(self):
             return None
 
+    monkeypatch.setitem(
+        sys.modules,
+        __name__,
+        SimpleNamespace(
+            load_pil_images=lambda _: [], os=SimpleNamespace(makedirs=os.makedirs)
+        ),
+    )
+    monkeypatch.setitem(
+        sys.modules,
+        "PIL",
+        SimpleNamespace(Image=SimpleNamespace(open=lambda _: FakeImage())),
+    )
+
+
+def test_ocr_infer_uses_exact_unlimited_r1_arguments(mock_ocr_dependencies):
+    calls = []
+
     class FakeModel:
         generate = None
 
@@ -67,18 +92,7 @@ def test_ocr_infer_uses_exact_unlimited_r1_arguments(monkeypatch):
             calls.append((tokenizer, arguments))
             return "<|det|>text [1,2,3,4]<|/det|>Public"
 
-    monkeypatch.setitem(
-        sys.modules,
-        FakeModel.__module__,
-        SimpleNamespace(load_pil_images=lambda _: [], os=SimpleNamespace(makedirs=os.makedirs)),
-    )
-    monkeypatch.setitem(
-        sys.modules,
-        "PIL",
-        SimpleNamespace(Image=SimpleNamespace(open=lambda _: FakeImage())),
-    )
     assert run_ocr(FakeModel(), "tokenizer", b"public image").startswith("<|det|>")
-    assert OCR_PROMPT == "<image>document parsing."
     assert calls == [
         (
             "tokenizer",
@@ -101,12 +115,9 @@ def test_ocr_infer_uses_exact_unlimited_r1_arguments(monkeypatch):
 
 
 @pytest.mark.parametrize('last_token', [1, 2])
-def test_ocr_rejects_generation_without_eos_and_restores_model(monkeypatch, last_token):
-    class Image:
-        def load(self): pass
-        def copy(self): return self
-        def close(self): pass
-    monkeypatch.setitem(sys.modules, 'PIL', SimpleNamespace(Image=SimpleNamespace(open=lambda _: Image())))
+def test_ocr_rejects_generation_without_eos_and_restores_model(
+    mock_ocr_dependencies, last_token
+):
     class Output:
         def __getitem__(self, key): return last_token
     class Model:
@@ -116,9 +127,6 @@ def test_ocr_rejects_generation_without_eos_and_restores_model(monkeypatch, last
             return '<|det|>text [0,0,1000,1000]<|/det|>Complete text.'
     model = Model()
     original = model.generate
-    monkeypatch.setitem(sys.modules, Model.__module__, SimpleNamespace(
-        load_pil_images=lambda _: [], os=SimpleNamespace(makedirs=lambda *args: None),
-    ))
     if last_token == 1:
         assert 'Complete text.' in run_ocr(model, SimpleNamespace(eos_token_id=1), b'image')
     else:

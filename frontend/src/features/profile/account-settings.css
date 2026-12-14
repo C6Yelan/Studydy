@@ -1,0 +1,62 @@
+/* 個人檔案頁的帳號設定：名稱與密碼上下排列，以分隔線區隔。 */
+/*
+ * 主要內容：名稱及密碼表單、分隔與狀態訊息。
+ * 關係：由 AppShell 載入，供 AccountSettings 元件使用。
+ * 流程位置：設定表單 → 帳號樣式 → 個人檔案頁。
+ */
+.account-settings {
+  padding: 20px 22px;
+}
+.account-settings h2 {
+  margin: 0;
+  font-size: 17px;
+}
+.account-settings section {
+  display: grid;
+  gap: 8px;
+  padding: 16px 0;
+}
+.account-settings section + section {
+  border-top: 1px solid var(--border);
+}
+.account-settings section:last-child {
+  padding-bottom: 0;
+}
+.account-settings h3 {
+  margin: 0;
+  color: var(--text-primary);
+  font-size: 16px;
+  font-weight: 900;
+}
+.account-settings form {
+  display: grid;
+  gap: 8px;
+}
+.account-settings footer {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: 0;
+}
+.account-settings .form-error {
+  margin: 0;
+}
+.form-success {
+  margin: 0;
+  padding: 8px 12px;
+  border-radius: var(--radius-input);
+  background: var(--success-soft);
+  color: #17794a;
+  font-size: 13px;
+  font-weight: 700;
+}
+.profile-field {
+  display: grid;
+  gap: 4px;
+  font-weight: 800;
+}
+.profile-help {
+  margin: -2px 0 0;
+  color: var(--text-muted);
+  font-size: 13px;
+}
+/* 個人檔案頁時頭像按鈕標示目前位置。 */

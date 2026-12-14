@@ -1,3 +1,11 @@
+/**
+ * 管理個人名稱、密碼及仍有效的登入裝置。
+ *
+ * 主要內容：名稱與密碼表單、裝置清單、撤銷登入。
+ * 關係：由 ProfilePage 使用，帳號操作與裝置讀取交給 API。
+ * 流程位置：個人及裝置資料 → 設定操作 → 個人檔案更新。
+ */
+
 import { useEffect, useRef, useState } from "react";
 import { InlineConfirm } from "../../ui/InlineConfirm";
 import { ApiClientError, errorMessage, type StudydyApiClient } from "../../api/client";

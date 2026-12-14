@@ -1,6 +1,15 @@
+"""協調教材的頁面擷取、語意分析與續跑，產生待綁定來源的知識地圖草稿。
+
+- 按來源逐頁整理原生文字或 OCR Evidence，並保存可重用頁面。
+- 接續已保存的進度，必要時重辨識 OCR 區塊，再完成語意分析。
+關係：由 runtime/materials/material_processing.py 呼叫，擷取交給來源集合與頁面模組，語意批次交給 semantic_blocks.py。
+流程位置：來源集合與分析設定 → 擷取、續跑及語意分析 → runtime 綁定來源並發布。
+修改時要注意：頁面 ID 的摘要涵蓋 input_binding（含執行設定摘要），封存層會核對續跑檔案內容。
+"""
+
 from __future__ import annotations
 
-from runtime.material_runtime import MaterialAnalysisError, validate_runtime_lock
+from runtime.infra.material_runtime import MaterialAnalysisError, validate_runtime_lock
 
 import base64
 from functools import partial
@@ -21,16 +30,10 @@ import pymupdf
 
 from knowledge_map.structure import (
     SemanticState,
-    apply_semantic_response,
     build_document_context,
     build_structure_draft,
-    build_semantic_bundles,
-    semantic_request,
-    semantic_response_schema,
 )
-from runtime import model_calls
-from runtime.semantic_service import (
-    SemanticServiceError,
+from runtime.infra.semantic_service import (
     material_request_fits,
     request_semantics,
     semantic_client,
@@ -105,9 +108,7 @@ def _reason(error: Exception) -> str:
         "SEMANTIC_RESPONSE_INVALID",
         "SEMANTIC_OUTPUT_INVALID",
         "SEMANTIC_OUTPUT_TRUNCATED",
-        "SEMANTIC_OUTPUT_TOO_LARGE",
         "SEMANTIC_INPUT_TOO_LARGE",
-        "SEMANTIC_BUDGET_EXHAUSTED",
         "KNOWLEDGE_STRUCTURE_INVALID",
         "MATERIAL_IDENTITY_INVALID",
         "ANALYSIS_CHECKPOINT_INVALID",
@@ -122,6 +123,34 @@ def _excluded(page: dict[str, Any], reason: str) -> dict[str, Any]:
         "stage": "evidence",
         "reason_code": reason,
     }
+
+
+def _request_page_ocr(
+    ocr, page, page_number, wait_cancellation_check, cancellation_check
+):
+    response = ocr.request(
+        {
+            "schema": "local-ocr-request/v1",
+            "request_id": f"page-{page_number}",
+            "render": {
+                "sha256": page["render"]["sha256"],
+                "width": page["render"]["width"],
+                "height": page["render"]["height"],
+                "png_base64": base64.b64encode(
+                    page["png_bytes"]
+                ).decode("ascii"),
+            },
+        },
+        cancellation_check=wait_cancellation_check
+        or cancellation_check,
+    )
+    if (
+        set(response) != {"schema", "request_id", "blocks"}
+        or response["schema"] != "local-ocr-response/v1"
+        or response["request_id"] != f"page-{page_number}"
+    ):
+        raise LocalAIError("CHILD_RESPONSE_INVALID")
+    return response["blocks"]
 
 
 def _page_evidence(
@@ -144,11 +173,13 @@ def _page_evidence(
     ocr_lock = ExitStack()
     document = pymupdf.open(source_path)
     try:
+        runtime_lock_sha256 = canonical_sha256(settings["runtime_lock"])
         for completed, page_number in enumerate(page_numbers, start=1):
             cancellation_check()
             cached = load_page(page_number) if load_page is not None else None
             if cached is not None:
-                # 原來源頁碼、來源內容與完整 page artifact 都須一致，不能把另一頁的快照接上。
+                # 封存層先依來源和執行設定挑出可重用的工作。
+                # 這裡再核對快照是否屬於這個來源的同一頁。
                 cached_binding = (
                     cached.get("input_binding") if isinstance(cached, dict) else None
                 )
@@ -160,11 +191,6 @@ def _page_evidence(
                     or cached.get("page_number") != page_number
                     or cached_binding.get("source_sha256") != source_sha256
                     or cached_binding.get("page") != page_number
-                    or cached.get("page_evidence_id")
-                    != "page-evidence:sha256:"
-                    + canonical_sha256(
-                        {k: v for k, v in cached.items() if k != "page_evidence_id"}
-                    )
                 ):
                     raise MaterialAnalysisError("ANALYSIS_CHECKPOINT_INVALID")
                 if save_page is not None:
@@ -182,7 +208,7 @@ def _page_evidence(
                     "page": page_number,
                     "render_sha256": page["render"]["sha256"],
                     "route": route,
-                    "runtime_lock_sha256": canonical_sha256(settings["runtime_lock"]),
+                    "runtime_lock_sha256": runtime_lock_sha256,
                 }
                 if route == "native_sufficient":
                     artifact = build_native_page_evidence(
@@ -205,32 +231,12 @@ def _page_evidence(
                             ocr_lock.close()
                             raise
                     ocr_calls += 1
-                    response = ocr.request(
-                        {
-                            "schema": "local-ocr-request/v1",
-                            "request_id": f"page-{page_number}",
-                            "render": {
-                                "sha256": page["render"]["sha256"],
-                                "width": page["render"]["width"],
-                                "height": page["render"]["height"],
-                                "png_base64": base64.b64encode(
-                                    page["png_bytes"]
-                                ).decode("ascii"),
-                            },
-                        },
-                        None,
-                        cancellation_check=wait_cancellation_check
-                        or cancellation_check,
+                    blocks = _request_page_ocr(
+                        ocr, page, page_number, wait_cancellation_check, cancellation_check
                     )
-                    if (
-                        set(response) != {"schema", "request_id", "blocks"}
-                        or response["schema"] != "local-ocr-response/v1"
-                        or response["request_id"] != f"page-{page_number}"
-                    ):
-                        raise LocalAIError("CHILD_RESPONSE_INVALID")
                     artifact = build_page_evidence(
                         page,
-                        response["blocks"],
+                        blocks,
                         input_binding=binding,
                         produced_at=produced_at,
                     )
@@ -271,6 +277,28 @@ def _initial_semantic_state(base_structure, context, input_binding):
     state.rejected_relations = base_structure["metrics"]["rejected_relations"]
     state.literal_repairs = base_structure["metrics"]["literal_repairs"]
     return state
+
+
+def _build_source_context(pages, page_count, excluded, input_binding):
+    try:
+        context = build_document_context(
+            pages,
+            page_count=page_count,
+            excluded_pages=excluded,
+            source_pages=input_binding["bundle"]["pages"],
+        )
+        if input_binding["bundle"].get("learning_scopes"):
+            context["learning_scopes"] = deepcopy(
+                input_binding["bundle"]["learning_scopes"]
+            )
+        context["spoken_sources"] = {
+            item["source_id"]: deepcopy(item["transcript"])
+            for item in input_binding["manifest"]["items"]
+            if "transcript" in item
+        }
+    except ValueError as error:
+        raise MaterialAnalysisError("DOCUMENT_EVIDENCE_INVALID") from error
+    return context
 
 
 def analyze_material(
@@ -331,30 +359,11 @@ def analyze_material(
             )
         evidence_duration_ms = round((time.monotonic() - evidence_started) * 1000)
         check_cancel()
-        try:
-            context = build_document_context(
-                pages,
-                page_count=len(page_numbers),
-                excluded_pages=excluded,
-                source_pages=input_binding["bundle"]["pages"],
-            )
-            if input_binding["bundle"].get("learning_scopes"):
-                context["learning_scopes"] = deepcopy(
-                    input_binding["bundle"]["learning_scopes"]
-                )
-            if lock["material_semantics"].get("spoken_policy") == "source-excerpts/v1":
-                context["spoken_sources"] = {
-                    item["source_id"]: deepcopy(item["transcript"])
-                    for item in input_binding["manifest"]["items"]
-                    if "transcript" in item
-                }
-        except ValueError as error:
-            raise MaterialAnalysisError("DOCUMENT_EVIDENCE_INVALID") from error
+        context = _build_source_context(pages, len(page_numbers), excluded, input_binding)
         state = _initial_semantic_state(base_structure, context, input_binding)
-        if base_structure is not None:
-            context["incremental"] = True
         cursor = semantic_calls = previous_semantic_ms = 0
     if restored is not None and restored.get("restart_semantics"):
+        # 從目前的 Evidence 重建語意狀態，已完成的頁面擷取仍可沿用。
         state = _initial_semantic_state(base_structure, context, input_binding)
         cursor = 0
     restored_ranges = deepcopy((restored or {}).get("completed_block_ranges", []))
@@ -368,10 +377,6 @@ def analyze_material(
         restored.get("recovered_ocr_blocks", []) if restored else []
     )
     complete = bool(restored and restored.get("complete"))
-    evidence_indices = {
-        item["evidence_id"]: index for index, item in enumerate(context["evidence"])
-    }
-
     parallel_progress = {
         "cursor": cursor,
         "semantic_calls": semantic_calls,
@@ -431,11 +436,7 @@ def analyze_material(
     owned_client = client is None and not complete
     http = semantic_client() if owned_client else client
     try:
-        if (
-            lock["material_semantics"]["bundle_policy"]
-            == "independent-evidence-blocks/v1"
-            and not complete
-        ):
+        if not complete:
             from .semantic_blocks import analyze_blocks
 
             def checkpoint_blocks():
@@ -498,153 +499,9 @@ def analyze_material(
                     # 先前並行請求已收完，且此區塊尚未使用，才可變更後續 Evidence handles。
                     recover_evidence(evidence, remaining)
                     save_checkpoint()
-        elif not complete:
-            bundles = iter(
-                build_semantic_bundles(
-                    context,
-                    state=state,
-                    fits=lambda request: material_request_fits(
-                        http, lock, request, cancellation_check=check_wait
-                    ),
-                    minimum_page=base_structure["page_count"] + 1
-                    if base_structure
-                    else 1,
-                    minimum_evidence_index=cursor,
-                )
-            )
-            while True:
-                check_cancel()
-                try:
-                    bundle = next(bundles)
-                except StopIteration:
-                    complete = True
-                    break
-                except ValueError as error:
-                    # 分批器也可能在呼叫模型前拒絕輸入，保留可公開的原因碼。
-                    remaining = next(
-                        (
-                            index
-                            for index in range(cursor, len(context["evidence"]))
-                            if context["evidence"][index]["evidence_id"]
-                            not in context.get("non_content_evidence_ids", [])
-                        ),
-                        None,
-                    )
-                    evidence = (
-                        context["evidence"][remaining]
-                        if remaining is not None
-                        else None
-                    )
-                    if (
-                        str(error) == "SEMANTIC_INPUT_TOO_LARGE"
-                        and analysis_archive is not None
-                        and evidence is not None
-                        and evidence["source"] == "unlimited_ocr"
-                        and evidence["kind"] != "heading"
-                        and evidence["source_locator"]["block_id"]
-                        not in recovered_ocr_blocks
-                    ):
-                        recover_evidence(evidence, remaining)
-                        evidence_indices = {
-                            item["evidence_id"]: i
-                            for i, item in enumerate(context["evidence"])
-                        }
-                        save_checkpoint()
-                        bundles = iter(
-                            build_semantic_bundles(
-                                context,
-                                state=state,
-                                fits=lambda request: material_request_fits(
-                                    http, lock, request, cancellation_check=check_wait
-                                ),
-                                minimum_evidence_index=cursor,
-                            )
-                        )
-                        continue
-                    raise MaterialAnalysisError(_reason(error)) from None
-                request_document = semantic_request(context, bundle, state)
-                last_error: Exception | None = None
-                for _attempt in range(lock["material_semantics"]["retry_attempts"]):
-                    check_cancel()
-                    candidate_state = deepcopy(state)
-                    try:
-                        response = (
-                            analysis_archive.reuse_review_response(request_document)
-                            if analysis_archive is not None
-                            else None
-                        )
-                        if response is None:
-                            semantic_calls += 1
-                            if analysis_archive is not None:
-                                analysis_archive.prepare_call(
-                                    semantic_calls, request_document
-                                )
-                            response = semantic_call(
-                                http,
-                                runtime_lock=lock,
-                                task="material_semantics",
-                                tags=model_calls.tags(feature="material_analysis", stage="analysis"),
-                                cancellation_check=check_wait,
-                                request=request_document,
-                                response_schema=semantic_response_schema(
-                                    [
-                                        row[0]
-                                        for section in request_document["sections"]
-                                        for row in section["evidence"]
-                                    ],
-                                    incremental=base_structure is not None,
-                                ),
-                            )
-                        if analysis_archive is not None:
-                            analysis_archive.save_response(
-                                semantic_calls, request_document, response
-                            )
-                        if base_structure is not None:
-                            if (
-                                not isinstance(response, dict)
-                                or type(response.get("review_required")) is not bool
-                            ):
-                                raise ValueError("SEMANTIC_OUTPUT_INVALID")
-                            candidate_state.source_review_required |= response[
-                                "review_required"
-                            ]
-                            response = {
-                                key: value
-                                for key, value in response.items()
-                                if key != "review_required"
-                            }
-                        apply_semantic_response(
-                            response,
-                            context=context,
-                            bundle=bundle,
-                            state=candidate_state,
-                        )
-                        state.concepts = candidate_state.concepts
-                        state.relations = candidate_state.relations
-                        state.rejected_claims = candidate_state.rejected_claims
-                        state.rejected_relations = candidate_state.rejected_relations
-                        state.literal_repairs = candidate_state.literal_repairs
-                        state.source_review_required = (
-                            candidate_state.source_review_required
-                        )
-                        last_error = None
-                        break
-                    except SemanticServiceError as error:
-                        last_error = error
-                    except ValueError as error:
-                        last_error = error
-                if last_error is not None:
-                    raise MaterialAnalysisError(_reason(last_error)) from None
-                cursor = evidence_indices[bundle["evidence"][-1]["evidence_id"]] + 1
-                save_checkpoint()
-                report("semantics", cursor, len(context["evidence"]))
     finally:
-        if (
-            lock["material_semantics"]["bundle_policy"]
-            == "independent-evidence-blocks/v1"
-        ):
-            cursor = parallel_progress["cursor"]
-            semantic_calls = parallel_progress["semantic_calls"]
+        cursor = parallel_progress["cursor"]
+        semantic_calls = parallel_progress["semantic_calls"]
         if owned_client:
             http.close()
         save_checkpoint()

@@ -1,4 +1,11 @@
-"""從逐頁 Evidence 建立有序的教材與章節脈絡。"""
+"""將逐頁 Evidence 按閱讀順序整理成教材章節。
+
+- 檢查逐頁 Evidence 的教材、頁面和區塊身分。
+- 建立章節與原文對照，標記不送模型分析的頁眉、頁尾或製作資訊。
+關係：pdf_evidence/material_pipeline.py 建立並保存教材脈絡，語意分批會依章節取用 Evidence。
+流程位置：逐頁 Evidence → 教材脈絡與章節 → 語意分批。
+修改時要注意：完整教材脈絡連同相鄰章節標題都納入 checkpoint 檢查碼。章節標題的 512 字截斷規則會影響章節樹與 revision。
+"""
 
 from __future__ import annotations
 
@@ -6,11 +13,14 @@ from copy import deepcopy
 import re
 from typing import Any
 
-from .structure_rules import _CODE_OR_FORMULA, _id, _text
+from content_identity import evidence_block_id
+
+from .structure_rules import _CODE_OR_FORMULA, _id
 
 
 def teaching_text(text: str) -> str:
     """投影片製作標記不屬於教學內容；原 Evidence 與引用仍保留原字。"""
+    # 去除行首的 [GPT][DCOURSE]、獨立成行的單一標記，及「原創數值／情境示例，非模型實測」這類製作備註。
     text = re.sub(r"(?m)^[ \t]*\[GPT\][ \t]*\[DCOURSE\][ \t]*(?:[｜|][ \t]*)?", "", text)
     text = re.sub(r"(?m)^[ \t]*\[(?:GPT|DCOURSE)\][ \t]*(?:[｜|][ \t]*)?$", "", text)
     text = re.sub(r"[ \t]*(?:[｜|][ \t]*)?原創數值[／/]情境示例[，,][ \t]*非模型實測", "", text)
@@ -69,13 +79,8 @@ def _ordered_pages(pages: Any) -> list[dict[str, Any]]:
                 or not isinstance(locator.get("region"), list)
             ):
                 raise ValueError("DOCUMENT_EVIDENCE_INVALID")
-            block_id = _id(
-                "block",
-                {
-                    "page_ref": page["page_ref"],
-                    "reading_order": block["reading_order"],
-                    "region": locator["region"],
-                },
+            block_id = evidence_block_id(
+                page["page_ref"], block["reading_order"], locator["region"]
             )
             expected_evidence_id = _id(
                 "evidence",
@@ -116,6 +121,7 @@ def _non_content_evidence_ids(pages: list[dict[str, Any]]) -> set[str]:
         width, height = bounds[2] - bounds[0], bounds[3] - bounds[1]
         for block in page["evidence_blocks"]:
             box = block["locator"]["region"]
+            # 區塊完全落在頁高最下方 10% 或最上方 8%，才視為可能的頁尾或頁眉。
             edge = (
                 "bottom"
                 if box[1] >= bounds[1] + height * 0.9
@@ -138,7 +144,7 @@ def _non_content_evidence_ids(pages: list[dict[str, Any]]) -> set[str]:
                 continue
             if block["kind"] == "heading" or _CODE_OR_FORMULA.search(text):
                 continue
-            # 頁碼須跨頁同位置且保持頁序差；固定數值不是頁碼。
+            # 以印出的頁碼減去集合頁碼，再比對頁眉或頁尾的位置與水平比例。固定數值不會維持相同的頁序差。
             number = re.fullmatch(
                 r"(?:(?:page|p\.)\s*)?(?:(\d+)\.)?(\d{1,4})", text, re.IGNORECASE
             )
@@ -159,9 +165,9 @@ def _non_content_evidence_ids(pages: list[dict[str, Any]]) -> set[str]:
 
 def _section_title(text: str) -> str:
     # 章節名稱只是導覽標籤；完整 heading 仍留在 exact_text 與原 Evidence 身分中。
-    if not isinstance(text, str):
-        raise ValueError("DOCUMENT_EVIDENCE_INVALID")
-    cleaned = _text(text, maximum=max(512, len(text)))
+    cleaned = " ".join(text.split())
+    if not cleaned or "\x00" in cleaned:
+        raise ValueError("SEMANTIC_OUTPUT_INVALID")
     if len(cleaned) <= 512:
         return cleaned
     first_line = next(
@@ -188,6 +194,7 @@ def build_document_context(
     evidence: list[dict[str, Any]] = []
     current: dict[str, Any] | None = None
     last_included_page: int | None = None
+    # 換來源檔、來源內頁碼跳號或集合頁碼不連續時，從新的章節開始，避免跨過缺頁或來源邊界。
     for page in ordered:
         if (
             source_pages
@@ -207,6 +214,7 @@ def build_document_context(
             current = None
         for block in page["evidence_blocks"]:
             if current is None or block["kind"] == "heading":
+                # 第一個標題之前的內容先歸到「教材開頭」。重開章節時沒有標題也用這個名稱。
                 title = (
                     _section_title(block["text"])
                     if block["kind"] == "heading"
@@ -249,8 +257,6 @@ def build_document_context(
             evidence.append(item)
             current["evidence_ids"].append(item["evidence_id"])
         last_included_page = page["page_number"]
-    if not evidence:
-        raise ValueError("NO_USABLE_EVIDENCE")
     for index, section in enumerate(sections):
         section["previous_section_title"] = (
             sections[index - 1]["title"] if index else None

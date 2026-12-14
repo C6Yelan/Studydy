@@ -1,3 +1,10 @@
+/*
+ * 定義引用按鈕與共用來源面板的樣式。
+ *
+ * 主要內容：來源標籤、來源面板與逐段引文版面。
+ * 關係：由 SourceButton 載入，與 SourcePanel 共用。
+ * 流程位置：來源及引用標記 → 共用樣式 → 原文回查介面。
+ */
 .source-reference { position:relative; display:inline; }
 .source-reference-button { min-height:2.75rem; padding:.15rem .35rem; color:var(--studydy-blue); vertical-align:baseline; }
 .source-reference-list { text-align:left; overflow-wrap:anywhere; }

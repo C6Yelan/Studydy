@@ -1,3 +1,11 @@
+/**
+ * 共用知識地圖與學習頁的概念重點和來源呈現。
+ *
+ * 主要內容：ConceptContent、ConceptClaims、ConceptSources。
+ * 關係：由概念相關畫面使用，文字及來源交給 claim-text、MathText 與 SourceButton。
+ * 流程位置：概念與 Evidence → 重點內容 → 原文回查。
+ */
+
 import { MathText } from "./MathText";
 import { SourceButton, sourceLinks } from "./SourceButton";
 import type { StudydyApiClient } from "../api/client";

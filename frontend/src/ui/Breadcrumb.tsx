@@ -1,3 +1,11 @@
+/**
+ * 顯示教材內頁與已儲存內容的上層路徑。
+ *
+ * 主要內容：Breadcrumb、卡組和 Podcast 清單的 ListBreadcrumb。
+ * 關係：由教材及收藏的子頁使用，目的地交給 routes.ts。
+ * 流程位置：目前頁面與來源清單 → 麵包屑 → 對應的上層頁面。
+ */
+
 import { writeRoute } from "../app/routes";
 import "./styles.css";
 

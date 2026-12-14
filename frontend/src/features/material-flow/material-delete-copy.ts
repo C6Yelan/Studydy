@@ -1,3 +1,11 @@
+/**
+ * 說明刪除教材會影響哪些已建立內容。
+ *
+ * 主要內容：已有分析資料、卡組與 Podcast 影響提示、確認文案。
+ * 關係：由教材刪除控制及管理畫面使用，依教材摘要選擇文字。
+ * 流程位置：教材與既有學習內容 → 刪除影響說明 → 確認介面。
+ */
+
 import type { MaterialLibraryItem, SourceView } from "../../api/contracts";
 
 export function materialDeleteCopy(material?: MaterialLibraryItem | null, sources?: SourceView[]) {

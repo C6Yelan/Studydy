@@ -1,3 +1,10 @@
+/*
+ * 定義作答專注模式的試卷版面。
+ *
+ * 主要內容：題目準備佔位、作答導覽、解說清單。
+ * 關係：由 AssessmentPaper 載入，配合 AssessmentPanel 的單題樣式。
+ * 流程位置：題號與題目內容 → 試卷版面 → 專注作答或結果。
+ */
 .question-paper, .assessment-review-list { display: grid; gap: var(--space-4); width: 100%; min-width: 0; }
 .question-preparation { width: min(100%, 48rem); margin-inline: auto; display: grid; gap: var(--space-4); }
 .question-preparation-message { display: flex; align-items: center; justify-content: center; gap: var(--space-5); }

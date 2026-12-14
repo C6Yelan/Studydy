@@ -1,3 +1,11 @@
+/**
+ * 播放分集媒體並維持收聽進度。
+ *
+ * 主要內容：音訊與影片播放控制、續聽位置、進度保存與播放設定。
+ * 關係：由 PodcastPage 傳入分集及媒體，供逐字稿同步目前時間。
+ * 流程位置：分集媒體與續聽紀錄 → 播放控制 → 收聽進度。
+ */
+
 import { useCallback, useEffect, useRef, useState, type SyntheticEvent } from "react";
 import type { PodcastProgressUpdate, PodcastView } from "../../api/contracts";
 import { type VideoView, type usePodcastVideo } from "./PodcastVideo";
@@ -40,19 +48,62 @@ function ControlIcon({ name }: { name: "play" | "pause" | "previous" | "next" | 
 
 // 播放中每 15 秒回報一次位置與實際收聽秒數。
 const SYNC_INTERVAL_MS = 15_000;
-export type ProgressSync = (body: PodcastProgressUpdate, keepalive: boolean) => Promise<unknown>;
+type ProgressSync = (body: PodcastProgressUpdate, keepalive: boolean) => Promise<unknown>;
+
+/** 收聽計量與進度保存：save 記在此瀏覽器，sync 回報伺服器（播放中定時、離開頁面時以 keepalive 送最後一次）。 */
+function useListeningReport(media: { current: HTMLMediaElement | null }, rememberPosition: { current: boolean }, storageKey: string, index: number,
+  onSync: ProgressSync, playing: boolean, setStorageError: (value: boolean) => void) {
+  // 實際收聽以播放中的牆鐘時間計算（不受倍速影響）；不足 1 秒的部分留到下次回報。
+  const listening = useRef<{ seconds: number; since: number | null }>({ seconds: 0, since: null });
+  const lastSynced = useRef<number | null>(null);
+  const measure = (playing: boolean) => {
+    const value = listening.current, now = performance.now();
+    if (value.since !== null) value.seconds += (now - value.since) / 1000;
+    value.since = playing ? now : null;
+  };
+  const save = useCallback((element: HTMLMediaElement) => {
+    if (!rememberPosition.current || !Number.isFinite(element.currentTime) || element.readyState === 0) return;
+    try { localStorage.setItem(storageKey, JSON.stringify({ episode: index, time: element.currentTime })); }
+    catch { setStorageError(true); }
+  }, [storageKey,index,rememberPosition]);
+  const sync = useCallback((element: HTMLMediaElement, options: { ended?: boolean; keepalive?: boolean } = {}) => {
+    if (!rememberPosition.current || !Number.isFinite(element.currentTime) || element.readyState === 0) return;
+    measure(!element.paused && !element.ended);
+    const seconds = Math.floor(listening.current.seconds);
+    const position = Math.max(0, element.currentTime);
+    // 位置沒變也沒有新的收聽時間時不送出。
+    if (!seconds && !options.ended && lastSynced.current !== null && Math.abs(position - lastSynced.current) < 0.5) return;
+    listening.current.seconds -= seconds;
+    lastSynced.current = position;
+    void onSync({ schema: "podcast-progress-update/v1", episode_index: index, position_seconds: position, listened_seconds: seconds, ...(options.ended ? { ended: true } : {}) }, !!options.keepalive)
+      .catch(() => { listening.current.seconds += seconds; lastSynced.current = null; });
+  }, [onSync, index, rememberPosition]);
+  useEffect(()=>{
+    // 離開頁面或切到背景時以 keepalive 送出最後一次進度。
+    const leaving=()=>{if(media.current){save(media.current);sync(media.current,{keepalive:true})}};
+    const hidden=()=>{if(document.visibilityState==='hidden')leaving()};
+    window.addEventListener('pagehide',leaving);
+    document.addEventListener('visibilitychange',hidden);
+    return()=>{window.removeEventListener('pagehide',leaving);document.removeEventListener('visibilitychange',hidden)};
+  },[media,save,sync]);
+  useEffect(()=>{
+    if(!playing)return;
+    const timer=window.setInterval(()=>{if(media.current)sync(media.current)},SYNC_INTERVAL_MS);
+    return()=>window.clearInterval(timer);
+  },[playing,media,sync]);
+  return { measure, save, sync, lastSynced };
+}
 
 export function PodcastPlayer({ view, index, storageKey, settingsKey, rememberPosition, autoPlay, onEnded, onPrevious, onNext, mediaRef, videoState, timelineReady, resumeAt, onSync, theater, onTheater }: {
   view: PodcastView; index: number; storageKey: string; settingsKey: string; rememberPosition: { current: boolean };
-  mediaRef?: {current: HTMLMediaElement | null};
+  mediaRef: {current: HTMLMediaElement | null};
   videoState: ReturnType<typeof usePodcastVideo>;
   timelineReady: boolean; theater: boolean; onTheater: () => void;
   autoPlay: boolean; onEnded: (autoAdvance:boolean) => void; onPrevious: () => void; onNext: () => void;
   // 伺服器保存的本集位置（跨裝置接續）；沒有時改用此瀏覽器保存的位置。
-  resumeAt?: number | null; onSync?: ProgressSync;
+  resumeAt: number | null; onSync: ProgressSync;
 }) {
-  const internalMedia = useRef<HTMLMediaElement>(null);
-  const media = mediaRef ?? internalMedia;
+  const media = mediaRef;
   const video: VideoView['video'] = videoState.state?.status === 'ready' ? videoState.state.video : null;
   // 有影片播影片；沒勾影片或影片已刪除時，同一個播放器直接播音訊。
   const mediaSrc = view.status === 'ready' ? `/v1/podcasts/${view.podcast_id}/episodes/${index}/${video ? 'video/media' : 'audio'}` : undefined;
@@ -72,31 +123,7 @@ export function PodcastPlayer({ view, index, storageKey, settingsKey, rememberPo
   const [time, setTime] = useState(0), [length, setLength] = useState(view.episodes[index].audio?.duration_seconds ?? 0);
   const [error, setError] = useState<string | null>(null), [storageError, setStorageError] = useState(false);
   const lastSaved = useRef(0), lastVolume = useRef(settings.volume || 1);
-  // 實際收聽以播放中的牆鐘時間計算（不受倍速影響）；不足 1 秒的部分留到下次回報。
-  const listening = useRef<{ seconds: number; since: number | null }>({ seconds: 0, since: null });
-  const lastSynced = useRef<number | null>(null);
-  const measure = (playing: boolean) => {
-    const value = listening.current, now = performance.now();
-    if (value.since !== null) value.seconds += (now - value.since) / 1000;
-    value.since = playing ? now : null;
-  };
-  const save = useCallback((element: HTMLMediaElement) => {
-    if (!rememberPosition.current || !Number.isFinite(element.currentTime) || element.readyState === 0) return;
-    try { localStorage.setItem(storageKey, JSON.stringify({ episode: index, time: element.currentTime })); }
-    catch { setStorageError(true); }
-  }, [storageKey,index,rememberPosition]);
-  const sync = useCallback((element: HTMLMediaElement, options: { ended?: boolean; keepalive?: boolean } = {}) => {
-    if (!onSync || !rememberPosition.current || !Number.isFinite(element.currentTime) || element.readyState === 0) return;
-    measure(!element.paused && !element.ended);
-    const seconds = Math.floor(listening.current.seconds);
-    const position = Math.max(0, element.currentTime);
-    // 位置沒變也沒有新的收聽時間時不送出。
-    if (!seconds && !options.ended && lastSynced.current !== null && Math.abs(position - lastSynced.current) < 0.5) return;
-    listening.current.seconds -= seconds;
-    lastSynced.current = position;
-    void onSync({ schema: "podcast-progress-update/v1", episode_index: index, position_seconds: position, listened_seconds: seconds, ...(options.ended ? { ended: true } : {}) }, !!options.keepalive)
-      .catch(() => { listening.current.seconds += seconds; lastSynced.current = null; });
-  }, [onSync, index, rememberPosition]);
+  const { measure, save, sync, lastSynced } = useListeningReport(media, rememberPosition, storageKey, index, onSync, playing, setStorageError);
   const attachMedia = useCallback((element:HTMLMediaElement|null) => {
     const previous=media.current;
     if(previous && previous!==element){
@@ -106,19 +133,6 @@ export function PodcastPlayer({ view, index, storageKey, settingsKey, rememberPo
     }
     media.current=element;
   },[media,save,sync]);
-  useEffect(()=>{
-    // 離開頁面或切到背景時以 keepalive 送出最後一次進度。
-    const leaving=()=>{if(media.current){save(media.current);sync(media.current,{keepalive:true})}};
-    const hidden=()=>{if(document.visibilityState==='hidden')leaving()};
-    window.addEventListener('pagehide',leaving);
-    document.addEventListener('visibilitychange',hidden);
-    return()=>{window.removeEventListener('pagehide',leaving);document.removeEventListener('visibilitychange',hidden)};
-  },[media,save,sync]);
-  useEffect(()=>{
-    if(!playing)return;
-    const timer=window.setInterval(()=>{if(media.current)sync(media.current)},SYNC_INTERVAL_MS);
-    return()=>window.clearInterval(timer);
-  },[playing,media,sync]);
   useEffect(()=>{setReady(!!media.current && media.current.readyState>0)},[mediaSrc]);
   useEffect(() => {
     if (media.current) { media.current.playbackRate = settings.speed; media.current.volume = settings.volume; media.current.muted = settings.muted; }

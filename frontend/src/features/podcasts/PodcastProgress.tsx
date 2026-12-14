@@ -1,3 +1,11 @@
+/**
+ * 呈現 Podcast 製作期間的工作摘要與當前分集進度。
+ *
+ * 主要內容：整份 Podcast 的階段、分集製作步驟、可用的重試或取消操作。
+ * 關係：由 PodcastPage 掛載，讀取 Podcast API 回傳的工作狀態。
+ * 流程位置：節目與分集狀態 → 製作進度 → 播放或工作操作。
+ */
+
 import { Progress } from "../../ui/Progress";
 import { PodcastCancelControl } from "./PodcastCancelControl";
 import type { PodcastView } from "../../api/contracts";

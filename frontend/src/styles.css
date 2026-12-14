@@ -1,3 +1,10 @@
+/*
+ * 定義全站視覺基礎與通用介面樣式。
+ *
+ * 主要內容：字型、色彩與間距變數、全域排版、通用控制項與響應式規則。
+ * 關係：由 main.tsx 載入，供外框及各功能樣式共用。
+ * 流程位置：全域樣式變數 → 通用控制項 → 各功能的區域樣式。
+ */
 @import "@fontsource-variable/nunito";
 @import "@fontsource-variable/noto-sans-tc";
 
@@ -62,6 +69,17 @@
 
 * {
   box-sizing: border-box;
+}
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
 }
 
 html {

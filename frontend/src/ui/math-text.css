@@ -1,3 +1,10 @@
+/*
+ * 調整共用數學文字與程式碼的呈現。
+ *
+ * 主要內容：行內與獨立公式、程式碼區塊與溢出。
+ * 關係：由 MathText 載入並搭配 KaTeX 的基本樣式。
+ * 流程位置：排版後的公式及文字 → 共用樣式 → 概念、卡片及筆記。
+ */
 .math-text { display:inline; white-space:normal; overflow-wrap:anywhere; vertical-align:middle; }
 .math-text-display { display:block; max-width:100%; margin:.5rem 0; }
 .math-text .katex-display { margin:0; }

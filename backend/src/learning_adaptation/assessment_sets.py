@@ -1,4 +1,12 @@
-"""單一觀念的持久題組：短交易保留工作，交易外出題，逐題檢查後原子發布。"""
+"""單一觀念的持久題組：短交易保留工作，交易外出題，逐題檢查後原子發布。
+
+主要內容：
+- 建立初篩或補強題組，並保存建立時的模型設定。
+- 讓背景工作逐題準備、核對及發布，處理過期工作、重試和部分發布。
+- 在同一交易完成整組交卷。
+關係：由學習路由、study_sessions 及題組 worker 呼叫；依賴 assessment_state 核對題組，並交由 assessments 選題、answer_events 保存答案。
+流程位置：開始學習或要求補強 → 建立、生成及交卷（本模組） → 題組狀態、作答及里程碑。
+"""
 
 from copy import deepcopy
 from dataclasses import dataclass
@@ -11,11 +19,11 @@ from uuid import UUID, uuid4
 
 from sqlalchemy import select
 
-from runtime import model_calls
-from runtime.material_runtime import validate_runtime_lock
+from runtime.infra import model_calls
+from runtime.infra.material_runtime import validate_runtime_lock
 from content_identity import canonical_sha256
-from runtime.learner_session import TrustedLearner
-from runtime.semantic_service import SemanticServiceError, request_semantics
+from runtime.accounts.learner_session import TrustedLearner
+from runtime.infra.semantic_service import SemanticServiceError, request_semantics
 from runtime.storage.tables import (
     Assessment,
     AssessmentSet,
@@ -25,14 +33,16 @@ from runtime.storage.tables import (
 from runtime.storage.database import database_session
 from . import assessments
 from .assessment_state import (
-    ACTIVE,
-    MAX_ATTEMPTS,
     AssessmentSetError,
     _scope,
     _round,
     _items,
     has_active_set,
     _cycle,
+    _has_other_active_set,
+    _retryable_item,
+    _can_retry,
+    _can_publish_partial,
 )
 from .learning_states import plan_concept_content
 
@@ -116,7 +126,8 @@ def create_set_in_transaction(session, study, context, concept_id, idempotency_k
         from runtime.storage import knowledge_reads
         from .learning_insights import _material_states
         indexed = knowledge_reads.learning(session, study.learner_id, study.material_id, study.knowledge_structure_revision)
-        state = next(item for item in _material_states(session, study, indexed)[1] if item.concept_id == concept_id)
+        states, _ = _material_states(session, study, indexed)
+        state = next(item for item in states if item.concept_id == concept_id)
     # 未完成概念只補剩餘重點；已完成概念的「再次練習」仍建立整組。
     if state.status != "completed":
         completed = set(state.completed_claim_ids)
@@ -125,7 +136,7 @@ def create_set_in_transaction(session, study, context, concept_id, idempotency_k
     study.status, study.completed_at = "active", None
     lock = deepcopy(validate_runtime_lock(local_config["runtime_lock"]))
     study.current_concept_id = concept_id
-    study.last_applied_guidance_revision = study.last_applied_progress_sha256 = None
+    study.last_applied_guidance_revision = None
     group = _create_group(session, study, plan, lock=lock, key=key, fingerprint=fingerprint)
     return group.set_id
 
@@ -252,10 +263,11 @@ def _seal(session, study, group, items):
     from .learning_goals import freeze_goal_day
     freeze_goal_day(session, study.learner_id, study.material_id)
     expected_provenance = assessments._provenance(group)
+    # 部分發布也保留題組原本涵蓋的重點，日後才能區分哪些重點尚未檢測。
     for item in items:
         if item.state == "verified":
             row = _assessment_row(study, item, item.prepared_document)
-            assessments._stored(row, expected_provenance)
+            assessments._validate_prepared_identity(row, expected_provenance)
             session.add(row)
             session.flush()
             item.assessment_revision = row.assessment_revision
@@ -266,30 +278,45 @@ def _seal(session, study, group, items):
     group.lease_token = group.lease_expires_at = None
 
 
+def _validate_set_submission(session, study, group, sid, by_revision):
+    from . import answer_events
+
+    items = [item for item in _items(session, group) if item.state == "published"]
+    if not items or set(by_revision) != {
+        item.assessment_revision for item in items
+    }:
+        raise AssessmentSetError("ASSESSMENT_SET_REQUEST_INVALID")
+    validated = []
+    provenance_by_set = {group.set_id: assessments._provenance(group)}
+    for item in items:
+        row = answer_events._assessment(
+            session, study, item.assessment_revision, provenance_by_set
+        )
+        answer = by_revision[row.assessment_revision]
+        if answer["question_id"] != row.question_id or answer[
+            "selected_option_id"
+        ] not in {option["option_id"] for option in row.public_document["options"]}:
+            raise AssessmentSetError("ASSESSMENT_SET_REQUEST_INVALID")
+        saved = session.scalar(
+            select(AnswerEvent).where(
+                AnswerEvent.study_session_id == sid,
+                AnswerEvent.assessment_revision == row.assessment_revision,
+            )
+        )
+        if saved is not None:
+            answer_events._event(saved, row, study)
+            if saved.selected_option_id != answer["selected_option_id"]:
+                raise AssessmentSetError("ASSESSMENT_SET_CONFLICT")
+        validated.append((item.ordinal, row, answer["selected_option_id"], saved))
+    return validated
+
+
 def submit_set_answers(
     learner, sid, set_id, answers, expected_version, idempotency_key, *, dsn=None
 ):
     """整組驗證、評分與結束在同一交易內；回應遺失可用同一意圖查回／重送。"""
     from . import answer_events
 
-    if (
-        type(expected_version) is not int
-        or expected_version < 1
-        or not isinstance(answers, list)
-        or not answers
-        or any(
-            not isinstance(answer, dict)
-            or set(answer)
-            != {
-                "assessment_revision",
-                "question_id",
-                "selected_option_id",
-            }
-            or not all(isinstance(value, str) for value in answer.values())
-            for answer in answers
-        )
-    ):
-        raise AssessmentSetError("ASSESSMENT_SET_REQUEST_INVALID")
     by_revision = {answer["assessment_revision"]: answer for answer in answers}
     if len(by_revision) != len(answers):
         raise AssessmentSetError("ASSESSMENT_SET_REQUEST_INVALID")
@@ -318,35 +345,10 @@ def submit_set_answers(
             or study.status not in ("active", "no_safe")
         ):
             raise AssessmentSetError("ASSESSMENT_SET_CONFLICT")
-        items = [item for item in _items(session, group) if item.state == "published"]
-        if not items or set(by_revision) != {
-            item.assessment_revision for item in items
-        }:
-            raise AssessmentSetError("ASSESSMENT_SET_REQUEST_INVALID")
-        validated = []
-        provenance_by_set = {group.set_id: assessments._provenance(group)}
-        for item in items:
-            row = answer_events._assessment(
-                session, study, item.assessment_revision, provenance_by_set
-            )
-            answer = by_revision[row.assessment_revision]
-            if answer["question_id"] != row.question_id or answer[
-                "selected_option_id"
-            ] not in {option["option_id"] for option in row.public_document["options"]}:
-                raise AssessmentSetError("ASSESSMENT_SET_REQUEST_INVALID")
-            saved = session.scalar(
-                select(AnswerEvent).where(
-                    AnswerEvent.study_session_id == sid,
-                    AnswerEvent.assessment_revision == row.assessment_revision,
-                )
-            )
-            if saved is not None:
-                answer_events._event(saved, row, study)
-                if saved.selected_option_id != answer["selected_option_id"]:
-                    raise AssessmentSetError("ASSESSMENT_SET_CONFLICT")
-            validated.append((item.ordinal, row, answer["selected_option_id"], saved))
-        from runtime.learning_activity import derive_xp, read_xp_records
+        validated = _validate_set_submission(session, study, group, sid, by_revision)
+        from runtime.learning.learning_activity import derive_xp, read_xp_records
 
+        # 以交卷前後的累計差額算這次獲得的 XP。計量失敗時仍可完成交卷。
         before_time = _now()
         before = None
         try:
@@ -402,7 +404,7 @@ def submit_set_answers(
 def change_set(
     learner, sid, set_id, action, expected_version, idempotency_key, *, dsn=None
 ):
-    if action not in ("retry", "publish-partial") or type(expected_version) is not int:
+    if action not in ("retry", "publish-partial"):
         raise AssessmentSetError("ASSESSMENT_SET_REQUEST_INVALID")
     key = assessments._key(idempotency_key).hex()
     fingerprint = canonical_sha256({"action": action, "version": expected_version})
@@ -418,36 +420,17 @@ def change_set(
             raise AssessmentSetError("ASSESSMENT_SET_CONFLICT")
         rows = _items(session, group)
         if action == "retry":
-            other = session.scalar(
-                select(AssessmentSet.set_id)
-                .where(
-                    AssessmentSet.study_session_id == sid,
-                    AssessmentSet.set_id != set_id,
-                    AssessmentSet.status.in_(ACTIVE),
-                    AssessmentSet.target_concept_id == group.target_concept_id,
-                )
-                .limit(1)
-            )
-            if (
-                other is not None
-                or study.status not in ("active", "no_safe")
-                or group.status not in ("partial_ready", "failed")
-                or not any(
-                    item.state == "failed" and item.attempts < MAX_ATTEMPTS
-                    for item in rows
-                )
-            ):
+            other_active = _has_other_active_set(session, group)
+            if not _can_retry(study, group, rows, other_active):
                 raise AssessmentSetError("ASSESSMENT_SET_CONFLICT")
             from .learning_goals import freeze_goal_day
             freeze_goal_day(session, study.learner_id, study.material_id)
             for item in rows:
-                if item.state == "failed" and item.attempts < MAX_ATTEMPTS:
+                if _retryable_item(item):
                     item.state, item.failure_reason = "pending", None
             group.status = "preparing"
         elif action == "publish-partial":
-            if group.status != "partial_ready" or not any(
-                item.state == "verified" for item in rows
-            ):
+            if not _can_publish_partial(group, rows):
                 raise AssessmentSetError("ASSESSMENT_SET_CONFLICT")
             _seal(session, study, group, rows)
         group.set_version += 1
@@ -506,6 +489,7 @@ def claim_set_work(*, dsn=None):
                 ):
                     continue
                 rows = _items(session, group)
+                # 舊租約已失效，正在生成的題目列為中斷，這次只領尚未處理的題目。
                 for item in rows:
                     if item.state == "generating":
                         item.state, item.failure_reason = (
@@ -600,6 +584,48 @@ def _bounded_prior(prior, claim):
     return selected
 
 
+def _assessment_generation_inputs(session, study, group, claim):
+    prior = assessments._prior_questions(session, study, claim)
+    expected_provenance = assessments._provenance(group)
+    # 同組未發布的題目也納入比較，避免題組內先生成的題目到發布時才被察覺重複。
+    verified = [
+        row for row in _items(session, group) if row.state == "verified"
+    ]
+    staged = [
+        assessments._stored(
+            _assessment_row(study, row, row.prepared_document),
+            expected_provenance,
+        )
+        for row in verified
+    ]
+    used = set(
+        session.scalars(
+            select(Assessment.semantic_identity).where(
+                Assessment.study_session_id == study.study_session_id
+            )
+        )
+    )
+    used.update(row.semantic_identity for row in staged)
+    prior = _bounded_prior([*staged, *prior], claim)
+    return prior, used, expected_provenance
+
+
+def _save_set_work_result(work, prepared, reason, check_wait, *, dsn):
+    # commit 回應遺失時先重讀 lease／狀態；同一份已驗證結果最多補存一次，不再呼叫模型。
+    for _ in range(2):
+        try:
+            check_wait()
+            _commit_prepared(work, prepared, reason, dsn=dsn)
+            return
+        except AssessmentSetError:
+            return
+        except Exception:
+            logging.getLogger(__name__).warning(
+                "ASSESSMENT_SET_STORE_FAILED",
+                extra={"set_id": str(work.set_id)},
+            )
+
+
 def execute_set_work(work, *, dsn=None, semantic_call=request_semantics, shutdown=None):
     trace = None
     try:
@@ -638,28 +664,11 @@ def execute_set_work(work, *, dsn=None, semantic_call=request_semantics, shutdow
                     study_session_id=study.study_session_id,
                     knowledge_structure_revision=study.knowledge_structure_revision,
                 )
-                prior = assessments._prior_questions(session, study, claim)
-                expected_provenance = assessments._provenance(group)
-                verified = [
-                    row for row in _items(session, group) if row.state == "verified"
-                ]
-                staged = [
-                    assessments._stored(
-                        _assessment_row(study, row, row.prepared_document),
-                        expected_provenance,
-                    )
-                    for row in verified
-                ]
-                used = set(
-                    session.scalars(
-                        select(Assessment.semantic_identity).where(
-                            Assessment.study_session_id == study.study_session_id
-                        )
-                    )
+                prior, used, expected_provenance = _assessment_generation_inputs(
+                    session, study, group, claim
                 )
-                used.update(row.semantic_identity for row in staged)
-                prior = _bounded_prior([*staged, *prior], claim)
 
+            # 等待模型時不持有鎖，收到結果後再確認工作仍由原租約持有。
             def model(client, **kwargs):
                 check_wait()
                 with database_session(dsn) as session:
@@ -687,7 +696,7 @@ def execute_set_work(work, *, dsn=None, semantic_call=request_semantics, shutdow
                     concept,
                     claim,
                     chosen,
-                    runtime_lock=lock,
+                    runtime_provenance=expected_provenance,
                 )
                 prepared = {
                     "public": public,
@@ -720,19 +729,7 @@ def execute_set_work(work, *, dsn=None, semantic_call=request_semantics, shutdow
         finally:
             stop.set()
             heartbeat.join()
-        # commit 回應遺失時先重讀 lease／狀態；同一份已驗證結果最多補存一次，不再呼叫模型。
-        for _ in range(2):
-            try:
-                check_wait()
-                _commit_prepared(work, prepared, reason, dsn=dsn)
-                return
-            except AssessmentSetError:
-                return
-            except Exception:
-                logging.getLogger(__name__).warning(
-                    "ASSESSMENT_SET_STORE_FAILED",
-                    extra={"set_id": str(work.set_id)},
-                )
+        _save_set_work_result(work, prepared, reason, check_wait, dsn=dsn)
 
     finally:
         if trace is not None:

@@ -1,7 +1,15 @@
+/**
+ * 提供清單中單份教材的管理操作。
+ *
+ * 主要內容：管理選單與焦點、改名、刪除確認及錯誤狀態。
+ * 關係：由 MaterialLibrary 使用，改名與刪除透過 API 同步回清單。
+ * 流程位置：教材項目 → 選單操作 → 表單或刪除結果。
+ */
+
 import { useEffect, useRef, useState } from "react";
 import { InlineConfirm } from "../../ui/InlineConfirm";
 import { errorMessage, type StudydyApiClient } from "../../api/client";
-import { InlineNameEditor } from "./InlineNameEditor";
+import { InlineNameEditor, validName } from "./InlineNameEditor";
 import { useDismissibleMenu } from "./useDismissibleMenu";
 import { writeRoute } from "../../app/routes";
 import type { MaterialLibraryItem, MaterialDiscardView } from "../../api/contracts";
@@ -71,10 +79,7 @@ export function MaterialManagement({
       setMode(null);
     }
   };
-  const valid =
-    name.trim().length > 0 &&
-    Array.from(name.trim()).length <= 40 &&
-    !/[\p{Cc}\p{Cs}]/u.test(name);
+  const valid = validName(name);
   const submit = async () => {
     if (inFlight.current || !mode || (mode === "rename" && !valid)) return;
     inFlight.current = true;
@@ -95,6 +100,9 @@ export function MaterialManagement({
       if (mounted.current) setBusy(false);
     }
   };
+  const renameEditor = <InlineNameEditor label="教材名稱" name={name} busy={busy} error={error} inputRef={input} onChange={setName} onSave={() => void submit()} onCancel={close} />;
+  const deleteConfirm = <InlineConfirm message="確定刪除教材與相關資料？" label="刪除教材確認" confirmLabel="刪除"
+    confirmAriaLabel="確認刪除" busyLabel="正在刪除…" busy={busy} error={error} onCancel={close} onConfirm={() => void submit()} />;
   return (
     <>
       {!deleting && (
@@ -141,8 +149,7 @@ export function MaterialManagement({
           正在刪除…
         </p>
       ) : (
-        mode === "rename" ? <InlineNameEditor label="教材名稱" name={name} busy={busy} error={error} inputRef={input} onChange={setName} onSave={() => void submit()} onCancel={close} /> : mode === "delete" && <InlineConfirm message="確定刪除教材與相關資料？" label="刪除教材確認" confirmLabel="刪除"
-          confirmAriaLabel="確認刪除" busyLabel="正在刪除…" busy={busy} error={error} onCancel={close} onConfirm={() => void submit()} />
+        mode === "rename" ? renameEditor : mode === "delete" && deleteConfirm
       )}
     </>
   );

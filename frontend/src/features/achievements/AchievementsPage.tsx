@@ -1,3 +1,11 @@
+/**
+ * 整理目前等級、經驗值與徽章進度。
+ *
+ * 主要內容：等級概覽、即將取得的徽章、徽章系列及規則。
+ * 關係：由登入後的頁面路由選用，透過 useLearningActivity 及 Badges 元件顯示。
+ * 流程位置：學習活動 → 成就概覽 → 等級與徽章。
+ */
+
 import { useEffect, useId, useState } from "react";
 import { Progress } from "../../ui/Progress";
 import type { StudydyApiClient } from "../../api/client";
@@ -9,7 +17,7 @@ import { BadgeCollection, BadgeSeriesWall, NearBadges, shownBadges } from "../ba
 import "../dashboard/styles.css";
 import "./styles.css";
 
-// 經驗值規則 xp-rules/v5 的圖解；數值須與後端 runtime/learning_activity.py 一致（見 docs/learning.md）。
+// 經驗值規則 xp-rules/v5 的圖解；數值須與後端 runtime/learning/learning_activity.py 一致（見 docs/learning.md）。
 type Source = keyof LearningActivityView["xp"]["sources"];
 const xpRules: { icon: IconName; source: Source; tone: string; title: string; gains: [string, string][]; note: string }[] = [
   { icon: "quiz", source: "answers", tone: "is-answers", title: "作答", gains: [["+10", "答對"], ["+3", "答錯"]], note: "同一題只算第一次作答" },
