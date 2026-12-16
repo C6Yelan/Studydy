@@ -1,3 +1,10 @@
+/**
+ * 提供概念卡瀏覽器測試共用的資料、API 模擬與操作。
+ *
+ * 涵蓋情境：卡組與圖卡設計、來源讀取、卡片翻面及列表操作。
+ * 測試環境：沿用 knowledge-map 測試輔助檔的教材與知識結構，供同目錄的概念卡管理、繪製、匯出和複習測試使用。
+ */
+
 import { createHash } from "node:crypto";
 import { recordCardDrawing } from "../../fixtures/canvas-cards";
 import type { CardGeneration, CardDesign, ConceptCard } from "../../../src/api/contracts";

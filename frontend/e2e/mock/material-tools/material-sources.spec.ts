@@ -1,3 +1,10 @@
+/**
+ * 驗證教材工作區的側欄、搜尋與已發布來源清單。
+ *
+ * 涵蓋情境：桌機與手機導覽、來源篩選、上傳錯誤，以及切換頁籤時的讀取提示與資料更新。
+ * 測試環境：以 knowledge-map 測試輔助檔模擬教材 API，並使用 material-tools-mocks.ts 的教材地圖路徑。
+ */
+
 import { expect, test } from '@playwright/test';
 import {artifactId,materialId,runId,structureRevision,structureView,mockKnowledgeMapApi,json} from '../../fixtures/knowledge-map';
 import { mapPath } from "./material-tools-mocks";

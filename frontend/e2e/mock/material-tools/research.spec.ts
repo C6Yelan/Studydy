@@ -1,3 +1,10 @@
+/**
+ * 驗證教材補充資料的搜尋、比較與發布。
+ *
+ * 涵蓋情境：補充範圍與來源選取、發布確認、草稿保留、歷史清單，以及延遲回應下的頁面切換與刪除。
+ * 測試環境：以 knowledge-map 測試輔助檔模擬教材背景，並使用 material-tools-mocks.ts 的地圖路徑與識別值。
+ */
+
 import { expect, test } from '@playwright/test';
 import {artifactId,materialId,runId,structureRevision,structureView,mockKnowledgeMapApi,json} from '../../fixtures/knowledge-map';
 import { mapPath, cid, tid } from "./material-tools-mocks";

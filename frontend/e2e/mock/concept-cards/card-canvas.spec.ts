@@ -1,3 +1,10 @@
+/**
+ * 驗證概念卡在瀏覽器 Canvas 上的繪製與閱讀。
+ *
+ * 涵蓋情境：桌機與手機排版、長文與公式、素材載入失敗、來源查閱與圖卡快取。
+ * 測試環境：以 card-mocks.ts 模擬卡組 API，並以 visual-concept-cards 與 canvas-cards 測試輔助檔提供樣本及檢查繪製結果。
+ */
+
 import { cardDrawing, drawnText, expectCardTextFits } from "../../fixtures/canvas-cards";
 import { visualCases, visualCase } from "../../fixtures/visual-concept-cards";
 import type { CardDesign } from "../../../src/api/contracts";

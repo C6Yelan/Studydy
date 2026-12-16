@@ -1,3 +1,10 @@
+/**
+ * 驗證成就總覽與徽章清單。
+ *
+ * 涵蓋情境：經驗值規則與每週統計、徽章系列進度、隱藏成就揭曉及完整清單排版。
+ * 測試環境：以 dashboard-mocks.ts 模擬教材清單及首頁 API，並使用 learning-activity 測試資料設定學習活動與節奏。
+ */
+
 import { expect, test, type Page } from "@playwright/test";
 import { learningActivity, learningRhythm } from "../../fixtures/learning-activity";
 import { uuid, material, withStudy, mockLibrary, mockDashboard } from "./dashboard-mocks";

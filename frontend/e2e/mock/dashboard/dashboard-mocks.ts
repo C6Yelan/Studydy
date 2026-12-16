@@ -1,3 +1,10 @@
+/**
+ * 提供首頁、成就與個人檔案瀏覽器測試共用的資料與 API 模擬。
+ *
+ * 涵蓋情境：教材清單、學習工作階段、教材不可用狀態與首頁補充資料。
+ * 測試環境：配合 learning-activity 測試資料，供 dashboard.spec.ts、achievements.spec.ts 與 profile.spec.ts 使用。
+ */
+
 import { expect, type Page } from "@playwright/test";
 import type { MaterialLibraryItem, StudySessionLink } from "../../../src/api/contracts";
 import { emptyCelebrationClaim } from "../../fixtures/learning-activity";

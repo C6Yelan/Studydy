@@ -1,3 +1,10 @@
+/**
+ * 驗證已儲存概念卡的瀏覽與複習流程。
+ *
+ * 涵蓋情境：翻面與跨批次換卡、來源查閱、帳號切換後的資料隔離、熟悉度標記與加強複習。
+ * 測試環境：以 card-mocks.ts 模擬卡組 API，並以 material-rail 測試輔助檔檢查教材側欄的小幫手入口。
+ */
+
 import { expectChatInMaterialRail } from "../../fixtures/material-rail";
 import { expect, test, type Page } from "@playwright/test";
 import { artifactId, materialId, runId, sessionId, structureRevision, structureView, json } from "../../fixtures/knowledge-map";

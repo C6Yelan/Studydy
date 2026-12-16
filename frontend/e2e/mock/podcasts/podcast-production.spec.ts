@@ -1,3 +1,10 @@
+/**
+ * 驗證 Podcast 製作進度與未完成節目的處理。
+ *
+ * 涵蓋情境：部分成果、恢復及重試、取消製作、單集影片刪除，以及整體與單集進度。
+ * 測試環境：使用 podcast-mocks.ts 模擬製作狀態、劇本及單集影片回應。
+ */
+
 import { expect, test } from "@playwright/test";
 import type { PodcastView } from "../../../src/api/contracts";
 import { artifactId, materialId, json } from "../../fixtures/knowledge-map";

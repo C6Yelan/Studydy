@@ -1,3 +1,10 @@
+/**
+ * 提供 Podcast 管理、製作與播放測試共用的資料與 API 模擬。
+ *
+ * 涵蓋情境：教材與劇本、節目狀態、逐字稿時間軸和影片回應。
+ * 測試環境：沿用 knowledge-map 測試資料與 silent-wav 合成音訊，供同目錄的 Podcast 管理、製作與播放測試使用。
+ */
+
 import { expect, type Page } from "@playwright/test";
 import { readFileSync } from 'node:fs';
 import type { PodcastClaim, PodcastScript, PodcastView } from "../../../src/api/contracts";

@@ -1,3 +1,10 @@
+/**
+ * 驗證 Podcast 的影音播放與逐字稿操作。
+ *
+ * 涵蓋情境：桌機與手機控制、字幕與跳轉、切集與續播、媒體就緒狀態及檔案匯出。
+ * 測試環境：以 podcast-mocks.ts 與 silent-wav 提供模擬節目和媒體，並用 material-rail 測試輔助檔檢查教材側欄入口。
+ */
+
 import { expectChatInMaterialRail } from "../../fixtures/material-rail";
 import { expect, test, type Page } from "@playwright/test";
 import { materialId, sessionId, json } from "../../fixtures/knowledge-map";

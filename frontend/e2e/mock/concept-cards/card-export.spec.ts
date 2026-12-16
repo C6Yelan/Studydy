@@ -1,3 +1,10 @@
+/**
+ * 驗證概念卡的單張與整組 PNG 匯出。
+ *
+ * 涵蓋情境：下載檔名、像素保真、分批匯出、額度限制，以及下載失敗後的重試。
+ * 測試環境：由 card-mocks.ts 提供卡組，visual-concept-cards 與 canvas-cards 測試輔助檔提供樣本及繪圖檢查，PNG 由瀏覽器編碼。
+ */
+
 import { cardDrawing, drawnText, expectCardTextFits } from "../../fixtures/canvas-cards";
 import { visualCase } from "../../fixtures/visual-concept-cards";
 import { expect, test } from "@playwright/test";
@@ -74,6 +81,7 @@ test("PNG encoding preserves the pixels drawn on Canvas", async ({ page }) => {
   const { view } = await mockCards(page, { saved: true });
   Object.assign(view, visualCase("code"));
   await page.addInitScript(() => {
+    // 保留瀏覽器原生編碼，再解碼同一張下載圖，才能比較編碼前後的像素。
     const encode = HTMLCanvasElement.prototype.toBlob;
     HTMLCanvasElement.prototype.toBlob = function (callback, type, quality) {
       const context = this.getContext("2d")!;

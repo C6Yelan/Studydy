@@ -1,3 +1,10 @@
+/**
+ * 驗證個人檔案頁的學習節奏、裝置清單與音效設定。
+ *
+ * 涵蓋情境：週期切換與前期翻閱、讀取失敗後的顯示、桌機排版及重新載入後保留音效設定。
+ * 測試環境：以 dashboard-mocks.ts 模擬教材清單及首頁 API，並以 learning-activity 測試資料設定學習記錄。
+ */
+
 import { expect, test } from "@playwright/test";
 import { learningActivity, learningRhythm } from "../../fixtures/learning-activity";
 import { unavailable, withStudy, mockLibrary, mockDashboard } from "./dashboard-mocks";
