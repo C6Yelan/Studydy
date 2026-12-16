@@ -1,6 +1,6 @@
 # Studydy
 
-學校交件版使用 Git 標籤 **v1.0.0**。下載程式庫後，可執行 `git rev-parse 'v1.0.0^{commit}'` 查詢標籤指向的完整提交 SHA，再用 `git rev-parse HEAD` 核對目前版本。交件資料包說明會記錄完整 SHA，供驗收比對。
+學校交件版為 **v1.0.0**。從光碟解壓後依 [readme.txt](readme.txt) 安裝與核對版本。從 GitHub 取得程式碼時，請使用[安裝與啟動](docs/getting-started.md#github-clone)的 GitHub 入口。交件對應的完整提交識別碼見 `submission/README.txt`。
 
 Studydy 將教材整理成可回查原文的知識地圖，提供筆記、概念卡、題組練習與 Podcast。前端、資料庫、教材分析、OCR 與媒體服務以 Docker Compose 在同一台電腦執行。
 
@@ -12,6 +12,7 @@ Studydy 將教材整理成可回查原文的知識地圖，提供筆記、概念
 
 ## 技術文件與授權
 
+- [工具鏈與交付方式](docs/toolchain.md)
 - [系統架構](docs/architecture.md)、[教材處理](docs/materials.md)、[名詞表](docs/glossary.md)
 - [學習與評量](docs/learning.md)、[Podcast 技術說明](docs/podcast.md)
 - [專案授權](LICENSE)、[第三方內容與素材](THIRD_PARTY_CONTENT.md)

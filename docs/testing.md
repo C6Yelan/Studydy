@@ -4,15 +4,17 @@
 
 ## 交件驗收證據
 
-先用 `git rev-parse HEAD` 記下驗收 SHA。從上到下選用符合設備的入口，記錄指令、輸入、預期與實際結果。最後一欄：前三列說明該入口可驗證的範圍，結果以 GitHub Actions 手動執行的 quick、full、mock 為準；「真機基礎」與「獨立配音」兩列是在交件 SHA 上以乾淨環境實測的摘要，原始輸出與完整 SHA 收在交件資料包的驗收紀錄。
+光碟版從根目錄執行 `sha256sum -c submission/SOURCE-SHA256SUMS` 核對 v1.0.0 程式碼，並以 `submission/README.txt` 記載的完整提交識別碼比對 `submission/verification/` 內的原始驗收紀錄。從 GitHub clone 執行測試時，先用 `git rev-parse HEAD` 記下提交識別碼，再與交件資料比對。
+
+從下表選用符合設備的測試入口，記錄指令、輸入、預期與實際結果。GitHub Actions 的 quick、full、mock 結果以對應提交的手動工作流程紀錄為準。真機列的結果全部在交件版本上實測，原始輸出隨光碟附在 `submission/verification/`，其中 `00-checkout.txt` 記錄的提交識別碼與 `submission/README.txt` 相同。
 
 | 環境與入口 | 合成輸入與應觀察的結果 | 目前證據 |
 | --- | --- | --- |
 | 無 GPU 或模型金鑰。[其他測試入口](#其他測試入口)中的 `npm --prefix frontend test` 與 OCR adapter 測試。 | 前端回歸提供受控 API 回應。OCR adapter 測試使用測試程序與資料，核對下載及辨識通訊契約。 | 可驗程式契約。實際權重下載與辨識另看真機流程。 |
 | 模擬瀏覽器。不需模型，沿用[其他測試入口](#其他測試入口)的 runner，可選 `e2e/mock/material-flow/upload.spec.ts`。 | 用模擬 PDF 與文字來源，看到上傳確認、來源清單及啟動分析後的頁面跳轉。 | 可核對畫面與 API 契約。 |
 | 真 API 與隔離 PostgreSQL。不需模型，依[完整後端套件與瀏覽器](#完整後端套件與瀏覽器)準備環境，pytest 只選 `backend/tests/runtime/sources/test_source_revisions_browser.py`。 | 驅動程式建立合成 PDF，瀏覽器上傳多個來源並發布知識結構。測試核對來源證據頁碼及未發出對外模型請求。 | 可核對瀏覽器、API、worker 與 DB 的整合。模型回應由測試控制。 |
-| 真機基礎。[乾淨環境試用](getting-started.md#乾淨環境試用)與[獨立 OCR 載入檢查](getting-started.md#驗證與排錯)。 | 記錄 GPU、驅動、Compose 狀態及 OCR 載入結果。用合成 DOCX 檢查來源預覽；PNG 圖片來源不在本次實測範圍。 | 已在 RTX 5060 Ti 16 GB（WSL2）以空快取實測：服務健康，OCR 印出 `OCR model loaded`；合成 DOCX 上傳後轉檔就緒，預覽 PDF 可下載；還原 demo 後 34 個頁面無 API 錯誤。 |
-| 獨立配音。[本機 provider](getting-started.md#本機-podcast-provider)。 | 從容器送合成講稿，核對連線及輸出音訊。 | 已實測：雙角色講稿輸出 5.5 秒 WAV，經本機 GPU [語音辨識](getting-started.md#語音辨識)回讀出兩句原文；測試錄音也辨識正確。 |
+| 真機基礎。[乾淨環境試用](getting-started.md#乾淨環境試用)與[獨立 OCR 載入檢查](getting-started.md#驗證與排錯)。 | 記錄 GPU、驅動、Compose 狀態及 OCR 載入結果。用合成 DOCX 與 PNG 檢查來源預覽。 | 已在 RTX 5060 Ti 16 GB（WSL2）以交件版本空快取實測，原始輸出見光碟 `submission/verification/`：還原、登入頁展示帳密、34 個頁面、OCR 載入、DOCX 轉檔預覽、PNG 來源預覽。 |
+| 獨立配音。[本機 provider](getting-started.md#本機-podcast-provider)。 | 從容器送合成講稿，核對連線及輸出音訊。 | 已在同一環境以交件版本實測，原始輸出見光碟 `submission/verification/`：雙角色講稿輸出 WAV，經本機 GPU [語音辨識](getting-started.md#語音辨識)回讀原文；測試錄音辨識正確。 |
 | 完整真機。[Gemma 設定](getting-started.md#啟動語意模型)及[乾淨環境試用](getting-started.md#乾淨環境試用)。 | 執行整合模型檢查。用合成教材核對分析、地圖回查、練習與重開後的作答紀錄。用生成的 Podcast 驗收播放、逐字稿、影片字幕及匯出。相關工程測試見 [Podcast 現行驗證範圍](#podcast-現行驗證範圍)。 | 見[真機限制](limitations.md#單機模型依賴)。 |
 
 ## 環境與執行入口

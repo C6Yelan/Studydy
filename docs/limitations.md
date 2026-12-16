@@ -20,9 +20,7 @@ Gemma 分析、出題及 Podcast 生成全流程需 64 GiB 級硬體，完整真
 
 已驗證 Matcha-TTS 子模組指向 `dd9105b34bf2be2230f4aa1e4769fb586a3c824e`，與上游相符，空快取建置後 CTranslate2 4.9.3 搭配 cuBLAS 12.9.3.13 和 cuDNN 9.29.0.40 偵測到 1 張 GPU，torch 2.14.1、torchaudio 2.11.0 與 TorchCodec 0.17.0 可共同載入且 CUDA 可用，權重與參考聲音的 SHA-256 也核對通過。依[本機 Podcast provider](getting-started.md#本機-podcast-provider)與[語音辨識](getting-started.md#語音辨識)實測，GPU 辨識正確轉出測試錄音，雙角色講稿可合成並以辨識回讀出原句。
 
-以下項目仍待核定。下載、雜湊與查版本的指令見[安裝與啟動](getting-started.md#啟動語意模型)。
-
-- vLLM 映像內的 Python、vLLM、torch、Transformers 版本與執行設定鎖檔是否一致。
+已於 2026-12-16 核對 Compose 固定的 vLLM 映像。容器實測為 Python 3.12.3、vLLM 0.28.0、torch 2.13.0+cu130、Transformers 5.15.1、CUDA 13.0，符合執行設定鎖檔的語意服務設定。比對與重查方式見[工具鏈](toolchain.md#vllm-映像核對)。
 
 ## 連網研究
 

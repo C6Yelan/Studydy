@@ -4,7 +4,30 @@
 
 ## 乾淨環境試用
 
-以交件提供的 Git 網址執行 `git clone --branch v1.0.0 "交件程式庫網址"`，再進入下載的程式庫根目錄執行下列指令。首次下載容器映像、依賴與模型需要連網。主機需備妥 Git 和 OpenSSL。
+### 光碟 ZIP
+
+把 ZIP 完整解壓到 Linux 檔案系統中可寫入的位置，進入含 `compose.yaml` 的根目錄。光碟附程式碼與 `submission/`，初次建置容器與下載模型仍需網路。依根目錄的 [readme.txt](../readme.txt) 操作，或先從根目錄核對 v1.0.0 程式碼，再按下方共用步驟安裝。核對清單中的每個檔案應顯示 `OK`，完整提交識別碼見 `submission/README.txt`。
+
+~~~bash
+sha256sum -c submission/SOURCE-SHA256SUMS
+~~~
+
+### GitHub clone
+
+以交件提供的 Git 網址執行下列命令，再從下載的程式庫根目錄繼續。取得光碟的 `submission/` 後可[還原 demo](submission-restore.md)，使用空資料庫則可[註冊帳號](usage.md#首次註冊)。
+
+~~~bash
+git clone --branch v1.0.0 "交件程式庫網址" studydy-school
+cd studydy-school
+git rev-parse HEAD
+git rev-parse 'v1.0.0^{commit}'
+~~~
+
+兩個 `git rev-parse` 指令輸出的提交應相同。有交件資料包時，再與 `submission/README.txt` 比對。
+
+### 共用安裝步驟
+
+首次下載容器映像、依賴與模型需要連網。環境安裝順序、官方下載及開發用工具見[工具鏈與交付方式](toolchain.md)。主機需備妥 OpenSSL。
 
 - 下載 Hugging Face 模型需 `hf`（`huggingface_hub` 命令列工具）。也可將下方的 `hf` 換成 `uvx --from huggingface_hub==0.36.2 hf`，無須主機系統管理員權限。
 - 設定 OCR 權限需 `setfacl`（`acl` 套件）。也可用[臨時容器設定權限](#建置與下載-ocr)，無須在主機安裝套件。
@@ -14,7 +37,6 @@
 3. 從[按驗收項目啟動](#按驗收項目啟動)選擇要驗收的功能，依該列準備模型及啟動服務。使用 demo 時，先在空資料庫[還原交件資料包](submission-restore.md)。
 
 ~~~bash
-git rev-parse HEAD
 nvidia-smi
 docker version
 docker compose version
@@ -41,6 +63,8 @@ openssl rand -hex 32
 | `STUDYDY_PORT`、`STUDYDY_PUBLIC_ORIGIN` | 本機入口為 `http://127.0.0.1:4173`。若埠號已使用，兩項一起改。保留 `STUDYDY_SECURE_COOKIE=false` 供本機 HTTP 登入。 |
 | `COMPOSE_PROJECT_NAME`、`STUDYDY_DATA_DIR` | 預設為 `studydy`、`./data`。同機已有另一份安裝時，選不同的專案名稱和一個新的資料目錄。 |
 | `STUDYDY_BACKEND_UID` | 後端存取教材與成品的容器 UID，預設 20001。 |
+
+還原光碟 demo 時，把 `submission/demo-login.env` 的兩行複製到 `.env`，取代 `STUDYDY_DEMO_LOGIN_EMAIL`、`STUDYDY_DEMO_LOGIN_PASSWORD` 的空白設定行。兩項都有值時，登入頁會顯示 demo Email 與密碼。帳密也可從 `submission/demo-login.txt` 取得。
 
 研究服務的選填設定見[連網研究](limitations.md#連網研究)。將 `.env` 留在本機。
 
@@ -186,11 +210,11 @@ Gemma 可用時再執行整合檢查。它先查詢語意服務的健康、版�
 docker compose exec backend /app/backend/.venv/bin/python -m runtime.infra.local_runtime verify
 ~~~
 
-模型套件核對的待辦見[單機模型依賴](limitations.md#單機模型依賴)。以下指令可記錄映像摘要與套件版本。
+已核對的 vLLM 套件與 CUDA 版本見[工具鏈](toolchain.md#vllm-映像核對)。以下指令可重查映像與套件。
 
 ~~~bash
 docker buildx imagetools inspect vllm/vllm-openai:v0.28.0@sha256:61fc8a896b0a4fbbbdc063bc4b0dbc25ce98e02b5050c24aeb7830ac02039b14
-docker run --rm --entrypoint python vllm/vllm-openai:v0.28.0@sha256:61fc8a896b0a4fbbbdc063bc4b0dbc25ce98e02b5050c24aeb7830ac02039b14 -c 'import sys, vllm, torch, transformers; print(sys.version, vllm.__version__, torch.__version__, transformers.__version__)'
+docker run --rm --entrypoint python vllm/vllm-openai:v0.28.0@sha256:61fc8a896b0a4fbbbdc063bc4b0dbc25ce98e02b5050c24aeb7830ac02039b14 -c 'import sys, vllm, torch, transformers; print(sys.version, vllm.__version__, torch.__version__, transformers.__version__, torch.version.cuda)'
 ~~~
 
 乾淨建置媒體映像，記錄套件版本和可見的 GPU。
