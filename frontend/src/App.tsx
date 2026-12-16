@@ -58,6 +58,8 @@ function useAppRoute() {
 export default function App() {
   const loginDestination = useRef<AppRoute>(startRoute());
   const [session, setSession] = useState<SessionState>({ status: "starting" });
+  // 登入前的公開設定使用獨立 client，避免登出清理中斷請求。
+  const [publicClient] = useState(() => new StudydyApiClient());
   const currentClient = useRef<StudydyApiClient | null>(null);
   const clientVersion = useRef(0);
   const channel = useRef<BroadcastChannel | null>(null);
@@ -180,6 +182,7 @@ export default function App() {
       return (
         <AccountPage
           key={mode}
+          apiClient={publicClient}
           mode={mode}
           sessionNotice={
             session.status === "failed" && session.logoutPending ? (

@@ -56,6 +56,8 @@ def _app_arguments_from_environment(environment: Mapping[str, str]) -> dict[str,
         "secure_cookie": values["secure_cookie"] == "true",
         "local_config": local_config,
         "dsn": None,
+        "demo_login_email": environment.get("STUDYDY_DEMO_LOGIN_EMAIL"),
+        "demo_login_password": environment.get("STUDYDY_DEMO_LOGIN_PASSWORD"),
         "upload_max_bytes": int(
             environment.get("STUDYDY_UPLOAD_MAX_BYTES", str(MAX_FILE_BYTES))
         ),
@@ -70,6 +72,8 @@ def create_local_app(
     local_config: dict[str, Any],
     dsn: str | None,
     upload_max_bytes: int = MAX_FILE_BYTES,
+    demo_login_email: str | None = None,
+    demo_login_password: str | None = None,
 ) -> FastAPI:
     """驗證設定後建立產品 API；AI 可用性由實際操作檢查。"""
 
@@ -80,6 +84,8 @@ def create_local_app(
         local_config=deepcopy(local_config),
         dsn=dsn,
         upload_max_bytes=upload_max_bytes,
+        demo_login_email=demo_login_email,
+        demo_login_password=demo_login_password,
     )
     return create_app(settings)
 

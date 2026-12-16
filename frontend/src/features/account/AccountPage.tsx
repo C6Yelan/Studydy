@@ -7,7 +7,7 @@
  */
 
 import { useEffect, useRef, useState } from "react";
-import { ApiClientError, errorMessage } from "../../api/client";
+import { type StudydyApiClient, ApiClientError, errorMessage } from "../../api/client";
 import { Icon } from "../../ui/Icon";
 import { IslandArt } from "../../ui/art/Island";
 import "./styles.css";
@@ -206,16 +206,29 @@ function useAccountForm(mode: Mode, authenticate: (mode: Mode, email: string, pa
 }
 
 export function AccountPage({
+  apiClient,
   mode,
   authenticate,
   sessionNotice,
 }: {
+  apiClient: StudydyApiClient;
   sessionNotice?: React.ReactNode;
   mode: Mode;
   authenticate: (mode: Mode, email: string, password: string) => Promise<void>;
 }) {
   const { busy, submitError, errors, handleSubmit, handleInput } = useAccountForm(mode, authenticate);
   const isRegister = mode === "register";
+  const [demo, setDemo] = useState<{ email: string; password: string } | null>(null);
+  useEffect(() => {
+    if (isRegister) return;
+    let active = true;
+    // 展示設定讀取失敗時，登入表單仍可正常使用。
+    void apiClient.getPublicConfig().then(
+      (config) => { if (active) setDemo(config.demo_login ?? null); },
+      () => { if (active) setDemo(null); },
+    );
+    return () => { active = false; };
+  }, [apiClient, isRegister]);
   return (
     <AccountFrame mode={mode}>
       <nav className="auth-tabs" aria-label="登入或註冊">
@@ -224,6 +237,13 @@ export function AccountPage({
       </nav>
       <h1>{isRegister ? "建立新帳戶" : "登入你的帳戶"}</h1>
       <p className="auth-lead">{isRegister ? "建立帳戶後，就能上傳第一份教材。" : "用註冊時的 Email 與密碼登入。"}</p>
+      {!isRegister && demo && (
+        <section className="auth-footer" aria-label="展示帳密">
+          <strong>展示帳密</strong>
+          <p className="auth-switch">Email：{demo.email}</p>
+          <p className="auth-switch">密碼：{demo.password}</p>
+        </section>
+      )}
       {sessionNotice}
       <form
         className="auth-form"

@@ -54,6 +54,8 @@ test.beforeEach(async ({ page }) => {
       return route.fulfill({ json: emptyCelebrationClaim });
     }
     switch (path) {
+      case "/v1/public-config":
+        return route.fulfill({ json: {} });
       case "/v1/session":
       case "/v1/session/refresh":
         expect(request.method()).toBe(path === "/v1/session" ? "GET" : "POST");
@@ -495,4 +497,24 @@ test("session expiry returns to the page the learner was on after login", async 
   await fillCredentials(page, "login");
   await page.getByRole("button", { name: "登入", exact: true }).click();
   await expect(page).toHaveURL(/\/materials$/);
+});
+
+test("登入頁顯示設定的展示帳密", async ({ page }) => {
+  const email = "school-test@example.com";
+  await page.route("**/v1/public-config", (route) =>
+    route.fulfill({ json: { demo_login: { email, password } } }),
+  );
+  await page.goto(origin + "/login");
+  const demo = page.getByRole("region", { name: "展示帳密" });
+  await expect(demo.getByText(`Email：${email}`)).toBeVisible();
+  await expect(demo.getByText(`密碼：${password}`)).toBeVisible();
+});
+
+test("未設定展示帳密時只顯示原有登入表單", async ({ page }) => {
+  await Promise.all([
+    page.waitForResponse("**/v1/public-config"),
+    page.goto(origin + "/login"),
+  ]);
+  await expect(page.getByRole("button", { name: "登入", exact: true })).toBeVisible();
+  await expect(page.getByRole("region", { name: "展示帳密" })).toHaveCount(0);
 });

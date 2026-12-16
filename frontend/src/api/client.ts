@@ -276,6 +276,10 @@ export class StudydyApiClient {
     return this.sessionReady;
   }
 
+  getPublicConfig() {
+    return this.json("/v1/public-config", { method: "GET" }, validate.publicConfig, authTimeoutMs);
+  }
+
   authenticate(
     mode: "login" | "register",
     email: string,

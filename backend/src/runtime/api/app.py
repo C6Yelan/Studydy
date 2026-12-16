@@ -253,6 +253,8 @@ class ApiSettings:
     local_config: dict = field(repr=False)
     dsn: str | None = field(default=None, repr=False)
     upload_max_bytes: int = MAX_FILE_BYTES
+    demo_login_email: str | None = field(default=None, repr=False)
+    demo_login_password: str | None = field(default=None, repr=False)
 
     def __post_init__(self) -> None:
         if (
@@ -561,7 +563,7 @@ def _install_openapi(app: FastAPI) -> None:
         "/v1/study-sessions/{study_session_id}/assessment-sets/{set_id}/submissions",
         "/v1/study-sessions/{study_session_id}/assessment-sets/{set_id}/remediation",
     }
-    public_paths = {"/v1/accounts", "/v1/session/login"}
+    public_paths = {"/v1/public-config", "/v1/accounts", "/v1/session/login"}
 
     def openapi() -> dict[str, Any]:
         if app.openapi_schema is not None:
@@ -723,6 +725,14 @@ def _install_request_boundary(app: FastAPI, settings: ApiSettings) -> None:
 
 
 def _install_account_routes(app: FastAPI, settings: ApiSettings) -> None:
+    @app.get("/v1/public-config", operation_id="readPublicConfig", tags=["session"])
+    def read_public_config() -> dict[str, dict[str, str]]:
+        email = settings.demo_login_email
+        password = settings.demo_login_password
+        if email and password:
+            return {"demo_login": {"email": email, "password": password}}
+        return {}
+
     @app.post(
         "/v1/accounts",
         status_code=201,

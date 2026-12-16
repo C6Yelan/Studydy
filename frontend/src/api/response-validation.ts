@@ -49,6 +49,15 @@ import type {
 
 type Json = Record<string, unknown>;
 
+export function publicConfig(value: unknown): value is { demo_login?: { email: string; password: string } } {
+  const config = object(value);
+  if (!config) return false;
+  if (!("demo_login" in config)) return true;
+  const demo = object(config.demo_login);
+  return !!demo && typeof demo.email === "string" && demo.email.length > 0
+    && typeof demo.password === "string" && demo.password.length > 0;
+}
+
 export function studyStart(value: unknown): value is StudyStartView {
   const item = object(value);
   return !!item && item.schema === "study-start/v2" && studySession(item.session)

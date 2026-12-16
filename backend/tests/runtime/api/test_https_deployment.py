@@ -33,6 +33,15 @@ def app(tmp_path, monkeypatch, dsn=None, limit=104857600):
     )
 
 
+def test_public_config_omits_unconfigured_demo_login(tmp_path, monkeypatch):
+    monkeypatch.delenv("STUDYDY_DEMO_LOGIN_EMAIL", raising=False)
+    monkeypatch.delenv("STUDYDY_DEMO_LOGIN_PASSWORD", raising=False)
+    client = TestClient(app(tmp_path, monkeypatch), base_url=ORIGIN)
+    response = client.get("/v1/public-config")
+    assert response.status_code == 200
+    assert response.json() == {}
+
+
 def test_https_cookie_origin_and_forged_identity(
     clean_database_dsn, tmp_path, monkeypatch
 ):
